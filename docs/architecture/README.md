@@ -1,0 +1,7 @@
+# Architecture
+
+Sources: 03 §§1–6; 02 §§2–4. The target consists of six operational groups and 35 candidate persistent services; see [service catalog](../../services/README.md) and [domain mapping](../domains/README.md). An edge/API layer is stateless infrastructure unless it becomes a business data owner. Every materialized service has its own logical DB and credentials.
+
+Manual entry and optional provider observations converge on canonical sports catalog, event lifecycle and official results. Market Catalog owns market identity, Pricing owns prices, Publication owns current availability, Quote is provisional, Wager owns tickets, Risk owns exposure and Settlement interprets confirmed results. Transactions coordinates Wallet and Ledger; Cashier owns external payment lifecycle. Experience Query is eventual and never authorizes acceptance.
+
+Use rich DDD only for meaningful invariants, functional math kernels for deterministic computation, DTO/ACL adapters, CQRS for useful projections, persisted sagas for distributed coordination and outbox/inbox for durable events. No universal event sourcing. Use [critical flows](flows-and-contracts.md) and [ADRs](../adr/README.md) to refine contracts. Stack selection remains open.

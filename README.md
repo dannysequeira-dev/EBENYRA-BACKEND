@@ -1,36 +1,25 @@
-# EBENYRA — Backend
+# EBENYRA Backend
 
-**Core propietario de sportsbook · Phase 000 (Foundation) · documentación, no implementación.**
+Proprietary sportsbook core for independent operation and commercial distribution. Owner: Danny Sequeira.
 
-EBENYRA se diseña como motor independiente de proveedores para operación propia o distribución comercial B2B. Este repositorio contiene únicamente el backend y sus decisiones de ingeniería; el frontend vive en un repositorio separado. Propietario del proyecto: Danny Sequeira.
+**Phase 000 — documentation foundation.** No application code, runtime dependencies, infrastructure, or production operation is authorized. This repository covers backend only.
 
-## Inicio
+## Start here
 
-1. Leer [CLAUDE.md](CLAUDE.md) y la [constitución](.specify/memory/constitution.md).
-2. Consultar el [mapa de arquitectura](docs/architecture/README.md), [catálogo de servicios](services/README.md) y [mapa de dominios](docs/domains/README.md).
-3. Revisar [fuentes y precedencia](docs/sources/README.md), [decisiones abiertas](docs/adr/README.md) y [roadmap](docs/roadmap.md).
-4. Para Claude Code, seguir [workflow y configuración](docs/engineering/claude-workflow.md). No implementar hasta que el propietario apruebe una especificación y un plan.
+- [Claude Code instructions](CLAUDE.md)
+- [Constitution](.specify/memory/constitution.md)
+- [Architecture](docs/architecture/README.md)
+- [Service catalog](services/README.md)
+- [Domain catalog](docs/domains/README.md)
+- [Sportsbook knowledge](docs/knowledge/README.md)
+- [Engineering standards](docs/engineering/README.md)
+- [Roadmap](docs/roadmap.md)
+- [Open ADRs](docs/adr/README.md)
+- [Source authority](docs/sources/README.md)
+- [Phase 000 specification](specs/000-foundation/spec.md)
 
-## Arquitectura objetivo
+The target architecture comprises 35 logical services and a private database for every materialized persistent service. Deliver vertical slices rather than deploying every service at once. The core must operate manually without feeds; external feeds, payments, and casino providers are optional adapters. Wallet, Transactions, Cashier, and Ledger have separate authorities. Risk and Settlement share a deterministic, versioned payoff definition. Grafana and operational evidence are required from the first implementation phase.
 
-35 unidades lógicas de servicio, cada una con su propia base de datos cuando se materialice. No desplegarlas todas de entrada. Core manual-first; feeds, casino y PSP son adaptadores opcionales. Wallet, Transactions, Cashier y Ledger tienen autoridades distintas. Risk y Settlement comparten la misma especificación versionada de payoff.
+English is the sole language for repository documentation, specifications, ADRs, agent instructions, comments, identifiers, commit messages, and technical reports. Original external sources can be referenced in translation. Product localization is a separate future capability.
 
-- P0/P1/P2 describen alcance; F0–F4 describen orden de entrega; Phase 000 es solo preparación documental.
-- Grafana, logs, métricas, trazas y reconciliación desde la primera implementación.
-- Ningún lenguaje, framework, broker, motor de datos o proveedor cloud se selecciona aquí.
-- Solo datos sintéticos y entornos de prueba. No habilitar dinero real sin aprobación legal, operativa, de seguridad y certificación aplicable.
-
-## Estado
-
-No existe código ejecutable, migraciones, infraestructura provisionada ni CI de aplicación. Las carpetas de servicios son fichas de diseño, no microservicios implementados. Los contratos y nombres son semánticos hasta aprobación. No se han verificado resultados de ejecución ni accesos a proveedores.
-
-## Documentación
-
-- [Conocimiento sportsbook](docs/knowledge/README.md)
-- [Criterios de ingeniería y entrega](docs/engineering/README.md)
-- [Flujos críticos y contratos](docs/architecture/flows-and-contracts.md)
-- [Fase de fundación](specs/000-foundation/spec.md)
-- [Plantillas](.specify/templates/README.md)
-- [Política de seguridad](SECURITY.md)
-
-Repositorio privado; no se concede licencia de redistribución por este README. No almacenar credenciales, datos personales, datos de jugadores ni material propietario de terceros.
+No technology stack has been selected. Service and domain cards are design artifacts, not implementations. This private repository grants no redistribution rights. No real money, credentials, personal data, or third-party proprietary materials may be used without appropriate authorization.

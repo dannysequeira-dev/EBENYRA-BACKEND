@@ -1,0 +1,3 @@
+# Security policy
+
+Report vulnerabilities privately to the project owner. Do not include credentials, real player information, payment identifiers or sensitive evidence in issues, fixtures, AI context, or logs. Require least privilege, tenant/book scoping, authenticated service calls, encryption, secret rotation, signed callbacks, replay defenses, staff MFA and maker-checker for protected actions. Google OIDC must validate issuer, audience, state, nonce and PKCE; link by issuer and subject, never email alone. Independent security, privacy, compliance, RG, financial and legal review is mandatory before any real-money release. This policy is not certification.

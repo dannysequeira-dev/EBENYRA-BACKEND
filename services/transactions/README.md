@@ -1,0 +1,34 @@
+# S25 — transactions
+
+**Design only** | Finance | P0
+
+Source: Backend Architecture and Microservices v0.1 (03), §5, S25; functional mapping [D27](../../docs/domains/d27.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
+
+## Authority
+Own multi-product monetary intent, state and compensation.
+
+## Suggested pattern
+Rich DDD, orchestrated monetary saga, idempotency. Final implementation choices require an approved specification and ADR.
+
+## Owned conceptual model
+MoneyOperation; MoneySaga; MoneyReservationRef; CompensationPlan; IdempotencyRecord; OperationReceipt.
+
+Private logical DB: `db_transactions`. Own credentials, migrations, backup, restore and retention; no foreign service SQL. Physical schemas and storage engine remain unselected.
+
+## Semantic contracts
+Commands/queries: AuthorizeStake; CaptureStake; CreditPayout; DebitCasinoRound; CreditCasinoWin; ReverseMoneyOperation; GetOperationState.
+
+Published events: MoneyOperationReserved; MoneyOperationCommitted; MoneyOperationRejected; MoneyOperationReversed.
+
+Collaborators: wallet; ledger; cashier; wager-order; settlement; casino-adapter. These are contractual relationships, not direct database links or a finalized dependency graph.
+
+## Invariants and recovery
+Idempotency key and request hash; traceable monotonic transitions; explicit accounting sequence.
+
+Unknown timeout -> status lookup and recovery; never authorize arbitrary direct wallet credit.
+
+## Implementation gates
+- Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
+- Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
+- Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
+- No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.

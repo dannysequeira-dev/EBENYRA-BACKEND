@@ -1,0 +1,34 @@
+# S24 — wallet
+
+**Design only** | Finance | P0
+
+Source: Backend Architecture and Microservices v0.1 (03), §5, S24; functional mapping [D26](../../docs/domains/d26.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
+
+## Authority
+Own spendability, cash/bonus buckets, holds and balance control journal.
+
+## Suggested pattern
+Rich DDD, reservations, local concurrency. Final implementation choices require an approved specification and ADR.
+
+## Owned conceptual model
+WalletAccount; BalanceBucket; FundReservation; SpendabilitySnapshot; WalletControlJournal.
+
+Private logical DB: `db_wallet`. Own credentials, migrations, backup, restore and retention; no foreign service SQL. Physical schemas and storage engine remain unselected.
+
+## Semantic contracts
+Commands/queries: ReserveFunds; CaptureFunds; ReleaseFunds; ApplyLedgerConfirmedMovement; GetAvailableBalance.
+
+Published events: FundsReserved; ReservationCaptured; FundsReleased; WalletBalanceChanged.
+
+Collaborators: transactions; ledger; reconciliation. These are contractual relationships, not direct database links or a finalized dependency graph.
+
+## Invariants and recovery
+No negative ordinary spendability; serialize per wallet; permanent value change references confirmed ledger journal.
+
+Unconfirmed ledger effect stays pending; replay/reconcile, never manually edit balance.
+
+## Implementation gates
+- Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
+- Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
+- Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
+- No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.

@@ -1,0 +1,34 @@
+# S28 — ledger
+
+**Design only** | Finance | P0
+
+Source: Backend Architecture and Microservices v0.1 (03), §5, S28; functional mapping [D29](../../docs/domains/d29.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
+
+## Authority
+Own accounting truth, balanced journals, accounts and immutable reversals.
+
+## Suggested pattern
+Rich DDD, append-only, strict local transaction, outbox. Final implementation choices require an approved specification and ADR.
+
+## Owned conceptual model
+LedgerAccount; JournalTransaction; JournalEntry; PostingInstruction; ReversalReference; AccountingPeriod.
+
+Private logical DB: `db_ledger`. Own credentials, migrations, backup, restore and retention; no foreign service SQL. Physical schemas and storage engine remain unselected.
+
+## Semantic contracts
+Commands/queries: PostBalancedJournal; ReverseJournal; GetJournal; GetAccountPosition; ClosePeriod.
+
+Published events: JournalPosted; JournalReversed; LedgerPeriodClosed.
+
+Collaborators: transactions; reconciliation; wallet. These are contractual relationships, not direct database links or a finalized dependency graph.
+
+## Invariants and recovery
+At least two journal lines, balance per currency, unique posting; no update/delete; explicit transfer across scopes.
+
+Reject unbalanced journals atomically; no final credit without durable receipt.
+
+## Implementation gates
+- Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
+- Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
+- Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
+- No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.

@@ -18,3 +18,7 @@ Containers with digest pinning; local isolated environment, then portable Kubern
 
 ## Evidence before acceptance
 Measure repeatable synthetic read, quote, financial reservation and publish workloads; report p50/p95/p99, throughput, CPU/memory, cold start, cost assumptions, correctness and failures on stated hardware. Crash/restart outbox and restore isolated DB; check ordering/replay. Evaluate hiring/maintenance and licensing. Record rejected alternatives and migration/rollback per ADR. No numeric production SLO until traffic model and operations sign-off. If benchmark inconclusive choose operational simplicity and record why.
+
+## Owner approval and tooling
+
+See [recorded approval](owner-approval.md) and [Docker platform](../engineering/container-platform.md). Approved baseline and permission to start are recorded; remaining technical evidence and unspecified decisions are not deemed resolved.

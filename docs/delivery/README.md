@@ -16,3 +16,7 @@ F1 and F2A may proceed in parallel once F0 contracts stabilize. Prioritize one d
 
 ## Mandatory launch scope — owner clarification
 The owner explicitly requires Cashier, human and integration authentication, API Gateway, WebSocket live updates, casino/integration provisioning and wallet protocol, Player Management, Wager Ticker and Transaction Ticker. These are not optional post-launch features. Read [mandatory launch requirements](mandatory-launch.md), [integration authentication and wallet protocol](casino-integration.md), and [gateway and realtime](gateway-realtime.md). This clarification supersedes earlier proposed scope/timing where inconsistent; it does not approve implementation, house rules, providers or real-money release. Phase 002 delivers gateway/auth/WebSocket foundations; Phase 003 starts trading/player management and live read updates; Phase 004 delivers Cashier, reservation protocol and transaction ticker; Phase 005 completes incoming wager ticker and settlement; Phase 006 must deliver a functioning synthetic casino integration before launch, not merely a roadmap. Actual vendor and jurisdiction gates remain required.
+
+## Owner approval and tooling
+
+See [recorded approval](owner-approval.md) and [Docker platform](../engineering/container-platform.md). Approved baseline and permission to start are recorded; remaining technical evidence and unspecified decisions are not deemed resolved.

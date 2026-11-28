@@ -1,6 +1,6 @@
 # EBENYRA Backend — Claude Code operating contract
 
-Owner: Danny Sequeira. Phase 000 is documentation only. Do not write application code until the owner explicitly approves the applicable specification and plan. Do not modify EBENYRA-FRONTEND.
+Owner: Danny Sequeira. Phase 000 is documentation only. Owner approved documented implementation scope on 2026-11-28; see docs/delivery/owner-approval.md. Do not modify EBENYRA-FRONTEND.
 
 ## Language
 Use English for every repository artifact, spec, ADR, code identifier, comment, test description, commit, PR and technical report, regardless of the language used by the owner. Future customer-facing localization is separate.
@@ -15,7 +15,11 @@ Main model: opusplan. Plan with Opus; execute approved work with Sonnet. Delegat
 Private DB per service; one writer; immutable accepted ticket snapshots; shared payoff semantics; idempotency; persisted sagas; mandatory guards fail closed; Grafana from F0; Google OIDC/local identity under policy. No premature stack choice, floats for money, hidden balance edits, RG/KYC bypass, invented house rules, or unsafe production claims.
 
 ## Delivery
-Read spec and approved ADRs; inventory with reader; plan with architect and applicable skills; present dependencies, tests, risks and rollback; stop for owner approval. Then implement only the approved slice with Sonnet. Run relevant checks; record actual results; request independent review and owner permission before pushing/merging. Keep specs, tasks and ADRs current. No fabricated benchmarks, tests or completion claims.
+Read spec and approved ADRs; inventory with reader; plan with architect and applicable skills; present dependencies, tests, risks and rollback; proceed within approved scope, stopping for material changes or unresolved high-risk decisions. Then implement only the approved slice with Sonnet. Run relevant checks; record actual results; request independent review and owner permission before pushing/merging. Keep specs, tasks and ADRs current. No fabricated benchmarks, tests or completion claims.
 
 ## Delivery blueprint
-Before any new phase, read docs/delivery/README.md and docs/delivery/claude-start.md. Use the corresponding spec.md, plan.md and tasks.md as proposed starting points. Existing approval requirements remain unchanged.
+Before any new phase, read docs/delivery/README.md and docs/delivery/claude-start.md. Use the corresponding spec.md, plan.md and tasks.md as proposed starting points. Recorded approval authorizes Phase 001/F0; retain constitution and release gates.
+
+## Mandatory tooling
+
+Load quality-gates, docker-platform and relevant language/API/data skills before implementation. Every deployable has a Dockerfile and independent image. Run actual lint and container checks; see docs/engineering/container-platform.md.

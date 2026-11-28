@@ -15,3 +15,6 @@ Expired quote cannot accept; duplicate/timeout recovers same intent; no acceptan
 
 ## Governance
 Constitution, service cards, approved ADRs and applicable source references govern. No invented endpoints, house rules, performance claims or production approval. See [plan](plan.md) and [tasks](tasks.md).
+
+## Mandatory backoffice ticker
+S17/S32/S33 expose scoped snapshot and WebSocket updates for incoming/delayed, pending, accepted, rejected, recovery and settled wagers; separate transaction events originate with S25 and are linked by operation/ticket references. A ticker projection never authorizes a wager. Staff review uses versioned authoritative commands, reason, audit, and maker-checker where policy requires. See [gateway/realtime](../../docs/delivery/gateway-realtime.md).

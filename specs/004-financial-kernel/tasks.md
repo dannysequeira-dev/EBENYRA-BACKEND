@@ -11,3 +11,9 @@ Status: planned, none executed. Approval gate precedes all implementation.
 - [ ] 004-financial-kernel-07 Review financial evidence before allowing F2B integration.
 - [ ] 004-financial-kernel-90 Independent review, evidence and rollback verification.
 - [ ] 004-financial-kernel-99 Owner approval of slice exit; update roadmap and linked contracts.
+
+## Mandatory additions
+- [ ] F2A-C01 Deliver cashier deposit/withdrawal/status/history and fee contract with synthetic provider.
+- [ ] F2A-C02 Deliver opaque reservation references, exact finalization amounts and idempotent cancellation/recovery.
+- [ ] F2A-C03 Deliver authorized transaction ticker snapshot and WebSocket events without exposing secrets.
+- [ ] F2A-C04 Test duplicate/late/partial settlement, concurrent withdrawal/reserve, crash, replay and reconciliation.

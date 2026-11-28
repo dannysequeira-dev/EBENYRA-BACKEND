@@ -15,3 +15,6 @@ Replay/duplicate callbacks idempotent; stale feed affects only dependent markets
 
 ## Governance
 Constitution, service cards, approved ADRs and applicable source references govern. No invented endpoints, house rules, performance claims or production approval. See [plan](plan.md) and [tasks](tasks.md).
+
+## Mandatory launch integration
+S30 casino/generic integration registry, S02 integration-specific credentials, iframe launch URL configuration, one-time player launch token and server-to-server wallet operations are required before launch. A synthetic reference integration must demonstrate provision, rotate/revoke, launch, player/balance inquiry, reserve, win/loss finalization, void/recovery and operational visibility. See [protocol](../../docs/delivery/casino-integration.md). Production activation is gated independently; no real vendor assumed.

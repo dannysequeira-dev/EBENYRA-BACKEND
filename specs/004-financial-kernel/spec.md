@@ -15,3 +15,6 @@ Balanced journals per currency; one economic effect for duplicate request; no ov
 
 ## Governance
 Constitution, service cards, approved ADRs and applicable source references govern. No invented endpoints, house rules, performance claims or production approval. See [plan](plan.md) and [tasks](tasks.md).
+
+## Mandatory owner scope
+Cashier is a launch requirement, including deposit/withdrawal intent, method, fee, available/reserved balance, provider-status recovery and auditable transaction history. Implement shared reservation, finalization, cancellation and inquiry semantics for sportsbook and casino through S25/S24/S28; integrate S32/S33 scoped transaction ticker projection. See [casino protocol](../../docs/delivery/casino-integration.md). No external real money without provider/compliance approval.

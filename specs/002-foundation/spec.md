@@ -15,3 +15,6 @@ Cross-tenant access denied; OIDC linking and recovery tests; unavailable eligibi
 
 ## Governance
 Constitution, service cards, approved ADRs and applicable source references govern. No invented endpoints, house rules, performance claims or production approval. See [plan](plan.md) and [tasks](tasks.md).
+
+## Mandatory owner scope
+Implement S02 human and machine authentication (separate audiences), trusted tenant/book resolution, API Gateway for player/staff/integration access, and WebSocket gateway with authenticated subscriptions and gap recovery. S03 must support scoped player management and S32 audited backoffice commands. See [gateway/realtime](../../docs/delivery/gateway-realtime.md) and [launch scope](../../docs/delivery/mandatory-launch.md).

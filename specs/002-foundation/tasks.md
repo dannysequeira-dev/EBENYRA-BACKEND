@@ -11,3 +11,9 @@ Status: planned, none executed. Approval gate precedes all implementation.
 - [ ] 002-foundation-07 Add CI, dashboards, integration/security/restore tests.
 - [ ] 002-foundation-90 Independent review, evidence and rollback verification.
 - [ ] 002-foundation-99 Owner approval of slice exit; update roadmap and linked contracts.
+
+## Mandatory additions (before F0 exit)
+- [ ] F0-G01 Approve gateway routing, service identity, integration credential and human session threat model.
+- [ ] F0-G02 Deliver API Gateway and WebSocket gateway with scoped subscriptions and synthetic snapshot/reconnect tests.
+- [ ] F0-G03 Deliver player administration contracts, scoped roles and audit; verify direct unauthorized requests fail.
+- [ ] F0-G04 Define machine authentication and credential lifecycle with S02/S30; test tenant/audience separation.

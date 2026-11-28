@@ -1,0 +1,17 @@
+# F0 — governance and platform foundation
+Status: proposed; owner approval required. Dependency: 001.
+
+## Scope and authorities
+S01–S07, S31–S32, S34 as needed; ADR-001/005/008/010/011/013–016.
+
+## Functional requirements
+Tenant/book/brand/capital-pool distinction; Google OIDC and policy-controlled local identity; staff/player audiences; player profile, KYC/RG state, manual sports catalog and event lifecycle; audit and health.
+
+## Non-goals
+No real money, provider or wager acceptance. Synthetic users only.
+
+## Acceptance criteria
+Cross-tenant access denied; OIDC linking and recovery tests; unavailable eligibility fails closed; each DB restore; correlated Grafana telemetry.
+
+## Governance
+Constitution, service cards, approved ADRs and applicable source references govern. No invented endpoints, house rules, performance claims or production approval. See [plan](plan.md) and [tasks](tasks.md).

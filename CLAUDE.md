@@ -16,3 +16,6 @@ Private DB per service; one writer; immutable accepted ticket snapshots; shared 
 
 ## Delivery
 Read spec and approved ADRs; inventory with reader; plan with architect and applicable skills; present dependencies, tests, risks and rollback; stop for owner approval. Then implement only the approved slice with Sonnet. Run relevant checks; record actual results; request independent review and owner permission before pushing/merging. Keep specs, tasks and ADRs current. No fabricated benchmarks, tests or completion claims.
+
+## Delivery blueprint
+Before any new phase, read docs/delivery/README.md and docs/delivery/claude-start.md. Use the corresponding spec.md, plan.md and tasks.md as proposed starting points. Existing approval requirements remain unchanged.

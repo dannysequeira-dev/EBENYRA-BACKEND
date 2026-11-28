@@ -11,3 +11,6 @@ Phase 000: English documentation, constitution, source traceability, service/dom
 | F4 Advanced | Cashout, complex products, models and commercial scale | S23 and S15/S19/S21 extensions |
 
 Source 03 §13. P0/P1/P2 designate product scope, not delivery order. Build the financial kernel before placement, validate one synthetic manual flow end-to-end, then expand. Every slice requires accepted spec, tests, independent review, recovery, security and telemetry. Real-money release separately gated by licensing, certification and jurisdiction-specific approval.
+
+## Detailed delivery proposals
+See [delivery blueprint](delivery/README.md) for dependency-ordered phase specifications, plans and task checklists. They are proposals, not approved implementation or production authorization.

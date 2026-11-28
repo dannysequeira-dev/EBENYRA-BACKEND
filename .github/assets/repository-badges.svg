@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="38" viewBox="0 0 700 38" role="img" aria-label="Private repository; Proprietary; Phase 000 documentation; Distributed services">
+  <g font-family="Inter, Arial, sans-serif" font-size="13" font-weight="600" text-anchor="middle">
+    <rect x="1" y="4" width="105" height="30" rx="7" fill="#14213A"/><text x="53.5" y="23.5" fill="#FFFFFF">PRIVATE</text>
+    <rect x="113" y="4" width="130" height="30" rx="7" fill="#14213A"/><text x="178" y="23.5" fill="#FFFFFF">PROPRIETARY</text>
+    <rect x="250" y="4" width="217" height="30" rx="7" fill="#0753F9"/><text x="358.5" y="23.5" fill="#FFFFFF">PHASE 000 · DOCUMENTATION</text>
+    <rect x="474" y="4" width="225" height="30" rx="7" fill="#EAF3FF" stroke="#CBD5E1"/><text x="586.5" y="23.5" fill="#14213A">DISTRIBUTED SERVICES</text>
+  </g>
+</svg>

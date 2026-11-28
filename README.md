@@ -38,3 +38,6 @@ Companion repository: [EBENYRA Frontend](https://github.com/dannysequeira-dev/EB
 ---
 
 **Brand assets:** [Official EBENYRA logo and tagline — Logo Kit v1.0](.github/assets/ebenyra-logo-slogan.svg). The artwork is preserved unchanged; the repository banner adds a light presentation canvas and a repository descriptor. The approved tagline is **Built on integrity.**
+
+## Implementation planning
+See [delivery blueprint](docs/delivery/README.md) and [Claude handoff](docs/delivery/claude-start.md). Proposed phase documentation only; no runtime or launch approval implied.

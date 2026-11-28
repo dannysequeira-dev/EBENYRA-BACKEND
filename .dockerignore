@@ -1,0 +1,13 @@
+.git
+**/node_modules
+**/target
+**/bin
+**/obj
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+**/coverage
+**/dist
+**/build

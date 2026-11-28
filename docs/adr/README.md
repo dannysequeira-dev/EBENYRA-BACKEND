@@ -23,3 +23,7 @@ Sources: 03 §14 and proposed engineering additions. Resolve affected decisions 
 | ADR-017 | Proposed: chart of accounts, exact monetary precision and accounting rules |
 
 ADR format: status, date, owner, context, affected S/D IDs, options, evidence, decision, consequences, risks, rollback, approval. Source 02 §8.3 vs 03 §4.2 conflict is recorded in ADR-002 scope. No ADR is implicitly approved by its existence.
+
+## Owner approval and tooling
+
+See [recorded approval](../delivery/owner-approval.md) and [Docker platform](../engineering/container-platform.md). Approved baseline and permission to start are recorded; remaining technical evidence and unspecified decisions are not deemed resolved.

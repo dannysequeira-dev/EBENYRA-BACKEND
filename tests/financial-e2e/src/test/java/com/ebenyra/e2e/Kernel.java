@@ -3,7 +3,7 @@ package com.ebenyra.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.ledger.LedgerApplication;
-import com.ebenyra.platform.Digests;
+import com.ebenyra.platform.core.Digests;
 import com.ebenyra.reconciliation.ReconciliationApplication;
 import com.ebenyra.transactions.TransactionsApplication;
 import com.ebenyra.wallet.WalletApplication;

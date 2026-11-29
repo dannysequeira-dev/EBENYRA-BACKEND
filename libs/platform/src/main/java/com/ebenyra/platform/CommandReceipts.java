@@ -1,5 +1,8 @@
 package com.ebenyra.platform;
 
+import com.ebenyra.platform.core.IdempotentCommands;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.Scope;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -13,7 +16,7 @@ import tools.jackson.databind.json.JsonMapper;
  * then executes). A rejected business outcome returned as a value is recorded and replayed; a thrown
  * exception rolls back and records nothing.
  */
-public class CommandReceipts {
+public class CommandReceipts implements IdempotentCommands {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -23,13 +26,13 @@ public class CommandReceipts {
         this.json = json;
     }
 
-    /** Must be called inside a transaction. */
+    @Override
     public <T> T execute(Scope scope, String commandKey, String hash, Class<T> type, Supplier<T> effect) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Commands require a transaction");
         }
         if (commandKey == null || !commandKey.matches("[A-Za-z0-9._:-]{1,160}")) {
-            throw ApiException.invalid("INVALID_COMMAND_KEY", "A well-formed command key is required");
+            throw Problem.invalid("INVALID_COMMAND_KEY", "A well-formed command key is required");
         }
         int inserted = jdbc.sql("""
                         INSERT INTO command_receipt (tenant_id, book_id, command_key, payload_hash)
@@ -64,8 +67,7 @@ public class CommandReceipts {
                 .param("key", commandKey)
                 .query((row, n) -> {
                     if (!row.getString("payload_hash").equals(hash)) {
-                        throw ApiException.conflict(
-                                "IDEMPOTENCY_CONFLICT", "The command key was used with another payload");
+                        throw Problem.conflict("IDEMPOTENCY_CONFLICT", "The command key was used with another payload");
                     }
                     return json.readValue(row.getString("response"), type);
                 })

@@ -1,4 +1,4 @@
-package com.ebenyra.platform;
+package com.ebenyra.platform.core;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;

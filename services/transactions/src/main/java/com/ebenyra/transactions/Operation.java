@@ -2,7 +2,7 @@ package com.ebenyra.transactions;
 
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
-import com.ebenyra.platform.Scope;
+import com.ebenyra.platform.core.Scope;
 import java.util.UUID;
 
 /** A persisted monetary intent. Everything except the saga progress fields is immutable. */

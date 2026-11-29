@@ -1,7 +1,7 @@
 package com.ebenyra.transactions;
 
 import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.Scope;
+import com.ebenyra.platform.core.Scope;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;

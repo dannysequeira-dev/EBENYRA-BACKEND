@@ -1,4 +1,4 @@
-package com.ebenyra.platform;
+package com.ebenyra.platform.core;
 
 import java.util.UUID;
 
@@ -7,7 +7,7 @@ public record Scope(UUID tenantId, UUID bookId) {
 
     public Scope {
         if (tenantId == null || bookId == null) {
-            throw ApiException.invalid("SCOPE_REQUIRED", "tenantId and bookId are required");
+            throw Problem.invalid("SCOPE_REQUIRED", "tenantId and bookId are required");
         }
     }
 }

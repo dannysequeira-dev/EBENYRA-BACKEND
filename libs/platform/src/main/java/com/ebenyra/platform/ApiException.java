@@ -1,19 +1,16 @@
 package com.ebenyra.platform;
 
+import com.ebenyra.platform.core.Problem;
 import org.springframework.http.HttpStatus;
 
-/** A failure with a stable machine code and a message that is safe to return to the caller. */
-public class ApiException extends RuntimeException {
-
-    private final HttpStatus status;
-    private final String code;
-    private final boolean retryable;
+/**
+ * Transitional: the error of code that predates ADR-018. Refactored code throws {@link Problem}.
+ * Removed when no service uses it.
+ */
+public class ApiException extends Problem {
 
     public ApiException(HttpStatus status, String code, String message, boolean retryable) {
-        super(message);
-        this.status = status;
-        this.code = code;
-        this.retryable = retryable;
+        super(HttpErrors.kind(status), code, message, retryable);
     }
 
     public static ApiException invalid(String code, String message) {
@@ -34,14 +31,6 @@ public class ApiException extends RuntimeException {
     }
 
     public HttpStatus status() {
-        return status;
-    }
-
-    public String code() {
-        return code;
-    }
-
-    public boolean retryable() {
-        return retryable;
+        return HttpErrors.status(kind());
     }
 }

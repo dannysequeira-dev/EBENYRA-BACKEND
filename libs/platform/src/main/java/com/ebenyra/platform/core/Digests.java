@@ -1,4 +1,4 @@
-package com.ebenyra.platform;
+package com.ebenyra.platform.core;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;

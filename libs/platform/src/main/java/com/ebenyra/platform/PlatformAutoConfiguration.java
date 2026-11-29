@@ -1,5 +1,6 @@
 package com.ebenyra.platform;
 
+import com.ebenyra.platform.core.UnitOfWork;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -11,12 +12,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Wires the cross-cutting behaviour every service shares. */
 @AutoConfiguration(
         afterName = {
             "org.springframework.boot.jdbc.autoconfigure.JdbcClientAutoConfiguration",
+            "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration",
             "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration"
         })
 @EnableConfigurationProperties({ServiceAuthProperties.class, TransportProperties.class})
@@ -43,6 +46,11 @@ public class PlatformAutoConfiguration {
     TransportPolicy transportPolicy(
             TransportProperties properties, Environment environment, ObjectProvider<SslBundles> bundles) {
         return new TransportPolicy(properties, environment, bundles.getIfAvailable());
+    }
+
+    @Bean
+    UnitOfWork unitOfWork(PlatformTransactionManager transactionManager) {
+        return new SpringUnitOfWork(transactionManager);
     }
 
     @Bean

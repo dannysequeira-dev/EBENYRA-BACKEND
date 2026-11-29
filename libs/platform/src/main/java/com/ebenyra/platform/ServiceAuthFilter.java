@@ -1,5 +1,7 @@
 package com.ebenyra.platform;
 
+import com.ebenyra.platform.core.Digests;
+import com.ebenyra.platform.core.Scope;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

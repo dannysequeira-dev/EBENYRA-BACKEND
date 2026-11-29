@@ -82,7 +82,9 @@ class ProductionArchitectureTest {
         Stream<ArchRule> global = Stream.of(
                 ArchitectureRules.packagesAreFreeOfCycles("com.ebenyra"),
                 ArchitectureRules.noPlaceholderTypes("com.ebenyra"),
-                ArchitectureRules.isFrameworkFree("com.ebenyra.money"));
+                ArchitectureRules.isFrameworkFree("com.ebenyra.money"),
+                // The part of the shared code that domain and application layers may use.
+                ArchitectureRules.isFrameworkFree("com.ebenyra.platform.core", "com.ebenyra.money.."));
         Stream<ArchRule> shared = SHARED.stream()
                 .flatMap(library -> Stream.of(
                         ArchitectureRules.sharedCodeDependsOnNoService(library, services()),

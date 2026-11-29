@@ -3,7 +3,7 @@ package com.ebenyra.reconciliation;
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.platform.ApiException;
 import com.ebenyra.platform.Outbox;
-import com.ebenyra.platform.Scope;
+import com.ebenyra.platform.core.Scope;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;

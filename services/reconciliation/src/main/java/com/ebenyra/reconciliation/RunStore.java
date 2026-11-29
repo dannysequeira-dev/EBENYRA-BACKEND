@@ -1,6 +1,6 @@
 package com.ebenyra.reconciliation;
 
-import com.ebenyra.platform.Scope;
+import com.ebenyra.platform.core.Scope;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;

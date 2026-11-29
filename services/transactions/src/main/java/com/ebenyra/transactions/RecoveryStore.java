@@ -1,6 +1,6 @@
 package com.ebenyra.transactions;
 
-import com.ebenyra.platform.Scope;
+import com.ebenyra.platform.core.Scope;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;

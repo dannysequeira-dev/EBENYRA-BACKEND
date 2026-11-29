@@ -1,7 +1,7 @@
 package com.ebenyra.transactions;
 
 import com.ebenyra.platform.ApiException;
-import com.ebenyra.platform.Scope;
+import com.ebenyra.platform.core.Scope;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;

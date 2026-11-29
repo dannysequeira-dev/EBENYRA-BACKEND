@@ -3,6 +3,11 @@ package com.ebenyra.platform;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.platform.core.Digests;
+import com.ebenyra.platform.core.ErrorKind;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.RequestHash;
+import com.ebenyra.platform.core.Scope;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -11,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockFilterChain;
@@ -33,6 +39,11 @@ class ServiceAuthFilterTest {
         return new ServiceAuthProperties.Client(digest, null, permissions, List.of(TENANT + "/" + BOOK), false, null);
     }
 
+    private static void assertForbidden(ThrowingCallable call) {
+        assertThatThrownBy(call)
+                .isInstanceOfSatisfying(Problem.class, p -> assertThat(p.kind()).isEqualTo(ErrorKind.FORBIDDEN));
+    }
+
     private MockHttpServletResponse call(String authorization, MockHttpServletRequest request) throws Exception {
         if (authorization != null) {
             request.addHeader("Authorization", authorization);
@@ -49,7 +60,7 @@ class ServiceAuthFilterTest {
         Caller caller = (Caller) request.getAttribute(Caller.ATTRIBUTE);
         assertThat(caller.name()).isEqualTo("transactions");
         caller.require("wallet:read");
-        assertThatThrownBy(() -> caller.require("wallet:write")).isInstanceOf(ApiException.class);
+        assertForbidden(() -> caller.require("wallet:write"));
     }
 
     @Test
@@ -86,10 +97,10 @@ class ServiceAuthFilterTest {
         Caller caller = (Caller) request.getAttribute(Caller.ATTRIBUTE);
 
         assertThat(caller.scope(TENANT, BOOK)).isEqualTo(new Scope(TENANT, BOOK));
-        assertThatThrownBy(() -> caller.scope(UUID.randomUUID(), BOOK)).isInstanceOf(ApiException.class);
-        assertThatThrownBy(() -> caller.scope(TENANT, UUID.randomUUID())).isInstanceOf(ApiException.class);
+        assertForbidden(() -> caller.scope(UUID.randomUUID(), BOOK));
+        assertForbidden(() -> caller.scope(TENANT, UUID.randomUUID()));
         Caller unscoped = new Caller("none", Set.of(), Set.of(), false);
-        assertThatThrownBy(() -> unscoped.scope(TENANT, BOOK)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> unscoped.scope(TENANT, BOOK)).isInstanceOf(Problem.class);
         ServiceAuthProperties.Client malformed =
                 new ServiceAuthProperties.Client(digest("t"), null, List.of(), List.of(TENANT.toString()), false, null);
         assertThatThrownBy(() -> new ServiceAuthFilter(new ServiceAuthProperties(Map.of("bad", malformed))))

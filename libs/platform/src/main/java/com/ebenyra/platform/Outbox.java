@@ -1,5 +1,7 @@
 package com.ebenyra.platform;
 
+import com.ebenyra.platform.core.OutboxWriter;
+import com.ebenyra.platform.core.Scope;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.MDC;
@@ -11,7 +13,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Producer-owned transactional outbox. A fact is stored in the same local transaction as the state
  * change. No publisher exists until the broker is introduced (ADR-015); rows are retained.
  */
-public class Outbox {
+public class Outbox implements OutboxWriter {
 
     private static final int SCHEMA_VERSION = 1;
 
@@ -25,7 +27,7 @@ public class Outbox {
         this.producer = producer;
     }
 
-    /** The payload must not contain secrets or unnecessary personal data. */
+    @Override
     public void append(
             Scope scope,
             String eventType,

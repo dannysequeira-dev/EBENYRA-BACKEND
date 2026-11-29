@@ -1,6 +1,7 @@
 package com.ebenyra.platform;
 
 import com.ebenyra.money.MoneyException;
+import com.ebenyra.platform.core.Problem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -22,9 +23,9 @@ public class ApiExceptionHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
-    @ExceptionHandler(ApiException.class)
-    public ResponseEntity<ApiError> handle(ApiException e) {
-        return respond(e.status(), e.code(), e.getMessage(), e.retryable());
+    @ExceptionHandler(Problem.class)
+    public ResponseEntity<ApiError> handle(Problem e) {
+        return respond(HttpErrors.status(e.kind()), e.code(), e.getMessage(), e.retryable());
     }
 
     @ExceptionHandler(MoneyException.class)

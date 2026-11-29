@@ -1,5 +1,8 @@
 package com.ebenyra.platform;
 
+import com.ebenyra.platform.core.Actor;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.Scope;
 import java.util.Set;
 import java.util.UUID;
 
@@ -7,7 +10,7 @@ import java.util.UUID;
  * An authenticated workload, what it may do and where. Derived only from the verified credential; a
  * tenant or book named by a request is a claim that must be checked against it.
  */
-public record Caller(String name, Set<String> permissions, Set<Scope> scopes, boolean allScopes) {
+public record Caller(String name, Set<String> permissions, Set<Scope> scopes, boolean allScopes) implements Actor {
 
     /** Request attribute that carries the caller after authentication. */
     public static final String ATTRIBUTE = "ebenyra.caller";
@@ -17,21 +20,16 @@ public record Caller(String name, Set<String> permissions, Set<Scope> scopes, bo
         scopes = Set.copyOf(scopes);
     }
 
+    @Override
     public boolean has(String permission) {
         return permissions.contains(permission);
-    }
-
-    public void require(String permission) {
-        if (!has(permission)) {
-            throw ApiException.forbidden();
-        }
     }
 
     /** The only way an API turns requested identifiers into a scope. */
     public Scope scope(UUID tenantId, UUID bookId) {
         Scope requested = new Scope(tenantId, bookId);
         if (!allScopes && !scopes.contains(requested)) {
-            throw ApiException.forbidden();
+            throw Problem.forbidden();
         }
         return requested;
     }

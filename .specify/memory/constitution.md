@@ -1,4 +1,4 @@
-# EBENYRA Constitution v1.0
+# EBENYRA Constitution v1.1
 
 Status: owner-approved Phase 000 documentation direction; individual design decisions and implementation plans still require approval.
 
@@ -25,3 +25,9 @@ Grafana global and per-service from F0; structured redacted logs, metrics, trace
 
 ## VIII. Governance and English
 Specification → plan → ADRs → approved tasks → implementation → independent review. No implementation until explicit approval of the scoped spec and plan. English ONLY for repository artifacts, technical reports, naming, comments, and agent output. Record conflicts and unknowns; never invent house rules. Constitutional amendments require version, rationale, impact, migration and owner approval. Law and safety obligations remain mandatory.
+
+## IX. Self-hosted delivery
+
+
+## Local quality and self-hosted delivery
+Owner decision 2026-11-28: no GitHub Actions, including self-hosted runners, and no hosted CI/CD. GitHub is source control/PR review only. Mandatory local Docker checks before commit, push, PR, merge and pull. Install repo hooks with scripts/install-hooks.sh; use scripts/pull-checked.sh because Git has no native pre-pull hook. Future pipeline controller and executors must be self-hosted on EBENYRA infrastructure, to be selected later. See docs/engineering/local-quality.md.

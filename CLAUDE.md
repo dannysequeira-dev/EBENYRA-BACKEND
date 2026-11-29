@@ -23,3 +23,7 @@ Before any new phase, read docs/delivery/README.md and docs/delivery/claude-star
 ## Mandatory tooling
 
 Load quality-gates, docker-platform and relevant language/API/data skills before implementation. Every deployable has a Dockerfile and independent image. Run actual lint and container checks; see docs/engineering/container-platform.md.
+
+## Local quality and self-hosted delivery
+Owner decision 2026-11-28: no GitHub Actions, including self-hosted runners, and no hosted CI/CD. GitHub is source control/PR review only. Mandatory local Docker checks before commit, push, PR, merge and pull. Install repo hooks with scripts/install-hooks.sh; use scripts/pull-checked.sh because Git has no native pre-pull hook. Future pipeline controller and executors must be self-hosted on EBENYRA infrastructure, to be selected later. See docs/engineering/local-quality.md.
+Load quality-gates and docker-platform skills. Never create Actions workflows.

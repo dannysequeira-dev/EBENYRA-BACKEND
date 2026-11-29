@@ -1,12 +1,8 @@
-# Initial tooling; application services join as implemented.
 services:
   lint:
     image: davidanson/markdownlint-cli2:v0.24.0
     working_dir: /workdir
-    volumes:
-      - .:/workdir:ro
+    volumes: [".:/workdir:ro"]
     command: ["**/*.md", ".claude/**/*.md", ".specify/**/*.md", "#**/node_modules/**", "#**/target/**"]
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]

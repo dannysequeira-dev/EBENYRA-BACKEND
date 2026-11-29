@@ -3,11 +3,9 @@
 **/target
 **/bin
 **/obj
-**/.env
-**/.env.*
+**/.env*
 !**/.env.example
 **/*.pem
 **/*.key
 **/coverage
 **/dist
-**/build

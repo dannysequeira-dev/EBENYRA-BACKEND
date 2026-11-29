@@ -1,8 +1,8 @@
 ---
 name: postgresql-data
-description: Design and review PostgreSQL persistence, SQL migrations, isolation, recovery and concurrency.
+description: Design/review PostgreSQL persistence, migrations, recovery and concurrency.
 ---
 
 # postgresql-data
 
-One DB and credential per persistent service; no cross-service SQL. Versioned migrations, immutable applied scripts, expand/contract compatibility. Exact numeric/minor units, constraints, unique idempotency keys and locking/fencing. EXPLAIN with synthetic data; test concurrent reservations, deadlocks, restore, migration from empty and prior version. SQLFluff PostgreSQL dialect or equivalent.
+Private DB/credentials per service; no cross-service SQL. Versioned migrations, exact money, constraints, idempotency uniqueness, locking/fencing. EXPLAIN, concurrent reserve, deadlock, restore and migration tests. SQLFluff.

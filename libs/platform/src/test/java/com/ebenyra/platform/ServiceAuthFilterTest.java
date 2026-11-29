@@ -164,4 +164,11 @@ class ServiceAuthFilterTest {
         assertThat(RequestHash.of("a", null)).isNotEqualTo(RequestHash.of("a", "-"));
         assertThat(RequestHash.of("a", 1L)).isEqualTo(RequestHash.of("a", "1"));
     }
+
+    /** Persisted idempotency hashes must keep matching. The digest was computed independently. */
+    @Test
+    void requestHashAlgorithmIsFrozen() {
+        assertThat(RequestHash.of("hold", null, 10_000L))
+                .isEqualTo("4c5a2176b0363d5986d074bd92c657e93e6f9774d060c78e2ae61234a4a5d865");
+    }
 }

@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S06; functional m
 ## Authority
 Own sports, competitions, seasons, participants, scoring and period definitions; support manual creation.
 
-## Suggested pattern
-Light DDD, validated CRUD, hexagonal. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Light DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: validated CRUD. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 Sport; Competition; Season; Participant; SportScoringSchema; PeriodDefinition; CatalogRevision.

@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S18; functional m
 ## Authority
 Own operational limits, cascading policy, factors, overrides and absolute caps.
 
-## Suggested pattern
-Moderate DDD, versioned rule resolution. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: versioned rule resolution. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 LimitPolicy; LimitOverride; LimitResolution; HardCap; LimitVersion; OverrideWindow.

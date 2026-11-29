@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S05; functional m
 ## Authority
 Own self-exclusion, cooling-off, protective limits and consumption windows.
 
-## Suggested pattern
-Rich DDD, reservation concurrency, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: reservation concurrency, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 PlayerProtectionPlan; SelfExclusion; LimitWindow; ProtectiveLimit; RGReservation; ConsumptionJournal.

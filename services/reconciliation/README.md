@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S29; functional m
 ## Authority
 Own reconciliation runs, treasury views, discrepancies and resolution cases.
 
-## Suggested pattern
-Audit CQRS, discrepancy workflow. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: audit CQRS, discrepancy workflow, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 ReconciliationRun; ExternalStatement; BalanceCheckpoint; Discrepancy; TreasuryPosition; ResolutionCase.

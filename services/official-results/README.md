@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S09; functional m
 ## Authority
 Own confirmed results, period scores, statistics, evidence and corrections.
 
-## Suggested pattern
-Rich DDD, approval workflow, versioning. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: approval workflow, versioning. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 ResultSubmission; PeriodResult; StatisticObservation; OfficialResult; ConfirmationRecord; CorrectionCase.

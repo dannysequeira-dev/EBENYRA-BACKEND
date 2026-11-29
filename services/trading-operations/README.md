@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S13; functional m
 ## Authority
 Own trader instructions, follow/lock, main line movement, manual overrides, circle overlays and line profiles.
 
-## Suggested pattern
-Moderate DDD, workflow, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: workflow, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 TradingInstruction; FollowRule; ManualOverride; LineProfile; ProfilePriceRule; TradingApproval; TraderAction.

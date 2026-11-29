@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S20; functional m
 ## Authority
 Own commercial risk segment, review and factors distinct from identity and protection.
 
-## Suggested pattern
-Moderate DDD, versioned signals, audit. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: versioned signals, audit. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 PlayerRiskProfile; RiskSignal; RiskScoreVersion; SegmentAssignment; RiskReview.

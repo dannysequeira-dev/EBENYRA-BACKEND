@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S04; functional m
 ## Authority
 Own age, identity, KYC/AML, jurisdiction and required verification decisions.
 
-## Suggested pattern
-Rich DDD, workflow, ACL. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: workflow state machine, anti-corruption layer. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 VerificationCase; VerificationEvidenceRef; ComplianceDecision; AMLCase; ScreeningResult; Restriction; ExpiryPolicy.

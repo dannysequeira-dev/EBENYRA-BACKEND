@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S31; functional m
 ## Authority
 Own integrity signals, investigation and explainable restrictions.
 
-## Suggested pattern
-Moderate DDD, investigation, signal rules. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: investigation workflow, signal rules. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 IntegritySignal; RiskAlert; InvestigationCase; RestrictionDecision; EvidenceRef; WatchlistEntry.

@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S11; functional m
 ## Authority
 Own model families, parameters, calibration, validation and backtest evidence.
 
-## Suggested pattern
-Functional mathematical kernel, hexagonal, versioning. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Hexagonal / Functional Core / Adapters** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: mathematical kernel, versioning. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 ModelDefinition; ParameterSet; CalibrationRun; ModelArtifactRef; ValidationReport; ModelVersion.

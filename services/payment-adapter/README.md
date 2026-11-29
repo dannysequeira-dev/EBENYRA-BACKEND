@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S27; functional m
 ## Authority
 Own PSP connector mapping, external references and callback receipts.
 
-## Suggested pattern
-DTO/HTTP/webhook, ACL, cryptographic validation. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Hexagonal / Functional Core / Adapters** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: DTO, HTTP and webhook adapters, anti-corruption layer, cryptographic validation. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 PSPConnection; ExternalPaymentRef; CallbackReceipt; ProviderTokenRef; RetryCursor; ProviderMapping.

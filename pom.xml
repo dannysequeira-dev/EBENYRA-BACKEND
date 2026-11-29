@@ -25,6 +25,7 @@
     <module>services/ledger</module>
     <module>services/transactions</module>
     <module>services/reconciliation</module>
+    <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
   </modules>
 
@@ -37,6 +38,7 @@
     <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
     <checkstyle.version>14.4.0</checkstyle.version>
     <spotbugs-plugin.version>4.10.5.0</spotbugs-plugin.version>
+    <archunit.version>1.5.1</archunit.version>
     <ebenyra.root>${maven.multiModuleProjectDirectory}</ebenyra.root>
   </properties>
 

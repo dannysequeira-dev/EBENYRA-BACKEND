@@ -12,6 +12,7 @@ other ID remains open.
 | [ADR-015](ADR-015-transport.md) | accepted: HTTP/JSON and outbox; broker not yet deployed |
 | [ADR-016](ADR-016-platform.md) | accepted for local containers and telemetry; hosting and CI/CD deferred |
 | [ADR-017](ADR-017-accounting.md) | accepted for the synthetic sandbox only; finance review pending |
+| [ADR-018](ADR-018-architecture-patterns.md) | accepted: architecture profile per service, hexagonal rules and ArchUnit gate |
 
 Sources: 03 §14 and proposed engineering additions. Resolve affected decisions before implementation.
 
@@ -34,6 +35,7 @@ Sources: 03 §14 and proposed engineering additions. Resolve affected decisions 
 | ADR-015 | Proposed: broker, transport and contracts |
 | ADR-016 | Proposed: cloud, observability and CI/CD |
 | ADR-017 | Proposed: chart of accounts, exact monetary precision and accounting rules |
+| ADR-018 | Architecture pattern per service and its enforcement |
 
 ADR format: status, date, owner, context, affected S/D IDs, options, evidence, decision, consequences, risks, rollback, approval. Source 02 §8.3 vs 03 §4.2 conflict is recorded in ADR-002 scope. No ADR is implicitly approved by its existence.
 

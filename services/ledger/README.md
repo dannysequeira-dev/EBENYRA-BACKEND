@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S28; functional m
 ## Authority
 Own accounting truth, balanced journals, accounts and immutable reversals.
 
-## Suggested pattern
-Rich DDD, append-only, strict local transaction, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: append-only journal, strict local transaction, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 LedgerAccount; JournalTransaction; JournalEntry; PostingInstruction; ReversalReference; AccountingPeriod.

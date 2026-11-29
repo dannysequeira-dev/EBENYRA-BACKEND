@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S23; functional m
 ## Authority
 Own early-close quotes and cashout acceptance coordination.
 
-## Suggested pattern
-Rich DDD, expiring offers, saga. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: expiring offers, saga. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 CashoutOffer; OfferVersion; CashoutRequest; RiskHedge; CashoutSaga.

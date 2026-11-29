@@ -8,6 +8,9 @@ Use English for every repository artifact, spec, ADR, code identifier, comment, 
 ## Required context
 Read .specify/memory/constitution.md, docs/architecture/README.md, docs/adr/README.md, docs/roadmap.md and docs/engineering/claude-workflow.md. Load only affected services/<service>/README.md, docs/domains/ entries and knowledge references; use docs/sources/README.md for source authority. Never ingest the entire corpus unnecessarily. Cite exact paths and sections.
 
+## Architecture
+Every service follows the profile in docs/adr/ADR-018-architecture-patterns.md; its service card states it. Before designing or changing a service load the ddd-hexagonal skill, docs/engineering/domain-driven-design.md and docs/engineering/hexagonal-architecture.md. ArchUnit (tests/architecture, docs/engineering/architecture-testing.md, architecture-testing skill) is a mandatory gate: register each new service, add a controlled violation with each rule, and never freeze or exclude a violation. Functional expansion stays suspended while docs/delivery/implementation-progress.md shows the architecture correction in progress.
+
 ## Delegation
 Main model: opusplan. Plan with Opus; execute approved work with Sonnet. Delegate routine exploration to repo-reader (Haiku) or Explore (Haiku). Use architect (Opus) for boundaries and ADRs; risk-reviewer (Opus) for math; operator-reviewer (Opus) for workflows; security-reviewer (Opus) for critical security and money review; backend-implementer (Sonnet) for approved tasks. Explicitly use the named agent, not an expensive general-purpose agent for simple reading. Verify actual model assignment locally. Do not send confidential context to unapproved providers or change global settings.
 

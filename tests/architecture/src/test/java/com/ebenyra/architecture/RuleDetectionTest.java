@@ -1,0 +1,179 @@
+package com.ebenyra.architecture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.EvaluationResult;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * Controlled violations. A rule that cannot fail proves nothing, so each rule is run against code
+ * that breaks it and must name the offender, and against a compliant service that it must accept.
+ */
+class RuleDetectionTest {
+
+    private static final String FIXTURES = "com.ebenyra.archfixtures";
+    private static final String VIOLATIONS = FIXTURES + ".violations.";
+    private static final String COMPLIANT = FIXTURES + ".compliant";
+
+    private static JavaClasses classesOf(String root) {
+        JavaClasses classes = new ClassFileImporter().importPackages(root);
+        assertThat(classes).as("fixtures under %s", root).isNotEmpty();
+        return classes;
+    }
+
+    private static Arguments violation(String name, ArchRule rule, String fixture, String offender) {
+        return Arguments.of(name, rule, VIOLATIONS + fixture, offender);
+    }
+
+    static Stream<Arguments> violations() {
+        String alpha = VIOLATIONS + "crossservice.alpha";
+        String beta = VIOLATIONS + "crossservice.beta";
+        return Stream.of(
+                violation(
+                        "domain imports Spring",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "domainframework"),
+                        "domainframework",
+                        "SpringAwareRule"),
+                violation(
+                        "domain imports JDBC",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "domainjdbc"),
+                        "domainjdbc",
+                        "QueryingRule"),
+                violation(
+                        "domain imports Spring JDBC",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "domainspringjdbc"),
+                        "domainspringjdbc",
+                        "ClientRule"),
+                violation(
+                        "domain imports HTTP",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "domainhttp"),
+                        "domainhttp",
+                        "RemoteRule"),
+                violation(
+                        "domain depends on application",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "domainoutward"),
+                        "domainoutward",
+                        "DependentRule"),
+                violation(
+                        "application names an adapter",
+                        ArchitectureRules.applicationDependsOnNoAdapterOrFramework(VIOLATIONS + "appadapter"),
+                        "appadapter",
+                        "CouplingUseCase"),
+                violation(
+                        "only the composition root names adapters",
+                        ArchitectureRules.onlyTheCompositionRootNamesAdapters(VIOLATIONS + "appadapter"),
+                        "appadapter",
+                        "CouplingUseCase"),
+                violation(
+                        "controller queries",
+                        ArchitectureRules.inboundAdaptersOnlyCallUseCases(VIOLATIONS + "controllerlogic"),
+                        "controllerlogic",
+                        "QueryingEndpoint"),
+                violation(
+                        "controller calls an outbound port",
+                        ArchitectureRules.inboundAdaptersOnlyCallUseCases(VIOLATIONS + "controllerport"),
+                        "controllerport",
+                        "PortEndpoint"),
+                violation(
+                        "adapter depends on adapter",
+                        ArchitectureRules.adapterKindsAreIndependent(VIOLATIONS + "adaptercoupling"),
+                        "adaptercoupling",
+                        "CachingEndpoint"),
+                violation(
+                        "outbound adapter without a port",
+                        ArchitectureRules.outboundAdaptersImplementPorts(VIOLATIONS + "noport"),
+                        "noport",
+                        "UndeclaredStore"),
+                violation(
+                        "port without an adapter",
+                        ArchitectureRules.declaredPortsAreImplemented(
+                                VIOLATIONS + "orphanport",
+                                new ClassFileImporter().importPackages(VIOLATIONS + "orphanport")),
+                        "orphanport",
+                        "UnimplementedStore"),
+                violation(
+                        "class outside the layers",
+                        ArchitectureRules.everyClassBelongsToALayer(VIOLATIONS + "unlayered"),
+                        "unlayered",
+                        "StrayHelper"),
+                violation(
+                        "package cycle",
+                        ArchitectureRules.packagesAreFreeOfCycles(VIOLATIONS + "cycle"),
+                        "cycle",
+                        "Ping"),
+                violation(
+                        "service imports another service",
+                        ArchitectureRules.servicesDoNotImportEachOther(alpha, List.of(alpha, beta)),
+                        "crossservice",
+                        "Borrowing"),
+                violation(
+                        "shared code depends on a service",
+                        ArchitectureRules.sharedCodeDependsOnNoService(alpha, List.of(beta)),
+                        "crossservice",
+                        "Borrowing"),
+                violation(
+                        "library uses a framework",
+                        ArchitectureRules.isFrameworkFree(VIOLATIONS + "domainframework"),
+                        "domainframework",
+                        "SpringAwareRule"),
+                violation(
+                        "shared code owns a business concept",
+                        ArchitectureRules.sharedCodeOwnsNoBusinessConcept(VIOLATIONS + "sharedbusiness"),
+                        "sharedbusiness",
+                        "WalletBalanceRules"),
+                violation(
+                        "placeholder type",
+                        ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
+                        "placeholder",
+                        "Placeholder"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("violations")
+    void everyRuleReportsItsControlledViolation(String name, ArchRule rule, String fixture, String offender) {
+        EvaluationResult result = rule.evaluate(classesOf(fixture));
+
+        assertThat(result.hasViolation()).as(name).isTrue();
+        assertThat(result.getFailureReport().toString()).contains(offender);
+    }
+
+    @Test
+    void everyLayerRuleAcceptsACompliantService() {
+        JavaClasses compliant = classesOf(COMPLIANT);
+        List.of(
+                        ArchitectureRules.domainIsPure(COMPLIANT),
+                        ArchitectureRules.applicationDependsOnNoAdapterOrFramework(COMPLIANT),
+                        ArchitectureRules.inboundAdaptersOnlyCallUseCases(COMPLIANT),
+                        ArchitectureRules.adapterKindsAreIndependent(COMPLIANT),
+                        ArchitectureRules.onlyTheCompositionRootNamesAdapters(COMPLIANT),
+                        ArchitectureRules.outboundAdaptersImplementPorts(COMPLIANT),
+                        ArchitectureRules.declaredPortsAreImplemented(COMPLIANT, compliant),
+                        ArchitectureRules.everyClassBelongsToALayer(COMPLIANT),
+                        ArchitectureRules.packagesAreFreeOfCycles(COMPLIANT),
+                        ArchitectureRules.noPlaceholderTypes(COMPLIANT))
+                .forEach(rule -> rule.check(compliant));
+    }
+
+    @Test
+    void anEmptyOrDecorativePackageIsReported(@TempDir Path root) throws IOException {
+        Path empty = Files.createDirectories(root.resolve("com/example/domain"));
+        Path decorated = Files.createDirectories(root.resolve("com/example/application"));
+        Files.writeString(decorated.resolve("package-info.java"), "package com.example.application;");
+        Path occupied = Files.createDirectories(root.resolve("com/example/adapter"));
+        Files.writeString(occupied.resolve("Real.java"), "package com.example.adapter; class Real {}");
+
+        assertThat(SourceTree.emptyPackages(root)).containsExactlyInAnyOrder(empty, decorated);
+    }
+}

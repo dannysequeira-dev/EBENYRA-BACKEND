@@ -206,8 +206,10 @@ None of these block the next tasks; each blocks the feature named.
 
 Functional expansion is suspended until the architecture correction gate passes:
 
-1. Record the per-service architecture profiles in an ADR and the engineering standards.
-2. Enforce them with ArchUnit, including controlled violations that the rules must detect.
+1. Done: [ADR-018](../adr/ADR-018-architecture-patterns.md), the engineering standards, the skills
+   and the profile on all 35 service cards.
+2. Done: the [ArchUnit gate](../engineering/architecture-testing.md) with controlled violations, and
+   characterization tests of the persisted and published formats, captured before any refactor.
 3. Refactor Wallet, Ledger, Transactions and Reconciliation one at a time, each with the full gates,
    an independent Opus review and its own commit.
 

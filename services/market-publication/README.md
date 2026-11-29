@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S14; functional m
 ## Authority
 Own offered status, suspension, current publication snapshot, live delay and dependency freshness.
 
-## Suggested pattern
-State machine, CQRS, fail-closed, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Simplified Architecture / CQRS / Orchestration** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: state machine, CQRS, fail-closed, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 OfferedMarket; PublicationVersion; AvailabilityRule; SuspendReason; LiveDelayPolicy; FeedDependency; PublicationCursor.

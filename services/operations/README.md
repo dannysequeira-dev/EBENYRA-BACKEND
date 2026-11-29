@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S32; functional m
 ## Authority
 Own operator cases, maker-checker, approvals and operational audit trail.
 
-## Suggested pattern
-Workflow, command CQRS, audit. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: workflow, command CQRS, audit. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 BackofficeCase; ApprovalRequest; ApprovalDecision; OperatorAction; AuditRecord; RoleScopeSnapshot.

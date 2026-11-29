@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S15; functional m
 ## Authority
 Own versioned bet types, compatibility, payout functions and pay tables.
 
-## Suggested pattern
-Rich DDD, deterministic functional rules. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: deterministic functional rules. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 BetTypeDefinition; PayoutRule; CombinationPolicy; RuleVersion; PayTable; CompatibilityMatrix.

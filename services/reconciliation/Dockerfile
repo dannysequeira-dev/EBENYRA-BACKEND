@@ -8,6 +8,8 @@ COPY pom.xml ./
 COPY config config
 COPY libs libs
 COPY services services
+# Test modules are listed by the root build; only their descriptors are needed here.
+COPY tests/architecture/pom.xml tests/architecture/pom.xml
 COPY tests/financial-e2e/pom.xml tests/financial-e2e/pom.xml
 RUN --mount=type=cache,target=/root/.m2 \
     mvn --batch-mode --no-transfer-progress --strict-checksums -pl services/reconciliation -am package \

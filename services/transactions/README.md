@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S25; functional m
 ## Authority
 Own multi-product monetary intent, state and compensation.
 
-## Suggested pattern
-Rich DDD, orchestrated monetary saga, idempotency. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: persisted orchestrated monetary saga, state machine, idempotency, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 MoneyOperation; MoneySaga; MoneyReservationRef; CompensationPlan; IdempotencyRecord; OperationReceipt.

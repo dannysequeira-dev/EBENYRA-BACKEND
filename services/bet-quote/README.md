@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S16; functional m
 ## Authority
 Own temporary prevalidation and quote snapshot, potential payout and explanatory constraints.
 
-## Suggested pattern
-Light orchestration, DTO/CQRS, idempotency. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Simplified Architecture / CQRS / Orchestration** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: light orchestration, DTO and CQRS, idempotency. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 Quote; QuoteLeg; QuoteSnapshot; QuoteExpiry; ValidationExplanation.

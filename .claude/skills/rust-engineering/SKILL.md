@@ -1,8 +1,8 @@
 ---
 name: rust-engineering
-description: Use for approved Rust pricing/payoff kernels, numeric correctness, performance and Rust linting.
+description: Implement approved Rust numeric kernels and Rust quality checks.
 ---
 
 # rust-engineering
 
-Conditional on benchmark and ADR. Safe Rust, checked exact arithmetic and rounding, deterministic inputs/outputs, Result errors; no unsafe without justification. Pin rust-toolchain and Cargo.lock; cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test --locked, cargo audit. Property/golden tests and fuzz parsers. Risk and settlement share payoff semantics; no FFI without approval.
+Conditional on benchmark and ADR. Safe Rust, checked exact arithmetic, deterministic outputs, no unjustified unsafe. Pin toolchain/lockfile; cargo fmt --check, clippy -D warnings, cargo test --locked, cargo audit. Property/golden/fuzz tests.

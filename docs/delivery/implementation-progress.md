@@ -49,7 +49,7 @@ digest in the Compose files, Dockerfiles and scripts, except `davidanson/markdow
 | Command | Result on 2026-11-28 |
 |---|---|
 | `sh scripts/check-local.sh` | exit 0: Markdown lint 0 issues; gitleaks no leaks; 4 Dockerfiles pass Hadolint; Spotless, Checkstyle, SpotBugs and compiler warnings clean; 32 unit tests and 108 integration tests, 0 failures, 0 skipped |
-| `sh scripts/check-images.sh` | exit 0: non-root and ready; 401 unauthenticated; 403 outside tenant scope; shipped artifact refuses a deposit with 503; a live reconciliation run passes; Prometheus scrapes 4 targets; wallet traces in Tempo; Grafana dashboard provisioned; structured logs without sandbox tokens or passwords; SIGTERM drain; no fixable HIGH or CRITICAL Trivy finding; CycloneDX SBOMs |
+| `sh scripts/check-images.sh` | exit 0: non-root and ready; 401 unauthenticated; 403 outside tenant scope; shipped artifact refuses a deposit with 503; a live reconciliation run passes; Prometheus scrapes 4 targets; wallet traces in Tempo; Grafana dashboard provisioned; structured logs without sandbox tokens or passwords; SIGTERM drain; no fixable HIGH or CRITICAL Trivy finding; logical dump, drop and restore of all four databases (below); CycloneDX SBOMs |
 | Deliberate defect | With retry command keys made unstable, `RecoveryIT` failed on the reconciliation invariant. The file was restored. This led to the per-operation uniqueness defences. The defect check was run before those defences and the review fixes. |
 
 Covered by tests: golden casino and withdrawal flows; duplicate and altered payloads; 12-way
@@ -58,6 +58,18 @@ not-delivered and response-lost faults at 15 remote steps, each also with a Tran
 (restart by closing the application context, not by killing the process); blocked and stale-lease
 paths; reversal including spent winnings; tenant, book, caller and database isolation; database
 guards; a 150-step seeded model check.
+
+### Restore drill
+
+`scripts/restore-drill.sh`, run by the image gate, dumps each database, drops it, recreates it and
+restores it. Row counts and content digests of every table matched, no runtime role could connect to
+another database, `ledger_app` still had no `UPDATE`, the Ledger guard triggers existed, services
+became ready and reconciliation passed over the restored wallet and journal.
+
+**Procedure finding:** database `CONNECT` privileges are not in a single-database dump and must be
+re-applied. **Limits:** Wallet and Ledger held rows; the Transactions money tables were empty
+because the shipped artifact refuses intents. This is not point-in-time recovery, a consistent
+cross-database backup, or an RPO or RTO claim.
 
 ## Independent review
 
@@ -119,13 +131,13 @@ N1 and N2, and reported:
 ## Pending work
 
 F2A exit: S26 cashier with synthetic provider (S27 stub) and fee contract; transaction ticker projection (needs S32, S33, WebSocket gateway); published OpenAPI with a
-compatibility gate; backup and restore evidence per database; operation history queries; load and
-recovery measurements; finance review (gate G3).
+compatibility gate; operation history queries; restore with
+pending sagas; load and recovery measurements; finance review (gate G3).
 
 F0: S01 tenancy and policy; S02 identity (local, Google OIDC with PKCE, MFA, sessions, machine
 credential lifecycle); S03 player account; S04 and S05 with deny defaults, then a real
 `ProtectionGuard` client; S06, S07; S31, S32 audit and health; API Gateway; WebSocket gateway;
-central logs (Loki-compatible); per-database restore tests.
+central logs (Loki-compatible); restore coverage for each new database.
 
 - The database guards stop mistakes and simple tampering by a runtime role. A compromised runtime
   role can still write internally consistent rows that reference a journal that does not exist;
@@ -150,8 +162,9 @@ None of these block the next tasks; each blocks the feature named.
 
 1. Publish the money and reconciliation APIs as OpenAPI with a contract and compatibility gate.
 2. S26 cashier with a synthetic provider stub (S27). Fees stay zero until approved.
-3. Close R3, and include the unreviewed fixes (N1 to N3, R1, R2, R4) in the next independent review.
-4. Backup and restore tests per database.
+3. Close R3, and include the unreviewed fixes (N1 to N3, R1, R2, R4) and the restore drill in the
+   next independent review.
+4. Extend the restore drill to populated Transactions sagas, including restore with work pending.
 5. Then F0, starting with S01 and S02, followed by a real `ProtectionGuard` client (S04, S05) that
    persists the guard decision per idempotency key (ADR-002).
 

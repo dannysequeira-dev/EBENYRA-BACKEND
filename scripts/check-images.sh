@@ -113,6 +113,34 @@ if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-toke
 fi
 pass "logs are structured and carry no credential"
 
+# Real money rows for the restore drill, written with the sandbox core credential because the
+# shipped Transactions artifact refuses new intents.
+OPERATION=00000000-0000-4000-8000-00000000000a
+core() {
+  call --header "Authorization: Bearer synthetic-sandbox-wallet-ledger-token" \
+    --header "Content-Type: application/json" "$@"
+}
+out=$(core --post-data "{$SCOPE,\"postingKey\":\"smoke-journal\",\"operationId\":\"$OPERATION\",\"currency\":\"XTS\",\"lines\":[{\"account\":\"SYNTHETIC_FUNDING_CLEARING\",\"accountRef\":\"\",\"side\":\"D\",\"amount\":\"12.34\"},{\"account\":\"PLAYER_CASH_LIABILITY\",\"accountRef\":\"$wallet_id\",\"side\":\"C\",\"amount\":\"12.34\"}]}" \
+  http://ledger:8080/internal/v1/journals)
+journal_id=$(echo "$out" | sed -n 's/.*"journalId":"\([0-9a-f-]*\)".*/\1/p')
+[ -n "$journal_id" ] || fail "could not journal the drill funds: $out"
+out=$(core --post-data "{$SCOPE,\"commandKey\":\"smoke-credit\",\"operationId\":\"$OPERATION\",\"journalId\":\"$journal_id\",\"amount\":\"12.34\",\"currency\":\"XTS\"}" \
+  "http://wallet:8080/internal/v1/wallets/$wallet_id/credits")
+echo "$out" | grep -q '"status":"APPLIED"' || fail "could not credit the drill funds: $out"
+
+sh scripts/restore-drill.sh ebenyra-smoke
+out=$(call --header "Authorization: Bearer synthetic-sandbox-operations-token" \
+  --header "Content-Type: application/json" --post-data "{$SCOPE}" \
+  http://reconciliation:8080/v1/reconciliation/runs)
+echo "$out" | grep -q '"status":"PASSED"' || fail "reconciliation failed after restore: $out"
+echo "$out" | grep -q '"consistent":1' || fail "the restored wallet was not checked: $out"
+out=$(call --header "Authorization: Bearer synthetic-sandbox-player-account-token" \
+  --header "Content-Type: application/json" \
+  --post-data "{$SCOPE,\"playerRef\":\"00000000-0000-4000-8000-000000000004\",\"currency\":\"XTS\"}" \
+  http://wallet:8080/internal/v1/wallets)
+echo "$out" | grep -q '"available":"12.34"' || fail "the restored balance is wrong: $out"
+pass "every database restored with identical data and isolation; services and reconciliation pass on it"
+
 compose stop --timeout 30 $SERVICES >/dev/null 2>&1
 for s in $SERVICES; do
   code=$(docker inspect --format '{{.State.ExitCode}}' "$(compose ps --all --quiet "$s")")

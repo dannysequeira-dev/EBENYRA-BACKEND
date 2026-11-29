@@ -7,7 +7,7 @@ Status: in progress. Checked items are verified by local tests for synthetic fun
 - [x] 004-financial-kernel-03 Implement isolated Wallet/Ledger/Transactions storage and commands.
 - [ ] 004-financial-kernel-04 Implement synthetic cashier and adapter contracts.
 - [x] 004-financial-kernel-05 Implement reconciliation by operation IDs and journal totals.
-- [ ] 004-financial-kernel-06 Add property/concurrency/crash/replay/restore tests. _Partial: property, concurrency, crash and replay pass; restore not done._
+- [ ] 004-financial-kernel-06 Add property/concurrency/crash/replay/restore tests. _Partial: property, concurrency, crash and replay pass; the restore drill does not yet cover populated Transactions sagas._
 - [ ] 004-financial-kernel-07 Review financial evidence before allowing F2B integration.
 - [ ] 004-financial-kernel-90 Independent review, evidence and rollback verification.
 - [ ] 004-financial-kernel-99 Owner approval of slice exit; update roadmap and linked contracts.

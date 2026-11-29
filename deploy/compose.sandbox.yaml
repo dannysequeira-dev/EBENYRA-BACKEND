@@ -1,0 +1,134 @@
+# Synthetic local sandbox. Not a production or high-availability topology (gate G6 is open).
+# Every credential here is a public, synthetic value that must never be used anywhere else.
+# Usage from the repository root: sh scripts/check-images.sh (build and smoke test), or
+#   docker compose -f deploy/compose.sandbox.yaml up --build
+name: ebenyra-sandbox
+
+x-service: &service
+  restart: on-failure
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 512m
+  cpus: 1.0
+  stop_grace_period: 30s
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+x-telemetry: &telemetry
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+
+services:
+  postgres:
+    image: postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 # postgres:18-alpine
+    environment:
+      POSTGRES_USER: sandbox_admin
+      POSTGRES_PASSWORD: sandbox-admin-synthetic
+      EBENYRA_SERVICES: "wallet ledger transactions"
+    volumes:
+      - ./postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
+      - pgdata:/var/lib/postgresql
+    networks: [data]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sandbox_admin"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  wallet:
+    <<: *service
+    image: ebenyra/wallet:local
+    build: {context: .., dockerfile: services/wallet/Dockerfile}
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://postgres:5432/db_wallet
+      EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256: e41dd438f6fa77d9b7232795cf7b4e15ef8772d2e5c41f533f3ba21d75fc696a
+      EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_DB_APP_PASSWORD: wallet-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: wallet-owner-synthetic
+      EBENYRA_CALLER_TRANSACTIONS_SHA256: 8de77ea8c6bf7fdeb941593af92ef1197aabf81d711f0d029f859aaf5629f2b1
+    networks: [data, money, observability]
+
+  ledger:
+    <<: *service
+    image: ebenyra/ledger:local
+    build: {context: .., dockerfile: services/ledger/Dockerfile}
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://postgres:5432/db_ledger
+      EBENYRA_DB_APP_PASSWORD: ledger-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: ledger-owner-synthetic
+      EBENYRA_CALLER_TRANSACTIONS_SHA256: 8de77ea8c6bf7fdeb941593af92ef1197aabf81d711f0d029f859aaf5629f2b1
+    networks: [data, money, observability]
+
+  transactions:
+    <<: *service
+    image: ebenyra/transactions:local
+    build: {context: .., dockerfile: services/transactions/Dockerfile}
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://postgres:5432/db_transactions
+      EBENYRA_DB_APP_PASSWORD: transactions-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: transactions-owner-synthetic
+      EBENYRA_CALLER_CASINO_ADAPTER_SHA256: d7c1054c4a19bb8c1b7c942cbf543f43faacb237a2c8afac62be6600ccf84ff7
+      EBENYRA_CALLER_CASHIER_SHA256: 83e7034379450b4dd650448ab16d2c7e0a21db44826427ee39f82e67750c46fc
+      EBENYRA_CALLER_CASINO_ADAPTER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_CASHIER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      # Synthetic technical bound, not an approved limit.
+      EBENYRA_MAX_OPERATION_XTS: "10000.00"
+      EBENYRA_WALLET_URL: http://wallet:8080
+      EBENYRA_WALLET_TOKEN: synthetic-sandbox-wallet-ledger-token
+      EBENYRA_LEDGER_URL: http://ledger:8080
+      EBENYRA_LEDGER_TOKEN: synthetic-sandbox-wallet-ledger-token
+    networks: [data, money, observability]
+
+  prometheus:
+    image: prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 # v3.16.0
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+    networks: [observability]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+
+  tempo:
+    image: grafana/tempo@sha256:64e2fbd56d9c2b3412a4b430a58ea59e91a670b1e75f920a0c702213ad145044 # 3.1.1
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./observability/tempo.yaml:/etc/tempo.yaml:ro"]
+    tmpfs: ["/var/tempo:uid=10001,gid=10001"]
+    networks: [observability]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+
+  grafana:
+    image: grafana/grafana@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101 # 13.3.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: sandbox-grafana-synthetic
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/ebenyra-dashboards:ro
+    # Loopback only: the sandbox exposes nothing else to the host.
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [observability, edge]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+
+networks:
+  data: {internal: true}
+  money: {internal: true}
+  observability: {internal: true}
+  edge: {}
+
+volumes:
+  pgdata:

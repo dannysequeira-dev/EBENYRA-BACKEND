@@ -1,0 +1,131 @@
+#!/bin/sh
+# Image gate: build every deployable image, boot the synthetic sandbox, smoke test it from outside
+# the application code, scan the images and write SBOMs. Run before push and merge.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+SERVICES="wallet ledger transactions"
+# A dedicated project name, so tearing down never touches a developer's running sandbox.
+compose() { docker compose -p ebenyra-smoke -f deploy/compose.sandbox.yaml "$@"; }
+fail() { echo "SMOKE FAILURE: $*" >&2; exit 1; }
+pass() { echo "ok - $*"; }
+
+cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || :; }
+trap cleanup EXIT
+cleanup
+
+compose build
+compose up --detach --wait --wait-timeout 180 $SERVICES prometheus tempo grafana
+
+for s in $SERVICES; do
+  user=$(docker image inspect --format '{{.Config.User}}' "ebenyra/$s:local")
+  [ "$user" = "10001:10001" ] || fail "$s image runs as '$user'"
+  uid=$(compose exec -T "$s" id -u | tr -d '\r')
+  [ "$uid" = "10001" ] || fail "$s process runs as uid $uid"
+done
+pass "three images run as the non-root user and report ready"
+
+# Runs an HTTP call from inside the sandbox network and prints status and body.
+call() {
+  compose exec -T wallet sh -c 'wget -S -q -O - "$@" 2>&1 || :' call "$@" | tr -d '\r'
+}
+SCOPE='"tenantId":"00000000-0000-4000-8000-000000000001","bookId":"00000000-0000-4000-8000-000000000002"'
+
+out=$(call "http://ledger:8080/internal/v1/journals/00000000-0000-4000-8000-000000000003")
+echo "$out" | grep -q ' 401' || fail "unauthenticated ledger call was not refused: $out"
+pass "unauthenticated calls are refused"
+
+out=$(call --header "Authorization: Bearer synthetic-sandbox-player-account-token" \
+  --header "Content-Type: application/json" --header "X-Correlation-Id: smoke-correlation-1" \
+  --post-data "{$SCOPE,\"playerRef\":\"00000000-0000-4000-8000-000000000004\",\"currency\":\"XTS\"}" \
+  http://wallet:8080/internal/v1/wallets)
+echo "$out" | grep -q '"available":"0.00"' || fail "wallet open failed: $out"
+echo "$out" | grep -qi 'X-Correlation-Id: smoke-correlation-1' || fail "correlation id was not echoed"
+pass "authenticated wallet command works and echoes the correlation id"
+wallet_id=$(echo "$out" | sed -n 's/.*"walletId":"\([0-9a-f-]*\)".*/\1/p')
+
+OTHER_SCOPE='"tenantId":"00000000-0000-4000-8000-000000000009","bookId":"00000000-0000-4000-8000-000000000002"'
+out=$(call --header "Authorization: Bearer synthetic-sandbox-cashier-token" \
+  --header "Content-Type: application/json" \
+  --post-data "{$OTHER_SCOPE,\"idempotencyKey\":\"smoke-foreign-1\",\"walletId\":\"$wallet_id\",\"amount\":\"1.00\",\"currency\":\"XTS\"}" \
+  http://transactions:8080/v1/money/deposits)
+echo "$out" | grep -q ' 403' || fail "a credential acted outside its tenant scope: $out"
+pass "a credential cannot act outside its configured tenant and book"
+
+out=$(call --header "Authorization: Bearer synthetic-sandbox-cashier-token" \
+  --header "Content-Type: application/json" \
+  --post-data "{$SCOPE,\"idempotencyKey\":\"smoke-deposit-1\",\"walletId\":\"$wallet_id\",\"amount\":\"1.00\",\"currency\":\"XTS\"}" \
+  http://transactions:8080/v1/money/deposits)
+echo "$out" | grep -q ' 503' || fail "the shipped artifact accepted a money intent: $out"
+pass "shipped transactions artifact fails closed without protection services"
+
+out=$(call http://transactions:9090/actuator/health/readiness)
+echo "$out" | grep -q '"status":"UP"' || fail "readiness is not UP: $out"
+out=$(call http://transactions:9090/actuator/env)
+echo "$out" | grep -q ' 404' || fail "unexpected management endpoint exposure: $out"
+pass "management port exposes health, not environment"
+
+wait_for() {
+  description=$1
+  shift
+  for _ in $(seq 1 45); do
+    if "$@" >/dev/null 2>&1; then pass "$description"; return 0; fi
+    sleep 2
+  done
+  fail "$description"
+}
+prometheus_targets_up() {
+  compose exec -T prometheus wget -q -O - \
+    'http://127.0.0.1:9090/api/v1/query?query=count(up%7Bjob%3D%22ebenyra%22%7D%3D%3D1)' \
+    | grep -q '"3"'
+}
+money_metrics_present() {
+  compose exec -T prometheus wget -q -O - \
+    'http://127.0.0.1:9090/api/v1/query?query=ebenyra_money_operations_blocked' \
+    | grep -q 'ebenyra_money_operations_blocked'
+}
+traces_present() {
+  compose exec -T prometheus wget -q -O - \
+    'http://tempo:3200/api/search?tags=service.name%3Dwallet&limit=5' | grep -q '"traceID"'
+}
+grafana_dashboards() {
+  # Runs in the Grafana container so that no host port is required by the gate.
+  compose exec -T grafana sh -c \
+    'wget -q -O - "http://admin:sandbox-grafana-synthetic@127.0.0.1:3000/api/search?tag=ebenyra"' \
+    | grep -q 'ebenyra-global'
+}
+wait_for "Prometheus scrapes all three services" prometheus_targets_up
+wait_for "money recovery metrics are queryable" money_metrics_present
+wait_for "traces from a service reach Tempo" traces_present
+wait_for "Grafana has the provisioned dashboards" grafana_dashboards
+
+compose logs wallet 2>/dev/null | grep -q '"ecs"' || fail "logs are not structured"
+if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|-(app|owner)-synthetic'; then
+  fail "a credential appears in service logs"
+fi
+pass "logs are structured and carry no credential"
+
+compose stop --timeout 30 $SERVICES >/dev/null 2>&1
+for s in $SERVICES; do
+  code=$(docker inspect --format '{{.State.ExitCode}}' "$(compose ps --all --quiet "$s")")
+  # 143 is a JVM that finished its shutdown hooks after SIGTERM; 137 would be a forced kill.
+  [ "$code" = "143" ] || [ "$code" = "0" ] || fail "$s exited with $code after SIGTERM"
+  compose logs "$s" 2>/dev/null | grep -q 'Graceful shutdown complete' || fail "$s did not drain"
+done
+pass "services drain and stop on SIGTERM"
+
+mkdir -p .artifacts/sbom
+for s in $SERVICES; do
+  docker save --output ".artifacts/$s.tar" "ebenyra/$s:local"
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd)/.artifacts:/artifacts" \
+    -v ebenyra-trivy-cache:/root/.cache "$TRIVY" image --quiet --input "/artifacts/$s.tar" \
+    --format cyclonedx --output "/artifacts/sbom/$s.cdx.json"
+  echo "scanning $s"
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd)/.artifacts:/artifacts:ro" \
+    -v ebenyra-trivy-cache:/root/.cache "$TRIVY" image --quiet --input "/artifacts/$s.tar" \
+    --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+  rm -f ".artifacts/$s.tar"
+done
+pass "no fixable HIGH or CRITICAL finding; SBOMs written to .artifacts/sbom"
+echo "Image gate passed."

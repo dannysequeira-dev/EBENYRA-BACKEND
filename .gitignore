@@ -7,3 +7,5 @@ CLAUDE.local.md
 *.key
 *.p12
 *.pfx
+.artifacts/
+target/

@@ -1,0 +1,303 @@
+package com.ebenyra.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/** Invariants the databases enforce even if application code is wrong. */
+class DatabaseGuaranteesIT {
+
+    private static Kernel kernel;
+    private static UUID wallet;
+
+    @BeforeAll
+    static void startServices() throws IOException {
+        kernel = new Kernel();
+        wallet = kernel.fundedWallet("100.00");
+        Kernel.succeeded(kernel.win(Kernel.CASINO, kernel.reserved(wallet, "10.00"), "20.00", Kernel.key()));
+    }
+
+    @AfterAll
+    static void stopServices() {
+        kernel.close();
+    }
+
+    private static void execute(String database, String role, String... statements) throws SQLException {
+        try (Connection connection = Kernel.connect(database, role)) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                for (String sql : statements) {
+                    statement.execute(sql);
+                }
+            }
+            connection.commit();
+        }
+    }
+
+    private static void assertRejected(String database, String role, String message, String... statements) {
+        assertThatThrownBy(() -> execute(database, role, statements))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining(message);
+    }
+
+    @Test
+    void noServiceRoleCanConnectToAnotherServiceDatabase() {
+        List<String> services = List.of("wallet", "ledger", "transactions");
+        for (String owner : services) {
+            for (String database : services) {
+                for (String role : List.of(owner + "_app", owner + "_owner")) {
+                    if (!owner.equals(database)) {
+                        assertThatThrownBy(() -> Kernel.connect(database, role).close())
+                                .as("%s must not reach db_%s", role, database)
+                                .isInstanceOf(SQLException.class)
+                                .hasMessageContaining("permission denied");
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void financialHistoryIsAppendOnlyForRuntimeAndOwnerRoles() {
+        for (String sql : List.of(
+                "UPDATE journal_line SET amount_minor = amount_minor + 1",
+                "DELETE FROM journal_line",
+                "UPDATE journal SET currency = 'XTS'",
+                "DELETE FROM journal")) {
+            assertRejected("ledger", "ledger_app", "permission denied", sql);
+            assertRejected("ledger", "ledger_owner", "append-only", sql);
+        }
+        assertRejected("wallet", "wallet_app", "permission denied", "DELETE FROM wallet_movement");
+        assertRejected("wallet", "wallet_owner", "append-only", "UPDATE wallet_movement SET amount_minor = 1");
+        assertRejected("transactions", "transactions_app", "permission denied", "DELETE FROM money_operation");
+        assertRejected("transactions", "transactions_owner", "append-only", "DELETE FROM step_receipt");
+    }
+
+    private static String journal(UUID id) {
+        return "INSERT INTO journal (id, tenant_id, book_id, posting_key, payload_hash, operation_id,"
+                + " currency) VALUES ('" + id + "', gen_random_uuid(), gen_random_uuid(), '" + id
+                + "', repeat('0', 64), gen_random_uuid(), 'XTS')";
+    }
+
+    private static String line(UUID journal, int number, String side, long amount) {
+        return "INSERT INTO journal_line VALUES ('" + journal + "', " + number + ", 'SYNTHETIC_FUNDING_CLEARING', '', '"
+                + side + "', " + amount + ")";
+    }
+
+    @Test
+    void unbalancedOrIncompleteJournalsCannotCommit() {
+        UUID unbalanced = UUID.randomUUID();
+        assertRejected(
+                "ledger",
+                "ledger_app",
+                "is not balanced",
+                journal(unbalanced),
+                line(unbalanced, 1, "D", 100),
+                line(unbalanced, 2, "C", 99));
+        UUID empty = UUID.randomUUID();
+        assertRejected("ledger", "ledger_app", "is not balanced", journal(empty));
+        assertThat(kernel.count("ledger", "SELECT count(*) FROM journal WHERE id IN (?, ?)", unbalanced, empty))
+                .isZero();
+    }
+
+    @Test
+    void aCommittedJournalAcceptsNoFurtherLines() throws SQLException {
+        UUID id = UUID.randomUUID();
+        execute("ledger", "ledger_app", journal(id), line(id, 1, "D", 5), line(id, 2, "C", 5));
+
+        // Even a balanced pair would rewrite history.
+        assertRejected("ledger", "ledger_app", "is closed", line(id, 3, "D", 1), line(id, 4, "C", 1));
+    }
+
+    @Test
+    void forcingTheCommitCheckEarlyDoesNotAdmitAnUnbalancedLine() {
+        UUID id = UUID.randomUUID();
+        assertRejected(
+                "ledger",
+                "ledger_app",
+                "is not balanced",
+                journal(id),
+                line(id, 1, "D", 5),
+                line(id, 2, "C", 5),
+                "SET CONSTRAINTS ALL IMMEDIATE",
+                line(id, 3, "D", 1000000));
+        assertThat(kernel.count("ledger", "SELECT count(*) FROM journal WHERE id = ?", id))
+                .isZero();
+    }
+
+    @Test
+    void aSuppliedCreationTransactionIdIsIgnored() throws SQLException {
+        UUID id = UUID.randomUUID();
+        String forged = "INSERT INTO journal (id, tenant_id, book_id, posting_key, payload_hash, operation_id,"
+                + " currency, created_xact) VALUES ('" + id + "', gen_random_uuid(), gen_random_uuid(), '" + id
+                + "', repeat('0', 64), gen_random_uuid(), 'XTS', '999999999999')";
+        execute("ledger", "ledger_app", forged, line(id, 1, "D", 5), line(id, 2, "C", 5));
+
+        assertThat(kernel.count(
+                        "ledger", "SELECT count(*) FROM journal WHERE id = ? AND created_xact = '999999999999'", id))
+                .isZero();
+    }
+
+    @Test
+    void theRuntimeRoleCannotEditABalanceOrRewriteAReceipt() {
+        assertRejected(
+                "wallet",
+                "wallet_app",
+                "not explained by its movements",
+                "UPDATE wallet_account SET available_minor = available_minor + 1000 WHERE id = '" + wallet + "'");
+        assertRejected(
+                "wallet",
+                "wallet_app",
+                "identity is immutable",
+                "UPDATE wallet_account SET player_ref = gen_random_uuid() WHERE id = '" + wallet + "'");
+        assertRejected(
+                "wallet",
+                "wallet_app",
+                "opens empty",
+                "INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency, available_minor)"
+                        + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+                        + " 'XTS', 100)");
+        assertRejected("wallet", "wallet_app", "receipt is immutable", "UPDATE command_receipt SET response = '{}'");
+    }
+
+    @Test
+    void theRuntimeRoleCannotRewriteSagaOrReservationHistory() throws SQLException {
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                "terms are immutable",
+                "UPDATE reservation SET amount_minor = amount_minor + 1");
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                "cannot move from",
+                "UPDATE reservation SET state = 'RESERVED' WHERE wallet_id = '" + wallet + "'");
+        UUID id = UUID.randomUUID();
+        String pendingDeposit = deposit(id, "WALLET_VERIFY", "PENDING");
+        String where = " WHERE id = '" + id + "'";
+        // Rolled back by the failing statement, so no stray pending row survives.
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                "cannot move from",
+                pendingDeposit,
+                "UPDATE money_operation SET step = 'WALLET_CREDIT'" + where);
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                "cannot be rejected after an effect",
+                pendingDeposit,
+                "UPDATE money_operation SET step = 'LEDGER_POST'" + where,
+                "UPDATE money_operation SET status = 'REJECTED'" + where);
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                "is blocked",
+                pendingDeposit,
+                "UPDATE money_operation SET recovery_blocked = true" + where,
+                "UPDATE money_operation SET recovery_blocked = false" + where);
+    }
+
+    private static String deposit(UUID id, String step, String status) {
+        return "INSERT INTO money_operation (id, tenant_id, book_id, caller, type, idempotency_key,"
+                + " payload_hash, wallet_id, currency, amount_minor, step, status, next_attempt_at,"
+                + " lease_expires_at) VALUES ('" + id + "', gen_random_uuid(), gen_random_uuid(), 'x', 'DEPOSIT',"
+                + " '" + id + "', repeat('0', 64), gen_random_uuid(), 'XTS', 1, '" + step + "', '" + status + "',"
+                + " now() + interval '1 day', now() + interval '1 day')";
+    }
+
+    @Test
+    void sagasAndReservationsCannotBeCreatedPartWayThrough() {
+        for (String statement : List.of(
+                deposit(UUID.randomUUID(), "WALLET_CREDIT", "PENDING"),
+                deposit(UUID.randomUUID(), "WALLET_VERIFY", "REJECTED"))) {
+            assertRejected("transactions", "transactions_app", "must start at the beginning", statement);
+        }
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                "must start pending",
+                "INSERT INTO reservation (reservation_id, tenant_id, book_id, caller, wallet_id, product, currency,"
+                        + " amount_minor, state) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+                        + " 'x', gen_random_uuid(), 'CASINO', 'XTS', 1, 'RESERVED')");
+    }
+
+    private static String credit(UUID wallet, long amount) {
+        return "INSERT INTO wallet_movement (id, tenant_id, book_id, wallet_id, kind, amount_minor, operation_id,"
+                + " journal_id, available_after, held_after) SELECT gen_random_uuid(), tenant_id, book_id, id,"
+                + " 'CREDIT', " + amount + ", gen_random_uuid(), gen_random_uuid(), 0, 0 FROM wallet_account"
+                + " WHERE id = '" + wallet + "'";
+    }
+
+    @Test
+    void oneMovementCannotExplainTwoBalanceChangesEvenAcrossSavepoints() {
+        String add = "UPDATE wallet_account SET available_minor = available_minor + 100 WHERE id = '" + wallet + "'";
+        assertRejected("wallet", "wallet_app", "already changed in this transaction", credit(wallet, 100), add, add);
+        assertRejected(
+                "wallet",
+                "wallet_app",
+                "already changed in this transaction",
+                credit(wallet, 100),
+                add,
+                "SAVEPOINT second",
+                add);
+    }
+
+    @Test
+    void movementsAndHoldsCannotExistWithoutTheirBalanceChange() {
+        assertRejected("wallet", "wallet_app", "no matching wallet change", credit(wallet, 100));
+        String fakeHold = "INSERT INTO fund_hold (hold_id, tenant_id, book_id, wallet_id, amount_minor, state,"
+                + " opened_operation_id) SELECT gen_random_uuid(), tenant_id, book_id, id, 100, 'ACTIVE',"
+                + " gen_random_uuid() FROM wallet_account WHERE id = '" + wallet + "'";
+        assertRejected("wallet", "wallet_app", "no matching wallet change", fakeHold);
+        // Pairing the fake hold with a balance change that moves nothing is refused too.
+        assertRejected(
+                "wallet",
+                "wallet_app",
+                "differs from its active holds",
+                fakeHold,
+                "UPDATE wallet_account SET version = version + 1 WHERE id = '" + wallet + "'");
+        kernel.assertReconciled(wallet);
+    }
+
+    @Test
+    void balancesCannotGoNegativeAndTerminalStatesAreFinal() {
+        assertRejected(
+                "wallet",
+                "wallet_app",
+                "wallet_account_available_minor_check",
+                "UPDATE wallet_account SET available_minor = -1 WHERE id = '" + wallet + "'");
+        assertRejected(
+                "wallet",
+                "wallet_app",
+                "already terminal",
+                "UPDATE fund_hold SET state = 'RELEASED' WHERE wallet_id = '" + wallet + "'");
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                "is final",
+                "UPDATE money_operation SET status = 'PENDING', step = 'LEDGER_POST' WHERE wallet_id = '" + wallet
+                        + "'");
+    }
+
+    @Test
+    void everyStateChangeLeftAnOutboxFactInTheSameDatabase() {
+        long operations =
+                kernel.count("transactions", "SELECT count(*) FROM money_operation WHERE tenant_id = ?", kernel.tenant);
+        assertThat(kernel.count("transactions", "SELECT count(*) FROM outbox_event WHERE tenant_id = ?", kernel.tenant))
+                .isEqualTo(operations);
+        assertThat(kernel.count("ledger", "SELECT count(*) FROM outbox_event WHERE tenant_id = ?", kernel.tenant))
+                .isEqualTo(kernel.count("ledger", "SELECT count(*) FROM journal WHERE tenant_id = ?", kernel.tenant));
+        assertThat(kernel.count("wallet", "SELECT count(*) FROM outbox_event WHERE tenant_id = ?", kernel.tenant))
+                .isPositive();
+    }
+}

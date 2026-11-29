@@ -1,0 +1,17 @@
+# Thresholds are sandbox defaults for visibility. Approved SLOs remain open (ADR-010).
+groups:
+  - name: ebenyra
+    rules:
+      - alert: ServiceDown
+        expr: up{job="ebenyra"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} cannot be scraped"}
+      - alert: MoneyOperationBlocked
+        expr: ebenyra_money_operations_blocked > 0
+        labels: {severity: critical}
+        annotations: {summary: "A money operation is blocked and needs governed resolution"}
+      - alert: MoneyOperationsStuckPending
+        expr: ebenyra_money_operations_oldest_pending_seconds > 120
+        labels: {severity: warning}
+        annotations: {summary: "Money operations have stayed pending"}

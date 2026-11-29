@@ -1,6 +1,6 @@
 # S24 — wallet
 
-**Design only** | Finance | P0
+**Partially implemented, synthetic only** ([progress](../../docs/delivery/implementation-progress.md)) | Finance | P0
 
 Source: Backend Architecture and Microservices v0.1 (03), §5, S24; functional mapping [D26](../../docs/domains/d26.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
 

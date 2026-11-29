@@ -1,4 +1,17 @@
-# ADR register — all decisions below remain open
+# ADR register
+
+A decision is accepted only where a linked record says so, and only for the scope it states. Every
+other ID remains open.
+
+| Record | Status |
+|---|---|
+| [ADR-002](ADR-002-financial-coordination.md) | accepted for the synthetic money scope; wager, exposure and RG coordination open |
+| [ADR-006](ADR-006-money.md) | accepted for synthetic `XTS`; payoff rounding and real currencies open |
+| [ADR-013](ADR-013-runtime.md) | accepted: Java 25, Spring Boot 4.1.3, Maven |
+| [ADR-014](ADR-014-data.md) | accepted: private PostgreSQL 18 database per service |
+| [ADR-015](ADR-015-transport.md) | accepted: HTTP/JSON and outbox; broker not yet deployed |
+| [ADR-016](ADR-016-platform.md) | accepted for local containers and telemetry; hosting and CI/CD deferred |
+| [ADR-017](ADR-017-accounting.md) | accepted for the synthetic sandbox only; finance review pending |
 
 Sources: 03 §14 and proposed engineering additions. Resolve affected decisions before implementation.
 

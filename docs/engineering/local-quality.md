@@ -6,4 +6,8 @@ Install once per clone: `sh scripts/install-hooks.sh`. Git hooks run local Docke
 
 Git has no native pre-pull hook. Use `sh scripts/pull-checked.sh`: clean tree, pre-check, fast-forward-only pull, post-check. Failed post-check does not roll back fetched commits. Docker absence or failed tests block the operation.
 
-Current checks: Compose config and containerized Markdown lint. Application tests do not exist yet. Before runtime code lands, add a real Compose `test` service running affected format/lint/build/unit/property/contract/integration/security/recovery checks; gate fails if application manifests exist without it. No dummy passing service. Future self-hosted pipeline reuses these commands; no Actions or real-money approval.
+`scripts/check-local.sh` (pre-commit, merge commit and push) runs: Compose config, containerized Markdown lint, gitleaks secret scan, Hadolint, and the Compose `test` service against a fresh PostgreSQL. `test` runs format check (Spotless), Checkstyle (which bans `float` and `double`), compiler warnings as errors, unit and seeded property tests, SpotBugs, and integration, concurrency, fault-injection, restart and database-guarantee tests. No dummy passing service.
+
+`scripts/check-images.sh` (pre-push) builds every image, boots the synthetic sandbox, runs black-box smoke checks, scans images with Trivy (fails on fixable HIGH or CRITICAL findings and on secrets) and writes SBOMs to `.artifacts/sbom/`. `scripts/format.sh` applies the formatter.
+
+Not yet automated: published-contract (OpenAPI) compatibility checks, SQL lint, and Maven dependency signature verification. Future self-hosted pipeline reuses these commands; no Actions or real-money approval.

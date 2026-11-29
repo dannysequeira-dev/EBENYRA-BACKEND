@@ -1,8 +1,8 @@
 # Engineering standards
 
-English only. One spec per scoped vertical slice. Identify S/D IDs, invariants, acceptance, non-goals and open decisions. Evaluate Rust, Java, Go, C# and other justified options; choose SQL/NoSQL and messaging per service after evidence. AWS/Azure/hybrid remain open; ClickHouse, DuckDB and OpenSearch are not preferred service databases. No stack decision yet.
+English only. One spec per scoped vertical slice. Identify S/D IDs, invariants, acceptance, non-goals and open decisions. The stack is decided in [ADR-013 to ADR-016](../adr/README.md): Java 25, Spring Boot, a private PostgreSQL database per service, HTTP/JSON with transactional outbox. Hosting and cloud remain open; ClickHouse, DuckDB and OpenSearch are not preferred service databases.
 
-Define versioned contracts, precision, IDs, UTC, tenant/book scopes, errors and security. CI design: formatting, lint, build, unit, property, contract, integration, secret/dependency scanning, SBOM, migration/restore and E2E gates as applicable. No application CI yet. Pin dependencies and measure performance with reproducible workloads.
+Define versioned contracts, precision, IDs, UTC, tenant/book scopes, errors and security. CI design: formatting, lint, build, unit, property, contract, integration, secret/dependency scanning, SBOM, migration/restore and E2E gates as applicable. Gates run locally ([local quality](local-quality.md)). Pin dependencies and measure performance with reproducible workloads.
 
 Critical test cases: concurrent wallet spend, exposure and RG; crash after every saga step; timeout after commit; duplicate or altered payload; stale/reordered event; TTL/fencing; replay; settlement reversal; cashout race; OIDC linking; tenant isolation; restoration and reconciliation. Require independent math/security review for critical changes.
 

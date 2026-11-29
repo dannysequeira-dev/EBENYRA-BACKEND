@@ -1,6 +1,6 @@
 # S25 — transactions
 
-**Design only** | Finance | P0
+**Partially implemented, synthetic only** ([progress](../../docs/delivery/implementation-progress.md)) | Finance | P0
 
 Source: Backend Architecture and Microservices v0.1 (03), §5, S25; functional mapping [D27](../../docs/domains/d27.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
 

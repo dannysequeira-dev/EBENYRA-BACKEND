@@ -1,6 +1,6 @@
 # S28 — ledger
 
-**Design only** | Finance | P0
+**Partially implemented, synthetic only** ([progress](../../docs/delivery/implementation-progress.md)) | Finance | P0
 
 Source: Backend Architecture and Microservices v0.1 (03), §5, S28; functional mapping [D29](../../docs/domains/d29.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
 

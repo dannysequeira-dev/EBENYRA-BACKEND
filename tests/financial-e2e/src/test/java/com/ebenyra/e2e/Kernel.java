@@ -1,0 +1,374 @@
+package com.ebenyra.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.ebenyra.ledger.LedgerApplication;
+import com.ebenyra.platform.Digests;
+import com.ebenyra.transactions.TransactionsApplication;
+import com.ebenyra.wallet.WalletApplication;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The three services over real HTTP and three private PostgreSQL databases, with fault proxies on
+ * both downstream links. One instance is shared by the suite; Transactions can be restarted.
+ */
+final class Kernel implements AutoCloseable {
+
+    // Synthetic, local-only credentials.
+    static final String TRANSACTIONS = "synthetic-transactions-token";
+    static final String CASHIER = "synthetic-cashier-token";
+    static final String CASINO = "synthetic-casino-token";
+    static final String REVERSER = "synthetic-reverser-token";
+    static final String PLAYER_ACCOUNT = "synthetic-player-account-token";
+    static final String OTHER_TENANT_CASINO = "synthetic-other-tenant-casino-token";
+
+    private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
+
+    final JsonMapper json = JsonMapper.builder().build();
+    final HttpClient http =
+            HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+    final ConfigurableApplicationContext wallet;
+    final ConfigurableApplicationContext ledger;
+    final FaultProxy walletLink;
+    final FaultProxy ledgerLink;
+    ConfigurableApplicationContext transactions;
+
+    final UUID tenant = UUID.randomUUID();
+    final UUID book = UUID.randomUUID();
+    final UUID otherTenant = UUID.randomUUID();
+    final UUID otherBook = UUID.randomUUID();
+
+    private String bothScopes() {
+        return tenant + "/" + book + "," + otherTenant + "/" + otherBook;
+    }
+
+    record Response(int status, JsonNode body) {
+        String text(String field) {
+            JsonNode node = body.get(field);
+            return node == null || node.isNull() ? null : node.asString();
+        }
+
+        UUID id(String field) {
+            return UUID.fromString(text(field));
+        }
+    }
+
+    record Balance(String available, String held) {}
+
+    Kernel() throws IOException {
+        this.wallet = start(
+                WalletApplication.builder(),
+                "wallet",
+                "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
+                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256=" + sha(PLAYER_ACCOUNT),
+                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES=" + bothScopes());
+        this.ledger = start(
+                LedgerApplication.builder(), "ledger", "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS));
+        this.walletLink = new FaultProxy(url(wallet));
+        this.ledgerLink = new FaultProxy(url(ledger));
+        startTransactions();
+    }
+
+    static String jdbcUrl(String service) {
+        return "jdbc:postgresql://" + DB_HOST + ":5432/db_" + service;
+    }
+
+    /** Opens a raw connection as the runtime or owner role of a service. */
+    static Connection connect(String database, String role) throws SQLException {
+        String[] parts = role.split("_", 2);
+        return DriverManager.getConnection(jdbcUrl(database), role, parts[0] + "-" + parts[1] + "-synthetic");
+    }
+
+    private static ConfigurableApplicationContext start(
+            SpringApplicationBuilder builder, String service, String... extra) {
+        List<String> args = new ArrayList<>(List.of(
+                "--server.port=0",
+                "--management.server.port=0",
+                "--logging.level.root=WARN",
+                "--logging.level.com.ebenyra=INFO",
+                "--spring.main.banner-mode=off",
+                // Several applications share this JVM.
+                "--spring.jmx.enabled=false",
+                "--EBENYRA_DB_URL=" + jdbcUrl(service),
+                "--EBENYRA_DB_APP_PASSWORD=" + service + "-app-synthetic",
+                "--EBENYRA_DB_OWNER_PASSWORD=" + service + "-owner-synthetic"));
+        args.addAll(Arrays.asList(extra));
+        return builder.run(args.toArray(String[]::new));
+    }
+
+    void startTransactions() {
+        transactions = start(
+                TransactionsApplication.builder().sources(SyntheticGuard.class),
+                "transactions",
+                "--EBENYRA_CALLER_CASINO_ADAPTER_SHA256=" + sha(CASINO),
+                "--EBENYRA_CALLER_CASHIER_SHA256=" + sha(CASHIER),
+                "--EBENYRA_CALLER_CASINO_ADAPTER_SCOPES=" + bothScopes(),
+                "--EBENYRA_CALLER_CASHIER_SCOPES=" + bothScopes(),
+                "--ebenyra.auth.callers.reversal-test.scopes=" + bothScopes(),
+                "--ebenyra.auth.callers.other-casino.token-sha256=" + sha(OTHER_TENANT_CASINO),
+                "--ebenyra.auth.callers.other-casino.permissions=money:read,money:reserve:CASINO",
+                "--ebenyra.auth.callers.other-casino.scopes=" + otherTenant + "/" + otherBook,
+                "--ebenyra.auth.callers.reversal-test.token-sha256=" + sha(REVERSER),
+                "--ebenyra.auth.callers.reversal-test.permissions=money:read,money:reserve:CASINO,money:reverse",
+                "--EBENYRA_MAX_OPERATION_XTS=10000.00",
+                "--EBENYRA_WALLET_URL=" + walletLink.uri(),
+                "--EBENYRA_WALLET_TOKEN=" + TRANSACTIONS,
+                "--EBENYRA_LEDGER_URL=" + ledgerLink.uri(),
+                "--EBENYRA_LEDGER_TOKEN=" + TRANSACTIONS,
+                "--ebenyra.downstream.read-timeout=2s",
+                "--ebenyra.recovery.interval=100ms",
+                "--ebenyra.recovery.lease=4s",
+                "--ebenyra.recovery.backoff-initial=100ms",
+                "--ebenyra.recovery.backoff-max=300ms");
+    }
+
+    static String sha(String token) {
+        return HexFormat.of().formatHex(Digests.sha256(token.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static URI url(ConfigurableApplicationContext context) {
+        return URI.create("http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port"));
+    }
+
+    // ---- HTTP helpers ----
+
+    Response post(URI base, String token, String path, Object body) {
+        String payload = body instanceof String raw ? raw : json.writeValueAsString(body);
+        return send(
+                HttpRequest.newBuilder(base.resolve(path))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(payload)),
+                token);
+    }
+
+    Response get(URI base, String token, String path) {
+        return send(HttpRequest.newBuilder(base.resolve(path)).GET(), token);
+    }
+
+    private Response send(HttpRequest.Builder request, String token) {
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        try {
+            HttpResponse<String> response =
+                    http.send(request.timeout(Duration.ofSeconds(30)).build(), HttpResponse.BodyHandlers.ofString());
+            return new Response(response.statusCode(), json.readTree(response.body()));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    Map<String, Object> body(Object... pairs) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("tenantId", tenant);
+        map.put("bookId", book);
+        for (int i = 0; i < pairs.length; i += 2) {
+            map.put((String) pairs[i], pairs[i + 1]);
+        }
+        return map;
+    }
+
+    String scopeQuery() {
+        return "?tenantId=" + tenant + "&bookId=" + book;
+    }
+
+    static String key() {
+        return "key-" + UUID.randomUUID();
+    }
+
+    // ---- Domain helpers ----
+
+    UUID openWallet() {
+        Response response = post(
+                url(wallet),
+                PLAYER_ACCOUNT,
+                "/internal/v1/wallets",
+                body("playerRef", UUID.randomUUID(), "currency", "XTS"));
+        assertThat(response.status()).isEqualTo(200);
+        return response.id("walletId");
+    }
+
+    UUID fundedWallet(String amount) {
+        UUID id = openWallet();
+        succeeded(deposit(id, amount, key()));
+        return id;
+    }
+
+    Response money(String token, String path, Map<String, Object> body) {
+        return post(url(transactions), token, "/v1/money" + path, body);
+    }
+
+    Response deposit(UUID walletId, String amount, String key) {
+        return money(
+                CASHIER,
+                "/deposits",
+                body("idempotencyKey", key, "walletId", walletId, "amount", amount, "currency", "XTS"));
+    }
+
+    Response reserve(String token, UUID walletId, String product, String amount, String key) {
+        return money(
+                token,
+                "/reservations",
+                body(
+                        "idempotencyKey",
+                        key,
+                        "walletId",
+                        walletId,
+                        "product",
+                        product,
+                        "amount",
+                        amount,
+                        "currency",
+                        "XTS"));
+    }
+
+    UUID reserved(UUID walletId, String amount) {
+        return succeeded(reserve(CASINO, walletId, "CASINO", amount, key())).id("reservationId");
+    }
+
+    Response win(String token, UUID reservation, String grossReturn, String key) {
+        return money(
+                token,
+                "/reservations/" + reservation + "/win",
+                body("idempotencyKey", key, "grossReturn", grossReturn, "currency", "XTS"));
+    }
+
+    Response loss(String token, UUID reservation, String amount, String key) {
+        return money(
+                token,
+                "/reservations/" + reservation + "/loss",
+                body("idempotencyKey", key, "lossAmount", amount, "currency", "XTS"));
+    }
+
+    Response cancel(String token, UUID reservation, String key) {
+        return money(token, "/reservations/" + reservation + "/cancellation", body("idempotencyKey", key));
+    }
+
+    Response payout(UUID reservation, String key) {
+        return money(CASHIER, "/reservations/" + reservation + "/payout-confirmation", body("idempotencyKey", key));
+    }
+
+    Response reverse(String token, UUID operationId, String key) {
+        return money(
+                token,
+                "/operations/" + operationId + "/reversal",
+                body("idempotencyKey", key, "reason", "synthetic correction"));
+    }
+
+    Response operation(String token, UUID operationId) {
+        return get(url(transactions), token, "/v1/money/operations/" + operationId + scopeQuery());
+    }
+
+    static Response succeeded(Response response) {
+        assertThat(response.body().toString()).contains("\"status\":\"SUCCEEDED\"");
+        assertThat(response.status()).isEqualTo(200);
+        return response;
+    }
+
+    static Response pending(Response response) {
+        assertThat(response.status()).as(response.body().toString()).isEqualTo(202);
+        assertThat(response.text("status")).isEqualTo("PENDING");
+        return response;
+    }
+
+    Response awaitStatus(String token, UUID operationId, String status) {
+        return await(() -> operation(token, operationId), r -> status.equals(r.text("status")));
+    }
+
+    static <T> T await(Supplier<T> supplier, java.util.function.Predicate<T> done) {
+        Instant deadline = Instant.now().plusSeconds(30);
+        T last = supplier.get();
+        while (!done.test(last)) {
+            assertThat(Instant.now()).as("timed out; last value %s", last).isBefore(deadline);
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+            last = supplier.get();
+        }
+        return last;
+    }
+
+    Balance balance(UUID walletId) {
+        Response response = get(url(wallet), TRANSACTIONS, "/internal/v1/wallets/" + walletId + scopeQuery());
+        assertThat(response.status()).isEqualTo(200);
+        return new Balance(response.text("available"), response.text("held"));
+    }
+
+    String ledgerPosition(UUID walletId) {
+        return get(
+                        url(ledger),
+                        TRANSACTIONS,
+                        "/internal/v1/positions/player-cash/" + walletId + scopeQuery() + "&currency=XTS")
+                .text("balance");
+    }
+
+    /** ADR-017: once nothing is in flight, the liability position equals available plus held. */
+    void assertReconciled(UUID walletId) {
+        Balance balance = balance(walletId);
+        assertThat(new java.math.BigDecimal(ledgerPosition(walletId)))
+                .as("ledger position for wallet %s with %s", walletId, balance)
+                .isEqualByComparingTo(
+                        new java.math.BigDecimal(balance.available()).add(new java.math.BigDecimal(balance.held())));
+    }
+
+    long count(String database, String sql, Object... parameters) {
+        try (Connection connection = connect(database, database + "_owner");
+                var statement = connection.prepareStatement(sql)) {
+            for (int i = 0; i < parameters.length; i++) {
+                statement.setObject(i + 1, parameters[i]);
+            }
+            try (var rows = statement.executeQuery()) {
+                rows.next();
+                return rows.getLong(1);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    long journalsFor(UUID operationId) {
+        return count("ledger", "SELECT count(*) FROM journal WHERE operation_id = ?", operationId);
+    }
+
+    long movementsFor(UUID operationId) {
+        return count("wallet", "SELECT count(*) FROM wallet_movement WHERE operation_id = ?", operationId);
+    }
+
+    @Override
+    public void close() {
+        transactions.close();
+        walletLink.close();
+        ledgerLink.close();
+        wallet.close();
+        ledger.close();
+        http.close();
+    }
+}

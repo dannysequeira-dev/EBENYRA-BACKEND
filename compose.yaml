@@ -1,8 +1,51 @@
+# Local quality gates and synthetic sandbox only. Not a production or HA topology.
+# All credentials below are synthetic, local-only values.
 services:
   lint:
     image: davidanson/markdownlint-cli2:v0.24.0
     working_dir: /workdir
     volumes: [".:/workdir:ro"]
-    command: ["**/*.md", ".claude/**/*.md", ".specify/**/*.md", "#**/node_modules/**", "#**/target/**"]
+    command: ["**/*.md", ".claude/**/*.md", ".specify/**/*.md", "#**/node_modules/**", "#**/target/**", "#graphify-out/**"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
+
+  secrets:
+    image: zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    command: ["dir", "/workdir", "--config", "/workdir/config/gitleaks.toml", "--no-banner", "--redact"]
+    volumes: [".:/workdir:ro"]
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  test-db:
+    image: postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 # postgres:18-alpine
+    environment:
+      POSTGRES_USER: sandbox_admin
+      POSTGRES_PASSWORD: sandbox-admin-synthetic
+      EBENYRA_SERVICES: "wallet ledger transactions"
+    volumes:
+      - ./deploy/postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
+    tmpfs: ["/var/lib/postgresql"]
+    command: ["postgres", "-c", "max_connections=300"]
+    healthcheck:
+      # TCP check: the init phase listens on the socket only, so this passes after provisioning.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sandbox_admin"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test:
+    image: maven@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 # maven:3.9-eclipse-temurin-25
+    depends_on:
+      test-db:
+        condition: service_healthy
+    environment:
+      EBENYRA_TEST_DB_HOST: test-db
+    volumes:
+      - .:/src:ro
+      - maven-repo:/root/.m2
+    command: ["sh", "/src/scripts/container-verify.sh"]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  maven-repo:

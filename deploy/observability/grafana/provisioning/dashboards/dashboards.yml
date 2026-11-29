@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: ebenyra
+    folder: EBENYRA
+    type: file
+    allowUiUpdates: false
+    options: {path: /var/lib/ebenyra-dashboards}

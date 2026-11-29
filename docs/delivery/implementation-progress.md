@@ -96,11 +96,11 @@ The same reviewer then re-read the fixes. It confirmed 1, 2, 4, 5 and 7, accepte
 | N3 Low | Movements could exist without a balance change; the check lacked an index | Fixed: deferred requirement and index; tests |
 | 6 Low | A retry can still be denied before the original commits | **Open.** Unreachable with the shipped guard. The real guard client must not ship before intent or decision is persisted per key ([ADR-002](../adr/ADR-002-financial-coordination.md)) |
 
-**N1 to N3 fixes are verified by tests that run each attack. They have not had a further independent
-review.** The review was static; it is not gate G3.
+N1 to N3 are verified by tests that run each attack; the third pass below re-read them. Every
+review was static; none is gate G3.
 
 A third pass reviewed S29. It found no way for a correct system to be reported discrepant, confirmed
-N1 and N2, and reported:
+N1 and N2 closed and N3 closed apart from R4, and reported:
 
 | # | Finding | Resolution |
 |---|---|---|
@@ -162,8 +162,8 @@ None of these block the next tasks; each blocks the feature named.
 
 1. Publish the money and reconciliation APIs as OpenAPI with a contract and compatibility gate.
 2. S26 cashier with a synthetic provider stub (S27). Fees stay zero until approved.
-3. Close R3, and include the unreviewed fixes (N1 to N3, R1, R2, R4) and the restore drill in the
-   next independent review.
+3. Close R3, and include the unreviewed fixes (R1, R2, R4) and the restore drill in the next
+   independent review.
 4. Extend the restore drill to populated Transactions sagas, including restore with work pending.
 5. Then F0, starting with S01 and S02, followed by a real `ProtectionGuard` client (S04, S05) that
    persists the guard decision per idempotency key (ADR-002).

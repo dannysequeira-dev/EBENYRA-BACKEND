@@ -84,10 +84,30 @@ public class LedgerController {
                 walletId, unit.code(), ledger.playerCashPosition(caller.scope(tenantId, bookId), walletId, unit));
     }
 
-    public record WalletJournals(List<WalletJournal> journals) {
+    /** {@code nextAfter} is absent on the last page. */
+    public record WalletJournals(List<WalletJournal> journals, UUID nextAfter) {
         public WalletJournals {
             journals = List.copyOf(journals);
         }
+    }
+
+    public record PlayerCashReferences(List<PlayerCashReference> references) {
+        public PlayerCashReferences {
+            references = List.copyOf(references);
+        }
+    }
+
+    @GetMapping("/positions/player-cash")
+    public PlayerCashReferences references(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam(defaultValue = "") String afterRef,
+            @RequestParam(defaultValue = "") String afterCurrency,
+            @RequestParam(defaultValue = "500") int limit) {
+        caller.require("ledger:read");
+        return new PlayerCashReferences(
+                ledger.playerCashReferences(caller.scope(tenantId, bookId), afterRef, afterCurrency, page(limit)));
     }
 
     @GetMapping("/positions/player-cash/{walletId}/journals")
@@ -96,10 +116,27 @@ public class LedgerController {
             @PathVariable UUID walletId,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
-            @RequestParam String currency) {
+            @RequestParam String currency,
+            @RequestParam(required = false) UUID after,
+            @RequestParam(required = false) Integer limit) {
         caller.require("ledger:read");
-        return new WalletJournals(
-                ledger.playerCashJournals(caller.scope(tenantId, bookId), walletId, CurrencyUnit.of(currency)));
+        // Without a limit the answer is complete. A client that does not follow pages must never
+        // mistake a truncated history for drift.
+        int size = limit == null ? UNPAGED : page(limit);
+        List<WalletJournal> found = ledger.playerCashJournals(
+                caller.scope(tenantId, bookId), walletId, CurrencyUnit.of(currency), after, size + 1);
+        UUID next = found.size() > size ? found.get(size - 1).journalId() : null;
+        return new WalletJournals(found.stream().limit(size).toList(), next);
+    }
+
+    /** Leaves room for the one extra row that detects a further page. */
+    private static final int UNPAGED = Integer.MAX_VALUE - 1;
+
+    private static int page(int limit) {
+        if (limit < 1 || limit > 1000) {
+            throw ApiException.invalid("INVALID_REQUEST", "The limit must be between 1 and 1000");
+        }
+        return limit;
     }
 
     private static UUID required(UUID value) {

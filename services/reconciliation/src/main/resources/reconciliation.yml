@@ -51,12 +51,20 @@ logging:
       console: ecs
 
 ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
   auth:
     callers:
       operations:
         token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
         permissions: ["reconciliation:run", "reconciliation:read"]
         scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+  reconciliation:
+    parallelism: 4
+    attempts: 5
+    retry-delay: 100ms
+    page-size: 500
   sources:
     wallet-url: ${EBENYRA_WALLET_URL}
     ledger-url: ${EBENYRA_LEDGER_URL}

@@ -20,6 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/internal/v1/wallets")
 public class WalletController {
 
+    /** Leaves room for the one extra row that detects a further page. */
+    private static final int UNPAGED = Integer.MAX_VALUE - 1;
+
     private final WalletService wallets;
 
     public WalletController(WalletService wallets) {
@@ -95,9 +98,17 @@ public class WalletController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID walletId,
             @RequestParam UUID tenantId,
-            @RequestParam UUID bookId) {
+            @RequestParam UUID bookId,
+            @RequestParam(required = false) UUID after,
+            @RequestParam(required = false) Integer limit) {
         caller.require("wallet:audit");
-        return wallets.audit(caller.scope(tenantId, bookId), walletId);
+        if (limit != null && (limit < 1 || limit > 1000)) {
+            throw ApiException.invalid("INVALID_REQUEST", "The limit must be between 1 and 1000");
+        }
+        // Without a limit the answer is complete. A client that does not follow pages must never
+        // mistake a truncated history for drift.
+        int size = limit == null ? UNPAGED : limit;
+        return wallets.audit(caller.scope(tenantId, bookId), walletId, after, size);
     }
 
     @PostMapping("/{walletId}/freeze")

@@ -20,6 +20,8 @@
       <Field type="com.ebenyra.transactions.OperationStore"/>
       <Field type="com.ebenyra.transactions.SagaEngine"/>
       <Field type="com.ebenyra.transactions.DownstreamClient"/>
+      <Field type="com.ebenyra.transactions.IntentDecisions"/>
+      <Field type="com.ebenyra.transactions.RecoveryStore"/>
       <Field type="com.ebenyra.reconciliation.ReconciliationService"/>
       <Field type="com.ebenyra.reconciliation.RunStore"/>
       <Field type="com.ebenyra.reconciliation.SourceClient"/>

@@ -3,6 +3,7 @@ package com.ebenyra.reconciliation;
 import java.time.Instant;
 import java.util.UUID;
 
+/** {@code walletId} is absent for orphan Ledger lines that match no wallet. */
 public record DiscrepancyView(
         UUID discrepancyId,
         UUID runId,
@@ -11,4 +12,6 @@ public record DiscrepancyView(
         UUID journalId,
         String detail,
         boolean walletFrozen,
-        Instant detectedAt) {}
+        Instant detectedAt,
+        String accountRef,
+        String currency) {}

@@ -108,7 +108,8 @@ public class LedgerService {
     }
 
     @Transactional(readOnly = true)
-    public List<WalletJournal> playerCashJournals(Scope scope, UUID walletId, CurrencyUnit currency) {
+    public List<WalletJournal> playerCashJournals(
+            Scope scope, UUID walletId, CurrencyUnit currency, UUID after, int limit) {
         return jdbc.sql("""
                         SELECT j.id, j.operation_id,
                             coalesce(sum(l.amount_minor) FILTER (WHERE l.side = 'D'), 0) AS debit,
@@ -116,16 +117,42 @@ public class LedgerService {
                         FROM journal_line l JOIN journal j ON j.id = l.journal_id
                         WHERE j.tenant_id = :tenant AND j.book_id = :book AND j.currency = :currency
                             AND l.account = 'PLAYER_CASH_LIABILITY' AND l.account_ref = :wallet
-                        GROUP BY j.id, j.operation_id ORDER BY j.id""")
+                            AND (CAST(:after AS uuid) IS NULL OR j.id > CAST(:after AS uuid))
+                        GROUP BY j.id, j.operation_id ORDER BY j.id LIMIT :limit""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("currency", currency.code())
                 .param("wallet", walletId.toString())
+                .param("after", after)
+                .param("limit", limit)
                 .query((row, n) -> new WalletJournal(
                         row.getObject("id", UUID.class),
                         row.getObject("operation_id", UUID.class),
                         Money.ofMinor(currency, row.getLong("debit")).toAmountString(),
                         Money.ofMinor(currency, row.getLong("credit")).toAmountString()))
+                .list();
+    }
+
+    /**
+     * Every distinct player cash reference of a scope, whether or not a wallet exists for it, so that
+     * reconciliation can find lines that no wallet explains.
+     */
+    @Transactional(readOnly = true)
+    public List<PlayerCashReference> playerCashReferences(
+            Scope scope, String afterRef, String afterCurrency, int limit) {
+        return jdbc.sql("""
+                        SELECT DISTINCT l.account_ref COLLATE "C" AS account_ref, j.currency::text AS currency
+                        FROM journal_line l JOIN journal j ON j.id = l.journal_id
+                        WHERE j.tenant_id = :tenant AND j.book_id = :book
+                            AND l.account = 'PLAYER_CASH_LIABILITY'
+                            AND (l.account_ref COLLATE "C", j.currency::text) > (:afterRef, :afterCurrency)
+                        ORDER BY 1, 2 LIMIT :limit""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("afterRef", afterRef)
+                .param("afterCurrency", afterCurrency)
+                .param("limit", limit)
+                .query((row, n) -> new PlayerCashReference(row.getString("account_ref"), row.getString("currency")))
                 .list();
     }
 

@@ -83,6 +83,27 @@ resolution workflow exists (S32)**; it is not intended as permanent policy. A ho
 credential can freeze any wallet; Wallet cannot verify the cited run. Thresholds for alerting and
 blocking remain open (ADR-010).
 
+## Amendment of 2026-11-29: hardening
+
+This section supersedes the statements above and below about an irreversible freeze, sticky
+blocking, the missing reservation expiry and the unpersisted guard decision.
+
+- **One verdict per key.** S25 persists one verdict per idempotency key of a deposit or
+  reservation. An acceptance commits together with its operation; a final denial commits alone; the
+  unique key makes them exclusive. A retryable failure is not a verdict. An acceptance is never used
+  to skip a protection check. This closes the retry window described under the rules above.
+- **Freeze release.** One credential requests and another approves. The request is bound to the
+  freeze sequence, so a later freeze voids it. The database refuses an unfreeze without an approval
+  made in the same transaction. A release changes no balance.
+- **Resume of a blocked operation.** The only resolution is to send the same idempotent command
+  again, with the same two-principal rule. The request is bound to the lease epoch, and resuming
+  advances the epoch. Nothing can force an outcome.
+- **No shipped grant.** No shipped credential holds a release or resume permission, because staff
+  identity (S02) and audit (S32) do not exist.
+- **Reservation expiry** exists for the casino product only and is off unless a time-to-live is
+  configured, which no decision approves yet (ADR-010). It competes at the commit decision point.
+  A cashier withdrawal can never expire.
+
 ## Deviations from the architect proposal
 
 - No abort tombstone and no reservation expiry. Re-sending the idempotent hold yields a definitive

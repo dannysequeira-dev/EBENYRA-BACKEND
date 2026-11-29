@@ -51,6 +51,9 @@ logging:
       console: ecs
 
 ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
   auth:
     callers:
       # S29: reads across scopes; it can never move money.
@@ -79,6 +82,10 @@ ebenyra:
     ledger-token: ${EBENYRA_LEDGER_TOKEN}
     connect-timeout: 1s
     read-timeout: 3s
+  reservations:
+    # No time-to-live is approved (ADR-010), so none is configured and nothing expires. Enable with
+    # ebenyra.reservations.expiry.CASINO=<duration>. Cashier withdrawals can never expire.
+    expiry-batch-size: 50
   recovery:
     enabled: true
     interval: 1s

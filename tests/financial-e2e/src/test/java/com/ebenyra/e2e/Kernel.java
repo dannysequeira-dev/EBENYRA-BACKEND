@@ -49,6 +49,11 @@ final class Kernel implements AutoCloseable {
     static final String OPERATIONS = "synthetic-operations-token";
     static final String PLAYER_ACCOUNT = "synthetic-player-account-token";
     static final String OTHER_TENANT_CASINO = "synthetic-other-tenant-casino-token";
+    // Maker and checker credentials exist only here; the shipped configuration grants them to nobody.
+    static final String RELEASE_MAKER = "synthetic-release-maker-token";
+    static final String RELEASE_CHECKER = "synthetic-release-checker-token";
+    static final String RECOVERY_MAKER = "synthetic-recovery-maker-token";
+    static final String RECOVERY_CHECKER = "synthetic-recovery-checker-token";
 
     private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
 
@@ -70,6 +75,18 @@ final class Kernel implements AutoCloseable {
         return tenant + "/" + book + "," + otherTenant + "/" + otherBook;
     }
 
+    private List<String> testCaller(String name, String token, String permissions) {
+        String prefix = "--ebenyra.auth.callers." + name;
+        return List.of(
+                prefix + ".token-sha256=" + sha(token),
+                prefix + ".permissions=" + permissions,
+                prefix + ".scopes=" + bothScopes());
+    }
+
+    private static String[] concat(List<List<String>> groups) {
+        return groups.stream().flatMap(List::stream).toArray(String[]::new);
+    }
+
     record Response(int status, JsonNode body) {
         String text(String field) {
             JsonNode node = body.get(field);
@@ -87,11 +104,16 @@ final class Kernel implements AutoCloseable {
         this.wallet = start(
                 WalletApplication.builder(),
                 "wallet",
-                "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
-                "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_WALLET),
-                "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SHA256=" + sha(RECONCILIATION_FREEZE),
-                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256=" + sha(PLAYER_ACCOUNT),
-                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES=" + bothScopes());
+                concat(List.of(
+                        List.of(
+                                "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
+                                "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_WALLET),
+                                "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SHA256=" + sha(RECONCILIATION_FREEZE),
+                                "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SCOPES=" + bothScopes(),
+                                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256=" + sha(PLAYER_ACCOUNT),
+                                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES=" + bothScopes()),
+                        testCaller("release-maker", RELEASE_MAKER, "wallet:unfreeze:request"),
+                        testCaller("release-checker", RELEASE_CHECKER, "wallet:unfreeze:approve"))));
         this.ledger = start(
                 LedgerApplication.builder(),
                 "ledger",
@@ -122,6 +144,7 @@ final class Kernel implements AutoCloseable {
                 "--spring.main.banner-mode=off",
                 // Several applications share this JVM.
                 "--spring.jmx.enabled=false",
+                "--EBENYRA_TRANSPORT_INSECURE_ALLOWED=true",
                 "--EBENYRA_DB_URL=" + jdbcUrl(service),
                 "--EBENYRA_DB_APP_PASSWORD=" + service + "-app-synthetic",
                 "--EBENYRA_DB_OWNER_PASSWORD=" + service + "-owner-synthetic"));
@@ -142,13 +165,13 @@ final class Kernel implements AutoCloseable {
                 "--EBENYRA_WALLET_TOKEN=" + RECONCILIATION_WALLET,
                 "--EBENYRA_WALLET_FREEZE_TOKEN=" + RECONCILIATION_FREEZE,
                 "--EBENYRA_LEDGER_TOKEN=" + RECONCILIATION_LEDGER,
-                "--EBENYRA_TRANSACTIONS_TOKEN=" + RECONCILIATION_TRANSACTIONS);
+                "--EBENYRA_TRANSACTIONS_TOKEN=" + RECONCILIATION_TRANSACTIONS,
+                // Tiny pages, so that every test also exercises pagination.
+                "--ebenyra.reconciliation.page-size=2");
     }
 
-    void startTransactions() {
-        transactions = start(
-                TransactionsApplication.builder().sources(SyntheticGuard.class),
-                "transactions",
+    void startTransactions(String... overrides) {
+        List<String> args = new ArrayList<>(List.of(
                 "--EBENYRA_CALLER_CASINO_ADAPTER_SHA256=" + sha(CASINO),
                 "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_TRANSACTIONS),
                 "--EBENYRA_CALLER_CASHIER_SHA256=" + sha(CASHIER),
@@ -169,7 +192,14 @@ final class Kernel implements AutoCloseable {
                 "--ebenyra.recovery.interval=100ms",
                 "--ebenyra.recovery.lease=4s",
                 "--ebenyra.recovery.backoff-initial=100ms",
-                "--ebenyra.recovery.backoff-max=300ms");
+                "--ebenyra.recovery.backoff-max=300ms"));
+        args.addAll(testCaller("recovery-maker", RECOVERY_MAKER, "money:recovery:read,money:recovery:request"));
+        args.addAll(testCaller("recovery-checker", RECOVERY_CHECKER, "money:recovery:approve"));
+        args.addAll(Arrays.asList(overrides));
+        transactions = start(
+                TransactionsApplication.builder().sources(SyntheticGuard.class),
+                "transactions",
+                args.toArray(String[]::new));
     }
 
     static String sha(String token) {

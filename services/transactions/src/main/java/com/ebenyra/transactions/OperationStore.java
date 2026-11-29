@@ -33,6 +33,8 @@ public class OperationStore {
             ReservationState state,
             long version) {}
 
+    public record Expired(Scope scope, Reservation reservation) {}
+
     public record Counts(long pending, long blocked, long oldestPendingSeconds) {}
 
     /** Returns false when the idempotency key already exists. */
@@ -200,12 +202,13 @@ public class OperationStore {
                 .update();
     }
 
-    public void createReservation(Scope scope, Reservation reservation) {
+    public void createReservation(Scope scope, Reservation reservation, Duration timeToLive) {
         jdbc.sql("""
                         INSERT INTO reservation (reservation_id, tenant_id, book_id, caller,
-                            wallet_id, product, currency, amount_minor, state)
+                            wallet_id, product, currency, amount_minor, state, expires_at)
                         VALUES (:id, :tenant, :book, :caller, :wallet, :product, :currency,
-                            :amount, :state)""")
+                            :amount, :state,
+                            now() + make_interval(secs => CAST(:ttlMillis AS bigint) / 1000.0))""")
                 .param("id", reservation.id())
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
@@ -215,6 +218,7 @@ public class OperationStore {
                 .param("currency", reservation.currency().code())
                 .param("amount", reservation.amountMinor())
                 .param("state", reservation.state().name())
+                .param("ttlMillis", timeToLive == null ? null : timeToLive.toMillis())
                 .update();
     }
 
@@ -226,16 +230,34 @@ public class OperationStore {
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("caller", caller)
-                .query((row, n) -> new Reservation(
-                        row.getObject("reservation_id", UUID.class),
-                        row.getString("caller"),
-                        row.getObject("wallet_id", UUID.class),
-                        Product.valueOf(row.getString("product")),
-                        CurrencyUnit.of(row.getString("currency")),
-                        row.getLong("amount_minor"),
-                        ReservationState.valueOf(row.getString("state")),
-                        row.getLong("version")))
+                .query(OperationStore::reservation)
                 .optional();
+    }
+
+    /** Confirmed, undecided reservations whose own time-to-live has passed. */
+    public List<Expired> expiredReservations(Product product, int limit) {
+        return jdbc.sql("""
+                        SELECT * FROM reservation WHERE state = 'RESERVED' AND product = :product
+                            AND expires_at <= now()
+                        ORDER BY expires_at, reservation_id LIMIT :limit""")
+                .param("product", product.name())
+                .param("limit", limit)
+                .query((row, n) -> new Expired(
+                        new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
+                        reservation(row, n)))
+                .list();
+    }
+
+    private static Reservation reservation(ResultSet row, int rowNumber) throws SQLException {
+        return new Reservation(
+                row.getObject("reservation_id", UUID.class),
+                row.getString("caller"),
+                row.getObject("wallet_id", UUID.class),
+                Product.valueOf(row.getString("product")),
+                CurrencyUnit.of(row.getString("currency")),
+                row.getLong("amount_minor"),
+                ReservationState.valueOf(row.getString("state")),
+                row.getLong("version"));
     }
 
     /** The conditional transition that arbitrates competing decisions. */

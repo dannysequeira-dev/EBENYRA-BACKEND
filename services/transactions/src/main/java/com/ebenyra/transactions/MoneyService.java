@@ -25,6 +25,8 @@ public class MoneyService {
     private final ProtectionGuard guard;
     private final MoneyLimits limits;
     private final RecoveryProperties recovery;
+    private final IntentDecisions decisions;
+    private final ReservationProperties reservations;
 
     public MoneyService(
             OperationStore store,
@@ -32,14 +34,21 @@ public class MoneyService {
             TransactionTemplate transaction,
             ProtectionGuard guard,
             MoneyLimits limits,
-            RecoveryProperties recovery) {
+            RecoveryProperties recovery,
+            IntentDecisions decisions,
+            ReservationProperties reservations) {
         this.store = store;
         this.engine = engine;
         this.transaction = transaction;
         this.guard = guard;
         this.limits = limits;
         this.recovery = recovery;
+        this.decisions = decisions;
+        this.reservations = reservations;
     }
+
+    /** Keys the service issues for its own commands; a caller must not be able to occupy one. */
+    private static final String EXPIRY_KEY_PREFIX = "reservation-expiry:";
 
     /** A reservation transition that must commit together with its operation. */
     private record Decision(ReservationState from, ReservationState to) {}
@@ -47,18 +56,17 @@ public class MoneyService {
     public OperationView deposit(Caller caller, Scope scope, String key, UUID walletId, Money amount) {
         caller.require("money:deposit");
         String hash = RequestHash.of("DEPOSIT", walletId, amount.currency().code(), amount.minorUnits());
-        Optional<Operation> replay = replay(scope, caller.name(), OperationType.DEPOSIT, key, hash);
+        Optional<Operation> replay = replayOfCaller(scope, caller.name(), OperationType.DEPOSIT, key, hash);
         if (replay.isPresent()) {
             return view(replay.get());
         }
-        limits.check(amount);
-        Optional<Operation> raced = guard(scope, caller, OperationType.DEPOSIT, key, hash, walletId, amount);
+        Optional<Operation> raced = admit(scope, caller, OperationType.DEPOSIT, key, hash, walletId, amount);
         if (raced.isPresent()) {
             return view(raced.get());
         }
         Operation operation = draft(
                 scope,
-                caller,
+                caller.name(),
                 OperationType.DEPOSIT,
                 key,
                 hash,
@@ -81,19 +89,18 @@ public class MoneyService {
         caller.require(product.reservePermission());
         String hash =
                 RequestHash.of("RESERVE", walletId, product, amount.currency().code(), amount.minorUnits());
-        Optional<Operation> replay = replay(scope, caller.name(), OperationType.RESERVE, key, hash);
+        Optional<Operation> replay = replayOfCaller(scope, caller.name(), OperationType.RESERVE, key, hash);
         if (replay.isPresent()) {
             return view(replay.get());
         }
-        limits.check(amount);
-        Optional<Operation> raced = guard(scope, caller, OperationType.RESERVE, key, hash, walletId, amount);
+        Optional<Operation> raced = admit(scope, caller, OperationType.RESERVE, key, hash, walletId, amount);
         if (raced.isPresent()) {
             return view(raced.get());
         }
         UUID reservationId = UUID.randomUUID();
         Operation operation = draft(
                 scope,
-                caller,
+                caller.name(),
                 OperationType.RESERVE,
                 key,
                 hash,
@@ -119,7 +126,8 @@ public class MoneyService {
                                 amount.currency(),
                                 amount.minorUnits(),
                                 ReservationState.RESERVE_PENDING,
-                                0)));
+                                0),
+                        reservations.expiry().get(product)));
     }
 
     /**
@@ -151,7 +159,7 @@ public class MoneyService {
                 capture.minorUnits(),
                 credit.minorUnits(),
                 loss.minorUnits());
-        Optional<Operation> replay = replay(scope, caller.name(), type, key, hash);
+        Optional<Operation> replay = replayOfCaller(scope, caller.name(), type, key, hash);
         if (replay.isPresent()) {
             return view(replay.get());
         }
@@ -166,7 +174,7 @@ public class MoneyService {
                 type == OperationType.CANCEL ? ReservationState.RELEASE_PENDING : ReservationState.FINALIZE_PENDING;
         Operation operation = draft(
                 scope,
-                caller,
+                caller.name(),
                 type,
                 key,
                 hash,
@@ -182,6 +190,36 @@ public class MoneyService {
         return submit(operation, new Decision(ReservationState.RESERVED, target), () -> {});
     }
 
+    /**
+     * Cancels an expired reservation on behalf of its owner. It competes at the commit decision
+     * point like any other decision.
+     */
+    public void expire(Scope scope, OperationStore.Reservation reservation) {
+        long zero = 0;
+        String hash = RequestHash.of(
+                OperationType.CANCEL, reservation.id(), reservation.currency().code(), zero, zero, zero);
+        Operation operation = draft(
+                scope,
+                reservation.caller(),
+                OperationType.CANCEL,
+                EXPIRY_KEY_PREFIX + reservation.id(),
+                hash,
+                reservation.walletId(),
+                reservation.id(),
+                null,
+                null,
+                reservation.product(),
+                reservation.currency(),
+                reservation.amountMinor(),
+                zero,
+                zero);
+        submit(
+                operation,
+                new Decision(ReservationState.RESERVED, ReservationState.RELEASE_PENDING),
+                () -> {},
+                "Reservation expired");
+    }
+
     /** A linked compensating reversal of a casino settlement. Journals are never edited. */
     public OperationView reverse(Caller caller, Scope scope, String key, UUID originalId, String reason) {
         caller.require("money:reverse");
@@ -195,7 +233,7 @@ public class MoneyService {
             throw ApiException.conflict("NOT_REVERSIBLE", "Only a completed casino settlement can be reversed");
         }
         String hash = RequestHash.of("REVERSE", originalId, reason);
-        Optional<Operation> replay = replay(scope, caller.name(), OperationType.REVERSE, key, hash);
+        Optional<Operation> replay = replayOfCaller(scope, caller.name(), OperationType.REVERSE, key, hash);
         if (replay.isPresent()) {
             return view(replay.get());
         }
@@ -204,7 +242,7 @@ public class MoneyService {
                 : ReservationState.SETTLED_LOSS;
         Operation operation = draft(
                 scope,
-                caller,
+                caller.name(),
                 OperationType.REVERSE,
                 key,
                 hash,
@@ -225,13 +263,22 @@ public class MoneyService {
         return view(store.findOwned(scope, caller.name(), operationId).orElseThrow(ApiException::notFound));
     }
 
-    /** Empty when allowed. If denied after a duplicate was accepted, returns that operation. */
-    private Optional<Operation> guard(
+    /**
+     * Applies the bound and the mandatory guard to a new intent. Empty when it is admitted. A final
+     * denial is persisted as the verdict of the key; if the key was already decided, that earlier
+     * verdict is returned instead. A retryable failure is not a verdict and is not persisted. An
+     * admission is never remembered: every attempt that may create the operation is checked again.
+     */
+    private Optional<Operation> admit(
             Scope scope, Caller caller, OperationType type, String key, String hash, UUID walletId, Money amount) {
         try {
+            limits.check(amount);
             guard.requireAllowed(scope, walletId, type, amount);
             return Optional.empty();
         } catch (ApiException denied) {
+            if (!denied.retryable() && decisions.deny(scope, caller.name(), type, key, hash, denied)) {
+                throw denied;
+            }
             Optional<Operation> accepted = replay(scope, caller.name(), type, key, hash);
             if (accepted.isEmpty()) {
                 throw denied;
@@ -240,15 +287,36 @@ public class MoneyService {
         }
     }
 
+    /** Entry check of a key chosen by a caller. */
+    private Optional<Operation> replayOfCaller(
+            Scope scope, String caller, OperationType type, String key, String hash) {
+        if (key != null && key.startsWith(EXPIRY_KEY_PREFIX)) {
+            throw ApiException.invalid("INVALID_IDEMPOTENCY_KEY", "The key prefix is reserved");
+        }
+        return replay(scope, caller, type, key, hash);
+    }
+
     private Optional<Operation> replay(Scope scope, String caller, OperationType type, String key, String hash) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{8,128}")) {
             throw ApiException.invalid("INVALID_IDEMPOTENCY_KEY", "A well-formed idempotency key is required");
         }
         Optional<Operation> existing = store.findByKey(scope, caller, type, key);
-        if (existing.isPresent() && !existing.get().payloadHash().equals(hash)) {
-            throw ApiException.conflict("IDEMPOTENCY_CONFLICT", "The key was used with another payload");
+        if (existing.isPresent()) {
+            requireSamePayload(existing.get().payloadHash(), hash);
+        } else if (type.guarded()) {
+            Optional<IntentDecisions.Denial> denial = decisions.findDenial(scope, caller, type, key);
+            if (denial.isPresent()) {
+                requireSamePayload(denial.get().payloadHash(), hash);
+                throw denial.get().toException();
+            }
         }
         return existing;
+    }
+
+    private static void requireSamePayload(String recorded, String presented) {
+        if (!recorded.equals(presented)) {
+            throw ApiException.conflict("IDEMPOTENCY_CONFLICT", "The key was used with another payload");
+        }
     }
 
     private OperationView submit(Operation operation, Decision decision, Runnable beforeInsert) {
@@ -258,6 +326,10 @@ public class MoneyService {
     private OperationView submit(Operation operation, Decision decision, Runnable beforeInsert, String reason) {
         Boolean accepted = transaction.execute(status -> {
             if (decision != null && !store.moveReservation(operation.reservationId(), decision.from(), decision.to())) {
+                status.setRollbackOnly();
+                return false;
+            }
+            if (operation.type().guarded() && !decisions.accept(operation)) {
                 status.setRollbackOnly();
                 return false;
             }
@@ -306,7 +378,7 @@ public class MoneyService {
 
     private static Operation draft(
             Scope scope,
-            Caller caller,
+            String caller,
             OperationType type,
             String key,
             String hash,
@@ -323,7 +395,7 @@ public class MoneyService {
         return new Operation(
                 UUID.randomUUID(),
                 scope,
-                caller.name(),
+                caller,
                 type,
                 key,
                 hash,

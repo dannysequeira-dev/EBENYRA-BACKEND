@@ -12,6 +12,7 @@ public record RunView(
         int inFlight,
         int inconclusive,
         int discrepant,
+        int orphanAccounts,
         Instant startedAt,
         Instant finishedAt) {
 

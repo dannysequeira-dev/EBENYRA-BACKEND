@@ -31,18 +31,20 @@ public class RunStore {
                 .update();
     }
 
-    public void finish(
-            UUID runId, RunView.Status status, int consistent, int inFlight, int inconclusive, int discrepant) {
+    public record Totals(int consistent, int inFlight, int inconclusive, int discrepant, int orphans) {}
+
+    public void finish(UUID runId, RunView.Status status, Totals totals) {
         jdbc.sql("""
                         UPDATE reconciliation_run SET status = :status, consistent = :consistent,
                             in_flight = :inFlight, inconclusive = :inconclusive,
-                            discrepant = :discrepant, finished_at = now()
+                            discrepant = :discrepant, orphans = :orphans, finished_at = now()
                         WHERE id = :id AND status = 'RUNNING'""")
                 .param("status", status.name())
-                .param("consistent", consistent)
-                .param("inFlight", inFlight)
-                .param("inconclusive", inconclusive)
-                .param("discrepant", discrepant)
+                .param("consistent", totals.consistent())
+                .param("inFlight", totals.inFlight())
+                .param("inconclusive", totals.inconclusive())
+                .param("discrepant", totals.discrepant())
+                .param("orphans", totals.orphans())
                 .param("id", runId)
                 .update();
     }
@@ -62,6 +64,26 @@ public class RunStore {
                 .param("kind", finding.kind().name())
                 .param("journal", finding.journalId())
                 .param("detail", finding.detail())
+                .update();
+        return id;
+    }
+
+    public UUID recordOrphan(
+            UUID runId, Scope scope, UUID walletId, String accountRef, String currency, String detail) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                        INSERT INTO discrepancy (id, run_id, tenant_id, book_id, wallet_id, kind,
+                            account_ref, currency, detail)
+                        VALUES (:id, :run, :tenant, :book, CAST(:wallet AS uuid),
+                            'ORPHAN_LEDGER_ACCOUNT', :ref, :currency, :detail)""")
+                .param("id", id)
+                .param("run", runId)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("wallet", walletId)
+                .param("ref", accountRef)
+                .param("currency", currency)
+                .param("detail", detail)
                 .update();
         return id;
     }
@@ -99,13 +121,15 @@ public class RunStore {
                         row.getObject("journal_id", UUID.class),
                         row.getString("detail"),
                         row.getBoolean("wallet_frozen"),
-                        row.getTimestamp("detected_at").toInstant()))
+                        row.getTimestamp("detected_at").toInstant(),
+                        row.getString("account_ref"),
+                        row.getString("currency")))
                 .list();
     }
 
     /** No resolution workflow exists, so every wallet ever found discrepant is still open. */
     public long discrepantWallets() {
-        return jdbc.sql("SELECT count(DISTINCT wallet_id) FROM discrepancy")
+        return jdbc.sql("SELECT count(DISTINCT coalesce(wallet_id::text, account_ref)) FROM discrepancy")
                 .query(Long.class)
                 .single();
     }
@@ -116,6 +140,7 @@ public class RunStore {
         int inFlight = row.getInt("in_flight");
         int inconclusive = row.getInt("inconclusive");
         int discrepant = row.getInt("discrepant");
+        int orphans = row.getInt("orphans");
         return new RunView(
                 row.getObject("id", UUID.class),
                 RunView.Status.valueOf(row.getString("status")),
@@ -124,6 +149,7 @@ public class RunStore {
                 inFlight,
                 inconclusive,
                 discrepant,
+                orphans,
                 row.getTimestamp("started_at").toInstant(),
                 finished == null ? null : finished.toInstant());
     }

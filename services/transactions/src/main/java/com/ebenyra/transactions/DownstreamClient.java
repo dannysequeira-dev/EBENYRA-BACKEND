@@ -2,6 +2,7 @@ package com.ebenyra.transactions;
 
 import com.ebenyra.money.Money;
 import com.ebenyra.platform.CorrelationFilter;
+import com.ebenyra.platform.TransportPolicy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.util.LinkedHashMap;
@@ -36,8 +37,12 @@ public final class DownstreamClient {
     private final RestClient ledger;
     private final JsonMapper json;
 
-    public DownstreamClient(DownstreamProperties properties, RestClient.Builder builder, JsonMapper json) {
-        HttpClient http = HttpClient.newBuilder()
+    public DownstreamClient(
+            DownstreamProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        transport.requireSecureTarget(properties.walletUrl());
+        transport.requireSecureTarget(properties.ledgerUrl());
+        HttpClient http = transport
+                .configure(HttpClient.newBuilder())
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(properties.connectTimeout())

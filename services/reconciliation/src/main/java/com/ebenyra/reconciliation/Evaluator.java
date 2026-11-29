@@ -27,7 +27,9 @@ public final class Evaluator {
         JOURNAL_WITHOUT_MOVEMENT,
         AMOUNT_MISMATCH,
         OPERATION_MISMATCH,
-        BALANCE_MISMATCH
+        BALANCE_MISMATCH,
+        /** Player cash lines that no wallet explains; found outside the per-wallet comparison. */
+        ORPHAN_LEDGER_ACCOUNT
     }
 
     public record Movement(String kind, Money amount, UUID operationId, UUID journalId) {}

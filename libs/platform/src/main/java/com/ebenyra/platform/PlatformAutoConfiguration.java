@@ -1,12 +1,15 @@
 package com.ebenyra.platform;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -16,7 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
             "org.springframework.boot.jdbc.autoconfigure.JdbcClientAutoConfiguration",
             "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration"
         })
-@EnableConfigurationProperties(ServiceAuthProperties.class)
+@EnableConfigurationProperties({ServiceAuthProperties.class, TransportProperties.class})
 @Import(ApiExceptionHandler.class)
 public class PlatformAutoConfiguration {
 
@@ -34,6 +37,12 @@ public class PlatformAutoConfiguration {
         // After correlation and observation, before any handler.
         bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
         return bean;
+    }
+
+    @Bean
+    TransportPolicy transportPolicy(
+            TransportProperties properties, Environment environment, ObjectProvider<SslBundles> bundles) {
+        return new TransportPolicy(properties, environment, bundles.getIfAvailable());
     }
 
     @Bean

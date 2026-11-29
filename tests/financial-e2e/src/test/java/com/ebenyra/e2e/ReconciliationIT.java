@@ -8,15 +8,11 @@ import static com.ebenyra.e2e.Kernel.key;
 import static com.ebenyra.e2e.Kernel.pending;
 import static com.ebenyra.e2e.Kernel.succeeded;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
 import java.io.IOException;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -289,28 +285,95 @@ class ReconciliationIT {
         succeeded(kernel.reserve(CASINO, wallet, "CASINO", "1.00", key()));
     }
 
+    /** A client that predates pagination sends no limit and must still read the whole history. */
     @Test
-    void theFreezeIsOneWayAndEnforcedByTheDatabase() throws SQLException {
+    void historyReadsAreCompleteWithoutALimitAndPagedWithOne() {
         UUID wallet = kernel.fundedWallet("100.00");
-        assertThat(kernel.post(
-                                Kernel.url(kernel.wallet),
-                                Kernel.RECONCILIATION_FREEZE,
-                                "/internal/v1/wallets/" + wallet + "/freeze",
-                                kernel.body("reason", "synthetic"))
-                        .status())
-                .isEqualTo(200);
+        succeeded(kernel.deposit(wallet, "1.00", key()));
+        succeeded(kernel.deposit(wallet, "1.00", key()));
+        String query = kernel.scopeQuery();
+        record History(java.net.URI base, String token, String path, String field) {}
+        for (History history : List.of(
+                new History(
+                        Kernel.url(kernel.wallet),
+                        Kernel.RECONCILIATION_WALLET,
+                        "/internal/v1/wallets/" + wallet + "/audit" + query,
+                        "movements"),
+                new History(
+                        Kernel.url(kernel.ledger),
+                        Kernel.RECONCILIATION_LEDGER,
+                        "/internal/v1/positions/player-cash/" + wallet + "/journals" + query + "&currency=XTS",
+                        "journals"))) {
+            Response complete = kernel.get(history.base(), history.token(), history.path());
+            assertThat(complete.body().get(history.field()).size()).isEqualTo(3);
+            assertThat(complete.text("nextAfter")).isNull();
 
-        for (String sql : List.of(
-                "UPDATE wallet_account SET status = 'ACTIVE', frozen_reason = NULL WHERE id = '" + wallet + "'",
-                "UPDATE wallet_account SET frozen_reason = 'other' WHERE id = '" + wallet + "'")) {
-            assertThatThrownBy(() -> {
-                        try (Connection connection = Kernel.connect("wallet", "wallet_app");
-                                Statement statement = connection.createStatement()) {
-                            statement.execute(sql);
-                        }
-                    })
-                    .isInstanceOf(SQLException.class)
-                    .hasMessageContaining("cannot be unfrozen");
+            Response first = kernel.get(history.base(), history.token(), history.path() + "&limit=2");
+            assertThat(first.body().get(history.field()).size()).isEqualTo(2);
+            Response rest = kernel.get(
+                    history.base(), history.token(), history.path() + "&limit=2&after=" + first.text("nextAfter"));
+            assertThat(rest.body().get(history.field()).size()).isOne();
+            assertThat(rest.text("nextAfter")).isNull();
         }
+    }
+
+    @Test
+    void playerCashLinesThatNoWalletExplainsAreEvidence() throws IOException {
+        freshScope();
+        UUID wallet = kernel.fundedWallet("100.00");
+        List<UUID> unknown = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        // More orphans than one test page holds, so that the reference listing paginates.
+        for (UUID reference : unknown) {
+            postRogueJournal(reference);
+        }
+
+        Response result = run();
+
+        assertThat(result.text("status")).as(result.body().toString()).isEqualTo("DISCREPANCIES");
+        assertThat(number(result, "orphanAccounts")).isEqualTo(3);
+        assertThat(number(result, "discrepant")).isZero();
+        assertThat(number(result, "consistent")).isOne();
+        Response evidence = kernel.get(
+                Kernel.url(reconciliation), OPERATIONS, "/v1/reconciliation/discrepancies" + kernel.scopeQuery());
+        List<String> references = new ArrayList<>();
+        for (JsonNode node : evidence.body().get("discrepancies")) {
+            assertThat(node.get("kind").asString()).isEqualTo("ORPHAN_LEDGER_ACCOUNT");
+            assertThat(node.get("walletId").isNull()).isTrue();
+            assertThat(node.get("walletFrozen").asBoolean()).isFalse();
+            references.add(node.get("accountRef").asString());
+        }
+        assertThat(references)
+                .containsExactlyInAnyOrderElementsOf(
+                        unknown.stream().map(UUID::toString).toList());
+        // An orphan blames no existing wallet.
+        succeeded(kernel.reserve(CASINO, wallet, "CASINO", "1.00", key()));
+    }
+
+    private static void postRogueJournal(UUID reference) {
+        List<Map<String, String>> lines = List.of(
+                Map.of("account", "SYNTHETIC_FUNDING_CLEARING", "accountRef", "", "side", "D", "amount", "5.00"),
+                Map.of(
+                        "account",
+                        "PLAYER_CASH_LIABILITY",
+                        "accountRef",
+                        reference.toString(),
+                        "side",
+                        "C",
+                        "amount",
+                        "5.00"));
+        Response response = kernel.post(
+                Kernel.url(kernel.ledger),
+                TRANSACTIONS,
+                "/internal/v1/journals",
+                kernel.body(
+                        "postingKey",
+                        "rogue-" + reference,
+                        "operationId",
+                        UUID.randomUUID(),
+                        "currency",
+                        "XTS",
+                        "lines",
+                        lines));
+        assertThat(response.status()).as(response.body().toString()).isEqualTo(200);
     }
 }

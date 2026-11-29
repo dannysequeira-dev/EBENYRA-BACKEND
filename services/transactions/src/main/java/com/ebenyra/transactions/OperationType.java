@@ -7,5 +7,10 @@ public enum OperationType {
     FINALIZE_LOSS,
     FINALIZE_PAYOUT,
     CANCEL,
-    REVERSE
+    REVERSE;
+
+    /** New money intents, which must pass the protection guard. Settling an obligation does not. */
+    public boolean guarded() {
+        return this == DEPOSIT || this == RESERVE;
+    }
 }

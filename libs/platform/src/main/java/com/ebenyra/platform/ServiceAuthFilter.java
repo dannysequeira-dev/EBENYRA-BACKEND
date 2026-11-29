@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -23,7 +24,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public final class ServiceAuthFilter extends OncePerRequestFilter {
 
-    private record Registered(byte[] digest, Caller caller) {}
+    private record Registered(byte[] digest, Caller caller, Instant expiresAt) {}
 
     private final List<Registered> registered = new ArrayList<>();
 
@@ -33,14 +34,23 @@ public final class ServiceAuthFilter extends OncePerRequestFilter {
         }
         Set<String> digests = new HashSet<>();
         properties.callers().forEach((name, client) -> {
-            if (client.tokenSha256() == null || !client.tokenSha256().matches("[0-9a-f]{64}")) {
-                throw new IllegalStateException("Caller " + name + " needs a lowercase SHA-256 token digest");
+            Caller caller = caller(name, client);
+            register(digests, caller, client, client.tokenSha256());
+            String next = client.nextTokenSha256();
+            if (next != null && !next.isEmpty()) {
+                register(digests, caller, client, next);
             }
-            if (!digests.add(client.tokenSha256())) {
-                throw new IllegalStateException("Callers must not share a credential");
-            }
-            registered.add(new Registered(HexFormat.of().parseHex(client.tokenSha256()), caller(name, client)));
         });
+    }
+
+    private void register(Set<String> digests, Caller caller, ServiceAuthProperties.Client client, String digest) {
+        if (digest == null || !digest.matches("[0-9a-f]{64}")) {
+            throw new IllegalStateException("Caller " + caller.name() + " needs a lowercase SHA-256 token digest");
+        }
+        if (!digests.add(digest)) {
+            throw new IllegalStateException("Callers must not share a credential");
+        }
+        registered.add(new Registered(HexFormat.of().parseHex(digest), caller, client.expiresAt()));
     }
 
     private static Caller caller(String name, ServiceAuthProperties.Client client) {
@@ -77,10 +87,12 @@ public final class ServiceAuthFilter extends OncePerRequestFilter {
             return null;
         }
         byte[] presented = Digests.sha256(header.substring("Bearer ".length()).getBytes(StandardCharsets.UTF_8));
+        Instant now = Instant.now();
         Caller match = null;
         // Every entry is compared so that timing does not reveal which caller matched.
         for (Registered candidate : registered) {
-            if (MessageDigest.isEqual(candidate.digest(), presented)) {
+            if (MessageDigest.isEqual(candidate.digest(), presented)
+                    && (candidate.expiresAt() == null || now.isBefore(candidate.expiresAt()))) {
                 match = candidate.caller();
             }
         }

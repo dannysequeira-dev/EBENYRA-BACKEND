@@ -220,23 +220,32 @@ public class WalletService {
 
     /** Repeatable read, so that the balances and movements describe the same instant. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public WalletAudit audit(Scope scope, UUID walletId) {
+    public WalletAudit audit(Scope scope, UUID walletId, UUID after, int limit) {
         Account account = load(scope, walletId, false);
         String status = jdbc.sql("SELECT status FROM wallet_account WHERE id = :id")
                 .param("id", walletId)
                 .query(String.class)
                 .single();
-        List<WalletAudit.Movement> movements = jdbc.sql("""
-                        SELECT kind, amount_minor, operation_id, journal_id FROM wallet_movement
-                        WHERE wallet_id = :id AND journal_id IS NOT NULL ORDER BY created_at, id""")
+        record Row(UUID id, WalletAudit.Movement movement) {}
+        // One row more than asked tells whether another page exists.
+        List<Row> rows = jdbc.sql("""
+                        SELECT id, kind, amount_minor, operation_id, journal_id FROM wallet_movement
+                        WHERE wallet_id = :id AND journal_id IS NOT NULL
+                            AND (CAST(:after AS uuid) IS NULL OR id > CAST(:after AS uuid))
+                        ORDER BY id LIMIT :limit""")
                 .param("id", walletId)
-                .query((row, n) -> new WalletAudit.Movement(
-                        row.getString("kind"),
-                        Money.ofMinor(account.currency(), row.getLong("amount_minor"))
-                                .toAmountString(),
-                        row.getObject("operation_id", UUID.class),
-                        row.getObject("journal_id", UUID.class)))
+                .param("after", after)
+                .param("limit", limit + 1)
+                .query((row, n) -> new Row(
+                        row.getObject("id", UUID.class),
+                        new WalletAudit.Movement(
+                                row.getString("kind"),
+                                Money.ofMinor(account.currency(), row.getLong("amount_minor"))
+                                        .toAmountString(),
+                                row.getObject("operation_id", UUID.class),
+                                row.getObject("journal_id", UUID.class))))
                 .list();
+        UUID next = rows.size() > limit ? rows.get(limit - 1).id() : null;
         return new WalletAudit(
                 walletId,
                 account.currency().code(),
@@ -244,24 +253,33 @@ public class WalletService {
                 account.held().toAmountString(),
                 account.version(),
                 status,
-                movements);
+                rows.stream().limit(limit).map(Row::movement).toList(),
+                next);
     }
 
-    /** Idempotent: freezing a frozen wallet keeps the first reason. */
+    /**
+     * Idempotent in effect: freezing a frozen wallet keeps the first reason. It does advance the
+     * freeze sequence, so that a release requested before the new evidence can no longer be approved.
+     */
     @Transactional
     public void freeze(Scope scope, UUID walletId, String reason) {
         if (reason == null || reason.isBlank() || reason.length() > 200) {
             throw ApiException.invalid("REASON_REQUIRED", "A reason of up to 200 characters is required");
         }
         Account account = lock(scope, walletId, null);
-        if (isFrozen(walletId)) {
-            return;
-        }
+        boolean alreadyFrozen = isFrozen(walletId);
         jdbc.sql("""
-                        UPDATE wallet_account SET status = 'FROZEN', frozen_reason = :reason,
-                            version = version + 1
+                        UPDATE wallet_account SET status = 'FROZEN',
+                            frozen_reason = coalesce(frozen_reason, :reason),
+                            freeze_sequence = freeze_sequence + 1, version = version + 1
                         WHERE id = :id""").param("reason", reason).param("id", walletId).update();
-        outbox.append(scope, "WalletFrozen", "Wallet", walletId, account.version() + 1, Map.of("reason", reason));
+        outbox.append(
+                scope,
+                alreadyFrozen ? "WalletFreezeReaffirmed" : "WalletFrozen",
+                "Wallet",
+                walletId,
+                account.version() + 1,
+                Map.of("reason", reason));
     }
 
     private CommandResult execute(Scope scope, String commandKey, String hash, Supplier<CommandResult> effect) {

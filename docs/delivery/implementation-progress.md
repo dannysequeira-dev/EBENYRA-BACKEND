@@ -3,7 +3,7 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-11-28. Branch: `feat/backend-foundation`.
+Last updated: 2026-11-29. Branch: `feat/backend-foundation`.
 
 ## Where things stand
 
@@ -12,7 +12,8 @@ Last updated: 2026-11-28. Branch: `feat/backend-foundation`.
 | 001 technology | ADR-013 to 016 recorded. No benchmark, broker or license comparison. |
 | 002 F0 foundation | **Not exited.** Only the substrate F2A needs: workspace, private databases, service authentication with tenant scopes, outbox, telemetry, containers. |
 | 003 F1 manual markets | Not started. |
-| 004 F2A financial kernel | **Kernel and reconciliation implemented for synthetic funds** (S24, S25, S28, S29). Not exited: see below. |
+| 004 F2A financial kernel | **Kernel and reconciliation implemented and hardened for synthetic funds** (S24, S25, S28, S29). Not exited: see below. |
+| Architecture correction | **In progress** since 2026-11-29. Functional expansion is suspended until it passes. |
 | 005 to 007 | Not started. |
 
 **Order note.** F2A was started before F0 exit. It depends on F0 only for the substrate above, and
@@ -44,13 +45,33 @@ palantir-java-format 2.103.0, Checkstyle 14.4.0, SpotBugs plugin 4.10.5.0, Prome
 Tempo 3.1.1, Grafana 13.3.2, Trivy 0.76.2, Hadolint 2.14.0. Base and tool images are pinned by
 digest in the Compose files, Dockerfiles and scripts, except `davidanson/markdownlint-cli2:v0.24.0`.
 
+## Recovery of the interrupted run of 2026-11-29
+
+An autonomous run was interrupted while it hardened the financial core. All of its changes were
+uncommitted. Findings:
+
+- **Uncertain operation:** an edit of `config/spotbugs-exclude.xml` chained to a full local gate.
+  The edit was applied. The gate kept running after the interrupt and ended with exit 1: 107 of 108
+  integration tests passed. The failing test expected the freeze to be permanent, which the new
+  governed release replaces. The test database is on `tmpfs` and was removed; no container,
+  volume data or Git lock was left behind.
+- The dirty tree was saved to the local ref `refs/backup/interrupted-20261129` before any edit.
+- **Committed baseline:** commit `2311109`, exported with LF line endings, passed with 32 unit and
+  108 integration tests. A first export with CRLF failed the format gate, so `.gitattributes` now
+  forces LF for every text file.
+
+The hardening was then completed: tests for every new behaviour, and these corrections: a reserved
+idempotency key prefix for expiry commands, a linear orphan lookup, complete history reads when no
+page limit is sent, a retryable "limit not configured" failure, and per-reservation isolation of
+expiry failures.
+
 ## Verification evidence
 
-| Command | Result on 2026-11-28 |
+| Command | Result on 2026-11-29 |
 |---|---|
-| `sh scripts/check-local.sh` | exit 0: Markdown lint 0 issues; gitleaks no leaks; 4 Dockerfiles pass Hadolint; Spotless, Checkstyle, SpotBugs and compiler warnings clean; 32 unit tests and 108 integration tests, 0 failures, 0 skipped |
-| `sh scripts/check-images.sh` | exit 0: non-root and ready; 401 unauthenticated; 403 outside tenant scope; shipped artifact refuses a deposit with 503; a live reconciliation run passes; Prometheus scrapes 4 targets; wallet traces in Tempo; Grafana dashboard provisioned; structured logs without sandbox tokens or passwords; SIGTERM drain; no fixable HIGH or CRITICAL Trivy finding; logical dump, drop and restore of all four databases (below); CycloneDX SBOMs |
-| Deliberate defect | With retry command keys made unstable, `RecoveryIT` failed on the reconciliation invariant. The file was restored. This led to the per-operation uniqueness defences. The defect check was run before those defences and the review fixes. |
+| `sh scripts/check-local.sh` | exit 0: Markdown lint, gitleaks and Hadolint clean; Spotless, Checkstyle, SpotBugs and compiler warnings clean; 35 unit tests and 119 integration tests, 0 failures, 0 skipped |
+| `sh scripts/check-images.sh` | exit 0: all smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL Trivy finding, SBOMs |
+| Deliberate defect (2026-11-28) | With retry command keys made unstable, `RecoveryIT` failed on the reconciliation invariant. The file was restored |
 
 Covered by tests: golden casino and withdrawal flows; duplicate and altered payloads; 12-way
 duplicate races; 30-way casino and withdrawal spending race; competing win, loss and cancel;
@@ -111,22 +132,45 @@ N1 and N2 closed and N3 closed apart from R4, and reported:
 
 **The R1, R2 and R4 changes are verified by tests and have not had a further independent review.**
 
+## Independent review of the hardening (2026-11-29)
+
+A static Opus security and financial review of the completed hardening found no Critical or High
+defect, and could not construct a case in which real drift is reported `PASSED`. It ran nothing.
+
+| # | Finding | Resolution |
+|---|---|---|
+| M1 Medium | An older Reconciliation would read truncated pages and freeze correct wallets | Fixed: without a limit the read is complete; test |
+| M2 Medium | A resume or release request cannot be rejected or withdrawn, so it occupies the only slot | **Open.** Fails closed; no shipped credential holds the permissions. Needs a rejection state before any grant |
+| L1 | Each freeze voids a pending release, which widens the R1 residual | **Open**, part of R1 |
+| L2 | The orphan account listing rescans the scope for every page | **Open.** A large scope ends `FAILED`, never `PASSED` |
+| L3 | Both digests of a rotating credential share one expiry | **Open** |
+| L4 | A missing limit configuration became a lasting verdict | Fixed: retryable. The stored guard message must stay free of personal data when the real guard ships |
+| L5 | One unexpected error stopped the expiry batch | Fixed |
+| L6 | The expiry clock starts before the hold is confirmed | **Open**, to be decided with the time-to-live (ADR-010) |
+| L7 | The `V3` Wallet index blocks writes; old instances fail safely during a rolling upgrade | **Open.** Upgrade with money intents stopped |
+| L8 | The management port is outside the transport policy | **Open** |
+
+R3 (orphan Ledger lines) and finding 6 (retry denied before the original commits) are closed. R1
+stays mitigated: the freeze credential is now bound to explicit scopes and a freeze can be
+released, but Wallet still cannot verify the cited run and there is no rate limit.
+
 ## Known defects and limitations
 
-- R1 residual and R3 above.
+- R1 residual and the open findings M2, L1 to L3 and L6 to L8 above.
 - A reconciliation run is synchronous and reads every wallet and every movement; it does not scale
   and needs checkpoints. On a busy scope it will often be `INCONCLUSIVE`. No scheduler.
-
-- Static sandbox bearer tokens over plain HTTP. No mTLS, token expiry, rotation or revocation (S02).
-- No resolution workflow for blocked operations; blocking is deliberately irreversible.
-- No reservation expiry: an abandoned hold stays until cancelled.
-- `money:reverse` is granted to nobody; maker-checker does not exist.
+- Static sandbox bearer tokens over plain HTTP in the sandbox. Without an explicit sandbox switch a
+  service refuses to start without TLS. No TLS deployment has been exercised. No revocation (S02).
+- No reservation expires in any shipped configuration, because no time-to-live is approved.
+- `money:reverse` and the release and resume permissions are granted to nobody.
 - A win above the technical maximum cannot be settled until payout caps are decided.
 - The Wallet does not verify `journalId` with the Ledger; only an S29 run detects a false one.
 - Outbox rows are not published or purged. No broker, inbox or consumer exists.
 - The free-text reversal reason is stored in Transactions and could contain personal data.
 - Maven has strict checksums but no lockfile or signature verification.
 - A shared sandbox PostgreSQL cluster is a shared failure domain.
+- Not yet verified: restore with populated Transactions sagas, and recovery after abrupt process
+  termination (restart tests close the application context).
 
 ## Pending work
 
@@ -160,13 +204,15 @@ None of these block the next tasks; each blocks the feature named.
 
 ## Next action
 
-1. Publish the money and reconciliation APIs as OpenAPI with a contract and compatibility gate.
-2. S26 cashier with a synthetic provider stub (S27). Fees stay zero until approved.
-3. Close R3, and include the unreviewed fixes (R1, R2, R4) and the restore drill in the next
-   independent review.
-4. Extend the restore drill to populated Transactions sagas, including restore with work pending.
-5. Then F0, starting with S01 and S02, followed by a real `ProtectionGuard` client (S04, S05) that
-   persists the guard decision per idempotency key (ADR-002).
+Functional expansion is suspended until the architecture correction gate passes:
+
+1. Record the per-service architecture profiles in an ADR and the engineering standards.
+2. Enforce them with ArchUnit, including controlled violations that the rules must detect.
+3. Refactor Wallet, Ledger, Transactions and Reconciliation one at a time, each with the full gates,
+   an independent Opus review and its own commit.
+
+After the gate: published OpenAPI with a compatibility gate, restore with populated and pending
+sagas, abrupt process termination, the open review findings (M2 first), then S26 and S27, then F0.
 
 ## Tooling notes
 

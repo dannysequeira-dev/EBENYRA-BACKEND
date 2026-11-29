@@ -4,6 +4,7 @@ import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
 import com.ebenyra.platform.CorrelationFilter;
 import com.ebenyra.platform.Scope;
+import com.ebenyra.platform.TransportPolicy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.util.ArrayList;
@@ -28,9 +29,9 @@ import tools.jackson.databind.JsonNode;
 @Component
 public final class SourceClient {
 
-    private static final int PAGE = 200;
     private static final String SCOPE_QUERY = "?tenantId={tenant}&bookId={book}";
 
+    private final int pageSize;
     private final RestClient wallet;
     private final RestClient freezer;
     private final RestClient ledger;
@@ -42,16 +43,33 @@ public final class SourceClient {
         }
     }
 
+    /** {@code torn} marks a reading whose pages do not describe one instant; it must not be used. */
     public record WalletSnapshot(
-            CurrencyUnit currency, Money available, Money held, long version, List<Evaluator.Movement> movements) {
+            CurrencyUnit currency,
+            Money available,
+            Money held,
+            long version,
+            List<Evaluator.Movement> movements,
+            boolean torn) {
 
         public WalletSnapshot {
             movements = List.copyOf(movements);
         }
     }
 
-    public SourceClient(SourceProperties properties, RestClient.Builder builder) {
-        HttpClient http = HttpClient.newBuilder()
+    public record LedgerAccount(String accountRef, String currency) {}
+
+    public SourceClient(
+            SourceProperties properties,
+            RestClient.Builder builder,
+            TransportPolicy transport,
+            ReconciliationProperties settings) {
+        this.pageSize = settings.pageSize();
+        transport.requireSecureTarget(properties.walletUrl());
+        transport.requireSecureTarget(properties.ledgerUrl());
+        transport.requireSecureTarget(properties.transactionsUrl());
+        HttpClient http = transport
+                .configure(HttpClient.newBuilder())
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(properties.connectTimeout())
@@ -81,13 +99,13 @@ public final class SourceClient {
         List<UUID> page = page(scope, null);
         while (!page.isEmpty()) {
             all.addAll(page);
-            page = page.size() < PAGE ? List.of() : page(scope, page.getLast());
+            page = page.size() < pageSize ? List.of() : page(scope, page.getLast());
         }
         return all;
     }
 
     private List<UUID> page(Scope scope, UUID after) {
-        String template = "/internal/v1/wallets" + SCOPE_QUERY + "&limit=" + PAGE;
+        String template = "/internal/v1/wallets" + SCOPE_QUERY + "&limit=" + pageSize;
         JsonNode body = after == null
                 ? get(wallet, template, scope.tenantId(), scope.bookId())
                 : get(wallet, template + "&after={after}", scope.tenantId(), scope.bookId(), after);
@@ -96,45 +114,102 @@ public final class SourceClient {
         return ids;
     }
 
-    public WalletSnapshot wallet(Scope scope, UUID walletId) {
-        JsonNode body = get(
-                wallet,
-                "/internal/v1/wallets/{wallet}/audit" + SCOPE_QUERY,
-                walletId,
-                scope.tenantId(),
-                scope.bookId());
-        CurrencyUnit currency = CurrencyUnit.of(text(body, "currency"));
-        List<Evaluator.Movement> movements = new ArrayList<>();
-        required(body, "movements")
-                .forEach(node -> movements.add(new Evaluator.Movement(
-                        text(node, "kind"),
-                        Money.parse(text(node, "amount"), currency),
-                        UUID.fromString(text(node, "operationId")),
-                        UUID.fromString(text(node, "journalId")))));
-        return new WalletSnapshot(
-                currency,
-                Money.parse(text(body, "available"), currency),
-                Money.parse(text(body, "held"), currency),
-                required(body, "version").asLong(),
-                movements);
+    private JsonNode auditPage(Scope scope, UUID walletId, int limit, UUID after) {
+        String template = "/internal/v1/wallets/{wallet}/audit" + SCOPE_QUERY + "&limit=" + limit;
+        return after == null
+                ? get(wallet, template, walletId, scope.tenantId(), scope.bookId())
+                : get(wallet, template + "&after={after}", walletId, scope.tenantId(), scope.bookId(), after);
     }
 
+    public WalletSnapshot wallet(Scope scope, UUID walletId) {
+        JsonNode first = auditPage(scope, walletId, pageSize, null);
+        CurrencyUnit currency = CurrencyUnit.of(text(first, "currency"));
+        long version = required(first, "version").asLong();
+        List<Evaluator.Movement> movements = new ArrayList<>();
+        JsonNode body = first;
+        boolean torn = false;
+        while (true) {
+            required(body, "movements")
+                    .forEach(node -> movements.add(new Evaluator.Movement(
+                            text(node, "kind"),
+                            Money.parse(text(node, "amount"), currency),
+                            UUID.fromString(text(node, "operationId")),
+                            UUID.fromString(text(node, "journalId")))));
+            UUID next = next(body);
+            if (next == null) {
+                break;
+            }
+            body = auditPage(scope, walletId, pageSize, next);
+            if (required(body, "version").asLong() != version) {
+                torn = true;
+                break;
+            }
+        }
+        return new WalletSnapshot(
+                currency,
+                Money.parse(text(first, "available"), currency),
+                Money.parse(text(first, "held"), currency),
+                version,
+                movements,
+                torn);
+    }
+
+    public long walletVersion(Scope scope, UUID walletId) {
+        return required(auditPage(scope, walletId, 1, null), "version").asLong();
+    }
+
+    /**
+     * Journals are append-only and a journal created while paging has no movement in the snapshot
+     * that is being compared, so missing it is the same as reading just before it was written.
+     */
     public List<Evaluator.Journal> journals(Scope scope, UUID walletId, CurrencyUnit currency) {
-        JsonNode body = get(
-                ledger,
-                "/internal/v1/positions/player-cash/{wallet}/journals" + SCOPE_QUERY + "&currency={currency}",
-                walletId,
-                scope.tenantId(),
-                scope.bookId(),
-                currency.code());
+        String template = "/internal/v1/positions/player-cash/{wallet}/journals" + SCOPE_QUERY
+                + "&currency={currency}&limit=" + pageSize;
         List<Evaluator.Journal> journals = new ArrayList<>();
-        required(body, "journals")
-                .forEach(node -> journals.add(new Evaluator.Journal(
-                        UUID.fromString(text(node, "journalId")),
-                        UUID.fromString(text(node, "operationId")),
-                        Money.parse(text(node, "debit"), currency),
-                        Money.parse(text(node, "credit"), currency))));
+        UUID after = null;
+        do {
+            JsonNode body = after == null
+                    ? get(ledger, template, walletId, scope.tenantId(), scope.bookId(), currency.code())
+                    : get(
+                            ledger,
+                            template + "&after={after}",
+                            walletId,
+                            scope.tenantId(),
+                            scope.bookId(),
+                            currency.code(),
+                            after);
+            required(body, "journals")
+                    .forEach(node -> journals.add(new Evaluator.Journal(
+                            UUID.fromString(text(node, "journalId")),
+                            UUID.fromString(text(node, "operationId")),
+                            Money.parse(text(node, "debit"), currency),
+                            Money.parse(text(node, "credit"), currency))));
+            after = next(body);
+        } while (after != null);
         return journals;
+    }
+
+    public List<LedgerAccount> ledgerAccounts(Scope scope) {
+        String template = "/internal/v1/positions/player-cash" + SCOPE_QUERY
+                + "&afterRef={ref}&afterCurrency={currency}&limit=" + pageSize;
+        List<LedgerAccount> accounts = new ArrayList<>();
+        LedgerAccount last = new LedgerAccount("", "");
+        int received;
+        do {
+            JsonNode body = get(ledger, template, scope.tenantId(), scope.bookId(), last.accountRef(), last.currency());
+            received = 0;
+            for (JsonNode node : required(body, "references")) {
+                last = new LedgerAccount(text(node, "accountRef"), text(node, "currency"));
+                accounts.add(last);
+                received++;
+            }
+        } while (received == pageSize);
+        return accounts;
+    }
+
+    private static UUID next(JsonNode body) {
+        JsonNode node = body.get("nextAfter");
+        return node == null || node.isNull() ? null : UUID.fromString(node.asString());
     }
 
     public Set<UUID> pendingOperations(Scope scope, UUID walletId) {

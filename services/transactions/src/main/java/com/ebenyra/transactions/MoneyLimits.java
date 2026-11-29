@@ -5,6 +5,7 @@ import com.ebenyra.money.Money;
 import com.ebenyra.platform.ApiException;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.http.HttpStatus;
 
 /** Mandatory technical bound on any single amount. It is not an approved commercial limit. */
 @ConfigurationProperties("ebenyra.money")
@@ -25,7 +26,9 @@ public record MoneyLimits(Map<String, String> maxOperationAmount) {
     public void check(Money amount) {
         String max = maxOperationAmount.get(amount.currency().code());
         if (max == null) {
-            throw ApiException.invalid("LIMIT_NOT_CONFIGURED", "No bound is configured for the currency");
+            // Describes the deployment, not the intent, so it must not become a lasting verdict.
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "LIMIT_NOT_CONFIGURED", "No bound is configured for the currency", true);
         }
         if (!amount.isPositive()) {
             throw ApiException.invalid("INVALID_AMOUNT", "The amount must be positive");

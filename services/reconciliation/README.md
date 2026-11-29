@@ -39,6 +39,13 @@ Alert or block affected operations per approved thresholds; do not hide drift.
 `GET /v1/reconciliation/discrepancies`. For each wallet it reads the Wallet snapshot, the Ledger
 journals, the pending operations and the Wallet version again, and compares net effects. It never
 corrects anything. A discrepancy that reproduces on a second reading is recorded and the wallet is
-frozen against new holds, with no way to unfreeze. `PASSED` requires every wallet to agree with
-nothing in flight. External statements, checkpoints, treasury views, resolution cases and
-scheduling are not implemented.
+frozen against new holds; only the Wallet's governed two-principal release lifts the freeze. A run
+also reports player cash lines that no wallet of the scope explains (orphan accounts). `PASSED`
+requires every wallet to agree with nothing in flight and no orphan. Source reads are paged and a
+history that changes between pages is read again. Wallet checks run with bounded parallelism.
+External statements, checkpoints, treasury views, resolution cases and scheduling are not
+implemented.
+
+**Upgrade order:** Wallet, Ledger and Reconciliation may be upgraded in any order, because a read
+without a `limit` stays complete. A Reconciliation build that pages requires the Wallet and Ledger
+that serve the orphan account listing; against older ones a run ends `FAILED`.

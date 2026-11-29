@@ -10,7 +10,7 @@
 
 Proprietary sportsbook core for independent operation and commercial distribution. Owner: Danny Sequeira.
 
-**Synthetic sandbox under construction.** The financial kernel (Wallet, Ledger, Transactions) is implemented and tested with synthetic funds only. Everything else is design. Nothing is approved for production or real money. See [implementation progress](docs/delivery/implementation-progress.md). This repository covers backend only.
+**Synthetic sandbox under construction.** The financial kernel (Wallet, Ledger, Transactions, Reconciliation) is implemented and tested with synthetic funds only. Everything else is design. Nothing is approved for production or real money. See [implementation progress](docs/delivery/implementation-progress.md). This repository covers backend only.
 
 ```sh
 sh scripts/install-hooks.sh     # once per clone

@@ -74,6 +74,15 @@ No distributed ACID is available or claimed.
 - A win above the technical maximum is refused and the reservation stays held until ADR-005 defines
   payout caps.
 
+## Reconciliation and freeze
+
+S29 relies on one ordering fact: a Wallet movement is written only after its journal commits. A
+confirmed discrepancy freezes the wallet against new holds. Captures, releases and ledger-confirmed
+credits still apply, so existing obligations settle. The freeze is irreversible **until a governed
+resolution workflow exists (S32)**; it is not intended as permanent policy. A holder of the freeze
+credential can freeze any wallet; Wallet cannot verify the cited run. Thresholds for alerting and
+blocking remain open (ADR-010).
+
 ## Deviations from the architect proposal
 
 - No abort tombstone and no reservation expiry. Re-sending the idempotent hold yields a definitive

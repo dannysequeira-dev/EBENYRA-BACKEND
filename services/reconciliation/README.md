@@ -1,6 +1,6 @@
 # S29 — reconciliation
 
-**Design only** | Finance | P0
+**Partially implemented, synthetic only** ([progress](../../docs/delivery/implementation-progress.md)) | Finance | P0
 
 Source: Backend Architecture and Microservices v0.1 (03), §5, S29; functional mapping [D30](../../docs/domains/d30.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
 
@@ -32,3 +32,13 @@ Alert or block affected operations per approved thresholds; do not hide drift.
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+## Implemented slice
+
+`POST /v1/reconciliation/runs`, `GET /v1/reconciliation/runs/{id}`,
+`GET /v1/reconciliation/discrepancies`. For each wallet it reads the Wallet snapshot, the Ledger
+journals, the pending operations and the Wallet version again, and compares net effects. It never
+corrects anything. A discrepancy that reproduces on a second reading is recorded and the wallet is
+frozen against new holds, with no way to unfreeze. `PASSED` requires every wallet to agree with
+nothing in flight. External statements, checkpoints, treasury views, resolution cases and
+scheduling are not implemented.

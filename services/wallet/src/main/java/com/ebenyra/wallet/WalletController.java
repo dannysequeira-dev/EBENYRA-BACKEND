@@ -4,6 +4,7 @@ import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
 import com.ebenyra.platform.ApiException;
 import com.ebenyra.platform.Caller;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -65,6 +66,47 @@ public class WalletController {
                 caller.scope(request.tenantId(), request.bookId()),
                 required(request.playerRef()),
                 CurrencyUnit.of(request.currency()));
+    }
+
+    public record FreezeRequest(UUID tenantId, UUID bookId, String reason) {}
+
+    public record WalletPage(List<UUID> walletIds) {
+        public WalletPage {
+            walletIds = List.copyOf(walletIds);
+        }
+    }
+
+    @GetMapping
+    public WalletPage list(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam(required = false) UUID after,
+            @RequestParam(defaultValue = "100") int limit) {
+        caller.require("wallet:audit");
+        if (limit < 1 || limit > 500) {
+            throw ApiException.invalid("INVALID_REQUEST", "The limit must be between 1 and 500");
+        }
+        return new WalletPage(wallets.list(caller.scope(tenantId, bookId), after, limit));
+    }
+
+    @GetMapping("/{walletId}/audit")
+    public WalletAudit audit(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId) {
+        caller.require("wallet:audit");
+        return wallets.audit(caller.scope(tenantId, bookId), walletId);
+    }
+
+    @PostMapping("/{walletId}/freeze")
+    public void freeze(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @RequestBody FreezeRequest request) {
+        caller.require("wallet:freeze");
+        wallets.freeze(caller.scope(request.tenantId(), request.bookId()), walletId, request.reason());
     }
 
     @GetMapping("/{walletId}")

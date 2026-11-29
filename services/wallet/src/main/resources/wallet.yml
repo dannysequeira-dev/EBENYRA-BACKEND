@@ -53,6 +53,16 @@ logging:
 ebenyra:
   auth:
     callers:
+      # S29: reads across scopes; it can never move money.
+      reconciliation:
+        token-sha256: ${EBENYRA_CALLER_RECONCILIATION_SHA256}
+        permissions: ["wallet:audit"]
+        all-scopes: true
+      # Freezing cannot be undone, so it has its own credential.
+      reconciliation-freeze:
+        token-sha256: ${EBENYRA_CALLER_RECONCILIATION_FREEZE_SHA256}
+        permissions: ["wallet:freeze"]
+        all-scopes: true
       transactions:
         token-sha256: ${EBENYRA_CALLER_TRANSACTIONS_SHA256}
         permissions: ["wallet:read", "wallet:write"]

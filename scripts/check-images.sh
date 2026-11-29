@@ -5,7 +5,7 @@ set -eu
 cd "$(git rev-parse --show-toplevel)"
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-SERVICES="wallet ledger transactions"
+SERVICES="wallet ledger transactions reconciliation"
 # A dedicated project name, so tearing down never touches a developer's running sandbox.
 compose() { docker compose -p ebenyra-smoke -f deploy/compose.sandbox.yaml "$@"; }
 fail() { echo "SMOKE FAILURE: $*" >&2; exit 1; }
@@ -24,7 +24,7 @@ for s in $SERVICES; do
   uid=$(compose exec -T "$s" id -u | tr -d '\r')
   [ "$uid" = "10001" ] || fail "$s process runs as uid $uid"
 done
-pass "three images run as the non-root user and report ready"
+pass "every image runs as the non-root user and reports ready"
 
 # Runs an HTTP call from inside the sandbox network and prints status and body.
 call() {
@@ -60,6 +60,13 @@ out=$(call --header "Authorization: Bearer synthetic-sandbox-cashier-token" \
 echo "$out" | grep -q ' 503' || fail "the shipped artifact accepted a money intent: $out"
 pass "shipped transactions artifact fails closed without protection services"
 
+out=$(call --header "Authorization: Bearer synthetic-sandbox-operations-token" \
+  --header "Content-Type: application/json" --post-data "{$SCOPE}" \
+  http://reconciliation:8080/v1/reconciliation/runs)
+echo "$out" | grep -q '"status":"PASSED"' || fail "reconciliation did not pass: $out"
+echo "$out" | grep -q '"consistent":1' || fail "reconciliation did not check the wallet: $out"
+pass "reconciliation reads the three owners and passes"
+
 out=$(call http://transactions:9090/actuator/health/readiness)
 echo "$out" | grep -q '"status":"UP"' || fail "readiness is not UP: $out"
 out=$(call http://transactions:9090/actuator/env)
@@ -78,7 +85,7 @@ wait_for() {
 prometheus_targets_up() {
   compose exec -T prometheus wget -q -O - \
     'http://127.0.0.1:9090/api/v1/query?query=count(up%7Bjob%3D%22ebenyra%22%7D%3D%3D1)' \
-    | grep -q '"3"'
+    | grep -q '"4"'
 }
 money_metrics_present() {
   compose exec -T prometheus wget -q -O - \
@@ -95,7 +102,7 @@ grafana_dashboards() {
     'wget -q -O - "http://admin:sandbox-grafana-synthetic@127.0.0.1:3000/api/search?tag=ebenyra"' \
     | grep -q 'ebenyra-global'
 }
-wait_for "Prometheus scrapes all three services" prometheus_targets_up
+wait_for "Prometheus scrapes every service" prometheus_targets_up
 wait_for "money recovery metrics are queryable" money_metrics_present
 wait_for "traces from a service reach Tempo" traces_present
 wait_for "Grafana has the provisioned dashboards" grafana_dashboards

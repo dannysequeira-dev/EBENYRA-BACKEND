@@ -84,6 +84,24 @@ public class LedgerController {
                 walletId, unit.code(), ledger.playerCashPosition(caller.scope(tenantId, bookId), walletId, unit));
     }
 
+    public record WalletJournals(List<WalletJournal> journals) {
+        public WalletJournals {
+            journals = List.copyOf(journals);
+        }
+    }
+
+    @GetMapping("/positions/player-cash/{walletId}/journals")
+    public WalletJournals journals(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam String currency) {
+        caller.require("ledger:read");
+        return new WalletJournals(
+                ledger.playerCashJournals(caller.scope(tenantId, bookId), walletId, CurrencyUnit.of(currency)));
+    }
+
     private static UUID required(UUID value) {
         if (value == null) {
             throw ApiException.invalid("INVALID_REQUEST", "A required identifier is missing");

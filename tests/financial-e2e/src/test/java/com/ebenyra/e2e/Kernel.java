@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.ledger.LedgerApplication;
 import com.ebenyra.platform.Digests;
+import com.ebenyra.reconciliation.ReconciliationApplication;
 import com.ebenyra.transactions.TransactionsApplication;
 import com.ebenyra.wallet.WalletApplication;
 import java.io.IOException;
@@ -41,6 +42,11 @@ final class Kernel implements AutoCloseable {
     static final String CASHIER = "synthetic-cashier-token";
     static final String CASINO = "synthetic-casino-token";
     static final String REVERSER = "synthetic-reverser-token";
+    static final String RECONCILIATION_WALLET = "synthetic-reconciliation-wallet-token";
+    static final String RECONCILIATION_FREEZE = "synthetic-reconciliation-freeze-token";
+    static final String RECONCILIATION_LEDGER = "synthetic-reconciliation-ledger-token";
+    static final String RECONCILIATION_TRANSACTIONS = "synthetic-reconciliation-transactions-token";
+    static final String OPERATIONS = "synthetic-operations-token";
     static final String PLAYER_ACCOUNT = "synthetic-player-account-token";
     static final String OTHER_TENANT_CASINO = "synthetic-other-tenant-casino-token";
 
@@ -82,10 +88,15 @@ final class Kernel implements AutoCloseable {
                 WalletApplication.builder(),
                 "wallet",
                 "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
+                "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_WALLET),
+                "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SHA256=" + sha(RECONCILIATION_FREEZE),
                 "--EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256=" + sha(PLAYER_ACCOUNT),
                 "--EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES=" + bothScopes());
         this.ledger = start(
-                LedgerApplication.builder(), "ledger", "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS));
+                LedgerApplication.builder(),
+                "ledger",
+                "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
+                "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_LEDGER));
         this.walletLink = new FaultProxy(url(wallet));
         this.ledgerLink = new FaultProxy(url(ledger));
         startTransactions();
@@ -118,11 +129,28 @@ final class Kernel implements AutoCloseable {
         return builder.run(args.toArray(String[]::new));
     }
 
+    /** Reads Ledger and Wallet through the fault proxies so that outages can be injected. */
+    ConfigurableApplicationContext startReconciliation() {
+        return start(
+                ReconciliationApplication.builder(),
+                "reconciliation",
+                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + bothScopes(),
+                "--EBENYRA_WALLET_URL=" + walletLink.uri(),
+                "--EBENYRA_LEDGER_URL=" + ledgerLink.uri(),
+                "--EBENYRA_TRANSACTIONS_URL=" + url(transactions),
+                "--EBENYRA_WALLET_TOKEN=" + RECONCILIATION_WALLET,
+                "--EBENYRA_WALLET_FREEZE_TOKEN=" + RECONCILIATION_FREEZE,
+                "--EBENYRA_LEDGER_TOKEN=" + RECONCILIATION_LEDGER,
+                "--EBENYRA_TRANSACTIONS_TOKEN=" + RECONCILIATION_TRANSACTIONS);
+    }
+
     void startTransactions() {
         transactions = start(
                 TransactionsApplication.builder().sources(SyntheticGuard.class),
                 "transactions",
                 "--EBENYRA_CALLER_CASINO_ADAPTER_SHA256=" + sha(CASINO),
+                "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_TRANSACTIONS),
                 "--EBENYRA_CALLER_CASHIER_SHA256=" + sha(CASHIER),
                 "--EBENYRA_CALLER_CASINO_ADAPTER_SCOPES=" + bothScopes(),
                 "--EBENYRA_CALLER_CASHIER_SCOPES=" + bothScopes(),

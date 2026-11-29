@@ -1,0 +1,70 @@
+spring:
+  application:
+    name: reconciliation
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: reconciliation_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: reconciliation_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/reconciliation
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  auth:
+    callers:
+      operations:
+        token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
+        permissions: ["reconciliation:run", "reconciliation:read"]
+        scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+  sources:
+    wallet-url: ${EBENYRA_WALLET_URL}
+    ledger-url: ${EBENYRA_LEDGER_URL}
+    transactions-url: ${EBENYRA_TRANSACTIONS_URL}
+    # One credential per destination: a service that receives one cannot replay it elsewhere.
+    wallet-token: ${EBENYRA_WALLET_TOKEN}
+    wallet-freeze-token: ${EBENYRA_WALLET_FREEZE_TOKEN}
+    ledger-token: ${EBENYRA_LEDGER_TOKEN}
+    transactions-token: ${EBENYRA_TRANSACTIONS_TOKEN}
+    connect-timeout: 1s
+    read-timeout: 5s

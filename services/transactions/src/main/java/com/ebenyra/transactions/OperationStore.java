@@ -5,6 +5,7 @@ import com.ebenyra.platform.Scope;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -247,6 +248,17 @@ public class OperationStore {
                         .param("from", from.name())
                         .update()
                 == 1;
+    }
+
+    public List<UUID> pendingOperationIds(Scope scope, UUID walletId) {
+        return jdbc.sql("""
+                        SELECT id FROM money_operation WHERE tenant_id = :tenant AND book_id = :book
+                            AND wallet_id = :wallet AND status = 'PENDING'""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("wallet", walletId)
+                .query(UUID.class)
+                .list();
     }
 
     public Counts counts() {

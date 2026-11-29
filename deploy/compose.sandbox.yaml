@@ -27,7 +27,7 @@ services:
     environment:
       POSTGRES_USER: sandbox_admin
       POSTGRES_PASSWORD: sandbox-admin-synthetic
-      EBENYRA_SERVICES: "wallet ledger transactions"
+      EBENYRA_SERVICES: "wallet ledger transactions reconciliation"
     volumes:
       - ./postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
       - pgdata:/var/lib/postgresql
@@ -46,6 +46,8 @@ services:
     environment:
       <<: *telemetry
       EBENYRA_DB_URL: jdbc:postgresql://postgres:5432/db_wallet
+      EBENYRA_CALLER_RECONCILIATION_SHA256: cb01858b2ecdec5f2760f103f1601fcf6eb94b73266625b8c870bdc3ba5e6737
+      EBENYRA_CALLER_RECONCILIATION_FREEZE_SHA256: 4d020f279d8d6b36ceecdf91e2cf7fc5b84724d510f14582e50f47d5ba1c9868
       EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256: e41dd438f6fa77d9b7232795cf7b4e15ef8772d2e5c41f533f3ba21d75fc696a
       EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_DB_APP_PASSWORD: wallet-app-synthetic
@@ -60,6 +62,7 @@ services:
     environment:
       <<: *telemetry
       EBENYRA_DB_URL: jdbc:postgresql://postgres:5432/db_ledger
+      EBENYRA_CALLER_RECONCILIATION_SHA256: c27b752f1aed6bcd69891b4c5ec0ba7483743eb1b04e9e2534aac1f2f08d43d7
       EBENYRA_DB_APP_PASSWORD: ledger-app-synthetic
       EBENYRA_DB_OWNER_PASSWORD: ledger-owner-synthetic
       EBENYRA_CALLER_TRANSACTIONS_SHA256: 8de77ea8c6bf7fdeb941593af92ef1197aabf81d711f0d029f859aaf5629f2b1
@@ -72,6 +75,7 @@ services:
     environment:
       <<: *telemetry
       EBENYRA_DB_URL: jdbc:postgresql://postgres:5432/db_transactions
+      EBENYRA_CALLER_RECONCILIATION_SHA256: 15e44753116953b2b7cb06c37e6b9efa3efa9990fae420e98e7536e22a381c27
       EBENYRA_DB_APP_PASSWORD: transactions-app-synthetic
       EBENYRA_DB_OWNER_PASSWORD: transactions-owner-synthetic
       EBENYRA_CALLER_CASINO_ADAPTER_SHA256: d7c1054c4a19bb8c1b7c942cbf543f43faacb237a2c8afac62be6600ccf84ff7
@@ -84,6 +88,26 @@ services:
       EBENYRA_WALLET_TOKEN: synthetic-sandbox-wallet-ledger-token
       EBENYRA_LEDGER_URL: http://ledger:8080
       EBENYRA_LEDGER_TOKEN: synthetic-sandbox-wallet-ledger-token
+    networks: [data, money, observability]
+
+  reconciliation:
+    <<: *service
+    image: ebenyra/reconciliation:local
+    build: {context: .., dockerfile: services/reconciliation/Dockerfile}
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://postgres:5432/db_reconciliation
+      EBENYRA_DB_APP_PASSWORD: reconciliation-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: reconciliation-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 12e3370bc28c0c4a5ef8211ee250b6ea604e67e1e1c8128948ddc6c7ea9e282e
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_WALLET_URL: http://wallet:8080
+      EBENYRA_LEDGER_URL: http://ledger:8080
+      EBENYRA_TRANSACTIONS_URL: http://transactions:8080
+      EBENYRA_WALLET_TOKEN: synthetic-sandbox-recon-wallet-token
+      EBENYRA_WALLET_FREEZE_TOKEN: synthetic-sandbox-recon-freeze-token
+      EBENYRA_LEDGER_TOKEN: synthetic-sandbox-recon-ledger-token
+      EBENYRA_TRANSACTIONS_TOKEN: synthetic-sandbox-recon-transactions-token
     networks: [data, money, observability]
 
   prometheus:

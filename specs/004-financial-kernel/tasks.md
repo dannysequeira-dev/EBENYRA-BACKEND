@@ -6,7 +6,7 @@ Status: in progress. Checked items are verified by local tests for synthetic fun
 - [x] 004-financial-kernel-02 Design durable saga decision and fencing protocol; resolve Wallet/Ledger conflict.
 - [x] 004-financial-kernel-03 Implement isolated Wallet/Ledger/Transactions storage and commands.
 - [ ] 004-financial-kernel-04 Implement synthetic cashier and adapter contracts.
-- [ ] 004-financial-kernel-05 Implement reconciliation by operation IDs and journal totals.
+- [x] 004-financial-kernel-05 Implement reconciliation by operation IDs and journal totals.
 - [ ] 004-financial-kernel-06 Add property/concurrency/crash/replay/restore tests. _Partial: property, concurrency, crash and replay pass; restore not done._
 - [ ] 004-financial-kernel-07 Review financial evidence before allowing F2B integration.
 - [ ] 004-financial-kernel-90 Independent review, evidence and rollback verification.
@@ -16,4 +16,4 @@ Status: in progress. Checked items are verified by local tests for synthetic fun
 - [ ] F2A-C01 Deliver cashier deposit/withdrawal/status/history and fee contract with synthetic provider.
 - [x] F2A-C02 Deliver opaque reservation references, exact finalization amounts and idempotent cancellation/recovery.
 - [ ] F2A-C03 Deliver authorized transaction ticker snapshot and WebSocket events without exposing secrets.
-- [ ] F2A-C04 Test duplicate/late/partial settlement, concurrent withdrawal/reserve, crash, replay and reconciliation. _Partial: all but the reconciliation service (S29); partial loss is disabled and tested as refused._
+- [ ] F2A-C04 Test duplicate/late/partial settlement, concurrent withdrawal/reserve, crash, replay and reconciliation. _Covered for synthetic funds; partial loss is disabled and tested as refused; there is no late-settlement expiry path because reservations do not expire._

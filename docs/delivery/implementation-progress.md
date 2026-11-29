@@ -12,7 +12,7 @@ Last updated: 2026-11-28. Branch: `feat/backend-foundation`.
 | 001 technology | ADR-013 to 016 recorded. No benchmark, broker or license comparison. |
 | 002 F0 foundation | **Not exited.** Only the substrate F2A needs: workspace, private databases, service authentication with tenant scopes, outbox, telemetry, containers. |
 | 003 F1 manual markets | Not started. |
-| 004 F2A financial kernel | **Kernel implemented for synthetic funds** (S24, S25, S28). Not exited: see below. |
+| 004 F2A financial kernel | **Kernel and reconciliation implemented for synthetic funds** (S24, S25, S28, S29). Not exited: see below. |
 | 005 to 007 | Not started. |
 
 **Order note.** F2A was started before F0 exit. It depends on F0 only for the substrate above, and
@@ -28,7 +28,8 @@ shipped artifact until S04 and S05 exist, so the open F0 protection work cannot 
 | `services/wallet` | S24: holds, captures, ledger-confirmed credits. No unheld debit and no balance setter. |
 | `services/ledger` | S28: balanced append-only journals and linked reversal. |
 | `services/transactions` | S25: persisted sagas, commit decision, leases, recovery, deny-by-default protection guard ([ADR-002](../adr/ADR-002-financial-coordination.md), [ADR-017](../adr/ADR-017-accounting.md)). |
-| `tests/financial-e2e` | Test-only module: three services over HTTP, three databases, network fault proxy. |
+| `services/reconciliation` | S29: Wallet-to-Ledger drift detection, evidence, one-way wallet freeze ([card](../../services/reconciliation/README.md)). |
+| `tests/financial-e2e` | Test-only module: four services over HTTP, four databases, network fault proxy. |
 | `compose.yaml`, `scripts/` | Local gates ([local quality](../engineering/local-quality.md)). |
 | `deploy/` | Sandbox Compose, database provisioning, Prometheus, alerts, Tempo, Grafana dashboards. |
 
@@ -47,8 +48,8 @@ digest in the Compose files, Dockerfiles and scripts, except `davidanson/markdow
 
 | Command | Result on 2026-11-28 |
 |---|---|
-| `sh scripts/check-local.sh` | exit 0: Markdown lint 0 issues; gitleaks no leaks; 3 Dockerfiles pass Hadolint; Spotless, Checkstyle, SpotBugs and compiler warnings clean; 24 unit tests and 99 integration tests, 0 failures, 0 skipped |
-| `sh scripts/check-images.sh` | exit 0: non-root and ready; 401 unauthenticated; 403 outside tenant scope; shipped artifact refuses a deposit with 503; Prometheus scrapes 3 targets; wallet traces in Tempo; Grafana dashboard provisioned; structured logs without sandbox tokens or passwords; SIGTERM drain; no fixable HIGH or CRITICAL Trivy finding; CycloneDX SBOMs |
+| `sh scripts/check-local.sh` | exit 0: Markdown lint 0 issues; gitleaks no leaks; 4 Dockerfiles pass Hadolint; Spotless, Checkstyle, SpotBugs and compiler warnings clean; 32 unit tests and 108 integration tests, 0 failures, 0 skipped |
+| `sh scripts/check-images.sh` | exit 0: non-root and ready; 401 unauthenticated; 403 outside tenant scope; shipped artifact refuses a deposit with 503; a live reconciliation run passes; Prometheus scrapes 4 targets; wallet traces in Tempo; Grafana dashboard provisioned; structured logs without sandbox tokens or passwords; SIGTERM drain; no fixable HIGH or CRITICAL Trivy finding; CycloneDX SBOMs |
 | Deliberate defect | With retry command keys made unstable, `RecoveryIT` failed on the reconciliation invariant. The file was restored. This led to the per-operation uniqueness defences. The defect check was run before those defences and the review fixes. |
 
 Covered by tests: golden casino and withdrawal flows; duplicate and altered payloads; 12-way
@@ -86,14 +87,30 @@ The same reviewer then re-read the fixes. It confirmed 1, 2, 4, 5 and 7, accepte
 **N1 to N3 fixes are verified by tests that run each attack. They have not had a further independent
 review.** The review was static; it is not gate G3.
 
+A third pass reviewed S29. It found no way for a correct system to be reported discrepant, confirmed
+N1 and N2, and reported:
+
+| # | Finding | Resolution |
+|---|---|---|
+| R1 Medium | One reconciliation token reached three services and could freeze any wallet | Mitigated: one credential per destination, freeze separated from read. **Open:** the freeze credential holder can still freeze any wallet; Wallet cannot verify the run; no rate limit |
+| R2 Medium | Blocked or stuck work let a run pass indefinitely | Fixed: any in-flight wallet makes the run `INCONCLUSIVE`; test with a blocked operation |
+| R3 Low | Ledger player-cash lines matching no wallet or another currency are never examined | **Open** |
+| R4 Low | Gap in N3: forcing constraints early admitted an unapplied movement | Fixed: movements and holds re-run the balance assertion (`V2`); test |
+
+**The R1, R2 and R4 changes are verified by tests and have not had a further independent review.**
+
 ## Known defects and limitations
+
+- R1 residual and R3 above.
+- A reconciliation run is synchronous and reads every wallet and every movement; it does not scale
+  and needs checkpoints. On a busy scope it will often be `INCONCLUSIVE`. No scheduler.
 
 - Static sandbox bearer tokens over plain HTTP. No mTLS, token expiry, rotation or revocation (S02).
 - No resolution workflow for blocked operations; blocking is deliberately irreversible.
 - No reservation expiry: an abandoned hold stays until cancelled.
 - `money:reverse` is granted to nobody; maker-checker does not exist.
 - A win above the technical maximum cannot be settled until payout caps are decided.
-- The Wallet does not verify `journalId` with the Ledger; S29 must do it.
+- The Wallet does not verify `journalId` with the Ledger; only an S29 run detects a false one.
 - Outbox rows are not published or purged. No broker, inbox or consumer exists.
 - The free-text reversal reason is stored in Transactions and could contain personal data.
 - Maven has strict checksums but no lockfile or signature verification.
@@ -101,8 +118,7 @@ review.** The review was static; it is not gate G3.
 
 ## Pending work
 
-F2A exit: S26 cashier with synthetic provider (S27 stub) and fee contract; S29 reconciliation
-service; transaction ticker projection (needs S32, S33, WebSocket gateway); published OpenAPI with a
+F2A exit: S26 cashier with synthetic provider (S27 stub) and fee contract; transaction ticker projection (needs S32, S33, WebSocket gateway); published OpenAPI with a
 compatibility gate; backup and restore evidence per database; operation history queries; load and
 recovery measurements; finance review (gate G3).
 
@@ -113,7 +129,7 @@ central logs (Loki-compatible); per-database restore tests.
 
 - The database guards stop mistakes and simple tampering by a runtime role. A compromised runtime
   role can still write internally consistent rows that reference a journal that does not exist;
-  only reconciliation (S29) can detect that.
+  only a reconciliation run detects that.
 
 ## Decisions needed from the owner
 
@@ -132,11 +148,12 @@ None of these block the next tasks; each blocks the feature named.
 
 ## Next action
 
-1. Include the N1 to N3 triggers in the next independent review.
-2. S29 reconciliation service: compare Wallet balances and movements with Ledger journals, using
-   Transactions to recognise in-flight operations; persist runs and discrepancies in `db_reconciliation`.
-3. Publish the money API as OpenAPI with a compatibility gate, then S26 cashier.
-4. Then F0, starting with S01 and S02.
+1. Publish the money and reconciliation APIs as OpenAPI with a contract and compatibility gate.
+2. S26 cashier with a synthetic provider stub (S27). Fees stay zero until approved.
+3. Close R3, and include the unreviewed fixes (N1 to N3, R1, R2, R4) in the next independent review.
+4. Backup and restore tests per database.
+5. Then F0, starting with S01 and S02, followed by a real `ProtectionGuard` client (S04, S05) that
+   persists the guard decision per idempotency key (ADR-002).
 
 ## Tooling notes
 

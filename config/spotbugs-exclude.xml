@@ -20,6 +20,9 @@
       <Field type="com.ebenyra.transactions.OperationStore"/>
       <Field type="com.ebenyra.transactions.SagaEngine"/>
       <Field type="com.ebenyra.transactions.DownstreamClient"/>
+      <Field type="com.ebenyra.reconciliation.ReconciliationService"/>
+      <Field type="com.ebenyra.reconciliation.RunStore"/>
+      <Field type="com.ebenyra.reconciliation.SourceClient"/>
     </Or>
   </Match>
   <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->

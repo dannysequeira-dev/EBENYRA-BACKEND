@@ -186,6 +186,39 @@
           "legendFormat": "{{alertname}} {{service}}"
         }
       ]
+    },
+    {
+      "id": 7,
+      "title": "Reconciliation: discrepant wallets and runs",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ebenyra_reconciliation_discrepant_wallets",
+          "legendFormat": "discrepant wallets"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (status) (increase(ebenyra_reconciliation_runs_total[5m]))",
+          "legendFormat": "runs {{status}}"
+        }
+      ]
     }
   ]
 }

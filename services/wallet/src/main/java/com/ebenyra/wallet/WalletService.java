@@ -8,11 +8,13 @@ import com.ebenyra.platform.Outbox;
 import com.ebenyra.platform.RequestHash;
 import com.ebenyra.platform.Scope;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -77,6 +79,9 @@ public class WalletService {
                 "hold", walletId, operationId, holdId, amount.currency().code(), amount.minorUnits());
         return execute(scope, commandKey, hash, () -> {
             Account account = lock(scope, walletId, amount.currency());
+            if (isFrozen(walletId)) {
+                return result(CommandResult.Status.DENIED, "WALLET_BLOCKED", account, null);
+            }
             if (account.available().compareTo(amount) < 0) {
                 return result(CommandResult.Status.DENIED, "INSUFFICIENT_FUNDS", account, null);
             }
@@ -188,6 +193,75 @@ public class WalletService {
             publish(scope, "WalletBalanceChanged", updated, operationId);
             return result(CommandResult.Status.APPLIED, null, updated, movement);
         });
+    }
+
+    /** Called after the wallet row is locked, so a concurrent freeze is already visible. */
+    private boolean isFrozen(UUID walletId) {
+        return jdbc.sql("SELECT status = 'FROZEN' FROM wallet_account WHERE id = :id")
+                .param("id", walletId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    /** Wallet identifiers of a scope in a stable order, for paging. */
+    @Transactional(readOnly = true)
+    public List<UUID> list(Scope scope, UUID after, int limit) {
+        return jdbc.sql("""
+                        SELECT id FROM wallet_account WHERE tenant_id = :tenant AND book_id = :book
+                            AND (CAST(:after AS uuid) IS NULL OR id > CAST(:after AS uuid))
+                        ORDER BY id LIMIT :limit""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("after", after)
+                .param("limit", limit)
+                .query(UUID.class)
+                .list();
+    }
+
+    /** Repeatable read, so that the balances and movements describe the same instant. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public WalletAudit audit(Scope scope, UUID walletId) {
+        Account account = load(scope, walletId, false);
+        String status = jdbc.sql("SELECT status FROM wallet_account WHERE id = :id")
+                .param("id", walletId)
+                .query(String.class)
+                .single();
+        List<WalletAudit.Movement> movements = jdbc.sql("""
+                        SELECT kind, amount_minor, operation_id, journal_id FROM wallet_movement
+                        WHERE wallet_id = :id AND journal_id IS NOT NULL ORDER BY created_at, id""")
+                .param("id", walletId)
+                .query((row, n) -> new WalletAudit.Movement(
+                        row.getString("kind"),
+                        Money.ofMinor(account.currency(), row.getLong("amount_minor"))
+                                .toAmountString(),
+                        row.getObject("operation_id", UUID.class),
+                        row.getObject("journal_id", UUID.class)))
+                .list();
+        return new WalletAudit(
+                walletId,
+                account.currency().code(),
+                account.available().toAmountString(),
+                account.held().toAmountString(),
+                account.version(),
+                status,
+                movements);
+    }
+
+    /** Idempotent: freezing a frozen wallet keeps the first reason. */
+    @Transactional
+    public void freeze(Scope scope, UUID walletId, String reason) {
+        if (reason == null || reason.isBlank() || reason.length() > 200) {
+            throw ApiException.invalid("REASON_REQUIRED", "A reason of up to 200 characters is required");
+        }
+        Account account = lock(scope, walletId, null);
+        if (isFrozen(walletId)) {
+            return;
+        }
+        jdbc.sql("""
+                        UPDATE wallet_account SET status = 'FROZEN', frozen_reason = :reason,
+                            version = version + 1
+                        WHERE id = :id""").param("reason", reason).param("id", walletId).update();
+        outbox.append(scope, "WalletFrozen", "Wallet", walletId, account.version() + 1, Map.of("reason", reason));
     }
 
     private CommandResult execute(Scope scope, String commandKey, String hash, Supplier<CommandResult> effect) {

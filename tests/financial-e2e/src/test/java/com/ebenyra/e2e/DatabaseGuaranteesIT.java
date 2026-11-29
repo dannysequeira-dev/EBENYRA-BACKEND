@@ -51,7 +51,7 @@ class DatabaseGuaranteesIT {
 
     @Test
     void noServiceRoleCanConnectToAnotherServiceDatabase() {
-        List<String> services = List.of("wallet", "ledger", "transactions");
+        List<String> services = List.of("wallet", "ledger", "transactions", "reconciliation");
         for (String owner : services) {
             for (String database : services) {
                 for (String role : List.of(owner + "_app", owner + "_owner")) {
@@ -250,6 +250,18 @@ class DatabaseGuaranteesIT {
                 add,
                 "SAVEPOINT second",
                 add);
+    }
+
+    @Test
+    void forcingTheBalanceCheckEarlyDoesNotAdmitAnUnappliedMovement() {
+        assertRejected(
+                "wallet",
+                "wallet_app",
+                "not explained by its movements",
+                "SET CONSTRAINTS ALL IMMEDIATE",
+                "UPDATE wallet_account SET version = version + 1 WHERE id = '" + wallet + "'",
+                credit(wallet, 100));
+        kernel.assertReconciled(wallet);
     }
 
     @Test

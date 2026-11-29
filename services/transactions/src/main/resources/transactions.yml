@@ -53,6 +53,11 @@ logging:
 ebenyra:
   auth:
     callers:
+      # S29: reads across scopes; it can never move money.
+      reconciliation:
+        token-sha256: ${EBENYRA_CALLER_RECONCILIATION_SHA256}
+        permissions: ["money:reconcile"]
+        all-scopes: true
       casino-adapter:
         token-sha256: ${EBENYRA_CALLER_CASINO_ADAPTER_SHA256}
         permissions: ["money:read", "money:reserve:CASINO"]

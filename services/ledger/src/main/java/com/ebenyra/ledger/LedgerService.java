@@ -107,6 +107,28 @@ public class LedgerService {
         return Money.ofMinor(currency, minor).toAmountString();
     }
 
+    @Transactional(readOnly = true)
+    public List<WalletJournal> playerCashJournals(Scope scope, UUID walletId, CurrencyUnit currency) {
+        return jdbc.sql("""
+                        SELECT j.id, j.operation_id,
+                            coalesce(sum(l.amount_minor) FILTER (WHERE l.side = 'D'), 0) AS debit,
+                            coalesce(sum(l.amount_minor) FILTER (WHERE l.side = 'C'), 0) AS credit
+                        FROM journal_line l JOIN journal j ON j.id = l.journal_id
+                        WHERE j.tenant_id = :tenant AND j.book_id = :book AND j.currency = :currency
+                            AND l.account = 'PLAYER_CASH_LIABILITY' AND l.account_ref = :wallet
+                        GROUP BY j.id, j.operation_id ORDER BY j.id""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("currency", currency.code())
+                .param("wallet", walletId.toString())
+                .query((row, n) -> new WalletJournal(
+                        row.getObject("id", UUID.class),
+                        row.getObject("operation_id", UUID.class),
+                        Money.ofMinor(currency, row.getLong("debit")).toAmountString(),
+                        Money.ofMinor(currency, row.getLong("credit")).toAmountString()))
+                .list();
+    }
+
     private static String ref(Line line) {
         return line.accountRef() == null ? "" : line.accountRef();
     }

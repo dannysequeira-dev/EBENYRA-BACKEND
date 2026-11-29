@@ -15,3 +15,7 @@ groups:
         expr: ebenyra_money_operations_oldest_pending_seconds > 120
         labels: {severity: warning}
         annotations: {summary: "Money operations have stayed pending"}
+      - alert: ReconciliationDiscrepancy
+        expr: ebenyra_reconciliation_discrepant_wallets > 0
+        labels: {severity: critical}
+        annotations: {summary: "A wallet disagrees with the Ledger"}

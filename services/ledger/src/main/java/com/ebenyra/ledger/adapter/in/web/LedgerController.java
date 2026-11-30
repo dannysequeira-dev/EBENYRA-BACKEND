@@ -1,8 +1,14 @@
-package com.ebenyra.ledger;
+package com.ebenyra.ledger.adapter.in.web;
 
+import com.ebenyra.ledger.application.JournalCommandService;
+import com.ebenyra.ledger.application.JournalView;
+import com.ebenyra.ledger.application.LedgerQueryService;
+import com.ebenyra.ledger.application.WalletJournals;
+import com.ebenyra.ledger.domain.PlayerCashReference;
+import com.ebenyra.ledger.domain.PostingInstruction;
 import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.ApiException;
 import com.ebenyra.platform.Caller;
+import com.ebenyra.platform.core.Problem;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,14 +25,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/internal/v1")
 public class LedgerController {
 
-    private final LedgerService ledger;
+    private final JournalCommandService commands;
+    private final LedgerQueryService queries;
 
-    public LedgerController(LedgerService ledger) {
-        this.ledger = ledger;
+    public LedgerController(JournalCommandService commands, LedgerQueryService queries) {
+        this.commands = commands;
+        this.queries = queries;
     }
 
     public record PostRequest(
-            UUID tenantId, UUID bookId, String postingKey, UUID operationId, String currency, List<Line> lines) {
+            UUID tenantId,
+            UUID bookId,
+            String postingKey,
+            UUID operationId,
+            String currency,
+            List<PostingInstruction> lines) {
 
         public PostRequest {
             lines = lines == null ? List.of() : List.copyOf(lines);
@@ -40,7 +53,7 @@ public class LedgerController {
     @PostMapping("/journals")
     public JournalView post(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody PostRequest request) {
         caller.require("ledger:post");
-        return ledger.post(
+        return commands.post(
                 caller.scope(request.tenantId(), request.bookId()),
                 request.postingKey(),
                 required(request.operationId()),
@@ -54,7 +67,7 @@ public class LedgerController {
             @PathVariable UUID journalId,
             @RequestBody ReversalRequest request) {
         caller.require("ledger:post");
-        return ledger.reverse(
+        return commands.reverse(
                 caller.scope(request.tenantId(), request.bookId()),
                 journalId,
                 request.postingKey(),
@@ -68,7 +81,7 @@ public class LedgerController {
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId) {
         caller.require("ledger:read");
-        return ledger.get(caller.scope(tenantId, bookId), journalId);
+        return queries.get(caller.scope(tenantId, bookId), journalId);
     }
 
     @GetMapping("/positions/player-cash/{walletId}")
@@ -81,14 +94,7 @@ public class LedgerController {
         caller.require("ledger:read");
         CurrencyUnit unit = CurrencyUnit.of(currency);
         return new Position(
-                walletId, unit.code(), ledger.playerCashPosition(caller.scope(tenantId, bookId), walletId, unit));
-    }
-
-    /** {@code nextAfter} is absent on the last page. */
-    public record WalletJournals(List<WalletJournal> journals, UUID nextAfter) {
-        public WalletJournals {
-            journals = List.copyOf(journals);
-        }
+                walletId, unit.code(), queries.playerCashPosition(caller.scope(tenantId, bookId), walletId, unit));
     }
 
     public record PlayerCashReferences(List<PlayerCashReference> references) {
@@ -107,7 +113,7 @@ public class LedgerController {
             @RequestParam(defaultValue = "500") int limit) {
         caller.require("ledger:read");
         return new PlayerCashReferences(
-                ledger.playerCashReferences(caller.scope(tenantId, bookId), afterRef, afterCurrency, page(limit)));
+                queries.playerCashReferences(caller.scope(tenantId, bookId), afterRef, afterCurrency, page(limit)));
     }
 
     @GetMapping("/positions/player-cash/{walletId}/journals")
@@ -123,10 +129,8 @@ public class LedgerController {
         // Without a limit the answer is complete. A client that does not follow pages must never
         // mistake a truncated history for drift.
         int size = limit == null ? UNPAGED : page(limit);
-        List<WalletJournal> found = ledger.playerCashJournals(
-                caller.scope(tenantId, bookId), walletId, CurrencyUnit.of(currency), after, size + 1);
-        UUID next = found.size() > size ? found.get(size - 1).journalId() : null;
-        return new WalletJournals(found.stream().limit(size).toList(), next);
+        return queries.playerCashJournals(
+                caller.scope(tenantId, bookId), walletId, CurrencyUnit.of(currency), after, size);
     }
 
     /** Leaves room for the one extra row that detects a further page. */
@@ -134,14 +138,14 @@ public class LedgerController {
 
     private static int page(int limit) {
         if (limit < 1 || limit > 1000) {
-            throw ApiException.invalid("INVALID_REQUEST", "The limit must be between 1 and 1000");
+            throw Problem.invalid("INVALID_REQUEST", "The limit must be between 1 and 1000");
         }
         return limit;
     }
 
     private static UUID required(UUID value) {
         if (value == null) {
-            throw ApiException.invalid("INVALID_REQUEST", "A required identifier is missing");
+            throw Problem.invalid("INVALID_REQUEST", "A required identifier is missing");
         }
         return value;
     }

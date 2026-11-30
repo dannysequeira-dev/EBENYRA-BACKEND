@@ -14,13 +14,13 @@
       <Field type="com.ebenyra.platform.Outbox"/>
       <Field type="org.springframework.transaction.support.TransactionTemplate"/>
       <Field type="io.micrometer.core.instrument.MeterRegistry"/>
-      <Field type="com.ebenyra.ledger.LedgerService"/>
       <Field type="com.ebenyra.wallet.application.WalletCommandService"/>
       <Field type="com.ebenyra.wallet.application.WalletQueryService"/>
       <Field type="com.ebenyra.wallet.application.FreezeReleaseService"/>
       <!-- Outbound ports: single collaborators wired by the composition root, never data. -->
       <Field type="com.ebenyra.platform.core.OutboxWriter"/>
       <Field type="com.ebenyra.wallet.application.port.WalletRepository"/>
+      <Field type="com.ebenyra.ledger.application.port.JournalRepository"/>
       <Field type="com.ebenyra.transactions.MoneyService"/>
       <Field type="com.ebenyra.transactions.OperationStore"/>
       <Field type="com.ebenyra.transactions.SagaEngine"/>

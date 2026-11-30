@@ -301,6 +301,93 @@ class ContractFreezeIT {
                 "INVALID_COMMAND_KEY");
     }
 
+    /** A balanced journal that touches no player account, so reconciliation never sees it. */
+    private static List<Map<String, String>> houseLines(String amount) {
+        return List.of(
+                line("SYNTHETIC_FUNDING_CLEARING", "", "D", amount),
+                line("GAMING_STAKES", "contract-freeze", "C", amount));
+    }
+
+    private static Response reverseJournal(UUID journalId, String postingKey, UUID operationId) {
+        return kernel.post(
+                Kernel.url(kernel.ledger),
+                TRANSACTIONS,
+                "/internal/v1/journals/" + journalId + "/reversal",
+                kernel.body("postingKey", postingKey, "operationId", operationId));
+    }
+
+    @Test
+    void journalResponsesKeepTextCurrencyAndFullScaleAmounts() {
+        Response posted = postJournal("freeze-shape-" + UUID.randomUUID(), houseLines("5"));
+        assertThat(posted.status()).as(posted.body().toString()).isEqualTo(200);
+        assertThat(posted.body().get("currency").toString()).isEqualTo("\"XTS\"");
+        assertThat(posted.body().get("reversalOf").isNull()).isTrue();
+        JsonNode clearing = posted.body().get("lines").get(0);
+        assertThat(clearing.get("accountRef").toString()).isEqualTo("\"\"");
+        assertThat(clearing.get("amount").toString()).isEqualTo("\"5.00\"");
+        assertThat(clearing.get("side").toString()).isEqualTo("\"D\"");
+    }
+
+    @Test
+    void reversalValidationReportsTheSameErrorFirst() {
+        assertCode(reverseJournal(UUID.randomUUID(), "bad key", UUID.randomUUID()), 404, "NOT_FOUND");
+        UUID original = postJournal("freeze-original-" + UUID.randomUUID(), houseLines("2.00"))
+                .id("journalId");
+        assertCode(reverseJournal(original, "bad key", UUID.randomUUID()), 400, "INVALID_COMMAND_KEY");
+        UUID mirrored = reverseJournal(original, "freeze-reversal-" + UUID.randomUUID(), UUID.randomUUID())
+                .id("journalId");
+        assertCode(reverseJournal(mirrored, "bad key", UUID.randomUUID()), 409, "NOT_REVERSIBLE");
+        assertCode(
+                reverseJournal(original, "freeze-again-" + UUID.randomUUID(), UUID.randomUUID()),
+                409,
+                "DUPLICATE_EFFECT");
+    }
+
+    @Test
+    void aLedgerReplayReturnsTheStoredJournalAndRefusesAnotherPayload() {
+        String postingKey = "freeze-replay-" + UUID.randomUUID();
+        Map<String, Object> request = kernel.body(
+                "postingKey",
+                postingKey,
+                "operationId",
+                UUID.randomUUID(),
+                "currency",
+                XTS,
+                "lines",
+                houseLines("3.00"));
+        Response first = kernel.post(Kernel.url(kernel.ledger), TRANSACTIONS, "/internal/v1/journals", request);
+        Response replay = kernel.post(Kernel.url(kernel.ledger), TRANSACTIONS, "/internal/v1/journals", request);
+        assertThat(replay.status()).isEqualTo(200);
+        assertThat(replay.body()).isEqualTo(first.body());
+        assertThat(facts("ledger", first.id("journalId"))).hasSize(1);
+        assertCode(postJournal(postingKey, houseLines("4.00")), 409, "IDEMPOTENCY_CONFLICT");
+    }
+
+    @Test
+    void positionResponsesKeepTheirFieldSetsAndLimits() {
+        String scope = kernel.scopeQuery();
+        String positions = "/internal/v1/positions/player-cash";
+        Response position =
+                kernel.get(Kernel.url(kernel.ledger), TRANSACTIONS, positions + "/" + wallet + scope + "&currency=XTS");
+        assertThat(fields(position.body())).containsExactly("balance", "currency", "walletId");
+        Response references = kernel.get(Kernel.url(kernel.ledger), TRANSACTIONS, positions + scope);
+        assertThat(fields(references.body())).containsExactly("references");
+        assertThat(fields(references.body().get("references").get(0))).containsExactly("accountRef", "currency");
+        Response journals = kernel.get(
+                Kernel.url(kernel.ledger),
+                TRANSACTIONS,
+                positions + "/" + wallet + "/journals" + scope + "&currency=XTS&limit=1");
+        assertThat(fields(journals.body())).containsExactly("journals", "nextAfter");
+        assertThat(fields(journals.body().get("journals").get(0)))
+                .containsExactly("credit", "debit", "journalId", "operationId");
+        for (String limit : List.of("0", "1001")) {
+            assertCode(
+                    kernel.get(Kernel.url(kernel.ledger), TRANSACTIONS, positions + scope + "&limit=" + limit),
+                    400,
+                    "INVALID_REQUEST");
+        }
+    }
+
     @Test
     void aRefusalThatRollsBackRecordsNoReceipt() {
         UUID unknown = UUID.randomUUID();

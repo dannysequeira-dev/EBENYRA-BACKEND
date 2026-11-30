@@ -37,7 +37,7 @@ class ProductionArchitectureTest {
      * new service may be added to it.
      */
     private static final Set<String> PENDING_REFACTOR =
-            Set.of("com.ebenyra.ledger", "com.ebenyra.transactions", "com.ebenyra.reconciliation");
+            Set.of("com.ebenyra.transactions", "com.ebenyra.reconciliation");
 
     private static final List<String> SHARED = List.of("com.ebenyra.money", "com.ebenyra.platform");
 

@@ -11,4 +11,12 @@
   </parent>
   <artifactId>ebenyra-ledger</artifactId>
   <name>EBENYRA S28 ledger</name>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
 </project>

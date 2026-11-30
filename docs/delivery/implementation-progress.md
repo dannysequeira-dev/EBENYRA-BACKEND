@@ -211,7 +211,7 @@ Functional expansion is suspended until the architecture correction gate passes:
 2. Done: the [ArchUnit gate](../engineering/architecture-testing.md) with controlled violations, and
    characterization tests of the persisted and published formats, captured before any refactor.
 3. In progress: refactor Wallet, Ledger, Transactions and Reconciliation one at a time, each with
-   the full gates, an independent Opus review and its own commit. Wallet is done.
+   the full gates, an independent Opus review and its own commit. Wallet and Ledger are done.
 
 After the gate: published OpenAPI with a compatibility gate, restore with populated and pending
 sagas, abrupt process termination, the open review findings (M2 first), then S26 and S27, then F0.
@@ -270,6 +270,40 @@ verified by the gate only.
 | Command | Result on 2026-11-29 |
 |---|---|
 | `sh scripts/check-local.sh` | exit 0: 49 unit, 62 architecture and 130 integration tests, 0 failures, 0 skipped |
+| `sh scripts/check-images.sh` | exit 0: smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL finding, SBOMs |
+
+## Architecture correction: Ledger
+
+The incomplete Ledger refactor found at recovery was not patched. An Opus analysis found that it
+could not compile or start, that every journal read and post would fail in a value constructor, and
+that it changed the JSON type of the journal `currency`. It was rebuilt from that analysis. The
+original stays in the local ref `refs/backup/recovery-20261129b`.
+
+Four characterization tests (journal response values, reversal error order, replay and conflict,
+position field sets and limits) were added first and passed against the committed Ledger.
+
+The local gate then found two defects in the new design: SpotBugs `EI_EXPOSE_REP2` on the repository
+port (one exact-type exclusion, as for the Wallet) and a package cycle between the application and a
+read port (the port now returns domain types).
+
+A static Opus financial and security review, which ran nothing, found no Critical, High or Medium
+regression and nothing that had to change before commit.
+
+**Open, from that review, none a change of behavior:**
+
+- The request body binds to the domain record `PostingInstruction`; the contract tests guard its
+  field names.
+- The event publisher takes the journal and the event, and uses only the type of the event.
+- `PlayerCashMovement` and `PlayerCashReference` are read values without invariants in `domain`.
+- `JournalEntry` and `Journal.stored` do not validate; the database guards still apply at commit.
+- No test replays a reversal, races two posts, or pins a literal hash written by the old code.
+- As before: the running balance can overflow depending on line order; a position beyond the `long`
+  range answers `500`; an unpaged journal history is unbounded; the line query relies on the scoped
+  header query; permissions are checked in the controller.
+
+| Command | Result on 2026-11-29 |
+|---|---|
+| `sh scripts/check-local.sh` | exit 0: 66 unit, 70 architecture and 134 integration tests, 0 failures, 0 skipped |
 | `sh scripts/check-images.sh` | exit 0: smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL finding, SBOMs |
 
 ## Tooling notes

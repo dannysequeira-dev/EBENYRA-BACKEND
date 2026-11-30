@@ -13,3 +13,15 @@
 **/dist
 graphify-out
 .claude
+.claude.json*
+history.jsonl
+settings.json
+.credentials.json
+backups
+cache
+paste-cache
+projects
+sessions
+session-env
+**/*.dump
+**/*.jsonl

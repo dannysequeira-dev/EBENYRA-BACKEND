@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -347,6 +348,204 @@ class ReconciliationIT {
                         unknown.stream().map(UUID::toString).toList());
         // An orphan blames no existing wallet.
         succeeded(kernel.reserve(CASINO, wallet, "CASINO", "1.00", key()));
+    }
+
+    private static Response read(String path) {
+        return kernel.get(Kernel.url(reconciliation), OPERATIONS, "/v1/reconciliation" + path);
+    }
+
+    /** The findings of one wallet in one run, with whether each says the wallet was frozen. */
+    private static List<String> evidence(UUID runId, UUID wallet) {
+        List<String> rows = new ArrayList<>();
+        for (JsonNode node : read("/discrepancies" + kernel.scopeQuery()).body().get("discrepancies")) {
+            if (runId.toString().equals(node.get("runId").asString())
+                    && wallet.toString().equals(node.get("walletId").asString())) {
+                rows.add(node.get("kind").asString() + ":"
+                        + node.get("walletFrozen").asBoolean());
+            }
+        }
+        return rows;
+    }
+
+    private static long stored(String sql, Object... parameters) {
+        return kernel.count("reconciliation", sql, parameters);
+    }
+
+    private static String reserveStatus(UUID wallet) {
+        return kernel.reserve(CASINO, wallet, "CASINO", "1.00", key()).text("status");
+    }
+
+    @Test
+    void aFailedFreezeKeepsTheEvidenceAndFailsTheRun() throws IOException {
+        freshScope();
+        UUID wallet = kernel.fundedWallet("100.00");
+        postRogueJournal(wallet);
+        kernel.walletLink.inject(Mode.NOT_DELIVERED, "/freeze");
+
+        Response failed = run();
+
+        assertThat(failed.text("status")).as(failed.body().toString()).isEqualTo("FAILED");
+        assertThat(number(failed, "discrepant")).isZero();
+        assertThat(evidence(failed.id("runId"), wallet))
+                .containsExactlyInAnyOrder("JOURNAL_WITHOUT_MOVEMENT:false", "BALANCE_MISMATCH:false");
+        assertThat(reserveStatus(wallet)).isEqualTo("SUCCEEDED");
+
+        kernel.walletLink.heal();
+        Response found = run();
+        assertThat(found.text("status")).as(found.body().toString()).isEqualTo("DISCREPANCIES");
+        assertThat(reserveStatus(wallet)).isEqualTo("REJECTED");
+    }
+
+    @Test
+    void aSecondRunOverAFrozenWalletStillSucceedsAndKeepsTheFirstReason() throws IOException {
+        freshScope();
+        UUID wallet = kernel.fundedWallet("100.00");
+        postRogueJournal(wallet);
+        UUID first = run().id("runId");
+
+        Response second = run();
+
+        assertThat(second.text("status")).as(second.body().toString()).isEqualTo("DISCREPANCIES");
+        assertThat(evidence(second.id("runId"), wallet))
+                .containsExactlyInAnyOrder("JOURNAL_WITHOUT_MOVEMENT:true", "BALANCE_MISMATCH:true");
+        assertThat(kernel.count(
+                        "wallet",
+                        "SELECT count(*) FROM wallet_account WHERE id = ? AND frozen_reason = ?",
+                        wallet,
+                        "Reconciliation run " + first))
+                .isOne();
+    }
+
+    @Test
+    void runsAreReadableOnlyInTheirScope() {
+        Response created = run();
+        String path = "/runs/" + created.id("runId");
+
+        Response same = read(path + kernel.scopeQuery());
+        assertThat(same.status()).isEqualTo(200);
+        assertThat(same.body()).isEqualTo(created.body());
+        assertCode(read(path + "?tenantId=" + kernel.otherTenant + "&bookId=" + kernel.otherBook), 404, "NOT_FOUND");
+        assertCode(read(path + "?tenantId=" + UUID.randomUUID() + "&bookId=" + kernel.book), 403, "FORBIDDEN");
+        assertCode(read("/runs/" + UUID.randomUUID() + kernel.scopeQuery()), 404, "NOT_FOUND");
+        assertCode(
+                kernel.post(
+                        Kernel.url(reconciliation),
+                        OPERATIONS,
+                        "/v1/reconciliation/runs",
+                        Map.of("bookId", kernel.book)),
+                400,
+                "SCOPE_REQUIRED");
+    }
+
+    @Test
+    void theDiscrepancyListingChecksItsLimitBeforeTheScope() throws IOException {
+        freshScope();
+        postRogueJournal(UUID.randomUUID());
+        postRogueJournal(UUID.randomUUID());
+        run();
+        String foreign = "?tenantId=" + UUID.randomUUID() + "&bookId=" + kernel.book;
+
+        for (String limit : List.of("&limit=0", "&limit=501")) {
+            assertCode(read("/discrepancies" + kernel.scopeQuery() + limit), 400, "INVALID_REQUEST");
+        }
+        assertCode(read("/discrepancies" + foreign + "&limit=0"), 400, "INVALID_REQUEST");
+        assertCode(read("/discrepancies" + foreign), 403, "FORBIDDEN");
+        assertThat(read("/discrepancies" + kernel.scopeQuery() + "&limit=1")
+                        .body()
+                        .get("discrepancies")
+                        .size())
+                .isOne();
+    }
+
+    private static void assertCode(Response response, int status, String code) {
+        assertThat(response.status()).as(response.body().toString()).isEqualTo(status);
+        assertThat(response.text("code")).isEqualTo(code);
+    }
+
+    private static final String RUN_FACT = "SELECT count(*) FROM outbox_event WHERE aggregate_id = ?"
+            + " AND event_type = ? AND aggregate_type = 'ReconciliationRun' AND aggregate_version = 1"
+            + " AND payload = jsonb_build_object('status', ?::text, 'discrepantWallets', ?::int,"
+            + " 'orphanAccounts', ?::int)";
+
+    @Test
+    void aRunPersistsItsTotalsEvidenceAndFacts() throws IOException {
+        freshScope();
+        UUID wallet = kernel.fundedWallet("100.00");
+        kernel.fundedWallet("5.00");
+        postRogueJournal(wallet);
+        UUID orphan = UUID.randomUUID();
+        postRogueJournal(orphan);
+
+        UUID runId = run().id("runId");
+
+        assertThat(stored(
+                        "SELECT count(*) FROM reconciliation_run WHERE id = ? AND status = 'DISCREPANCIES'"
+                                + " AND consistent = 1 AND in_flight = 0 AND inconclusive = 0 AND discrepant = 1"
+                                + " AND orphans = 1 AND finished_at IS NOT NULL AND requested_by = 'operations'",
+                        runId))
+                .isOne();
+        assertThat(stored(
+                        "SELECT count(*) FROM discrepancy WHERE run_id = ? AND wallet_id = ? AND wallet_frozen"
+                                + " AND ((kind = 'JOURNAL_WITHOUT_MOVEMENT' AND journal_id IS NOT NULL)"
+                                + " OR (kind = 'BALANCE_MISMATCH' AND journal_id IS NULL))"
+                                + " AND account_ref IS NULL AND currency IS NULL",
+                        runId,
+                        wallet))
+                .isEqualTo(2);
+        assertThat(stored(
+                        "SELECT count(*) FROM discrepancy WHERE run_id = ? AND wallet_id IS NULL"
+                                + " AND kind = 'ORPHAN_LEDGER_ACCOUNT' AND account_ref = ? AND currency = 'XTS'"
+                                + " AND detail = 'Player cash lines that match no wallet of the scope'"
+                                + " AND NOT wallet_frozen",
+                        runId,
+                        orphan.toString()))
+                .isOne();
+        assertThat(stored(RUN_FACT, runId, "ReconciliationFailed", "DISCREPANCIES", 1, 1))
+                .isOne();
+        // One fact per finding, with the wallet only where one exists, correlated with the run.
+        assertThat(stored(
+                        "SELECT count(*) FROM discrepancy d JOIN outbox_event e ON e.aggregate_id = d.id"
+                                + " JOIN outbox_event r ON r.aggregate_id = d.run_id"
+                                + " WHERE d.run_id = ? AND e.event_type = 'DiscrepancyOpened'"
+                                + " AND e.aggregate_type = 'Discrepancy' AND e.aggregate_version = 1"
+                                + " AND e.payload = jsonb_strip_nulls("
+                                + "jsonb_build_object('walletId', d.wallet_id, 'kind', d.kind))"
+                                + " AND e.correlation_id = r.correlation_id",
+                        runId))
+                .isEqualTo(3);
+
+        MeterRegistry meters = reconciliation.getBean(MeterRegistry.class);
+        assertThat(meters.get("ebenyra.reconciliation.runs")
+                        .tag("status", "DISCREPANCIES")
+                        .counter()
+                        .count())
+                .isPositive();
+        assertThat(meters.get("ebenyra.reconciliation.discrepancies")
+                        .tag("kind", "ORPHAN_LEDGER_ACCOUNT")
+                        .counter()
+                        .count())
+                .isPositive();
+        assertThat((long) meters.get("ebenyra.reconciliation.discrepant.wallets")
+                        .gauge()
+                        .value())
+                .isEqualTo(stored("SELECT count(DISTINCT coalesce(wallet_id::text, account_ref)) FROM discrepancy"));
+    }
+
+    @Test
+    void anUnreadableSourceAndWorkInFlightPublishAnInconclusiveFact() throws IOException {
+        freshScope();
+        UUID wallet = kernel.fundedWallet("100.00");
+        UUID reservation = kernel.reserved(wallet, "10.00");
+        kernel.walletLink.inject(Mode.NOT_DELIVERED, "/capture");
+        pending(kernel.win(CASINO, reservation, "25.00", key()));
+        UUID inFlight = run().id("runId");
+        kernel.ledgerLink.inject(Mode.NOT_DELIVERED, "/journals");
+        UUID failed = run().id("runId");
+
+        assertThat(stored(RUN_FACT, inFlight, "ReconciliationInconclusive", "INCONCLUSIVE", 0, 0))
+                .isOne();
+        assertThat(stored(RUN_FACT, failed, "ReconciliationInconclusive", "FAILED", 0, 0))
+                .isOne();
     }
 
     private static void postRogueJournal(UUID reference) {

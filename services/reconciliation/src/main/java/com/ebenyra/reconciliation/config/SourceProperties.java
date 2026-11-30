@@ -1,4 +1,4 @@
-package com.ebenyra.reconciliation;
+package com.ebenyra.reconciliation.config;
 
 import java.net.URI;
 import java.time.Duration;

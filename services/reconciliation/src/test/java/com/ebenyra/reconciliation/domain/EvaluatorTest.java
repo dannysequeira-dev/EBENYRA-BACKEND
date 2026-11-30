@@ -1,13 +1,13 @@
-package com.ebenyra.reconciliation;
+package com.ebenyra.reconciliation.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
-import com.ebenyra.reconciliation.Evaluator.Journal;
-import com.ebenyra.reconciliation.Evaluator.Kind;
-import com.ebenyra.reconciliation.Evaluator.Movement;
-import com.ebenyra.reconciliation.Evaluator.Result;
+import com.ebenyra.reconciliation.domain.Evaluator.Journal;
+import com.ebenyra.reconciliation.domain.Evaluator.Kind;
+import com.ebenyra.reconciliation.domain.Evaluator.Movement;
+import com.ebenyra.reconciliation.domain.Evaluator.Result;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;

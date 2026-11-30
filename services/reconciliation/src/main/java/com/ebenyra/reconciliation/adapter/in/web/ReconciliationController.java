@@ -1,7 +1,10 @@
-package com.ebenyra.reconciliation;
+package com.ebenyra.reconciliation.adapter.in.web;
 
-import com.ebenyra.platform.ApiException;
 import com.ebenyra.platform.Caller;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.reconciliation.application.ReconciliationService;
+import com.ebenyra.reconciliation.domain.Discrepancy;
+import com.ebenyra.reconciliation.domain.ReconciliationRun;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,35 +22,33 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReconciliationController {
 
     private final ReconciliationService service;
-    private final RunStore store;
 
-    public ReconciliationController(ReconciliationService service, RunStore store) {
+    public ReconciliationController(ReconciliationService service) {
         this.service = service;
-        this.store = store;
     }
 
     public record RunRequest(UUID tenantId, UUID bookId) {}
 
-    public record Discrepancies(List<DiscrepancyView> discrepancies) {
+    public record Discrepancies(List<Discrepancy> discrepancies) {
         public Discrepancies {
             discrepancies = List.copyOf(discrepancies);
         }
     }
 
     @PostMapping("/runs")
-    public RunView run(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody RunRequest request) {
+    public ReconciliationRun run(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody RunRequest request) {
         caller.require("reconciliation:run");
         return service.run(caller.scope(request.tenantId(), request.bookId()), caller.name());
     }
 
     @GetMapping("/runs/{runId}")
-    public RunView get(
+    public ReconciliationRun get(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID runId,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId) {
         caller.require("reconciliation:read");
-        return store.find(caller.scope(tenantId, bookId), runId).orElseThrow(ApiException::notFound);
+        return service.find(caller.scope(tenantId, bookId), runId).orElseThrow(Problem::notFound);
     }
 
     @GetMapping("/discrepancies")
@@ -58,8 +59,8 @@ public class ReconciliationController {
             @RequestParam(defaultValue = "100") int limit) {
         caller.require("reconciliation:read");
         if (limit < 1 || limit > 500) {
-            throw ApiException.invalid("INVALID_REQUEST", "The limit must be between 1 and 500");
+            throw Problem.invalid("INVALID_REQUEST", "The limit must be between 1 and 500");
         }
-        return new Discrepancies(store.discrepancies(caller.scope(tenantId, bookId), limit));
+        return new Discrepancies(service.discrepancies(caller.scope(tenantId, bookId), limit));
     }
 }

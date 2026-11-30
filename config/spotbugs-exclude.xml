@@ -11,8 +11,6 @@
   <Match>
     <Bug pattern="EI_EXPOSE_REP2"/>
     <Or>
-      <Field type="com.ebenyra.platform.Outbox"/>
-      <Field type="org.springframework.transaction.support.TransactionTemplate"/>
       <Field type="io.micrometer.core.instrument.MeterRegistry"/>
       <Field type="com.ebenyra.wallet.application.WalletCommandService"/>
       <Field type="com.ebenyra.wallet.application.WalletQueryService"/>
@@ -23,9 +21,6 @@
       <Field type="com.ebenyra.ledger.application.port.JournalRepository"/>
       <Field type="com.ebenyra.transactions.application.port.MoneyOperations"/>
       <Field type="com.ebenyra.transactions.application.port.ResumeRequests"/>
-      <Field type="com.ebenyra.reconciliation.ReconciliationService"/>
-      <Field type="com.ebenyra.reconciliation.RunStore"/>
-      <Field type="com.ebenyra.reconciliation.SourceClient"/>
     </Or>
   </Match>
   <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->

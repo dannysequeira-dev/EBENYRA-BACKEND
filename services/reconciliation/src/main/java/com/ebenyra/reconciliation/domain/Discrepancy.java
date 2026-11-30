@@ -1,10 +1,10 @@
-package com.ebenyra.reconciliation;
+package com.ebenyra.reconciliation.domain;
 
 import java.time.Instant;
 import java.util.UUID;
 
 /** {@code walletId} is absent for orphan Ledger lines that match no wallet. */
-public record DiscrepancyView(
+public record Discrepancy(
         UUID discrepancyId,
         UUID runId,
         UUID walletId,

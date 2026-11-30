@@ -20,14 +20,14 @@ the module descriptor and registered with a profile, and the import must not be 
 | `libs/money` depends only on Java | `libs/money` |
 | Shared code depends on no service and declares no type named after a business concept | `libs` |
 | No service imports another service | services |
-| `domain` depends only on plain Java, shared primitives and itself: no Spring, JPA, JDBC, Kafka, HTTP, serialization, file, network or reflection API, and no technical port | refactored services |
-| `application` depends on no adapter or framework | refactored services |
-| Inbound adapters only call use cases: no query, transaction, publication, shared mechanism or outbound port | refactored services |
-| Adapters live in a package per kind, and kinds are independent | refactored services |
-| Domain and application name no adapter or configuration | refactored services |
-| Every top-level outbound adapter class implements a port of its service or a technical port; every port is implemented by a concrete outbound adapter and used by the application | refactored services |
-| The composition root may construct adapters and mechanisms, but calls no database, remote, messaging or transaction API, technical port or shared mechanism, and implements no port | refactored services |
-| Every class sits in a layer | refactored services |
+| `domain` depends only on plain Java, shared primitives and itself: no Spring, JPA, JDBC, Kafka, HTTP, serialization, file, network or reflection API, and no technical port | every service |
+| `application` depends on no adapter or framework | every service |
+| Inbound adapters only call use cases: no query, transaction, publication, shared mechanism or outbound port | every service |
+| Adapters live in a package per kind, and kinds are independent | every service |
+| Domain and application name no adapter or configuration | every service |
+| Every top-level outbound adapter class implements a port of its service or a technical port; every port is implemented by a concrete outbound adapter and used by the application | every service |
+| The composition root may construct adapters and mechanisms, but calls no database, remote, messaging or transaction API, technical port or shared mechanism, and implements no port | every service |
+| Every class sits in a layer | every service |
 
 The purity rules are allow lists, so a new framework is refused without naming it.
 
@@ -36,13 +36,6 @@ The purity rules are allow lists, so a new framework is refused without naming i
 `RuleDetectionTest` runs each rule against fixture code that breaks it and requires the offender to
 be reported. A compliant fixture service must pass every layer rule, so a rule that rejects
 everything is also detected. The fixtures live in test sources under `com.ebenyra.archfixtures`.
-
-## Migration ratchet
-
-While the correction is in progress, `ProductionArchitectureTest` names the services that predate
-ADR-018 in `PENDING_REFACTOR`. Layer rules skip only those. Each must still be completely
-unlayered, so a service that gains a layer must leave the set in the same change. Nothing may be
-added. The set and this section are removed when it is empty.
 
 ## Limits
 

@@ -10,7 +10,6 @@ import com.tngtech.archunit.lang.ArchRule;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -30,13 +29,6 @@ class ProductionArchitectureTest {
             "com.ebenyra.ledger", Profile.RICH_DDD,
             "com.ebenyra.transactions", Profile.RICH_DDD,
             "com.ebenyra.reconciliation", Profile.MODERATE_DDD);
-
-    /**
-     * Temporary: services that predate ADR-018 and have not been refactored yet. Layer rules do not
-     * run on them. Every other rule does. This set only shrinks, and it is deleted when empty; no
-     * new service may be added to it.
-     */
-    private static final Set<String> PENDING_REFACTOR = Set.of("com.ebenyra.reconciliation");
 
     private static final List<String> SHARED = List.of("com.ebenyra.money", "com.ebenyra.platform");
 
@@ -94,9 +86,8 @@ class ProductionArchitectureTest {
     }
 
     @TestFactory
-    Stream<DynamicTest> layerRulesHoldForEveryRefactoredService() {
-        Stream<DynamicTest> layered = services().stream()
-                .filter(service -> !PENDING_REFACTOR.contains(service))
+    Stream<DynamicTest> layerRulesHoldForEveryService() {
+        return services().stream()
                 .flatMap(service -> Stream.of(
                                 ArchitectureRules.domainIsPure(service),
                                 ArchitectureRules.applicationDependsOnNoAdapterOrFramework(service),
@@ -108,16 +99,6 @@ class ProductionArchitectureTest {
                                 ArchitectureRules.theCompositionRootOnlyWires(service),
                                 ArchitectureRules.everyClassBelongsToALayer(service))
                         .map(ProductionArchitectureTest::test));
-        // A pending service must still be wholly unlayered, so a refactored one cannot stay exempt.
-        Stream<DynamicTest> ratchet = PENDING_REFACTOR.stream()
-                .sorted()
-                .map(service -> DynamicTest.dynamicTest(
-                        service + " has no layer yet",
-                        () -> assertThat(PRODUCTION.stream()
-                                        .map(JavaClass::getPackageName)
-                                        .filter(name -> name.startsWith(service + ".")))
-                                .isEmpty()));
-        return Stream.concat(layered, ratchet);
     }
 
     @Test

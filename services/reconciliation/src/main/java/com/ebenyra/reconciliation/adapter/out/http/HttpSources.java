@@ -1,12 +1,21 @@
-package com.ebenyra.reconciliation;
+package com.ebenyra.reconciliation.adapter.out.http;
 
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
 import com.ebenyra.platform.CorrelationFilter;
 import com.ebenyra.platform.TransportPolicy;
 import com.ebenyra.platform.core.Scope;
+import com.ebenyra.reconciliation.application.port.InFlightOperations;
+import com.ebenyra.reconciliation.application.port.LedgerSource;
+import com.ebenyra.reconciliation.application.port.WalletFreeze;
+import com.ebenyra.reconciliation.application.port.WalletSource;
+import com.ebenyra.reconciliation.domain.Evaluator;
+import com.ebenyra.reconciliation.domain.PlayerCashAccount;
+import com.ebenyra.reconciliation.domain.WalletReading;
+import com.ebenyra.reconciliation.domain.WalletSnapshot;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -17,7 +26,7 @@ import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.JsonNode;
@@ -26,8 +35,7 @@ import tools.jackson.databind.JsonNode;
  * Reads the canonical owners through their APIs. The only command it can send is a wallet freeze, with its own credential.
  * Any failure or unreadable answer is an exception: missing evidence is never treated as agreement.
  */
-@Component
-public final class SourceClient {
+public final class HttpSources implements WalletSource, LedgerSource, InFlightOperations, WalletFreeze {
 
     private static final String SCOPE_QUERY = "?tenantId={tenant}&bookId={book}";
 
@@ -43,44 +51,36 @@ public final class SourceClient {
         }
     }
 
-    /** {@code torn} marks a reading whose pages do not describe one instant; it must not be used. */
-    public record WalletSnapshot(
-            CurrencyUnit currency,
-            Money available,
-            Money held,
-            long version,
-            List<Evaluator.Movement> movements,
-            boolean torn) {
-
-        public WalletSnapshot {
-            movements = List.copyOf(movements);
-        }
-    }
-
-    public record LedgerAccount(String accountRef, String currency) {}
-
-    public SourceClient(
-            SourceProperties properties,
+    /** The credentials are separate values so that no object that prints them travels further. */
+    public HttpSources(
+            URI walletUrl,
+            String walletToken,
+            String walletFreezeToken,
+            URI ledgerUrl,
+            String ledgerToken,
+            URI transactionsUrl,
+            String transactionsToken,
+            Duration connectTimeout,
+            Duration readTimeout,
+            int pageSize,
             RestClient.Builder builder,
-            TransportPolicy transport,
-            ReconciliationProperties settings) {
-        this.pageSize = settings.pageSize();
-        transport.requireSecureTarget(properties.walletUrl());
-        transport.requireSecureTarget(properties.ledgerUrl());
-        transport.requireSecureTarget(properties.transactionsUrl());
+            TransportPolicy transport) {
+        this.pageSize = pageSize;
+        transport.requireSecureTarget(walletUrl);
+        transport.requireSecureTarget(ledgerUrl);
+        transport.requireSecureTarget(transactionsUrl);
         HttpClient http = transport
                 .configure(HttpClient.newBuilder())
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(properties.connectTimeout())
+                .connectTimeout(connectTimeout)
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
-        factory.setReadTimeout(properties.readTimeout());
-        this.wallet = client(builder.clone(), factory, properties.walletUrl(), properties.walletToken());
-        this.freezer = client(builder.clone(), factory, properties.walletUrl(), properties.walletFreezeToken());
-        this.ledger = client(builder.clone(), factory, properties.ledgerUrl(), properties.ledgerToken());
-        this.transactions =
-                client(builder.clone(), factory, properties.transactionsUrl(), properties.transactionsToken());
+        factory.setReadTimeout(readTimeout);
+        this.wallet = client(builder.clone(), factory, walletUrl, walletToken);
+        this.freezer = client(builder.clone(), factory, walletUrl, walletFreezeToken);
+        this.ledger = client(builder.clone(), factory, ledgerUrl, ledgerToken);
+        this.transactions = client(builder.clone(), factory, transactionsUrl, transactionsToken);
     }
 
     private static RestClient client(
@@ -94,6 +94,7 @@ public final class SourceClient {
                 .build();
     }
 
+    @Override
     public List<UUID> walletIds(Scope scope) {
         List<UUID> all = new ArrayList<>();
         List<UUID> page = page(scope, null);
@@ -121,7 +122,8 @@ public final class SourceClient {
                 : get(wallet, template + "&after={after}", walletId, scope.tenantId(), scope.bookId(), after);
     }
 
-    public WalletSnapshot wallet(Scope scope, UUID walletId) {
+    @Override
+    public WalletReading read(Scope scope, UUID walletId) {
         JsonNode first = auditPage(scope, walletId, pageSize, null);
         CurrencyUnit currency = CurrencyUnit.of(text(first, "currency"));
         long version = required(first, "version").asLong();
@@ -145,16 +147,15 @@ public final class SourceClient {
                 break;
             }
         }
-        return new WalletSnapshot(
-                currency,
-                Money.parse(text(first, "available"), currency),
-                Money.parse(text(first, "held"), currency),
-                version,
-                movements,
-                torn);
+        Money available = Money.parse(text(first, "available"), currency);
+        Money held = Money.parse(text(first, "held"), currency);
+        return torn
+                ? new WalletReading.Torn(currency)
+                : new WalletReading.Stable(new WalletSnapshot(currency, available, held, version, movements));
     }
 
-    public long walletVersion(Scope scope, UUID walletId) {
+    @Override
+    public long version(Scope scope, UUID walletId) {
         return required(auditPage(scope, walletId, 1, null), "version").asLong();
     }
 
@@ -162,6 +163,7 @@ public final class SourceClient {
      * Journals are append-only and a journal created while paging has no movement in the snapshot
      * that is being compared, so missing it is the same as reading just before it was written.
      */
+    @Override
     public List<Evaluator.Journal> journals(Scope scope, UUID walletId, CurrencyUnit currency) {
         String template = "/internal/v1/positions/player-cash/{wallet}/journals" + SCOPE_QUERY
                 + "&currency={currency}&limit=" + pageSize;
@@ -189,17 +191,18 @@ public final class SourceClient {
         return journals;
     }
 
-    public List<LedgerAccount> ledgerAccounts(Scope scope) {
+    @Override
+    public List<PlayerCashAccount> accounts(Scope scope) {
         String template = "/internal/v1/positions/player-cash" + SCOPE_QUERY
                 + "&afterRef={ref}&afterCurrency={currency}&limit=" + pageSize;
-        List<LedgerAccount> accounts = new ArrayList<>();
-        LedgerAccount last = new LedgerAccount("", "");
+        List<PlayerCashAccount> accounts = new ArrayList<>();
+        PlayerCashAccount last = new PlayerCashAccount("", "");
         int received;
         do {
             JsonNode body = get(ledger, template, scope.tenantId(), scope.bookId(), last.accountRef(), last.currency());
             received = 0;
             for (JsonNode node : required(body, "references")) {
-                last = new LedgerAccount(text(node, "accountRef"), text(node, "currency"));
+                last = new PlayerCashAccount(text(node, "accountRef"), text(node, "currency"));
                 accounts.add(last);
                 received++;
             }
@@ -212,7 +215,8 @@ public final class SourceClient {
         return node == null || node.isNull() ? null : UUID.fromString(node.asString());
     }
 
-    public Set<UUID> pendingOperations(Scope scope, UUID walletId) {
+    @Override
+    public Set<UUID> pending(Scope scope, UUID walletId) {
         JsonNode body = get(
                 transactions,
                 "/v1/money/reconciliation/wallets/{wallet}/pending" + SCOPE_QUERY,
@@ -224,7 +228,9 @@ public final class SourceClient {
         return ids;
     }
 
+    @Override
     public void freeze(Scope scope, UUID walletId, String reason) {
+        requireNoTransaction();
         try {
             freezer.post()
                     .uri("/internal/v1/wallets/{wallet}/freeze", walletId)
@@ -237,7 +243,15 @@ public final class SourceClient {
         }
     }
 
+    /** A remote call must never hold a database transaction open. */
+    private static void requireNoTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("A source must not be called inside a database transaction");
+        }
+    }
+
     private static JsonNode get(RestClient client, String template, Object... variables) {
+        requireNoTransaction();
         try {
             RestClient.RequestHeadersSpec<?> request = client.get().uri(template, variables);
             String correlationId = MDC.get(CorrelationFilter.MDC_KEY);

@@ -1,4 +1,4 @@
-package com.ebenyra.reconciliation;
+package com.ebenyra.reconciliation.domain;
 
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;

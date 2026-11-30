@@ -1,4 +1,4 @@
-package com.ebenyra.reconciliation;
+package com.ebenyra.reconciliation.config;
 
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;

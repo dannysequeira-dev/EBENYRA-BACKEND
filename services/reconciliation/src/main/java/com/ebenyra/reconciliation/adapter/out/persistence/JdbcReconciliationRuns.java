@@ -1,6 +1,13 @@
-package com.ebenyra.reconciliation;
+package com.ebenyra.reconciliation.adapter.out.persistence;
 
 import com.ebenyra.platform.core.Scope;
+import com.ebenyra.reconciliation.application.port.ReconciliationRuns;
+import com.ebenyra.reconciliation.domain.Discrepancy;
+import com.ebenyra.reconciliation.domain.Evaluator;
+import com.ebenyra.reconciliation.domain.Orphan;
+import com.ebenyra.reconciliation.domain.ReconciliationRun;
+import com.ebenyra.reconciliation.domain.RunStatus;
+import com.ebenyra.reconciliation.domain.RunTotals;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -12,14 +19,15 @@ import org.springframework.stereotype.Repository;
 
 /** All SQL of the Reconciliation database. */
 @Repository
-public class RunStore {
+public class JdbcReconciliationRuns implements ReconciliationRuns {
 
     private final JdbcClient jdbc;
 
-    public RunStore(JdbcClient jdbc) {
+    public JdbcReconciliationRuns(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
+    @Override
     public void start(UUID runId, Scope scope, String requestedBy) {
         jdbc.sql("""
                         INSERT INTO reconciliation_run (id, tenant_id, book_id, requested_by, status)
@@ -31,9 +39,8 @@ public class RunStore {
                 .update();
     }
 
-    public record Totals(int consistent, int inFlight, int inconclusive, int discrepant, int orphans) {}
-
-    public void finish(UUID runId, RunView.Status status, Totals totals) {
+    @Override
+    public void finish(UUID runId, RunStatus status, RunTotals totals) {
         jdbc.sql("""
                         UPDATE reconciliation_run SET status = :status, consistent = :consistent,
                             in_flight = :inFlight, inconclusive = :inconclusive,
@@ -49,7 +56,8 @@ public class RunStore {
                 .update();
     }
 
-    public UUID record(UUID runId, Scope scope, UUID walletId, Evaluator.Finding finding) {
+    @Override
+    public UUID recordFinding(UUID runId, Scope scope, UUID walletId, Evaluator.Finding finding) {
         UUID id = UUID.randomUUID();
         jdbc.sql("""
                         INSERT INTO discrepancy (id, run_id, tenant_id, book_id, wallet_id, kind,
@@ -68,8 +76,8 @@ public class RunStore {
         return id;
     }
 
-    public UUID recordOrphan(
-            UUID runId, Scope scope, UUID walletId, String accountRef, String currency, String detail) {
+    @Override
+    public UUID recordOrphan(UUID runId, Scope scope, Orphan orphan) {
         UUID id = UUID.randomUUID();
         jdbc.sql("""
                         INSERT INTO discrepancy (id, run_id, tenant_id, book_id, wallet_id, kind,
@@ -80,14 +88,15 @@ public class RunStore {
                 .param("run", runId)
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
-                .param("wallet", walletId)
-                .param("ref", accountRef)
-                .param("currency", currency)
-                .param("detail", detail)
+                .param("wallet", orphan.walletId())
+                .param("ref", orphan.accountRef())
+                .param("currency", orphan.currency())
+                .param("detail", orphan.detail())
                 .update();
         return id;
     }
 
+    @Override
     public void markFrozen(UUID runId, UUID walletId) {
         jdbc.sql("UPDATE discrepancy SET wallet_frozen = true WHERE run_id = :run AND wallet_id = :wallet")
                 .param("run", runId)
@@ -95,25 +104,27 @@ public class RunStore {
                 .update();
     }
 
-    public Optional<RunView> find(Scope scope, UUID runId) {
+    @Override
+    public Optional<ReconciliationRun> find(Scope scope, UUID runId) {
         return jdbc.sql("""
                         SELECT * FROM reconciliation_run
                         WHERE id = :id AND tenant_id = :tenant AND book_id = :book""")
                 .param("id", runId)
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
-                .query(RunStore::run)
+                .query(JdbcReconciliationRuns::run)
                 .optional();
     }
 
-    public List<DiscrepancyView> discrepancies(Scope scope, int limit) {
+    @Override
+    public List<Discrepancy> discrepancies(Scope scope, int limit) {
         return jdbc.sql("""
                         SELECT * FROM discrepancy WHERE tenant_id = :tenant AND book_id = :book
                         ORDER BY detected_at DESC, id LIMIT :limit""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("limit", limit)
-                .query((row, n) -> new DiscrepancyView(
+                .query((row, n) -> new Discrepancy(
                         row.getObject("id", UUID.class),
                         row.getObject("run_id", UUID.class),
                         row.getObject("wallet_id", UUID.class),
@@ -127,29 +138,30 @@ public class RunStore {
                 .list();
     }
 
-    /** No resolution workflow exists, so every wallet ever found discrepant is still open. */
+    @Override
     public long discrepantWallets() {
         return jdbc.sql("SELECT count(DISTINCT coalesce(wallet_id::text, account_ref)) FROM discrepancy")
                 .query(Long.class)
                 .single();
     }
 
-    private static RunView run(ResultSet row, int rowNumber) throws SQLException {
+    private static ReconciliationRun run(ResultSet row, int rowNumber) throws SQLException {
         Timestamp finished = row.getTimestamp("finished_at");
-        int consistent = row.getInt("consistent");
-        int inFlight = row.getInt("in_flight");
-        int inconclusive = row.getInt("inconclusive");
-        int discrepant = row.getInt("discrepant");
-        int orphans = row.getInt("orphans");
-        return new RunView(
+        RunTotals totals = new RunTotals(
+                row.getInt("consistent"),
+                row.getInt("in_flight"),
+                row.getInt("inconclusive"),
+                row.getInt("discrepant"),
+                row.getInt("orphans"));
+        return new ReconciliationRun(
                 row.getObject("id", UUID.class),
-                RunView.Status.valueOf(row.getString("status")),
-                consistent + inFlight + inconclusive + discrepant,
-                consistent,
-                inFlight,
-                inconclusive,
-                discrepant,
-                orphans,
+                RunStatus.valueOf(row.getString("status")),
+                totals.walletsChecked(),
+                totals.consistent(),
+                totals.inFlight(),
+                totals.inconclusive(),
+                totals.discrepant(),
+                totals.orphans(),
                 row.getTimestamp("started_at").toInstant(),
                 finished == null ? null : finished.toInstant());
     }

@@ -3,7 +3,7 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-11-29. Branch: `feat/backend-foundation`.
+Last updated: 2026-11-30. Branch: `feat/backend-foundation`.
 
 ## Where things stand
 
@@ -13,7 +13,7 @@ Last updated: 2026-11-29. Branch: `feat/backend-foundation`.
 | 002 F0 foundation | **Not exited.** Only the substrate F2A needs: workspace, private databases, service authentication with tenant scopes, outbox, telemetry, containers. |
 | 003 F1 manual markets | Not started. |
 | 004 F2A financial kernel | **Kernel and reconciliation implemented and hardened for synthetic funds** (S24, S25, S28, S29). Not exited: see below. |
-| Architecture correction | **In progress** since 2026-11-29. Functional expansion is suspended until it passes. |
+| Architecture correction | **Gate passed** on 2026-11-30 for all four services ([evidence](#architecture-correction-reconciliation)). Functional expansion resumes only when the owner confirms. |
 | 005 to 007 | Not started. |
 
 **Order note.** F2A was started before F0 exit. It depends on F0 only for the substrate above, and
@@ -204,14 +204,17 @@ None of these block the next tasks; each blocks the feature named.
 
 ## Next action
 
-Functional expansion is suspended until the architecture correction gate passes:
+The architecture correction is complete:
 
 1. Done: [ADR-018](../adr/ADR-018-architecture-patterns.md), the engineering standards, the skills
    and the profile on all 35 service cards.
 2. Done: the [ArchUnit gate](../engineering/architecture-testing.md) with controlled violations, and
    characterization tests of the persisted and published formats, captured before any refactor.
-3. In progress: refactor Wallet, Ledger, Transactions and Reconciliation one at a time, each with
-   the full gates, an independent Opus review and its own commit. Wallet, Ledger and Transactions are done.
+3. Done: Wallet, Ledger, Transactions and Reconciliation, each with the full gates, static Opus
+   review and its own commit. The migration exemption list is deleted, so every service is under
+   every layer rule.
+
+Owner confirmation is required before functional expansion resumes. Nothing has been pushed.
 
 After the gate: published OpenAPI with a compatibility gate, restore with populated and pending
 sagas, abrupt process termination, the open review findings (M2 first), then S26 and S27, then F0.
@@ -339,6 +342,33 @@ admits, with a test that failed before the fix.
 |---|---|
 | `sh scripts/check-local.sh` | exit 0: 74 unit, 78 architecture and 145 integration tests, 0 failures, 0 skipped |
 | `sh scripts/check-images.sh` | exit 0: smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL finding, SBOMs |
+
+## Architecture correction: Reconciliation
+
+Six characterization tests were added first and passed against the committed service: a failed
+freeze, a second run over a frozen wallet, run visibility by scope, listing validation order, stored
+totals, evidence, facts and metrics, and the inconclusive facts.
+
+The run verdict, orphan matching and wallet readings are now domain code. The sources are four ports
+of one HTTP adapter, which refuses to run inside a database transaction. New unit tests cover the
+rules against a wrong freeze or a false pass, including orphan matching in another currency, which
+no test covered before. With the last service refactored, the architecture migration ratchet and
+the transitional `ApiException` are deleted, and two unused SpotBugs exclusions are removed.
+
+A static Opus security review, which ran nothing, found no Critical, High or Medium regression and
+nothing that had to change before commit. Its orphan test gap is closed.
+
+**Open:** no test calls a source inside a transaction to prove the adapter refuses it. As before:
+the freeze sends no correlation header; confirmed wallets already being checked may still be frozen
+after a run fails; a failed finish leaves a `RUNNING` row; a failed mark leaves evidence of a frozen
+wallet that says it was not frozen; no startup rule requires the four source tokens to differ.
+
+| Command | Result on 2026-11-30 |
+|---|---|
+| `sh scripts/check-local.sh` | exit 0: 81 unit, 86 architecture and 151 integration tests, 0 failures, 0 skipped |
+| `sh scripts/check-images.sh` | exit 0: smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL finding, SBOMs. Run before the last test-only addition |
+
+Every review of the correction was static; none is gate G3.
 
 ## Tooling notes
 

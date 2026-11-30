@@ -13,7 +13,8 @@ Last updated: 2026-11-30. Branch: `feat/backend-foundation`.
 | 002 F0 foundation | **Not exited.** Only the substrate F2A needs: workspace, private databases, service authentication with tenant scopes, outbox, telemetry, containers. |
 | 003 F1 manual markets | Not started. |
 | 004 F2A financial kernel | **Kernel and reconciliation implemented and hardened for synthetic funds** (S24, S25, S28, S29). Not exited: see below. |
-| Architecture correction | **Gate passed** on 2026-11-30 for all four services ([evidence](#architecture-correction-reconciliation)). Functional expansion resumes only when the owner confirms. |
+| Architecture correction | **Gate passed** on 2026-11-30 ([evidence](#architecture-correction-reconciliation)). |
+| Foundation hardening | **Not closed.** Work done; finding [FH-1](#findings-register) needs an owner decision. Functional expansion stays paused. |
 | 005 to 007 | Not started. |
 
 **Order note.** F2A was started before F0 exit. It depends on F0 only for the substrate above, and
@@ -169,14 +170,14 @@ released, but Wallet still cannot verify the cited run and there is no rate limi
 - The free-text reversal reason is stored in Transactions and could contain personal data.
 - Maven has strict checksums but no lockfile or signature verification.
 - A shared sandbox PostgreSQL cluster is a shared failure domain.
-- Not yet verified: restore with populated Transactions sagas, and recovery after abrupt process
-  termination (restart tests close the application context).
+- Restore with unfinished operations is verified only for dumps of one instant
+  ([FH-1](#findings-register)). Abrupt process termination is verified for the processes of the
+  services, not for a failure of the database server or the host.
 
 ## Pending work
 
 F2A exit: S26 cashier with synthetic provider (S27 stub) and fee contract; transaction ticker projection (needs S32, S33, WebSocket gateway); published OpenAPI with a
-compatibility gate; operation history queries; restore with
-pending sagas; load and recovery measurements; finance review (gate G3).
+compatibility gate; operation history queries; cross-database restore policy; load and recovery measurements; finance review (gate G3).
 
 F0: S01 tenancy and policy; S02 identity (local, Google OIDC with PKCE, MFA, sessions, machine
 credential lifecycle); S03 player account; S04 and S05 with deny defaults, then a real
@@ -214,10 +215,11 @@ The architecture correction is complete:
    review and its own commit. The migration exemption list is deleted, so every service is under
    every layer rule.
 
-Owner confirmation is required before functional expansion resumes. Nothing has been pushed.
+The final foundation hardening is described [below](#final-foundation-hardening). Functional
+expansion resumes only when the owner closes that phase.
 
-After the gate: published OpenAPI with a compatibility gate, restore with populated and pending
-sagas, abrupt process termination, the open review findings (M2 first), then S26 and S27, then F0.
+After it: published OpenAPI with a compatibility gate, the open findings of the register in their
+proposed phases, then S26 and S27, then F0.
 
 ## Architecture correction: Wallet
 
@@ -369,6 +371,51 @@ wallet that says it was not frozen; no startup rule requires the four source tok
 | `sh scripts/check-images.sh` | exit 0: smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL finding, SBOMs. Run before the last test-only addition |
 
 Every review of the correction was static; none is gate G3.
+
+## Final foundation hardening
+
+Authorized by the owner on 2026-11-30. No production behavior changed. G3 financial sign-off is
+**pending**: every review named here is a static AI review and is not a financial approval.
+
+### What was proven
+
+| Area | Evidence (synthetic data, disposable databases) |
+|---|---|
+| Abrupt termination | `AbruptTerminationIT`: the saga owner runs as its own process and ends by SIGKILL, with no shutdown hook. All 17 remote steps, each before delivery and after the owner committed (34 interrupted operations in one kill); five points inside local transactions (intake, result recording, rejection, reservation and outbox statements of settlement); the Wallet and the Ledger inside their own transactions |
+| Recovery results | One effect per operation: one terminal fact, at most one journal, no repeated movement, balances equal to the Ledger, the same key replaying the same operation. Interrupted work reconciles `INCONCLUSIVE` with no finding or freeze, and `PASSED` once complete. A blocked operation survives and resumes only by request and approval. A reservation with an unknown hold admits no decision |
+| Duplicate delivery | `RecoveryIT`: every remote step delivered twice, with identical owner answers and one effect. Lost and undelivered commands now include deposit verification and the net-zero reversal |
+| Restore | `RestoreWithUnfinishedOperationsIT`: three databases dumped at one instant with pending, uncertain and blocked operations; tables, sequences and role isolation identical; each completes once; keys, denials and an unapproved resume request survive |
+| Transaction boundary | `TransactionBoundaryIT`: with a real transaction manager, all 7 saga commands and 7 reconciliation calls are refused before any request is sent, and send exactly one outside a transaction. An architecture rule requires the check of every adapter that calls another system. Only the two HTTP adapters call out |
+| Wallet | Final independent review of the committed code: no Critical or High. `WalletOwnershipIT` covers foreign capture and release, a reused hold identifier and a freeze racing an approval |
+| Architecture gate | Independent audit; its three High bypasses are closed, each with a controlled violation |
+
+**Limits.** The outbox has no publisher, broker or consumer, so redelivery, consumer deduplication
+and ordering cannot be tested; only atomicity with the state change, one fact per outcome, and
+survival of restore are. The lease expiry after a kill is simulated by moving the expiry time. Restore
+proves nothing about dumps of different instants, point-in-time recovery, RPO or RTO.
+
+### Findings register
+
+Severity is the engineering severity. "Blocks" means: blocks closing this phase.
+
+| ID | Finding | Severity | Financial impact | Architectural impact | Blocks | Plan |
+|---|---|---|---|---|---|---|
+| FH-1 | **Restoring Transactions behind Wallet and Ledger lets a retried key move money twice, and reconciliation passes.** Idempotency records exist only in Transactions, and the owners deduplicate by operation identifier, which is new. Reproduced on 2026-11-30: a deposit of 25.00 retried after such a restore left 150.00 instead of 125.00; Wallet and Ledger agreed and the run passed. The behavior predates the refactor | High | Duplicate money movement after a partial or skewed restore | No cross-database recovery rule exists | **Owner decision** | Needs an approved recovery policy (restore order and intake closure, or an owner-side cross-check). Nothing was invented |
+| FH-2 | Restoring the Wallet behind Transactions loses holds that reconciliation does not compare with reservations; the stake becomes spendable and the run passes. From code analysis, not reproduced | Medium | Stake spendable twice after a skewed restore | Reconciliation scope | With FH-1 | Same policy; reservation-to-hold check in S29 |
+| R1 | The freeze credential can freeze any wallet; the Wallet cannot verify the cited run; no rate limit | Medium | Denial of new holds | Trust between services | No | Before any non-sandbox credential (S02, S32) |
+| W-M1 | A lost reply to a release request leaves its identifier unreadable, so the freeze cannot be released without a new freeze | Medium | Funds stay held longer | API change needed | No | Before the release permissions are granted to anyone |
+| M2 | A resume or release request cannot be rejected or withdrawn | Medium | None (fails closed) | Workflow gap | No | With W-M1 |
+| FH-3 | A replayed fact after restore has a new event identifier | Medium | None today | A future consumer must deduplicate on aggregate and version | No | With the first publisher (ADR-015) |
+| AG-1 | Gate gaps: inbound adapters and the domain use deny lists (no rule for broker publication, clock or random sources, threads, processes); Rich and Moderate profiles run the same rules; a missing `config` package passes; negative tests match by substring; technical ports in `config` and a throwable adapter class are not constrained | Medium | None today | A future violation could pass | No | With the first broker consumer and the next new service |
+| FH-4 | The protection guard has no transaction-boundary check; it is local today | Low | None today | Remote guard must add one | No | With the S04 and S05 client |
+| FH-5 | A kill between freeze and mark leaves evidence that says not frozen; a killed or failed run stays `RUNNING` | Low | Misleading evidence | None | No | S29 resolution workflow |
+| FH-6 | An unreadable Ledger journal identifier is handled as a failed attempt, not an unknown outcome; a boundary refusal retries silently. Both fail safe | Low | None | Observability | No | S25 alerting (ADR-010) |
+| FH-7 | The lease rule ignores connect, lock and statement timeouts; overlap stays safe through idempotency and fencing | Low | None | None | No | With approved SLOs |
+| W-low | Wallet invariant breaches answer retryable `500`; some writes rely on the preceding scoped lock; hold and journal identifiers are unique across tenants; maker-checker compares credential names; free-text reasons are kept; unpaged audit is unbounded | Low | None found | Defence in depth | No | S24 hardening with S02 and ADR-011 |
+| L1-L3, L6-L8 | Open items of the earlier hardening review above | Low | None found | Operations | No | As recorded above |
+| Services | The open items listed per service in the sections above (permission checks in controllers, counters before commit, source token distinctness, and others) | Low | None found | Consistency | No | With the next change of each service |
+
+No Critical finding is open. FH-1 is the only open High finding.
 
 ## Tooling notes
 

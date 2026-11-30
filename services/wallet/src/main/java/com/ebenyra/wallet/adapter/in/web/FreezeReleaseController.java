@@ -1,7 +1,8 @@
-package com.ebenyra.wallet;
+package com.ebenyra.wallet.adapter.in.web;
 
-import com.ebenyra.platform.ApiException;
 import com.ebenyra.platform.Caller;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.wallet.application.FreezeReleaseService;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -42,7 +43,7 @@ public class FreezeReleaseController {
             @PathVariable UUID walletId,
             @RequestBody ReleaseApproval request) {
         if (request.requestId() == null) {
-            throw ApiException.invalid("INVALID_REQUEST", "A required identifier is missing");
+            throw Problem.invalid("INVALID_REQUEST", "A required identifier is missing");
         }
         releases.approve(caller, caller.scope(request.tenantId(), request.bookId()), walletId, request.requestId());
     }

@@ -124,6 +124,25 @@ final class Kernel implements AutoCloseable {
         startTransactions();
     }
 
+    /** A Wallet with one extra caller, to prove the startup rules for credentials. */
+    static ConfigurableApplicationContext startWalletWithCaller(String name, String permissions, boolean allScopes) {
+        String prefix = "--ebenyra.auth.callers." + name;
+        UUID scopeId = UUID.randomUUID();
+        String scopes = scopeId + "/" + scopeId;
+        return start(
+                WalletApplication.builder(),
+                "wallet",
+                "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
+                "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_WALLET),
+                "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SHA256=" + sha(RECONCILIATION_FREEZE),
+                "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256=" + sha(PLAYER_ACCOUNT),
+                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES=" + scopes,
+                prefix + ".token-sha256=" + sha("synthetic-" + name + "-token"),
+                prefix + ".permissions=" + permissions,
+                allScopes ? prefix + ".all-scopes=true" : prefix + ".scopes=" + scopes);
+    }
+
     static String jdbcUrl(String service) {
         return "jdbc:postgresql://" + DB_HOST + ":5432/db_" + service;
     }

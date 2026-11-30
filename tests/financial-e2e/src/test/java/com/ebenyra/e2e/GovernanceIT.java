@@ -243,6 +243,22 @@ class GovernanceIT {
         assertRejected("wallet", "only be approved once", approve + "another" + thisRequest);
     }
 
+    /** A dangerous grant introduced by configuration alone stops the service. */
+    @Test
+    void theWalletRefusesToStartWithADangerousGrant() {
+        for (String permissions :
+                List.of("wallet:unfreeze:request,wallet:unfreeze:approve", "wallet:freeze,wallet:unfreeze:approve")) {
+            assertThatThrownBy(() -> Kernel.startWalletWithCaller("dangerous", permissions, false)
+                            .close())
+                    .rootCause()
+                    .hasMessageContaining("must not hold both");
+        }
+        assertThatThrownBy(() -> Kernel.startWalletWithCaller("unscoped", "wallet:freeze", true)
+                        .close())
+                .rootCause()
+                .hasMessageContaining("must list explicit scopes");
+    }
+
     // ---- Governed resume of a blocked operation ----
 
     private static Response recovery(String token, UUID operation, String action, Map<String, Object> body) {

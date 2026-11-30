@@ -36,8 +36,8 @@ class ProductionArchitectureTest {
      * run on them. Every other rule does. This set only shrinks, and it is deleted when empty; no
      * new service may be added to it.
      */
-    private static final Set<String> PENDING_REFACTOR = Set.of(
-            "com.ebenyra.wallet", "com.ebenyra.ledger", "com.ebenyra.transactions", "com.ebenyra.reconciliation");
+    private static final Set<String> PENDING_REFACTOR =
+            Set.of("com.ebenyra.ledger", "com.ebenyra.transactions", "com.ebenyra.reconciliation");
 
     private static final List<String> SHARED = List.of("com.ebenyra.money", "com.ebenyra.platform");
 
@@ -106,6 +106,7 @@ class ProductionArchitectureTest {
                                 ArchitectureRules.onlyTheCompositionRootNamesAdapters(service),
                                 ArchitectureRules.outboundAdaptersImplementPorts(service),
                                 ArchitectureRules.declaredPortsAreImplemented(service, PRODUCTION),
+                                ArchitectureRules.theCompositionRootOnlyWires(service),
                                 ArchitectureRules.everyClassBelongsToALayer(service))
                         .map(ProductionArchitectureTest::test));
         // A pending service must still be wholly unlayered, so a refactored one cannot stay exempt.

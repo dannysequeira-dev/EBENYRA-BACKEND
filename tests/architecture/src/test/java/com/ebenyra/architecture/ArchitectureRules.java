@@ -7,6 +7,7 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
@@ -14,6 +15,7 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * The rules of ADR-018. Each takes the package it applies to, so that the same rule object runs
@@ -24,10 +26,55 @@ final class ArchitectureRules {
     /** Parts of the JDK that are infrastructure. */
     private static final String[] JDK_INFRASTRUCTURE = {"java.sql..", "java.net..", "java.rmi.."};
 
+    /** The technical ports of the shared core. A decision never needs them. */
+    private static final List<String> TECHNICAL_PORTS = List.of(
+            "com.ebenyra.platform.core.UnitOfWork",
+            "com.ebenyra.platform.core.OutboxWriter",
+            "com.ebenyra.platform.core.IdempotentCommands");
+
+    /** The shared classes that carry out persistence, publication and transactions. */
+    private static final List<String> SHARED_MECHANISMS = List.of(
+            "com.ebenyra.platform.Outbox",
+            "com.ebenyra.platform.CommandReceipts",
+            "com.ebenyra.platform.SpringUnitOfWork");
+
+    /** Libraries through which a class queries, transacts or calls a remote system. */
+    private static final String[] IO_LIBRARIES = {
+        "java.sql..",
+        "javax.sql..",
+        "java.net.http..",
+        "jakarta.persistence..",
+        "org.springframework.data..",
+        "org.springframework.jdbc..",
+        "org.springframework.transaction..",
+        "org.springframework.dao..",
+        "org.springframework.web.client..",
+        "org.springframework.web.reactive.function.client.."
+    };
+
+    /** An inbound consumer needs these, so only the composition root is refused them. */
+    private static final String[] MESSAGING_LIBRARIES = {
+        "jakarta.jms..",
+        "org.apache.kafka..",
+        "org.springframework.amqp..",
+        "org.springframework.jms..",
+        "org.springframework.kafka..",
+        "org.springframework.messaging.."
+    };
+
+    /** The named types and the types nested in them. */
+    private static DescribedPredicate<JavaClass> anyOf(String description, List<String> names) {
+        return DescribedPredicate.describe(description, target -> {
+            String name = target.getBaseComponentType().getName();
+            return names.stream().anyMatch(listed -> name.equals(listed) || name.startsWith(listed + "$"));
+        });
+    }
+
     /** Vocabulary of business domains. Shared code may not declare a type that carries it. */
-    private static final Pattern BUSINESS_NAME =
-            Pattern.compile(".*(Wallet|Ledger|Journal|Hold|Reservation|Payment|Payout|Wager|Ticket|Settlement|Deposit"
-                    + "|Withdraw|Freeze|Reconcil|Saga|Money(Operation|Intent)).*");
+    private static final Pattern BUSINESS_NAME = Pattern.compile(
+            ".*(Wallet|Ledger|Journal|Hold|Reservation|Payment|Payout|Payoff|Wager|Ticket|Settlement|Deposit"
+                    + "|Withdraw|Freeze|Reconcil|Saga|Money(Operation|Intent)|Balance|Account|Player|Odds|Bonus"
+                    + "|Limit|Kyc|Cashier|Casino|Market|Bet(?![a-z])).*");
 
     private ArchitectureRules() {}
 
@@ -41,17 +88,23 @@ final class ArchitectureRules {
         });
     }
 
-    /** Domain: no application, adapter, framework, persistence, messaging, serialization or HTTP. */
+    /** Domain: no application, adapter, framework, persistence, messaging, files, network or HTTP. */
     static ArchRule domainIsPure(String service) {
+        DescribedPredicate<JavaClass> shared = allowed(
+                "are plain Java, shared primitives or the own domain",
+                "com.ebenyra.money..",
+                "com.ebenyra.platform.core..",
+                service + ".domain..");
+        DescribedPredicate<JavaClass> forbidden = JavaClass.Predicates.resideInAnyPackage(
+                        "java.io..", "java.nio..", "java.lang.reflect..")
+                .or(anyOf("are technical ports", TECHNICAL_PORTS));
         return classes()
                 .that()
                 .resideInAPackage(service + ".domain..")
                 .should()
-                .onlyDependOnClassesThat(allowed(
-                        "are Java (not SQL or networking), shared primitives or the own domain",
-                        "com.ebenyra.money..",
-                        "com.ebenyra.platform.core..",
-                        service + ".domain.."))
+                .onlyDependOnClassesThat(DescribedPredicate.describe(
+                        shared.getDescription(),
+                        (JavaClass target) -> shared.test(target) && !forbidden.test(target.getBaseComponentType())))
                 .as("the domain of " + service + " depends on no outer layer or framework");
     }
 
@@ -77,21 +130,10 @@ final class ArchitectureRules {
      */
     static ArchRule inboundAdaptersOnlyCallUseCases(String service) {
         DescribedPredicate<JavaClass> reachesPastTheUseCase = JavaClass.Predicates.resideInAnyPackage(
-                        service + ".adapter.out..",
-                        service + ".application.port..",
-                        "java.sql..",
-                        "javax.sql..",
-                        "org.springframework.jdbc..",
-                        "org.springframework.transaction..",
-                        "org.springframework.dao..",
-                        "org.springframework.web.client..")
-                .or(DescribedPredicate.describe(
-                        "are technical ports of the shared core",
-                        target -> List.of(
-                                        "com.ebenyra.platform.core.UnitOfWork",
-                                        "com.ebenyra.platform.core.OutboxWriter",
-                                        "com.ebenyra.platform.core.IdempotentCommands")
-                                .contains(target.getName())));
+                        service + ".adapter.out..", service + ".application.port..")
+                .or(JavaClass.Predicates.resideInAnyPackage(IO_LIBRARIES))
+                .or(anyOf("are technical ports", TECHNICAL_PORTS))
+                .or(anyOf("are shared persistence or transaction mechanisms", SHARED_MECHANISMS));
         return noClasses()
                 .that()
                 .resideInAPackage(service + ".adapter.in..")
@@ -123,7 +165,7 @@ final class ArchitectureRules {
             public void check(JavaClass type, ConditionEvents events) {
                 boolean implementsPort = type.getAllRawInterfaces().stream()
                         .anyMatch(port -> port.getPackageName().startsWith(service + ".application.port")
-                                || port.getPackageName().equals("com.ebenyra.platform.core"));
+                                || TECHNICAL_PORTS.contains(port.getName()));
                 if (!implementsPort) {
                     events.add(SimpleConditionEvent.violated(type, type.getName() + " implements no port"));
                 }
@@ -135,28 +177,40 @@ final class ArchitectureRules {
                 .and()
                 .areTopLevelClasses()
                 .and()
-                .arePublic()
-                .and()
                 .areNotInterfaces()
                 .and()
                 .areNotEnums()
                 .and()
-                .areNotRecords()
+                .areNotAssignableTo(Throwable.class)
                 .should(implementAPort)
                 .as("outbound adapters of " + service + " implement declared ports");
     }
 
-    /** A port that nothing implements is a layer that exists only on paper. */
+    /** A port that no adapter implements, or no use case needs, is a layer that exists only on paper. */
     static ArchRule declaredPortsAreImplemented(String service, JavaClasses scope) {
-        ArchCondition<JavaClass> beImplemented = new ArchCondition<>("be implemented outside the core") {
+        ArchCondition<JavaClass> beRealBoundaries = new ArchCondition<>("be implemented and used") {
             @Override
             public void check(JavaClass port, ConditionEvents events) {
                 boolean implemented = scope.stream()
-                        .filter(type -> type.getPackageName().startsWith(service + ".adapter")
-                                || type.getPackageName().startsWith(service + ".config"))
-                        .anyMatch(type -> type.getAllRawInterfaces().contains(port));
+                        .filter(type -> type.getPackageName().startsWith(service + ".adapter.out"))
+                        .filter(type ->
+                                !type.isInterface() && !type.getModifiers().contains(JavaModifier.ABSTRACT))
+                        .anyMatch(type -> implementsByName(type, port));
                 if (!implemented) {
-                    events.add(SimpleConditionEvent.violated(port, port.getName() + " has no implementation"));
+                    events.add(SimpleConditionEvent.violated(
+                            port, port.getName() + " has no implementation in an outbound adapter"));
+                }
+                scope.stream()
+                        .filter(type -> type.getPackageName().startsWith(service + ".config"))
+                        .filter(type -> implementsByName(type, port))
+                        .forEach(type -> events.add(SimpleConditionEvent.violated(
+                                type, type.getName() + " implements a port in the composition root")));
+                boolean used = port.getDirectDependenciesToSelf().stream()
+                        .map(dependency -> dependency.getOriginClass().getPackageName())
+                        .anyMatch(origin -> origin.startsWith(service + ".application")
+                                && !origin.startsWith(service + ".application.port"));
+                if (!used) {
+                    events.add(SimpleConditionEvent.violated(port, port.getName() + " is used by no use case"));
                 }
             }
         };
@@ -165,11 +219,56 @@ final class ArchitectureRules {
                 .resideInAPackage(service + ".application.port..")
                 .and()
                 .areInterfaces()
+                // A type nested in a port is part of that port's signature, not a boundary of its own.
+                .and()
+                .areTopLevelClasses()
                 .and(DescribedPredicate.describe(
                         "are not sealed result types",
                         (JavaClass type) -> !type.reflect().isSealed()))
-                .should(beImplemented)
-                .as("every port of " + service + " is implemented by an adapter or the composition root");
+                .should(beRealBoundaries)
+                .as("every port of " + service + " is implemented by an outbound adapter and used");
+    }
+
+    /** Compared by name: the scope may come from another import than the checked classes. */
+    private static boolean implementsByName(JavaClass type, JavaClass port) {
+        return type.getAllRawInterfaces().stream()
+                .anyMatch(candidate -> candidate.getName().equals(port.getName()));
+    }
+
+    /**
+     * The composition root wires. It may construct adapters and mechanisms, but it queries nothing,
+     * opens no transaction, publishes nothing and calls no remote system.
+     */
+    static ArchRule theCompositionRootOnlyWires(String service) {
+        DescribedPredicate<JavaClass> working = JavaClass.Predicates.resideInAnyPackage(IO_LIBRARIES)
+                .or(JavaClass.Predicates.resideInAnyPackage(MESSAGING_LIBRARIES))
+                .or(anyOf("are technical ports", TECHNICAL_PORTS))
+                .or(anyOf("are shared mechanisms", SHARED_MECHANISMS));
+        // A URI or an address is a value. Every other java.net type can reach the network.
+        DescribedPredicate<JavaClass> network = DescribedPredicate.describe(
+                "reach the network",
+                target -> target.getPackageName().equals("java.net")
+                        && !List.of("java.net.URI", "java.net.URISyntaxException")
+                                .contains(target.getName()));
+        ArchCondition<JavaClass> onlyWire = new ArchCondition<>("only wire") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                Stream.concat(type.getMethodCallsFromSelf().stream(), type.getMethodReferencesFromSelf().stream())
+                        .filter(access -> working.or(network).test(access.getTargetOwner()))
+                        .forEach(access -> events.add(SimpleConditionEvent.violated(type, access.getDescription())));
+                Stream.concat(
+                                type.getConstructorCallsFromSelf().stream(),
+                                type.getConstructorReferencesFromSelf().stream())
+                        .filter(access -> network.test(access.getTargetOwner()))
+                        .forEach(access -> events.add(SimpleConditionEvent.violated(type, access.getDescription())));
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(service + ".config..")
+                .should(onlyWire)
+                .allowEmptyShould(true)
+                .as("the composition root of " + service + " only wires");
     }
 
     /** Nothing may sit outside the layout, where no layer rule would see it. */
@@ -183,8 +282,8 @@ final class ArchitectureRules {
                 .resideInAnyPackage(
                         service + ".domain..",
                         service + ".application..",
-                        service + ".adapter.in..",
-                        service + ".adapter.out..",
+                        service + ".adapter.in.*..",
+                        service + ".adapter.out.*..",
                         service + ".config..")
                 .as("every class of " + service + " belongs to a layer");
     }
@@ -252,11 +351,15 @@ final class ArchitectureRules {
         ArchCondition<JavaClass> haveContent = new ArchCondition<>("declare state or behaviour") {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
+                boolean onlyGeneratedMethods = type.getMethods().stream()
+                        .allMatch(method -> type.isRecord()
+                                && List.of("equals", "hashCode", "toString").contains(method.getName()));
                 boolean empty = type.getFields().isEmpty()
-                        && type.getMethods().isEmpty()
+                        && onlyGeneratedMethods
                         && type.getRawInterfaces().isEmpty()
                         && type.getRawSuperclass()
-                                .map(parent -> parent.isEquivalentTo(Object.class))
+                                .map(parent ->
+                                        parent.isEquivalentTo(Object.class) || parent.isEquivalentTo(Record.class))
                                 .orElse(true);
                 if (empty) {
                     events.add(SimpleConditionEvent.violated(type, type.getName() + " is a placeholder"));

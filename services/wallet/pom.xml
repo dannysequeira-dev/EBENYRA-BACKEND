@@ -11,4 +11,12 @@
   </parent>
   <artifactId>ebenyra-wallet</artifactId>
   <name>EBENYRA S24 wallet</name>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
 </project>

@@ -1,0 +1,17 @@
+package com.ebenyra.wallet.application.port;
+
+import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.platform.core.Scope;
+import com.ebenyra.wallet.domain.Movement;
+import java.util.List;
+import java.util.UUID;
+
+/** The read side used by reconciliation. It makes no decision. */
+public interface WalletHistory {
+
+    /** Wallet identifiers of a scope in a stable order, for paging. */
+    List<UUID> walletIds(Scope scope, UUID after, int limit);
+
+    /** Permanent movements in identifier order, after the given one. */
+    List<Movement> permanentMovements(UUID walletId, CurrencyUnit currency, UUID after, int limit);
+}

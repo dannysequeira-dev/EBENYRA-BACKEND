@@ -23,7 +23,7 @@ Create a package only when a real class belongs in it. A service without outboun
 
 | From | May depend on |
 |---|---|
-| `domain` | Java (not `java.sql`, `java.net`), `libs/money`, `platform.core`, its own `domain` |
+| `domain` | plain Java (no SQL, network, file or reflection API), `libs/money`, `platform.core` except its technical ports, its own `domain` |
 | `application` | the above, its own `application`, the logging facade |
 | `adapter` | `domain`, `application`, shared technical code, frameworks and drivers |
 | `config` | everything in the service and shared technical code |
@@ -40,8 +40,8 @@ Create a package only when a real class belongs in it. A service without outboun
   call it.
 - **Outbound:** an interface in `application.port`, named for what the application needs, with
   domain or view types. Technology names belong to the implementing adapter.
-- Every public concrete class in `adapter.out` implements an outbound port of its service or a
-  technical port of `platform.core`.
+- Every top-level class in `adapter.out` implements an outbound port of its service or a technical
+  port of `platform.core`. A port is implemented there, never in `config`.
 - A port that reports an outcome the application must branch on returns it as a type, not as a
   technology exception.
 

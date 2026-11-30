@@ -42,6 +42,87 @@ class RuleDetectionTest {
         String beta = VIOLATIONS + "crossservice.beta";
         return Stream.of(
                 violation(
+                        "domain uses a type nested in a technical port",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "nestedport"),
+                        "nestedport",
+                        "NestedPortRule"),
+                violation(
+                        "composition root opens a transaction",
+                        ArchitectureRules.theCompositionRootOnlyWires(VIOLATIONS + "configtransaction"),
+                        "configtransaction",
+                        "TransactingWiring"),
+                violation(
+                        "composition root refers to a transaction method",
+                        ArchitectureRules.theCompositionRootOnlyWires(VIOLATIONS + "configreference"),
+                        "configreference",
+                        "ReferencingWiring"),
+                violation(
+                        "composition root opens a connection",
+                        ArchitectureRules.theCompositionRootOnlyWires(VIOLATIONS + "configsocket"),
+                        "configsocket",
+                        "ConnectingWiring"),
+                violation(
+                        "port also implemented by the composition root",
+                        ArchitectureRules.declaredPortsAreImplemented(
+                                VIOLATIONS + "wiredtwice",
+                                new ClassFileImporter().importPackages(VIOLATIONS + "wiredtwice")),
+                        "wiredtwice",
+                        "SecondStoreInWiring"),
+                violation(
+                        "domain reads files",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "domainfiles"),
+                        "domainfiles",
+                        "FileReadingRule"),
+                violation(
+                        "domain uses a technical port",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "domainport"),
+                        "domainport",
+                        "TransactionalRule"),
+                violation(
+                        "controller publishes through shared code",
+                        ArchitectureRules.inboundAdaptersOnlyCallUseCases(VIOLATIONS + "controlleroutbox"),
+                        "controlleroutbox",
+                        "PublishingEndpoint"),
+                violation(
+                        "hidden outbound adapter without a port",
+                        ArchitectureRules.outboundAdaptersImplementPorts(VIOLATIONS + "hiddenadapter"),
+                        "hiddenadapter",
+                        "HiddenStore"),
+                violation(
+                        "adapter outside a kind package",
+                        ArchitectureRules.everyClassBelongsToALayer(VIOLATIONS + "flatadapter"),
+                        "flatadapter",
+                        "FlatAdapter"),
+                violation(
+                        "composition root queries",
+                        ArchitectureRules.theCompositionRootOnlyWires(VIOLATIONS + "configquery"),
+                        "configquery",
+                        "QueryingWiring"),
+                violation(
+                        "shared code owns balance rules",
+                        ArchitectureRules.sharedCodeOwnsNoBusinessConcept(VIOLATIONS + "sharedbalance"),
+                        "sharedbalance",
+                        "BalanceRules"),
+                violation(
+                        "empty record placeholder",
+                        ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "emptyrecord"),
+                        "emptyrecord",
+                        "Nothing"),
+                violation(
+                        "port implemented only by the composition root",
+                        ArchitectureRules.declaredPortsAreImplemented(
+                                VIOLATIONS + "configport",
+                                new ClassFileImporter().importPackages(VIOLATIONS + "configport")),
+                        "configport",
+                        "WiredStore"),
+                violation(
+                        "port that no use case needs",
+                        ArchitectureRules.declaredPortsAreImplemented(
+                                VIOLATIONS + "unusedport",
+                                new ClassFileImporter().importPackages(VIOLATIONS + "unusedport")),
+                        "unusedport",
+                        "UnusedStore"),
+                violation(
                         "domain imports Spring",
                         ArchitectureRules.domainIsPure(VIOLATIONS + "domainframework"),
                         "domainframework",
@@ -161,6 +242,7 @@ class RuleDetectionTest {
                         ArchitectureRules.outboundAdaptersImplementPorts(COMPLIANT),
                         ArchitectureRules.declaredPortsAreImplemented(COMPLIANT, compliant),
                         ArchitectureRules.everyClassBelongsToALayer(COMPLIANT),
+                        ArchitectureRules.theCompositionRootOnlyWires(COMPLIANT),
                         ArchitectureRules.packagesAreFreeOfCycles(COMPLIANT),
                         ArchitectureRules.noPlaceholderTypes(COMPLIANT))
                 .forEach(rule -> rule.check(compliant));

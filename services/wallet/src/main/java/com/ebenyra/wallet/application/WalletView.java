@@ -1,4 +1,4 @@
-package com.ebenyra.wallet;
+package com.ebenyra.wallet.application;
 
 import java.time.Instant;
 import java.util.UUID;

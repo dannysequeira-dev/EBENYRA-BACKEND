@@ -59,11 +59,6 @@ public class PlatformAutoConfiguration {
     }
 
     @Bean
-    CommandReceipts commandReceipts(JdbcClient jdbc, JsonMapper json) {
-        return new CommandReceipts(jdbc, json);
-    }
-
-    @Bean
     Outbox outbox(JdbcClient jdbc, JsonMapper json, @Value("${spring.application.name}") String producer) {
         return new Outbox(jdbc, json, producer);
     }

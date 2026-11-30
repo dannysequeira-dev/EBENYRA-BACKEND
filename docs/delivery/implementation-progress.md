@@ -210,11 +210,67 @@ Functional expansion is suspended until the architecture correction gate passes:
    and the profile on all 35 service cards.
 2. Done: the [ArchUnit gate](../engineering/architecture-testing.md) with controlled violations, and
    characterization tests of the persisted and published formats, captured before any refactor.
-3. Refactor Wallet, Ledger, Transactions and Reconciliation one at a time, each with the full gates,
-   an independent Opus review and its own commit.
+3. In progress: refactor Wallet, Ledger, Transactions and Reconciliation one at a time, each with
+   the full gates, an independent Opus review and its own commit. Wallet is done.
 
 After the gate: published OpenAPI with a compatibility gate, restore with populated and pending
 sagas, abrupt process termination, the open review findings (M2 first), then S26 and S27, then F0.
+
+## Architecture correction: Wallet
+
+### Recovery of the second interruption (2026-11-29)
+
+The session that refactored the Wallet passed both gates after its last edit and then hit a usage
+limit before its independent review ran. A later session on another model provider applied an
+incomplete Ledger refactor: 13 files that did not compile. Before any edit, the whole dirty tree was
+saved to the local ref `refs/backup/recovery-20261129b`, and the Ledger work was parked in a Git
+stash so that the Wallet was validated and committed alone. No gate or review result of that later
+session was found.
+
+### Independent review
+
+Two static Opus reviews ran: money and security equivalence against commit `1c2f5d4`, and ADR-018
+conformance. Neither ran any code. The first found no Critical, High or Medium regression in
+transactions, locking, money, idempotency hashes, receipts, outbox facts, permissions or the HTTP
+surface.
+
+| Finding | Resolution |
+|---|---|
+| The composition-root rule enforced less than documented | Fixed: technical ports, shared mechanisms, network types, messaging and method references; controlled violations |
+| Types nested in a technical port passed the domain rule | Fixed; controlled violation |
+| Three rule narrowings were not recorded | Fixed in [architecture testing](../engineering/architecture-testing.md) |
+| A port could also be implemented in `config` | Fixed; controlled violation |
+| The new fixture showed that the port rule compared classes across two imports, so port fixtures could fail for the wrong reason (production runs were not affected) | Fixed: compared by name |
+| The aggregate accepted any hold | Fixed: a hold carries its wallet and the aggregate refuses a foreign one; test |
+| Hold end and release approval were unconditional writes | Fixed: conditional with a row count check |
+| The dangerous-grant startup rule could be skipped under lazy initialization | Fixed: always eager |
+
+The architecture reviewer then re-read the fixes and confirmed the three required ones closed. Its
+two new findings (method references; messaging banned from inbound adapters) were then fixed and are
+verified by the gate only.
+
+**Open, none changes behavior today:**
+
+- Permission checks are split between controllers and use cases, as before the refactor.
+- Several statements rely on the preceding scoped lock and carry no tenant or book predicate, as
+  before.
+- An audit without a page limit is unbounded, as before.
+- Release maker-checker compares credential names, not people.
+- A version-check failure would answer `500`; it is unreachable while every write follows a lock.
+- Reads now enforce domain invariants, so the matching database constraints are load-bearing.
+- The event port takes a state and a fact separately; `WalletRepository` has two `save` overloads.
+- The composition-root rule does not see work done through the service's own ports or use cases,
+  `java.nio` channels, or a technical port implemented in `config`.
+- Inbound adapters have no rule against publishing to a broker. Add one with the first broker.
+- The Rich and Moderate profiles are checked by the same rules.
+- ADR-018 section 1 still allows the whole shared core in `domain`; the rule is stricter.
+
+### Evidence
+
+| Command | Result on 2026-11-29 |
+|---|---|
+| `sh scripts/check-local.sh` | exit 0: 49 unit, 62 architecture and 130 integration tests, 0 failures, 0 skipped |
+| `sh scripts/check-images.sh` | exit 0: smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL finding, SBOMs |
 
 ## Tooling notes
 

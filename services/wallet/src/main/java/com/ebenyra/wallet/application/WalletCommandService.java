@@ -1,0 +1,157 @@
+package com.ebenyra.wallet.application;
+
+import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.money.Money;
+import com.ebenyra.platform.core.IdempotentCommands;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.RequestHash;
+import com.ebenyra.platform.core.Scope;
+import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.wallet.application.port.WalletEventPublisher;
+import com.ebenyra.wallet.application.port.WalletRepository;
+import com.ebenyra.wallet.domain.Amounts;
+import com.ebenyra.wallet.domain.BalanceChange;
+import com.ebenyra.wallet.domain.CaptureTerms;
+import com.ebenyra.wallet.domain.Hold;
+import com.ebenyra.wallet.domain.HoldDecision;
+import com.ebenyra.wallet.domain.Reason;
+import com.ebenyra.wallet.domain.StatusChange;
+import com.ebenyra.wallet.domain.Wallet;
+import java.time.Clock;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/**
+ * The commands on spendability. Each effect command runs once per command key: the receipt is
+ * claimed first, then the wallet is locked, which serializes concurrent spending of one wallet, and
+ * only then does the wallet decide.
+ *
+ * <p>A denial is returned and recorded. A thrown problem rolls back and records nothing; S25 relies
+ * on that difference to prove that a hold was refused (ADR-002).
+ */
+public class WalletCommandService {
+
+    private final WalletRepository wallets;
+    private final WalletEventPublisher events;
+    private final IdempotentCommands commands;
+    private final UnitOfWork transaction;
+    private final Clock clock;
+
+    public WalletCommandService(
+            WalletRepository wallets,
+            WalletEventPublisher events,
+            IdempotentCommands commands,
+            UnitOfWork transaction,
+            Clock clock) {
+        this.wallets = wallets;
+        this.events = events;
+        this.commands = commands;
+        this.transaction = transaction;
+        this.clock = clock;
+    }
+
+    public WalletView open(Scope scope, UUID playerRef, CurrencyUnit currency) {
+        return transaction.call(() -> {
+            UUID id = wallets.openIfAbsent(scope, playerRef, currency);
+            return WalletViews.of(wallets.find(scope, id).orElseThrow(Problem::notFound), clock);
+        });
+    }
+
+    public CommandResult hold(
+            Scope scope, UUID walletId, String commandKey, UUID operationId, UUID holdId, Money amount) {
+        Amounts.requirePositive(amount);
+        String hash = RequestHash.of(
+                "hold", walletId, operationId, holdId, amount.currency().code(), amount.minorUnits());
+        return once(scope, commandKey, hash, () -> {
+            Wallet wallet = locked(scope, walletId, amount.currency());
+            return switch (wallet.hold(holdId, amount, operationId)) {
+                case HoldDecision.Denied denied -> CommandResult.denied(wallet, denied.reason());
+                case HoldDecision.Placed placed -> apply(scope, placed.change());
+            };
+        });
+    }
+
+    public CommandResult capture(
+            Scope scope,
+            UUID walletId,
+            UUID holdId,
+            String commandKey,
+            UUID operationId,
+            UUID journalId,
+            CaptureTerms terms) {
+        String hash = RequestHash.of(
+                "capture",
+                walletId,
+                holdId,
+                operationId,
+                journalId,
+                terms.capture().currency().code(),
+                terms.capture().minorUnits(),
+                terms.release().minorUnits(),
+                terms.credit().minorUnits());
+        return once(scope, commandKey, hash, () -> {
+            Wallet wallet = locked(scope, walletId, terms.capture().currency());
+            Hold hold = activeHold(scope, wallet, holdId);
+            return apply(scope, wallet.capture(hold, terms, operationId, journalId));
+        });
+    }
+
+    public CommandResult release(Scope scope, UUID walletId, UUID holdId, String commandKey, UUID operationId) {
+        String hash = RequestHash.of("release", walletId, holdId, operationId);
+        return once(scope, commandKey, hash, () -> {
+            Wallet wallet = locked(scope, walletId);
+            Hold hold = activeHold(scope, wallet, holdId);
+            return apply(scope, wallet.release(hold, operationId));
+        });
+    }
+
+    /** Adds funds that the Ledger has already journaled. */
+    public CommandResult credit(
+            Scope scope, UUID walletId, String commandKey, UUID operationId, UUID journalId, Money amount) {
+        Amounts.requirePositive(amount);
+        String hash = RequestHash.of(
+                "credit", walletId, operationId, journalId, amount.currency().code(), amount.minorUnits());
+        return once(scope, commandKey, hash, () -> {
+            Wallet wallet = locked(scope, walletId, amount.currency());
+            return apply(scope, wallet.credit(amount, operationId, journalId));
+        });
+    }
+
+    /** Idempotent in effect; see {@link Wallet#freeze}. */
+    public void freeze(Scope scope, UUID walletId, String statedReason) {
+        Reason reason = new Reason(statedReason);
+        transaction.run(() -> {
+            StatusChange change = locked(scope, walletId).freeze(reason);
+            wallets.save(change);
+            events.publish(scope, change.after(), change.event());
+        });
+    }
+
+    private CommandResult once(Scope scope, String commandKey, String hash, Supplier<CommandResult> effect) {
+        return transaction.call(() -> commands.execute(scope, commandKey, hash, CommandResult.class, effect));
+    }
+
+    private CommandResult apply(Scope scope, BalanceChange change) {
+        if (!wallets.save(scope, change)) {
+            throw Problem.conflict("HOLD_EXISTS", "The hold identifier is already used");
+        }
+        events.publish(scope, change.after(), change.event());
+        return CommandResult.applied(change.after(), change.primaryMovement());
+    }
+
+    private Wallet locked(Scope scope, UUID walletId) {
+        return wallets.lock(scope, walletId).orElseThrow(Problem::notFound);
+    }
+
+    private Wallet locked(Scope scope, UUID walletId, CurrencyUnit expected) {
+        Wallet wallet = locked(scope, walletId);
+        wallet.requireCurrency(expected);
+        return wallet;
+    }
+
+    private Hold activeHold(Scope scope, Wallet wallet, UUID holdId) {
+        Hold hold = wallets.findHold(scope, wallet, holdId).orElseThrow(Problem::notFound);
+        hold.requireActive();
+        return hold;
+    }
+}

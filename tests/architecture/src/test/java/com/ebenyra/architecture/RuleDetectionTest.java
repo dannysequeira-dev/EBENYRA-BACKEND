@@ -42,6 +42,42 @@ class RuleDetectionTest {
         String beta = VIOLATIONS + "crossservice.beta";
         return Stream.of(
                 violation(
+                        "class that no service or library owns",
+                        ArchitectureRules.everyClassHasAnOwner(
+                                VIOLATIONS + "unowned", List.of(VIOLATIONS + "unowned.known")),
+                        "unowned",
+                        "SharedDomain"),
+                violation(
+                        "entry point declares a bean",
+                        ArchitectureRules.theEntryPointOnlyStarts(VIOLATIONS + "entrypoint"),
+                        "entrypoint",
+                        "declares repair"),
+                violation(
+                        "composition root calls a port of its service",
+                        ArchitectureRules.theCompositionRootOnlyWires(VIOLATIONS + "configusecase"),
+                        "configusecase",
+                        "SeedingWiring"),
+                violation(
+                        "adapter of a lookalike port package",
+                        ArchitectureRules.outboundAdaptersImplementPorts(VIOLATIONS + "portsplural"),
+                        "portsplural",
+                        "PluralStoreAdapter implements no port"),
+                violation(
+                        "application writes files",
+                        ArchitectureRules.applicationDependsOnNoAdapterOrFramework(VIOLATIONS + "applicationfiles"),
+                        "applicationfiles",
+                        "FileWritingUseCase"),
+                violation(
+                        "domain reaches method handles",
+                        ArchitectureRules.domainIsPure(VIOLATIONS + "domaininvoke"),
+                        "domaininvoke",
+                        "ReflectingRule"),
+                violation(
+                        "remote adapter without a transaction check",
+                        ArchitectureRules.remoteAdaptersRefuseOpenTransactions(VIOLATIONS + "unguardedremote"),
+                        "unguardedremote",
+                        "UnguardedClient calls a remote system"),
+                violation(
                         "domain uses a type nested in a technical port",
                         ArchitectureRules.domainIsPure(VIOLATIONS + "nestedport"),
                         "nestedport",

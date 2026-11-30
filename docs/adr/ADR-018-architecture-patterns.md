@@ -1,6 +1,7 @@
 # ADR-018 — Architecture pattern per service
 
-- Status: accepted (owner mandate)
+- Status: accepted (owner mandate). Amended on 2026-11-30: see
+  [Amendment 1](#amendment-1-of-2026-11-30-domain-dependencies-and-the-settlement-transaction)
 - Date: 2026-11-29
 - Owner: Danny Sequeira
 - Affects: S01 to S35, API Gateway, WebSocket Gateway, `libs/money`, `libs/platform`
@@ -115,3 +116,70 @@ code against the same data.
 ## Approval
 
 Owner mandate of 2026-11-29 ("mandatory architecture correction").
+
+## Amendment 1 of 2026-11-30: domain dependencies and the settlement transaction
+
+- Approval: the owner approved these clarifications in principle on 2026-11-30.
+- Nothing above is edited. Where this amendment differs, it governs.
+- Both items change what the original text allows or records. They are stated as changes.
+
+### A1.1 The domain may not use all of the shared core
+
+**Original.** Decision 1 lists the technical ports (unit of work, outbox writer, idempotent
+commands) as part of `com.ebenyra.platform.core` and says that domain and application code may use
+it.
+
+**Change.** This narrows decision 1 for the domain only. The application layer is unchanged. A class
+in a service `domain` package may depend only on:
+
+| Allowed | Not allowed |
+|---|---|
+| Primitives and plain `java..` types | `java.sql`, `java.net`, `java.rmi`, `java.io`, `java.nio`, `java.lang.reflect`, `java.lang.invoke`, `java.lang.foreign`, `java.util.prefs` |
+| `com.ebenyra.money` | any other shared package, so every framework, driver and serialization library |
+| `com.ebenyra.platform.core` | `UnitOfWork`, `OutboxWriter`, `IdempotentCommands` and any type nested in them |
+| Its own service `domain` | `application`, `adapter` and `config` of any service |
+
+The application layer is also refused the same JDK file and reflection packages.
+
+**Rationale.** A decision takes values and returns a value. A domain that can open a transaction,
+write a fact or claim a command key can decide when state is durable, which hides the transaction
+boundary that decision 4 puts in the application layer. File and reflection APIs would let a rule
+read hidden state or name an adapter by text, which no dependency rule can see.
+
+**Not enforced.** The rule does not refuse clock or random sources such as `Instant.now()` or
+`UUID.randomUUID()`, threads, processes or environment access. The
+[domain standard](../engineering/domain-driven-design.md) still requires time and randomness that
+a rule depends on to enter through a parameter or port; review covers it. The `Movement` identifier
+generated in the Wallet domain is an identity, not a rule input.
+
+### A1.2 Settlement is a second recorded multi-aggregate transaction
+
+**Original.** The recorded exception names only the commit decision point of ADR-002.
+
+**Addition.** It records behavior that existed before the refactor and was not listed. When a saga
+ends, one local transaction of the Transactions database:
+
+1. records the end of the `MoneyOperation`, only while the caller still holds its lease at the
+   expected step (the success path also writes the step receipt);
+2. moves the `Reservation` from the state the operation left it in, if the operation has one; and
+3. appends the `MoneyOperationCommitted` or `MoneyOperationRejected` outbox fact.
+
+All of it commits or none of it does. If the reservation cannot move, the transaction rolls back and
+the operation stays pending. Splitting it could leave a succeeded operation with an unsettled
+reservation, or a fact for a change that did not happen. It must not be split.
+
+**Local consistency is not distributed coupling.** The exception allows several aggregates of one
+service, in that service's own database, in one local transaction. It does not allow:
+
+- a table, connection or schema of another service;
+- a transaction that spans two databases, or any two-phase commit;
+- a remote call while the transaction is open. Wallet and Ledger effects happen before it, as
+  idempotent commands whose results the saga records (ADR-002).
+
+**Evidence.** `SagaEngine.advance` and `SagaEngine.reject` open the only unit of work that reaches
+`finish`. The service has one data source. The remote step adapters refuse to run while a
+transaction is active, `TransactionBoundaryIT` proves it with a real transaction manager, and an
+architecture rule requires that check of every adapter that calls another system.
+
+**Rollback.** This amendment documents and enforces. Reverting it changes no data or wire format.
+

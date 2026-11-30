@@ -58,4 +58,40 @@ final class SourceTree {
                 })
                 .toList();
     }
+
+    /** Java sources of a source root that do not live below the given package directory. */
+    static List<Path> sourcesOutside(Path sourceRoot, Path packageDirectory) {
+        try (Stream<Path> files = Files.walk(sourceRoot)) {
+            return files.filter(file -> file.toString().endsWith(".java"))
+                    .filter(file -> !file.startsWith(sourceRoot.resolve(packageDirectory)))
+                    .sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The directories of a parent that are Maven modules. */
+    static List<String> modules(Path parent) {
+        try (Stream<Path> children = Files.list(parent)) {
+            return children.filter(child -> Files.exists(child.resolve("pom.xml")))
+                    .map(child -> child.getFileName().toString())
+                    .sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Modules two levels down, which the module checks would not see. */
+    static List<Path> nestedModules(Path parent) {
+        try (Stream<Path> files = Files.walk(parent, 3)) {
+            return files.filter(file -> file.getFileName().toString().equals("pom.xml"))
+                    .filter(file -> parent.relativize(file).getNameCount() > 2)
+                    .sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 }

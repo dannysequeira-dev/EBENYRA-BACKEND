@@ -12,7 +12,11 @@ other ID remains open.
 | [ADR-015](ADR-015-transport.md) | accepted: HTTP/JSON and outbox; broker not yet deployed |
 | [ADR-016](ADR-016-platform.md) | accepted for local containers and telemetry; hosting and CI/CD deferred |
 | [ADR-017](ADR-017-accounting.md) | accepted for the synthetic sandbox only; finance review pending |
-| [ADR-018](ADR-018-architecture-patterns.md) | accepted: architecture profile per service, hexagonal rules and ArchUnit gate |
+| [ADR-018](ADR-018-architecture-patterns.md) | accepted: architecture profile per service, hexagonal rules and ArchUnit gate; amended 2026-11-30 |
+
+An accepted record is not rewritten. A clarification or narrowing is added to it as a dated
+amendment that says what it changes, and the record's status names it. A different decision needs a
+superseding ADR.
 
 Sources: 03 §14 and proposed engineering additions. Resolve affected decisions before implementation.
 

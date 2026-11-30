@@ -15,21 +15,28 @@ the module descriptor and registered with a profile, and the import must not be 
 
 | Rule | Scope |
 |---|---|
+| Every class belongs to a registered service or shared library | all production code |
 | No package cycle | all production code |
 | No empty placeholder type; no empty or `package-info`-only source directory | all |
 | `libs/money` depends only on Java | `libs/money` |
 | Shared code depends on no service and declares no type named after a business concept | `libs` |
 | No service imports another service | services |
 | `domain` depends only on plain Java, shared primitives and itself: no Spring, JPA, JDBC, Kafka, HTTP, serialization, file, network or reflection API, and no technical port | every service |
-| `application` depends on no adapter or framework | every service |
-| Inbound adapters only call use cases: no query, transaction, publication, shared mechanism or outbound port | every service |
+| `application` depends on no adapter, framework, file or reflection API | every service |
+| Inbound adapters only call use cases: no database, transaction or HTTP client API, shared mechanism or outbound port. Broker publication is not yet covered | every service |
 | Adapters live in a package per kind, and kinds are independent | every service |
 | Domain and application name no adapter or configuration | every service |
 | Every top-level outbound adapter class implements a port of its service or a technical port; every port is implemented by a concrete outbound adapter and used by the application | every service |
-| The composition root may construct adapters and mechanisms, but calls no database, remote, messaging or transaction API, technical port or shared mechanism, and implements no port | every service |
+| The composition root may construct adapters, use cases and mechanisms, but calls no database, remote, messaging or transaction API, technical port, shared mechanism, or anything of its own domain, application or adapters, and implements no port | every service |
+| The entry point declares only `main` and `builder` and depends only on application start-up types | every service |
+| An outbound adapter that uses an HTTP client or socket checks that no transaction is open | every service |
 | Every class sits in a layer | every service |
 
 The purity rules are allow lists, so a new framework is refused without naming it.
+
+Three tests check what bytecode rules cannot: no main source lives outside `com.ebenyra`, no module
+is nested or unregistered under `libs` or `services`, and every inspected class comes from this
+build and never from an installed artifact.
 
 ## Controlled violations
 
@@ -56,5 +63,5 @@ These narrowings have been made:
   adapter and not an adapter.
 - A type nested in a port interface is part of that port's signature and not a port of its own.
 
-The domain rule is stricter than ADR-018 section 1: `domain` may use the shared core, but not its
-technical ports or the types nested in them.
+The domain dependency restrictions are recorded in
+[ADR-018 Amendment 1](../adr/ADR-018-architecture-patterns.md#amendment-1-of-2026-11-30-domain-dependencies-and-the-settlement-transaction).

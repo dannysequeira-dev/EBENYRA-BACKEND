@@ -70,7 +70,10 @@ class ProductionArchitectureTest {
 
     @TestFactory
     Stream<DynamicTest> structuralRulesHoldEverywhere() {
+        List<String> owners =
+                Stream.concat(services().stream(), SHARED.stream()).toList();
         Stream<ArchRule> global = Stream.of(
+                ArchitectureRules.everyClassHasAnOwner("com.ebenyra", owners),
                 ArchitectureRules.packagesAreFreeOfCycles("com.ebenyra"),
                 ArchitectureRules.noPlaceholderTypes("com.ebenyra"),
                 ArchitectureRules.isFrameworkFree("com.ebenyra.money"),
@@ -97,8 +100,47 @@ class ProductionArchitectureTest {
                                 ArchitectureRules.outboundAdaptersImplementPorts(service),
                                 ArchitectureRules.declaredPortsAreImplemented(service, PRODUCTION),
                                 ArchitectureRules.theCompositionRootOnlyWires(service),
+                                ArchitectureRules.theEntryPointOnlyStarts(service),
                                 ArchitectureRules.everyClassBelongsToALayer(service))
                         .map(ProductionArchitectureTest::test));
+    }
+
+    @Test
+    void remoteAdaptersRefuseOpenTransactions() {
+        for (String service : services()) {
+            ArchitectureRules.remoteAdaptersRefuseOpenTransactions(service).check(PRODUCTION);
+        }
+    }
+
+    /** A source outside the owned packages would never be imported, so no rule would see it. */
+    @Test
+    void everySourceFileIsWhereTheRulesLook() {
+        for (Path root : SourceTree.mainSourceRoots(REPOSITORY)) {
+            assertThat(SourceTree.sourcesOutside(root, Path.of("com", "ebenyra")))
+                    .as("sources under %s outside com.ebenyra", root)
+                    .isEmpty();
+        }
+        assertThat(SourceTree.modules(REPOSITORY.resolve("libs")))
+                .as("every shared library is registered")
+                .containsExactlyElementsOf(SHARED.stream()
+                        .map(library -> library.substring(library.lastIndexOf('.') + 1))
+                        .sorted()
+                        .toList());
+        for (String directory : List.of("services", "libs")) {
+            assertThat(SourceTree.nestedModules(REPOSITORY.resolve(directory)))
+                    .as("modules nested below %s would be invisible", directory)
+                    .isEmpty();
+        }
+    }
+
+    /** The gate must judge the code in this tree, never an artifact installed earlier. */
+    @Test
+    void everyImportedClassComesFromThisBuild() {
+        assertThat(PRODUCTION.stream()
+                        .flatMap(type -> type.getSource().stream())
+                        .map(source -> source.getUri().toString())
+                        .filter(uri -> uri.contains("/.m2/") || !uri.contains("/target/")))
+                .isEmpty();
     }
 
     @Test

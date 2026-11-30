@@ -23,7 +23,7 @@ Create a package only when a real class belongs in it. A service without outboun
 
 | From | May depend on |
 |---|---|
-| `domain` | plain Java (no SQL, network, file or reflection API), `libs/money`, `platform.core` except its technical ports, its own `domain` |
+| `domain` | plain Java (no SQL, network, file or reflection API), `libs/money`, `platform.core` except its technical ports, its own `domain` ([ADR-018 A1.1](../adr/ADR-018-architecture-patterns.md#a11-the-domain-may-not-use-all-of-the-shared-core)) |
 | `application` | the above, its own `application`, the logging facade |
 | `adapter` | `domain`, `application`, shared technical code, frameworks and drivers |
 | `config` | everything in the service and shared technical code |

@@ -23,6 +23,16 @@ import java.util.stream.Stream;
  */
 final class ArchitectureRules {
 
+    /** Parts of the JDK through which a decision could reach files, reflection or the machine. */
+    private static final String[] JDK_ESCAPES = {
+        "java.io..",
+        "java.nio..",
+        "java.lang.reflect..",
+        "java.lang.invoke..",
+        "java.lang.foreign..",
+        "java.util.prefs.."
+    };
+
     /** Parts of the JDK that are infrastructure. */
     private static final String[] JDK_INFRASTRUCTURE = {"java.sql..", "java.net..", "java.rmi.."};
 
@@ -62,6 +72,11 @@ final class ArchitectureRules {
         "org.springframework.messaging.."
     };
 
+    /** In the package or below it. A longer name that only shares the beginning is another package. */
+    private static boolean within(JavaClass type, String root) {
+        return type.getPackageName().equals(root) || type.getPackageName().startsWith(root + ".");
+    }
+
     /** The named types and the types nested in them. */
     private static DescribedPredicate<JavaClass> anyOf(String description, List<String> names) {
         return DescribedPredicate.describe(description, target -> {
@@ -95,9 +110,8 @@ final class ArchitectureRules {
                 "com.ebenyra.money..",
                 "com.ebenyra.platform.core..",
                 service + ".domain..");
-        DescribedPredicate<JavaClass> forbidden = JavaClass.Predicates.resideInAnyPackage(
-                        "java.io..", "java.nio..", "java.lang.reflect..")
-                .or(anyOf("are technical ports", TECHNICAL_PORTS));
+        DescribedPredicate<JavaClass> forbidden =
+                JavaClass.Predicates.resideInAnyPackage(JDK_ESCAPES).or(anyOf("are technical ports", TECHNICAL_PORTS));
         return classes()
                 .that()
                 .resideInAPackage(service + ".domain..")
@@ -108,19 +122,23 @@ final class ArchitectureRules {
                 .as("the domain of " + service + " depends on no outer layer or framework");
     }
 
-    /** Application: no adapter and no framework. A logging facade is allowed. */
+    /** Application: no adapter, framework, file or reflection API. A logging facade is allowed. */
     static ArchRule applicationDependsOnNoAdapterOrFramework(String service) {
+        DescribedPredicate<JavaClass> listed = allowed(
+                "are plain Java, shared primitives, logging, domain or application",
+                "com.ebenyra.money..",
+                "com.ebenyra.platform.core..",
+                "org.slf4j..",
+                service + ".domain..",
+                service + ".application..");
+        DescribedPredicate<JavaClass> escapes = JavaClass.Predicates.resideInAnyPackage(JDK_ESCAPES);
         return classes()
                 .that()
                 .resideInAPackage(service + ".application..")
                 .should()
-                .onlyDependOnClassesThat(allowed(
-                        "are Java (not SQL or networking), shared primitives, logging, domain or application",
-                        "com.ebenyra.money..",
-                        "com.ebenyra.platform.core..",
-                        "org.slf4j..",
-                        service + ".domain..",
-                        service + ".application.."))
+                .onlyDependOnClassesThat(DescribedPredicate.describe(
+                        listed.getDescription(),
+                        (JavaClass target) -> listed.test(target) && !escapes.test(target.getBaseComponentType())))
                 .as("the application layer of " + service + " depends on no concrete adapter or framework");
     }
 
@@ -164,7 +182,7 @@ final class ArchitectureRules {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
                 boolean implementsPort = type.getAllRawInterfaces().stream()
-                        .anyMatch(port -> port.getPackageName().startsWith(service + ".application.port")
+                        .anyMatch(port -> within(port, service + ".application.port")
                                 || TECHNICAL_PORTS.contains(port.getName()));
                 if (!implementsPort) {
                     events.add(SimpleConditionEvent.violated(type, type.getName() + " implements no port"));
@@ -192,7 +210,7 @@ final class ArchitectureRules {
             @Override
             public void check(JavaClass port, ConditionEvents events) {
                 boolean implemented = scope.stream()
-                        .filter(type -> type.getPackageName().startsWith(service + ".adapter.out"))
+                        .filter(type -> within(type, service + ".adapter.out"))
                         .filter(type ->
                                 !type.isInterface() && !type.getModifiers().contains(JavaModifier.ABSTRACT))
                         .anyMatch(type -> implementsByName(type, port));
@@ -201,14 +219,14 @@ final class ArchitectureRules {
                             port, port.getName() + " has no implementation in an outbound adapter"));
                 }
                 scope.stream()
-                        .filter(type -> type.getPackageName().startsWith(service + ".config"))
+                        .filter(type -> within(type, service + ".config"))
                         .filter(type -> implementsByName(type, port))
                         .forEach(type -> events.add(SimpleConditionEvent.violated(
                                 type, type.getName() + " implements a port in the composition root")));
                 boolean used = port.getDirectDependenciesToSelf().stream()
-                        .map(dependency -> dependency.getOriginClass().getPackageName())
-                        .anyMatch(origin -> origin.startsWith(service + ".application")
-                                && !origin.startsWith(service + ".application.port"));
+                        .map(dependency -> dependency.getOriginClass())
+                        .anyMatch(origin -> within(origin, service + ".application")
+                                && !within(origin, service + ".application.port"));
                 if (!used) {
                     events.add(SimpleConditionEvent.violated(port, port.getName() + " is used by no use case"));
                 }
@@ -250,11 +268,15 @@ final class ArchitectureRules {
                 target -> target.getPackageName().equals("java.net")
                         && !List.of("java.net.URI", "java.net.URISyntaxException")
                                 .contains(target.getName()));
+        // Constructing a use case or an adapter is wiring. Calling one is doing its work.
+        DescribedPredicate<JavaClass> theServiceItself = JavaClass.Predicates.resideInAnyPackage(
+                service + ".domain..", service + ".application..", service + ".adapter..");
         ArchCondition<JavaClass> onlyWire = new ArchCondition<>("only wire") {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
                 Stream.concat(type.getMethodCallsFromSelf().stream(), type.getMethodReferencesFromSelf().stream())
-                        .filter(access -> working.or(network).test(access.getTargetOwner()))
+                        .filter(access ->
+                                working.or(network).or(theServiceItself).test(access.getTargetOwner()))
                         .forEach(access -> events.add(SimpleConditionEvent.violated(type, access.getDescription())));
                 Stream.concat(
                                 type.getConstructorCallsFromSelf().stream(),
@@ -286,6 +308,94 @@ final class ArchitectureRules {
                         service + ".adapter.out.*..",
                         service + ".config..")
                 .as("every class of " + service + " belongs to a layer");
+    }
+
+    /** No class may sit where no service or shared library, and so no rule, claims it. */
+    static ArchRule everyClassHasAnOwner(String root, List<String> owners) {
+        return classes()
+                .that()
+                .resideInAPackage(root + "..")
+                .should()
+                .resideInAnyPackage(owners.stream().map(owner -> owner + "..").toArray(String[]::new))
+                .as("every class under " + root + " belongs to a registered service or shared library");
+    }
+
+    /**
+     * The entry point is the one class outside the layers. It starts the application and does nothing
+     * else: it is also a configuration class, so anything it declared would escape every layer rule.
+     */
+    static ArchRule theEntryPointOnlyStarts(String service) {
+        DescribedPredicate<JavaClass> starting = JavaClass.Predicates.resideInAnyPackage(
+                "java.lang",
+                "org.springframework.boot",
+                "org.springframework.boot.autoconfigure",
+                "org.springframework.boot.builder",
+                "org.springframework.boot.context.properties",
+                "org.springframework.scheduling.annotation");
+        ArchCondition<JavaClass> onlyStart = new ArchCondition<>("only start the application") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                type.getMethods().stream()
+                        .filter(method -> !List.of("main", "builder").contains(method.getName()))
+                        .forEach(method -> events.add(
+                                SimpleConditionEvent.violated(type, type.getName() + " declares " + method.getName())));
+                type.getDirectDependenciesFromSelf().stream()
+                        .map(dependency -> dependency.getTargetClass().getBaseComponentType())
+                        .filter(target ->
+                                !target.isPrimitive() && !target.getName().equals(type.getName()))
+                        .filter(target -> !starting.test(target))
+                        // A default of the @SpringBootApplication annotation, not a use of it.
+                        .filter(target ->
+                                !target.getName().equals("org.springframework.beans.factory.support.BeanNameGenerator"))
+                        .distinct()
+                        .forEach(target -> events.add(SimpleConditionEvent.violated(
+                                type, type.getName() + " depends on " + target.getName())));
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(service)
+                .should(onlyStart)
+                .as("the entry point of " + service + " only starts it");
+    }
+
+    /**
+     * An adapter that calls another system checks that no database transaction is open (ADR-002). The
+     * runtime check does the refusing; this rule makes sure that a new adapter has one.
+     */
+    static ArchRule remoteAdaptersRefuseOpenTransactions(String service) {
+        DescribedPredicate<JavaClass> remoteClient = anyOf(
+                "are remote clients",
+                List.of(
+                        "org.springframework.web.client.RestClient",
+                        "org.springframework.web.client.RestTemplate",
+                        "org.springframework.web.reactive.function.client.WebClient",
+                        "java.net.http.HttpClient",
+                        "java.net.Socket"));
+        ArchCondition<JavaClass> checkTheTransaction = new ArchCondition<>("check for an open transaction") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                boolean calls = type.getDirectDependenciesFromSelf().stream()
+                        .anyMatch(dependency -> remoteClient.test(dependency.getTargetClass()));
+                boolean checks = type.getMethodCallsFromSelf().stream()
+                        .anyMatch(call -> call.getName().equals("isActualTransactionActive")
+                                && call.getTargetOwner()
+                                        .getName()
+                                        .equals("org.springframework.transaction.support."
+                                                + "TransactionSynchronizationManager"));
+                if (calls && !checks) {
+                    events.add(SimpleConditionEvent.violated(
+                            type, type.getName() + " calls a remote system without refusing an open transaction"));
+                }
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(service + ".adapter.out..")
+                .and()
+                .areTopLevelClasses()
+                .should(checkTheTransaction)
+                .as("remote adapters of " + service + " refuse to run inside a transaction");
     }
 
     static ArchRule servicesDoNotImportEachOther(String service, List<String> allServices) {

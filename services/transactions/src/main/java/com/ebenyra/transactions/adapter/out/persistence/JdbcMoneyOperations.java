@@ -1,0 +1,252 @@
+package com.ebenyra.transactions.adapter.out.persistence;
+
+import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.platform.core.Scope;
+import com.ebenyra.transactions.application.port.MoneyOperations;
+import com.ebenyra.transactions.domain.Backlog;
+import com.ebenyra.transactions.domain.MoneyOperation;
+import com.ebenyra.transactions.domain.OperationStatus;
+import com.ebenyra.transactions.domain.OperationType;
+import com.ebenyra.transactions.domain.Product;
+import com.ebenyra.transactions.domain.Step;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/** The saga SQL of the Transactions database. State changes are conditional, never blind. */
+@Repository
+public class JdbcMoneyOperations implements MoneyOperations {
+
+    private static final String SELECT = "SELECT * FROM money_operation ";
+
+    private final JdbcClient jdbc;
+
+    public JdbcMoneyOperations(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public boolean insert(MoneyOperation op, String auditReason, Duration lease) {
+        return jdbc.sql("""
+                                INSERT INTO money_operation (id, tenant_id, book_id, caller, type,
+                                    idempotency_key, payload_hash, wallet_id, reservation_id,
+                                    original_operation_id, original_journal_id, product, currency,
+                                    amount_minor, capture_minor, credit_minor, audit_reason, step,
+                                    status, lease_expires_at)
+                                VALUES (:id, :tenant, :book, :caller, :type, :key, :hash, :wallet,
+                                    CAST(:reservation AS uuid), CAST(:original AS uuid),
+                                    CAST(:originalJournal AS uuid), :product, :currency, :amount,
+                                    :capture, :credit, :reason, :step, 'PENDING',
+                                    now() + make_interval(secs => :leaseMillis / 1000.0))
+                                ON CONFLICT (tenant_id, book_id, caller, type, idempotency_key)
+                                    DO NOTHING""")
+                        .param("id", op.id())
+                        .param("tenant", op.scope().tenantId())
+                        .param("book", op.scope().bookId())
+                        .param("caller", op.caller())
+                        .param("type", op.type().name())
+                        .param("key", op.idempotencyKey())
+                        .param("hash", op.payloadHash())
+                        .param("wallet", op.walletId())
+                        .param("reservation", op.reservationId())
+                        .param("original", op.originalOperationId())
+                        .param("originalJournal", op.originalJournalId())
+                        .param(
+                                "product",
+                                op.product() == null ? null : op.product().name())
+                        .param("currency", op.currency().code())
+                        .param("amount", op.amountMinor())
+                        .param("capture", op.captureMinor())
+                        .param("credit", op.creditMinor())
+                        .param("reason", auditReason)
+                        .param("step", op.step().name())
+                        .param("leaseMillis", lease.toMillis())
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public Optional<MoneyOperation> findByKey(Scope scope, String caller, OperationType type, String key) {
+        return jdbc.sql(SELECT + """
+                        WHERE tenant_id = :tenant AND book_id = :book AND caller = :caller
+                            AND type = :type AND idempotency_key = :key""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("caller", caller)
+                .param("type", type.name())
+                .param("key", key)
+                .query(JdbcMoneyOperations::map)
+                .optional();
+    }
+
+    @Override
+    public Optional<MoneyOperation> findOwned(Scope scope, String caller, UUID id) {
+        return jdbc.sql(SELECT + "WHERE id = :id AND tenant_id = :tenant AND book_id = :book AND caller = :caller")
+                .param("id", id)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("caller", caller)
+                .query(JdbcMoneyOperations::map)
+                .optional();
+    }
+
+    @Override
+    public MoneyOperation require(UUID id) {
+        return jdbc.sql(SELECT + "WHERE id = :id")
+                .param("id", id)
+                .query(JdbcMoneyOperations::map)
+                .single();
+    }
+
+    @Override
+    public Optional<MoneyOperation> claim(Duration lease) {
+        return jdbc.sql("""
+                        UPDATE money_operation SET lease_epoch = lease_epoch + 1,
+                            lease_expires_at = now() + make_interval(secs => :leaseMillis / 1000.0),
+                            updated_at = now()
+                        WHERE id = (
+                            SELECT id FROM money_operation
+                            WHERE status = 'PENDING' AND NOT recovery_blocked
+                                AND next_attempt_at <= now() AND lease_expires_at <= now()
+                            ORDER BY next_attempt_at
+                            LIMIT 1 FOR UPDATE SKIP LOCKED)
+                        RETURNING *""")
+                .param("leaseMillis", lease.toMillis())
+                .query(JdbcMoneyOperations::map)
+                .optional();
+    }
+
+    @Override
+    public boolean advance(MoneyOperation op, Step next, UUID journalId, Duration lease) {
+        OperationStatus status = next == Step.DONE ? OperationStatus.SUCCEEDED : OperationStatus.PENDING;
+        return jdbc.sql("""
+                                UPDATE money_operation SET step = :next, status = :status,
+                                    journal_id = coalesce(CAST(:journal AS uuid), journal_id),
+                                    attempts = 0, next_attempt_at = now(),
+                                    lease_expires_at = now() + make_interval(secs => :leaseMillis / 1000.0),
+                                    updated_at = now()
+                                WHERE id = :id AND lease_epoch = :epoch AND step = :current
+                                    AND status = 'PENDING' AND NOT recovery_blocked""")
+                        .param("next", next.name())
+                        .param("status", status.name())
+                        .param("journal", journalId)
+                        .param("leaseMillis", lease.toMillis())
+                        .param("id", op.id())
+                        .param("epoch", op.leaseEpoch())
+                        .param("current", op.step().name())
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public boolean reject(MoneyOperation op, String reason) {
+        return jdbc.sql("""
+                                UPDATE money_operation SET status = 'REJECTED', status_reason = :reason,
+                                    updated_at = now()
+                                WHERE id = :id AND lease_epoch = :epoch AND step = :current
+                                    AND status = 'PENDING'""")
+                        .param("reason", reason)
+                        .param("id", op.id())
+                        .param("epoch", op.leaseEpoch())
+                        .param("current", op.step().name())
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public boolean block(MoneyOperation op, String reason) {
+        return jdbc.sql("""
+                                UPDATE money_operation SET recovery_blocked = true,
+                                    status_reason = :reason, lease_expires_at = now(), updated_at = now()
+                                WHERE id = :id AND lease_epoch = :epoch AND step = :current
+                                    AND status = 'PENDING'""")
+                        .param("reason", reason)
+                        .param("id", op.id())
+                        .param("epoch", op.leaseEpoch())
+                        .param("current", op.step().name())
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public void defer(MoneyOperation op, String reason, Duration delay) {
+        jdbc.sql("""
+                        UPDATE money_operation SET attempts = attempts + 1, status_reason = :reason,
+                            next_attempt_at = now() + make_interval(secs => :delayMillis / 1000.0),
+                            lease_expires_at = now(), updated_at = now()
+                        WHERE id = :id AND lease_epoch = :epoch AND step = :current
+                            AND status = 'PENDING'""")
+                .param("reason", reason)
+                .param("delayMillis", delay.toMillis())
+                .param("id", op.id())
+                .param("epoch", op.leaseEpoch())
+                .param("current", op.step().name())
+                .update();
+    }
+
+    @Override
+    public void receipt(MoneyOperation op, String reference) {
+        jdbc.sql("""
+                        INSERT INTO step_receipt (operation_id, step, reference, lease_epoch)
+                        VALUES (:id, :step, :reference, :epoch)""")
+                .param("id", op.id())
+                .param("step", op.step().name())
+                .param("reference", reference)
+                .param("epoch", op.leaseEpoch())
+                .update();
+    }
+
+    @Override
+    public List<UUID> pendingOperationIds(Scope scope, UUID walletId) {
+        return jdbc.sql("""
+                        SELECT id FROM money_operation WHERE tenant_id = :tenant AND book_id = :book
+                            AND wallet_id = :wallet AND status = 'PENDING'""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("wallet", walletId)
+                .query(UUID.class)
+                .list();
+    }
+
+    @Override
+    public Backlog backlog() {
+        return jdbc.sql("""
+                        SELECT count(*) AS pending, count(*) FILTER (WHERE recovery_blocked) AS blocked,
+                            coalesce(extract(epoch FROM now() - min(created_at)), 0)::bigint AS oldest
+                        FROM money_operation WHERE status = 'PENDING'""")
+                .query((row, n) -> new Backlog(row.getLong("pending"), row.getLong("blocked"), row.getLong("oldest")))
+                .single();
+    }
+
+    private static MoneyOperation map(ResultSet row, int rowNumber) throws SQLException {
+        String product = row.getString("product");
+        return new MoneyOperation(
+                row.getObject("id", UUID.class),
+                new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
+                row.getString("caller"),
+                OperationType.valueOf(row.getString("type")),
+                row.getString("idempotency_key"),
+                row.getString("payload_hash"),
+                row.getObject("wallet_id", UUID.class),
+                row.getObject("reservation_id", UUID.class),
+                row.getObject("original_operation_id", UUID.class),
+                row.getObject("original_journal_id", UUID.class),
+                product == null ? null : Product.valueOf(product),
+                CurrencyUnit.of(row.getString("currency")),
+                row.getLong("amount_minor"),
+                row.getLong("capture_minor"),
+                row.getLong("credit_minor"),
+                row.getObject("journal_id", UUID.class),
+                Step.valueOf(row.getString("step")),
+                OperationStatus.valueOf(row.getString("status")),
+                row.getString("status_reason"),
+                row.getBoolean("recovery_blocked"),
+                row.getInt("attempts"),
+                row.getLong("lease_epoch"));
+    }
+}

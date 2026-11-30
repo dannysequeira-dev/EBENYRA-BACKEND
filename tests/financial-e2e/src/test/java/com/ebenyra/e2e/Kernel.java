@@ -190,6 +190,15 @@ final class Kernel implements AutoCloseable {
     }
 
     void startTransactions(String... overrides) {
+        startTransactions(TransactionsApplication.builder().sources(SyntheticGuard.class), overrides);
+    }
+
+    /** The artifact exactly as shipped: no stand-in for the protection services. */
+    void startTransactionsAsShipped() {
+        startTransactions(TransactionsApplication.builder());
+    }
+
+    private void startTransactions(SpringApplicationBuilder builder, String... overrides) {
         List<String> args = new ArrayList<>(List.of(
                 "--EBENYRA_CALLER_CASINO_ADAPTER_SHA256=" + sha(CASINO),
                 "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_TRANSACTIONS),
@@ -214,11 +223,13 @@ final class Kernel implements AutoCloseable {
                 "--ebenyra.recovery.backoff-max=300ms"));
         args.addAll(testCaller("recovery-maker", RECOVERY_MAKER, "money:recovery:read,money:recovery:request"));
         args.addAll(testCaller("recovery-checker", RECOVERY_CHECKER, "money:recovery:approve"));
-        args.addAll(Arrays.asList(overrides));
-        transactions = start(
-                TransactionsApplication.builder().sources(SyntheticGuard.class),
-                "transactions",
-                args.toArray(String[]::new));
+        // A repeated command line property would be joined, so an override replaces its default.
+        for (String override : overrides) {
+            String name = override.substring(0, override.indexOf('=') + 1);
+            args.removeIf(argument -> argument.startsWith(name));
+            args.add(override);
+        }
+        transactions = start(builder, "transactions", args.toArray(String[]::new));
     }
 
     static String sha(String token) {

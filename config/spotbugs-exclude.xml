@@ -21,12 +21,8 @@
       <Field type="com.ebenyra.platform.core.OutboxWriter"/>
       <Field type="com.ebenyra.wallet.application.port.WalletRepository"/>
       <Field type="com.ebenyra.ledger.application.port.JournalRepository"/>
-      <Field type="com.ebenyra.transactions.MoneyService"/>
-      <Field type="com.ebenyra.transactions.OperationStore"/>
-      <Field type="com.ebenyra.transactions.SagaEngine"/>
-      <Field type="com.ebenyra.transactions.DownstreamClient"/>
-      <Field type="com.ebenyra.transactions.IntentDecisions"/>
-      <Field type="com.ebenyra.transactions.RecoveryStore"/>
+      <Field type="com.ebenyra.transactions.application.port.MoneyOperations"/>
+      <Field type="com.ebenyra.transactions.application.port.ResumeRequests"/>
       <Field type="com.ebenyra.reconciliation.ReconciliationService"/>
       <Field type="com.ebenyra.reconciliation.RunStore"/>
       <Field type="com.ebenyra.reconciliation.SourceClient"/>

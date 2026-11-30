@@ -11,9 +11,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
-import com.ebenyra.transactions.Operation;
-import com.ebenyra.transactions.OperationStore;
-import com.ebenyra.transactions.Step;
+import com.ebenyra.transactions.application.port.MoneyOperations;
+import com.ebenyra.transactions.domain.MoneyOperation;
+import com.ebenyra.transactions.domain.Step;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
@@ -244,7 +244,7 @@ class RecoveryIT {
         assertThat(kernel.operation(CASINO, operation).text("status")).isEqualTo("PENDING");
         assertThat(blocked.text("reservationState")).isEqualTo("FINALIZE_PENDING");
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("900.00", "100.00"));
-        assertThat(kernel.transactions.getBean(OperationStore.class).counts().blocked())
+        assertThat(kernel.transactions.getBean(MoneyOperations.class).backlog().blocked())
                 .isPositive();
     }
 
@@ -253,11 +253,11 @@ class RecoveryIT {
         UUID wallet = kernel.fundedWallet("1000.00");
         kernel.ledgerLink.inject(Mode.NOT_DELIVERED, "/journals");
         UUID id = pending(kernel.deposit(wallet, "5.00", key())).id("operationId");
-        OperationStore store = kernel.transactions.getBean(OperationStore.class);
-        Operation snapshot = store.require(id);
+        MoneyOperations store = kernel.transactions.getBean(MoneyOperations.class);
+        MoneyOperation snapshot = store.require(id);
 
         // The recovery worker takes new leases while the link is down.
-        Operation current = Kernel.await(() -> store.require(id), o -> o.leaseEpoch() > snapshot.leaseEpoch());
+        MoneyOperation current = Kernel.await(() -> store.require(id), o -> o.leaseEpoch() > snapshot.leaseEpoch());
 
         assertThat(store.advance(snapshot, Step.WALLET_CREDIT, UUID.randomUUID(), Duration.ofSeconds(5)))
                 .isFalse();

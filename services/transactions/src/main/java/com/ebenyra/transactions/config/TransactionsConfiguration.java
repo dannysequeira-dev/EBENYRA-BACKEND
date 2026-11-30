@@ -1,0 +1,133 @@
+package com.ebenyra.transactions.config;
+
+import com.ebenyra.platform.CallerPolicy;
+import com.ebenyra.platform.ServiceAuthProperties;
+import com.ebenyra.platform.TransportPolicy;
+import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.transactions.adapter.out.http.HttpSagaSteps;
+import com.ebenyra.transactions.application.MoneyPermissions;
+import com.ebenyra.transactions.application.MoneyService;
+import com.ebenyra.transactions.application.RecoveryService;
+import com.ebenyra.transactions.application.ReservationExpiryService;
+import com.ebenyra.transactions.application.SagaEngine;
+import com.ebenyra.transactions.application.SagaRecoveryService;
+import com.ebenyra.transactions.application.port.IntentDecisions;
+import com.ebenyra.transactions.application.port.MoneyMetrics;
+import com.ebenyra.transactions.application.port.MoneyOperations;
+import com.ebenyra.transactions.application.port.OperationEvents;
+import com.ebenyra.transactions.application.port.ProtectionGuard;
+import com.ebenyra.transactions.application.port.Reservations;
+import com.ebenyra.transactions.application.port.ResumeRequests;
+import com.ebenyra.transactions.application.port.SagaSteps;
+import com.ebenyra.transactions.domain.AmountBounds;
+import com.ebenyra.transactions.domain.Backoff;
+import com.ebenyra.transactions.domain.ReservationExpiry;
+import java.util.Set;
+import org.springframework.beans.factory.InitializingBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The composition root of S25. */
+@Configuration(proxyBeanMethods = false)
+public class TransactionsConfiguration {
+
+    @Bean
+    SagaSteps sagaSteps(
+            DownstreamProperties downstream, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        return new HttpSagaSteps(
+                downstream.walletUrl(),
+                downstream.walletToken(),
+                downstream.ledgerUrl(),
+                downstream.ledgerToken(),
+                downstream.connectTimeout(),
+                downstream.readTimeout(),
+                builder,
+                json,
+                transport);
+    }
+
+    @Bean
+    SagaEngine sagaEngine(
+            MoneyOperations operations,
+            Reservations reservations,
+            SagaSteps steps,
+            OperationEvents events,
+            MoneyMetrics metrics,
+            UnitOfWork transaction,
+            RecoveryProperties recovery,
+            DownstreamProperties downstream) {
+        return new SagaEngine(
+                operations,
+                reservations,
+                steps,
+                events,
+                metrics,
+                transaction,
+                new Backoff(recovery.backoffInitial(), recovery.backoffMax()),
+                recovery.lease(),
+                downstream.readTimeout());
+    }
+
+    @Bean
+    ReservationExpiry reservationExpiry(ReservationProperties reservations) {
+        return new ReservationExpiry(reservations.expiry(), reservations.expiryBatchSize());
+    }
+
+    @Bean
+    MoneyService moneyService(
+            MoneyOperations operations,
+            Reservations reservations,
+            IntentDecisions decisions,
+            ProtectionGuard guard,
+            SagaEngine engine,
+            UnitOfWork transaction,
+            MoneyLimits limits,
+            ReservationExpiry expiry,
+            RecoveryProperties recovery) {
+        return new MoneyService(
+                operations,
+                reservations,
+                decisions,
+                guard,
+                engine,
+                transaction,
+                new AmountBounds(limits.maxOperationAmount()),
+                expiry,
+                recovery.lease());
+    }
+
+    @Bean
+    SagaRecoveryService sagaRecoveryService(
+            MoneyOperations operations, SagaEngine engine, RecoveryProperties recovery) {
+        return new SagaRecoveryService(operations, engine, recovery.lease(), recovery.batchSize());
+    }
+
+    @Bean
+    ReservationExpiryService reservationExpiryService(
+            Reservations reservations, MoneyService money, ReservationExpiry expiry, MoneyMetrics metrics) {
+        return new ReservationExpiryService(reservations, money, expiry, metrics);
+    }
+
+    /** A dangerous grant stops the service, so configuration alone cannot introduce one. */
+    @Bean
+    @Lazy(false)
+    InitializingBean recoveryCredentialRules(ServiceAuthProperties auth) {
+        return () -> {
+            CallerPolicy.requireExplicitScopes(
+                    auth,
+                    Set.of(
+                            MoneyPermissions.RECOVERY_READ,
+                            MoneyPermissions.RECOVERY_REQUEST,
+                            MoneyPermissions.RECOVERY_APPROVE));
+            CallerPolicy.requireSeparation(auth, MoneyPermissions.RECOVERY_REQUEST, MoneyPermissions.RECOVERY_APPROVE);
+        };
+    }
+
+    @Bean
+    RecoveryService recoveryService(ResumeRequests requests, OperationEvents events, UnitOfWork transaction) {
+        return new RecoveryService(requests, events, transaction);
+    }
+}

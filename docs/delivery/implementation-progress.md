@@ -211,7 +211,7 @@ Functional expansion is suspended until the architecture correction gate passes:
 2. Done: the [ArchUnit gate](../engineering/architecture-testing.md) with controlled violations, and
    characterization tests of the persisted and published formats, captured before any refactor.
 3. In progress: refactor Wallet, Ledger, Transactions and Reconciliation one at a time, each with
-   the full gates, an independent Opus review and its own commit. Wallet and Ledger are done.
+   the full gates, an independent Opus review and its own commit. Wallet, Ledger and Transactions are done.
 
 After the gate: published OpenAPI with a compatibility gate, restore with populated and pending
 sagas, abrupt process termination, the open review findings (M2 first), then S26 and S27, then F0.
@@ -304,6 +304,40 @@ regression and nothing that had to change before commit.
 | Command | Result on 2026-11-29 |
 |---|---|
 | `sh scripts/check-local.sh` | exit 0: 66 unit, 70 architecture and 134 integration tests, 0 failures, 0 skipped |
+| `sh scripts/check-images.sh` | exit 0: smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL finding, SBOMs |
+
+## Architecture correction: Transactions
+
+Eleven characterization tests were added first and passed against the committed service: the shipped
+guard refusing new intents while obligations settle, validation precedence, stored verdicts, the
+retryable pending decision, step receipts, journal line order, reversal commands for every net
+direction, rejected and resumed facts, counter tags, expiry identity and unsafe startup
+configuration.
+
+The saga decisions are now domain code. The guard port returns a typed verdict, and the HTTP step
+adapter refuses to run inside a database transaction. The recovery and guard tests follow the moved
+types.
+
+Two static Opus reviews ran nothing. The money and settlement review found no difference in any
+amount, direction, journal line, bound or request hash. The saga and security review found nothing
+that had to be fixed and one new Medium hazard: the typed verdict admitted an intent on a missing
+answer. It could not happen with the shipped guard. It is fixed: only an explicit permission
+admits, with a test that failed before the fix.
+
+**Open, from those reviews:**
+
+- The reconciliation permission of the in-flight query is checked only in the controller, as before.
+- The finished-operations counter is incremented before commit, as before.
+- A stored denial whose HTTP status no error kind stands for now fails the replay with `500`. No
+  release has stored such a status.
+- `AmountBounds` relies on the configuration binding to validate its maximums.
+- **For the owner:** ADR-018 records the commit decision point as the multi-aggregate transaction.
+  Settlement also ends the operation, its reservation and its outbox fact in one transaction, as it
+  did before. The accepted ADR has not been edited.
+
+| Command | Result on 2026-11-29 |
+|---|---|
+| `sh scripts/check-local.sh` | exit 0: 74 unit, 78 architecture and 145 integration tests, 0 failures, 0 skipped |
 | `sh scripts/check-images.sh` | exit 0: smoke checks, per-database restore drill, SIGTERM drain, no fixable HIGH or CRITICAL finding, SBOMs |
 
 ## Tooling notes

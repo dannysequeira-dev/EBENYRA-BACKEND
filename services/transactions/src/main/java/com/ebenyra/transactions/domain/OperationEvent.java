@@ -1,0 +1,14 @@
+package com.ebenyra.transactions.domain;
+
+import com.ebenyra.money.CurrencyUnit;
+import java.util.UUID;
+
+/** The facts of the money sagas. */
+public sealed interface OperationEvent {
+
+    record Committed(OperationType type, CurrencyUnit currency) implements OperationEvent {}
+
+    record Rejected(OperationType type, CurrencyUnit currency) implements OperationEvent {}
+
+    record RecoveryResumed(UUID requestId, long blockedEpoch) implements OperationEvent {}
+}

@@ -16,6 +16,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
+import com.ebenyra.platform.core.RequestHash;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -259,6 +261,95 @@ class GovernanceIT {
                 .hasMessageContaining("must list explicit scopes");
     }
 
+    private static long count(String sql, Object... parameters) {
+        return kernel.count("transactions", sql, parameters);
+    }
+
+    /** No protective service exists, so the shipped artifact accepts nothing new. */
+    @Test
+    void theShippedGuardRefusesNewIntentsButExistingObligationsSettle() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        UUID won = kernel.reserved(wallet, "10.00");
+        UUID cancelled = kernel.reserved(wallet, "5.00");
+        kernel.transactions.close();
+        kernel.startTransactionsAsShipped();
+        try {
+            String depositKey = key();
+            for (Response refused : List.of(
+                    kernel.deposit(wallet, "1.00", depositKey),
+                    kernel.reserve(CASINO, wallet, "CASINO", "1.00", key()))) {
+                assertCode(refused, 503, "GUARD_UNAVAILABLE");
+                assertThat(refused.body().get("retryable").asBoolean()).isTrue();
+            }
+            assertThat(count("SELECT count(*) FROM intent_decision WHERE idempotency_key = ?", depositKey))
+                    .isZero();
+            assertThat(operationsOf(wallet)).isEqualTo(3);
+            succeeded(kernel.win(CASINO, won, "30.00", key()));
+            succeeded(kernel.cancel(CASINO, cancelled, key()));
+            assertThat(kernel.balance(wallet)).isEqualTo(new Balance("120.00", "0.00"));
+            kernel.assertReconciled(wallet);
+        } finally {
+            restartTransactions();
+        }
+    }
+
+    @Test
+    void anExpiryIsTheOwnersCancellationUnderAReservedKey() {
+        restartTransactions("--ebenyra.reservations.expiry.CASINO=1s");
+        try {
+            UUID wallet = kernel.fundedWallet("100.00");
+            UUID reservation = kernel.reserved(wallet, "10.00");
+
+            Kernel.await(() -> reservationState(reservation), "VOIDED"::equals);
+
+            String hash = RequestHash.of("CANCEL", reservation, "XTS", 0L, 0L, 0L);
+            assertThat(count(
+                            "SELECT count(*) FROM money_operation WHERE reservation_id = ? AND type = 'CANCEL'"
+                                    + " AND idempotency_key = ? AND caller = 'casino-adapter'"
+                                    + " AND audit_reason = 'Reservation expired' AND payload_hash = ?",
+                            reservation,
+                            "reservation-expiry:" + reservation,
+                            hash))
+                    .isOne();
+            Kernel.await(
+                    () -> kernel.transactions
+                            .getBean(MeterRegistry.class)
+                            .find("ebenyra.reservations.expired")
+                            .tag("product", "CASINO")
+                            .counter(),
+                    counter -> counter != null && counter.count() >= 1);
+        } finally {
+            restartTransactions();
+        }
+    }
+
+    @Test
+    void transactionsRefusesUnsafeStartupConfiguration() {
+        kernel.transactions.close();
+        try {
+            refusesToStart("at least twice the downstream read timeout", "--ebenyra.recovery.lease=3s");
+            refusesToStart(
+                    "cannot be enabled for CASHIER_WITHDRAWAL", "--ebenyra.reservations.expiry.CASHIER_WITHDRAWAL=1s");
+            refusesToStart("time-to-live must be positive", "--ebenyra.reservations.expiry.CASINO=0s");
+            refusesToStart(
+                    "must not hold both",
+                    "--ebenyra.auth.callers.recovery-maker.permissions=money:recovery:request,money:recovery:approve");
+            refusesToStart(
+                    "must list explicit scopes",
+                    "--ebenyra.auth.callers.unscoped.token-sha256=" + Kernel.sha("synthetic-unscoped-token"),
+                    "--ebenyra.auth.callers.unscoped.permissions=money:recovery:read",
+                    "--ebenyra.auth.callers.unscoped.all-scopes=true");
+        } finally {
+            kernel.startTransactions();
+        }
+    }
+
+    private static void refusesToStart(String message, String... overrides) {
+        assertThatThrownBy(() -> kernel.startTransactions(overrides))
+                .rootCause()
+                .hasMessageContaining(message);
+    }
+
     // ---- Governed resume of a blocked operation ----
 
     private static Response recovery(String token, UUID operation, String action, Map<String, Object> body) {
@@ -308,9 +399,19 @@ class GovernanceIT {
                 403,
                 "FORBIDDEN");
 
+        long blockedEpoch = count("SELECT lease_epoch FROM money_operation WHERE id = ?", operation);
         assertThat(recovery(RECOVERY_CHECKER, operation, "resume-approvals", kernel.body("requestId", request))
                         .status())
                 .isEqualTo(200);
+        assertThat(count(
+                        "SELECT count(*) FROM outbox_event WHERE aggregate_id = ?"
+                                + " AND event_type = 'MoneyOperationRecoveryResumed'"
+                                + " AND aggregate_type = 'MoneyOperation' AND aggregate_version = ?"
+                                + " AND payload ->> 'requestId' = ?",
+                        operation,
+                        blockedEpoch + 1,
+                        request.toString()))
+                .isOne();
 
         kernel.awaitStatus(CASINO, operation, "SUCCEEDED");
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("1150.00", "0.00"));

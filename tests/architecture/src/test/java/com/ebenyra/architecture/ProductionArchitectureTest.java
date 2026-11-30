@@ -36,8 +36,7 @@ class ProductionArchitectureTest {
      * run on them. Every other rule does. This set only shrinks, and it is deleted when empty; no
      * new service may be added to it.
      */
-    private static final Set<String> PENDING_REFACTOR =
-            Set.of("com.ebenyra.transactions", "com.ebenyra.reconciliation");
+    private static final Set<String> PENDING_REFACTOR = Set.of("com.ebenyra.reconciliation");
 
     private static final List<String> SHARED = List.of("com.ebenyra.money", "com.ebenyra.platform");
 

@@ -388,6 +388,165 @@ class ContractFreezeIT {
         }
     }
 
+    /** The first failing check decides the answer, so the order of checks is part of the contract. */
+    @Test
+    void moneyValidationPrecedenceIsStable() {
+        // The amount is parsed before the deposit permission is checked.
+        assertCode(
+                kernel.money(
+                        CASINO,
+                        "/deposits",
+                        kernel.body("idempotencyKey", key(), "walletId", wallet, "amount", "1.001", "currency", XTS)),
+                400,
+                "INVALID_SCALE");
+        // A missing product is reported before the permission that depends on it.
+        assertCode(
+                kernel.money(
+                        CASHIER,
+                        "/reservations",
+                        kernel.body("idempotencyKey", key(), "walletId", wallet, "amount", "1.00", "currency", XTS)),
+                400,
+                "INVALID_REQUEST");
+        // An unknown reservation is reported before any permission.
+        assertCode(kernel.cancel(CASHIER, UUID.randomUUID(), "short"), 404, "NOT_FOUND");
+        // A missing request identifier is reported before the scope.
+        assertCode(
+                kernel.post(
+                        Kernel.url(kernel.transactions),
+                        Kernel.RECOVERY_CHECKER,
+                        "/v1/money/recovery/operations/" + UUID.randomUUID() + "/resume-approvals",
+                        kernel.body("tenantId", UUID.randomUUID())),
+                400,
+                "INVALID_REQUEST");
+    }
+
+    private static List<String> verdict(String idempotencyKey) {
+        return rows(
+                "transactions",
+                "SELECT outcome, http_status, code, message IS NULL FROM intent_decision WHERE idempotency_key = ?",
+                idempotencyKey);
+    }
+
+    @Test
+    void verdictsKeepTheirStoredShapeAndAreReplayedAsFinal() {
+        String aboveBound = key();
+        String excluded = key();
+        String accepted = key();
+        UUID blocked = kernel.openWallet();
+        SyntheticGuard.EXCLUDED_WALLETS.add(blocked);
+
+        assertCode(kernel.reserve(CASINO, wallet, "CASINO", "10000.01", aboveBound), 400, "AMOUNT_ABOVE_MAXIMUM");
+        assertCode(kernel.deposit(blocked, "1.00", excluded), 403, "DENIED");
+        succeeded(kernel.deposit(kernel.openWallet(), "1.00", accepted));
+
+        assertThat(verdict(aboveBound)).containsExactly("DENIED|400|AMOUNT_ABOVE_MAXIMUM|f");
+        assertThat(verdict(excluded)).containsExactly("DENIED|403|DENIED|f");
+        assertThat(verdict(accepted)).containsExactly("ACCEPTED|null|null|t");
+        Response replayed = kernel.deposit(blocked, "1.00", excluded);
+        assertCode(replayed, 403, "DENIED");
+        assertThat(replayed.body().get("retryable").asBoolean()).isFalse();
+    }
+
+    @Test
+    void aDecisionOnAPendingReservationIsRetryable() {
+        UUID holder = kernel.fundedWallet("10.00");
+        kernel.walletLink.inject(FaultProxy.Mode.NOT_DELIVERED, "/holds");
+        UUID reservation;
+        try {
+            reservation = Kernel.pending(kernel.reserve(CASINO, holder, "CASINO", "1.00", key()))
+                    .id("reservationId");
+            Response early = kernel.cancel(CASINO, reservation, key());
+            assertCode(early, 409, "RESERVATION_PENDING");
+            assertThat(early.body().get("retryable").asBoolean()).isTrue();
+        } finally {
+            kernel.walletLink.heal();
+        }
+        Kernel.await(
+                () -> rows("transactions", "SELECT state FROM reservation WHERE reservation_id = ?", reservation),
+                List.of("RESERVED")::equals);
+        succeeded(kernel.cancel(CASINO, reservation, key()));
+    }
+
+    private static List<String> receipts(UUID operation) {
+        return rows(
+                "transactions",
+                "SELECT step, reference, lease_epoch FROM step_receipt WHERE operation_id = ? ORDER BY recorded_at",
+                operation);
+    }
+
+    @Test
+    void stepReceiptsKeepTheirReferences() {
+        List<String> movements = rows("wallet", "SELECT id FROM wallet_movement WHERE operation_id = ?", id(deposit));
+        assertThat(receipts(id(deposit)))
+                .containsExactly(
+                        "WALLET_VERIFY|" + wallet + "|1",
+                        "LEDGER_POST|" + deposit.id("journalId") + "|1",
+                        "WALLET_CREDIT|" + movements.getFirst() + "|1");
+    }
+
+    @Test
+    void settlementJournalLinesKeepTheirOrder() {
+        UUID holder = kernel.fundedWallet("500.00");
+        String cash = "PLAYER_CASH_LIABILITY|" + holder;
+        UUID stake = kernel.reserved(holder, "10.00");
+        Response won = succeeded(kernel.win(CASINO, stake, "25.00", key()));
+        Response lost = succeeded(kernel.loss(CASINO, kernel.reserved(holder, "7.00"), "7.00", key()));
+        UUID withdrawal = succeeded(kernel.reserve(CASHIER, holder, "CASHIER_WITHDRAWAL", "3.00", key()))
+                .id("reservationId");
+        Response paid = succeeded(kernel.payout(withdrawal, key()));
+
+        assertThat(journalLines(won, "LEDGER_POST"))
+                .containsExactly(
+                        cash + "|D|1000",
+                        "GAMING_STAKES|CASINO|C|1000",
+                        "GAMING_PAYOUTS|CASINO|D|2500",
+                        cash + "|C|2500");
+        assertThat(journalLines(lost, "LEDGER_POST")).containsExactly(cash + "|D|700", "GAMING_STAKES|CASINO|C|700");
+        assertThat(journalLines(paid, "LEDGER_POST"))
+                .containsExactly(cash + "|D|300", "SYNTHETIC_FUNDING_CLEARING||C|300");
+    }
+
+    @Test
+    void reversalCommandsKeepTheirInputsForEveryNetDirection() {
+        UUID holder = kernel.fundedWallet("1000.00");
+        UUID lostStake = succeeded(kernel.reserve(REVERSER, holder, "CASINO", "100.00", key()))
+                .id("reservationId");
+        Response loss = succeeded(kernel.loss(REVERSER, lostStake, "100.00", key()));
+        UUID pushStake = succeeded(kernel.reserve(REVERSER, holder, "CASINO", "50.00", key()))
+                .id("reservationId");
+        Response push = succeeded(kernel.win(REVERSER, pushStake, "50.00", key()));
+
+        // The win reversed in the shared flows takes funds back, so it holds before it reverses.
+        assertThat(receiptHash(reversal, "WALLET_HOLD"))
+                .isEqualTo(RequestHash.of("hold", wallet, id(reversal), id(reversal), XTS, 15_000L));
+        assertThat(receiptHash(reversal, "WALLET_CAPTURE"))
+                .isEqualTo(RequestHash.of(
+                        "capture", wallet, id(reversal), id(reversal), reversal.id("journalId"), XTS, 15_000L, 0L, 0L));
+        Response refund = succeeded(kernel.reverse(REVERSER, loss.id("operationId"), key()));
+        assertThat(receiptHash(refund, "WALLET_CREDIT"))
+                .isEqualTo(RequestHash.of("credit", holder, id(refund), refund.id("journalId"), XTS, 10_000L));
+        Response even = succeeded(kernel.reverse(REVERSER, push.id("operationId"), key()));
+        assertThat(receipts(id(even))).singleElement().asString().startsWith("LEDGER_REVERSE|");
+    }
+
+    @Test
+    void aRefusedIntentPublishesARejectedFact() {
+        Response refused = kernel.reserve(CASINO, kernel.openWallet(), "CASINO", "1.00", key());
+        assertThat(refused.text("status")).as(refused.body().toString()).isEqualTo("REJECTED");
+        assertThat(facts("transactions", id(refused)))
+                .containsExactly("MoneyOperationRejected|MoneyOperation|1|currency,type|1");
+    }
+
+    @Test
+    void theFinishedCounterKeepsItsTags() {
+        assertThat(kernel.transactions
+                        .getBean(MeterRegistry.class)
+                        .find("ebenyra.money.operations.finished")
+                        .tags("type", "DEPOSIT", "status", "SUCCEEDED")
+                        .counter())
+                .isNotNull();
+    }
+
     @Test
     void aRefusalThatRollsBackRecordsNoReceipt() {
         UUID unknown = UUID.randomUUID();

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.ledger.application.port.JournalRepository;
 import com.ebenyra.ledger.domain.Account;
+import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.Journal;
 import com.ebenyra.ledger.domain.JournalEvent;
 import com.ebenyra.ledger.domain.PostingInstruction;
@@ -35,23 +36,30 @@ class JournalCommandServiceTest {
 
     private final Map<UUID, Journal> stored = new HashMap<>();
     private final Map<String, JournalRepository.Posting> postings = new HashMap<>();
+    private final Map<UUID, JournalRepository.RecordedIntent> intents = new HashMap<>();
     private final List<JournalEvent> published = new ArrayList<>();
     private boolean refuseEveryAdd;
 
     private final JournalRepository journals = new JournalRepository() {
         @Override
-        public boolean add(Scope scope, Journal journal, String postingKey, String payloadHash) {
+        public boolean add(Scope scope, Journal journal, String postingKey, String payloadHash, IntentClaim claim) {
             if (refuseEveryAdd || postings.containsKey(postingKey)) {
                 return false;
             }
             stored.put(journal.id(), journal);
             postings.put(postingKey, new Posting(journal.id(), payloadHash));
+            intents.put(journal.operationId(), new RecordedIntent(journal.id(), claim.intentHash()));
             return true;
         }
 
         @Override
         public Optional<Journal> find(Scope scope, UUID journalId) {
             return Optional.ofNullable(stored.get(journalId));
+        }
+
+        @Override
+        public Optional<RecordedIntent> findIntent(Scope scope, UUID operationId) {
+            return Optional.ofNullable(intents.get(operationId));
         }
 
         @Override
@@ -80,8 +88,10 @@ class JournalCommandServiceTest {
     private final JournalCommandService service =
             new JournalCommandService(journals, (scope, journal, event) -> published.add(event), inline);
 
+    private static final IntentClaim INTENT = new IntentClaim("a".repeat(64), null);
+
     private JournalView post(String key, UUID operation) {
-        return service.post(SCOPE, key, operation, CurrencyUnit.XTS, LINES);
+        return service.post(SCOPE, key, operation, CurrencyUnit.XTS, LINES, INTENT);
     }
 
     private static void assertProblem(ThrowingCallable call, String code) {
@@ -116,7 +126,7 @@ class JournalCommandServiceTest {
         UUID original = post("key", UUID.randomUUID()).journalId();
         UUID operation = UUID.randomUUID();
 
-        service.reverse(SCOPE, original, "reversal", operation);
+        service.reverse(SCOPE, original, "reversal", operation, INTENT);
 
         assertThat(postings.get("reversal").payloadHash()).isEqualTo(RequestHash.of("reverse", operation, original));
     }
@@ -124,7 +134,7 @@ class JournalCommandServiceTest {
     @Test
     void aMalformedPostingKeyIsRefusedOnlyAfterTheJournalIsValid() {
         assertProblem(
-                () -> service.post(SCOPE, "bad key", UUID.randomUUID(), CurrencyUnit.XTS, List.of()),
+                () -> service.post(SCOPE, "bad key", UUID.randomUUID(), CurrencyUnit.XTS, List.of(), INTENT),
                 "INVALID_JOURNAL");
         assertProblem(() -> post("bad key", UUID.randomUUID()), "INVALID_COMMAND_KEY");
         assertProblem(() -> post(null, UUID.randomUUID()), "INVALID_COMMAND_KEY");
@@ -133,12 +143,13 @@ class JournalCommandServiceTest {
 
     @Test
     void aReversalReportsAMissingOrIrreversibleOriginalBeforeTheKey() {
-        assertProblem(() -> service.reverse(SCOPE, UUID.randomUUID(), "bad key", UUID.randomUUID()), "NOT_FOUND");
+        assertProblem(
+                () -> service.reverse(SCOPE, UUID.randomUUID(), "bad key", UUID.randomUUID(), INTENT), "NOT_FOUND");
         UUID original = post("key", UUID.randomUUID()).journalId();
-        UUID reversal =
-                service.reverse(SCOPE, original, "reversal", UUID.randomUUID()).journalId();
+        UUID reversal = service.reverse(SCOPE, original, "reversal", UUID.randomUUID(), INTENT)
+                .journalId();
 
-        assertProblem(() -> service.reverse(SCOPE, reversal, "bad key", UUID.randomUUID()), "NOT_REVERSIBLE");
+        assertProblem(() -> service.reverse(SCOPE, reversal, "bad key", UUID.randomUUID(), INTENT), "NOT_REVERSIBLE");
     }
 
     @Test
@@ -156,6 +167,34 @@ class JournalCommandServiceTest {
 
         assertProblem(() -> post("key", UUID.randomUUID()), "IDEMPOTENCY_CONFLICT");
         assertThat(published).hasSize(1);
+    }
+
+    @Test
+    void oneKeyAndPayloadCannotStandForTwoIntents() {
+        UUID operation = UUID.randomUUID();
+        post("key", operation);
+
+        assertProblem(
+                () -> service.post(
+                        SCOPE, "key", operation, CurrencyUnit.XTS, LINES, new IntentClaim("b".repeat(64), null)),
+                "OPERATION_CONFLICT");
+        assertThat(published).hasSize(1);
+    }
+
+    @Test
+    void anIntentFingerprintIsRequired() {
+        for (String fingerprint : new String[] {null, "", "A".repeat(64), "a".repeat(63)}) {
+            assertProblem(
+                    () -> service.post(
+                            SCOPE,
+                            "key",
+                            UUID.randomUUID(),
+                            CurrencyUnit.XTS,
+                            LINES,
+                            new IntentClaim(fingerprint, null)),
+                    "INVALID_REQUEST");
+        }
+        assertThat(stored).isEmpty();
     }
 
     @Test

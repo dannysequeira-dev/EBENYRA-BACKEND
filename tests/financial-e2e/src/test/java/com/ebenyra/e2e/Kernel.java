@@ -330,6 +330,9 @@ final class Kernel implements AutoCloseable {
         return "?tenantId=" + tenant + "&bookId=" + book;
     }
 
+    /** A well-formed intent fingerprint for a journal that a test posts directly. */
+    static final String SYNTHETIC_INTENT = "5".repeat(64);
+
     static String key() {
         return "key-" + UUID.randomUUID();
     }

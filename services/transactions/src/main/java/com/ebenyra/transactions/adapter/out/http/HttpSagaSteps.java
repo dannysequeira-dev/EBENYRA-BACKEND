@@ -174,6 +174,11 @@ public final class HttpSagaSteps implements SagaSteps {
         body.put("postingKey", postingKey);
         body.put("operationId", operation.id());
         body.put("currency", operation.currency().code());
+        body.put("intentHash", operation.payloadHash());
+        // Only a settlement settles a reservation: the Ledger accepts one per reservation.
+        if (operation.type().settles()) {
+            body.put("reservationId", operation.reservationId());
+        }
         body.put(
                 "lines",
                 post.lines().stream()
@@ -190,6 +195,7 @@ public final class HttpSagaSteps implements SagaSteps {
         Map<String, Object> body = scope(operation);
         body.put("postingKey", postingKey);
         body.put("operationId", operation.id());
+        body.put("intentHash", operation.payloadHash());
         return journalReceipt(exchange(
                 ledger,
                 HttpMethod.POST,

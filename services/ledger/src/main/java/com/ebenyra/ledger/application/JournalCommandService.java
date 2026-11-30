@@ -2,6 +2,7 @@ package com.ebenyra.ledger.application;
 
 import com.ebenyra.ledger.application.port.JournalEventPublisher;
 import com.ebenyra.ledger.application.port.JournalRepository;
+import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.Journal;
 import com.ebenyra.ledger.domain.JournalEntry;
 import com.ebenyra.ledger.domain.JournalIdentity;
@@ -32,7 +33,12 @@ public class JournalCommandService {
     }
 
     public JournalView post(
-            Scope scope, String postingKey, UUID operationId, CurrencyUnit currency, List<PostingInstruction> lines) {
+            Scope scope,
+            String postingKey,
+            UUID operationId,
+            CurrencyUnit currency,
+            List<PostingInstruction> lines,
+            IntentClaim claim) {
         return transaction.call(() -> {
             Journal journal = Journal.post(JournalIdentity.of(scope, operationId), operationId, currency, lines);
             List<Object> fields = new ArrayList<>(List.of(
@@ -43,30 +49,35 @@ public class JournalCommandService {
                 fields.add(entry.side().name());
                 fields.add(entry.amount().minorUnits());
             }
-            return record(scope, journal, postingKey, RequestHash.of(fields.toArray()));
+            return record(scope, journal, postingKey, RequestHash.of(fields.toArray()), claim);
         });
     }
 
     /** The original is read and its mirror written in one transaction. */
-    public JournalView reverse(Scope scope, UUID originalId, String postingKey, UUID operationId) {
+    public JournalView reverse(Scope scope, UUID originalId, String postingKey, UUID operationId, IntentClaim claim) {
         return transaction.call(() -> {
             Journal original = journals.find(scope, originalId).orElseThrow(Problem::notFound);
             Journal reversal = original.reversal(JournalIdentity.of(scope, operationId), operationId);
-            return record(scope, reversal, postingKey, RequestHash.of("reverse", operationId, originalId));
+            return record(scope, reversal, postingKey, RequestHash.of("reverse", operationId, originalId), claim);
         });
     }
 
-    private JournalView record(Scope scope, Journal journal, String postingKey, String hash) {
+    private JournalView record(Scope scope, Journal journal, String postingKey, String hash, IntentClaim claim) {
         if (postingKey == null || !POSTING_KEY.matcher(postingKey).matches()) {
             throw Problem.invalid("INVALID_COMMAND_KEY", "A well-formed posting key is required");
         }
-        if (journals.add(scope, journal, postingKey, hash)) {
+        claim.requireWellFormed();
+        if (journals.add(scope, journal, postingKey, hash, claim)) {
             events.publish(scope, journal, journal.event());
             return stored(scope, journal.id());
         }
+        // Checked after the insert lost: a journal that won a race is seen here too. It comes before the
+        // posting key, because one key with one payload can still stand for two intents.
+        journals.findIntent(scope, journal.operationId())
+                .ifPresent(recorded -> claim.requireSameIntent(recorded.intentHash()));
         JournalRepository.Posting existing = journals.findPosting(scope, postingKey)
-                // Another uniqueness guarantee refused it: one reversal per journal, and one
-                // journal per money operation.
+                // Another uniqueness guarantee refused it: one reversal per journal, one journal
+                // per money operation, and one settlement per reservation.
                 .orElseThrow(() -> Problem.conflict(
                         "DUPLICATE_EFFECT", "The operation or the reversed journal was already posted"));
         if (!existing.payloadHash().equals(hash)) {

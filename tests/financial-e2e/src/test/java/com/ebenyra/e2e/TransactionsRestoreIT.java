@@ -82,6 +82,23 @@ class TransactionsRestoreIT {
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));
     }
 
+    /** The win is forgotten, and a different decision about the same stake arrives. */
+    @Test
+    void aForgottenWinCannotBeFollowedByASecondSettlement() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        UUID reservation = kernel.reserved(wallet, "40.00");
+        acceptedThenForgotten(() -> kernel.win(CASINO, reservation, "90.00", key()));
+
+        Response loss = pending(kernel.loss(CASINO, reservation, "40.00", key()));
+
+        assertThat(loss.body().get("recoveryBlocked").asBoolean()).isTrue();
+        assertThat(kernel.journalsFor(loss.id("operationId"))).isZero();
+        assertThat(kernel.count("ledger", "SELECT count(*) FROM journal WHERE reservation_id = ?", reservation))
+                .isOne();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("150.00", "0.00"));
+        assertThat(kernel.ledgerPosition(wallet)).isEqualTo("150.00");
+    }
+
     @Test
     void aRetryWithAnotherPayloadNeverSucceedsAndMovesNothing() {
         UUID wallet = kernel.fundedWallet("100.00");

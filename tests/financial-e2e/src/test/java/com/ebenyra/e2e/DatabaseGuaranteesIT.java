@@ -84,8 +84,8 @@ class DatabaseGuaranteesIT {
 
     private static String journal(UUID id) {
         return "INSERT INTO journal (id, tenant_id, book_id, posting_key, payload_hash, operation_id,"
-                + " currency) VALUES ('" + id + "', gen_random_uuid(), gen_random_uuid(), '" + id
-                + "', repeat('0', 64), gen_random_uuid(), 'XTS')";
+                + " currency, intent_hash) VALUES ('" + id + "', gen_random_uuid(), gen_random_uuid(), '" + id
+                + "', repeat('0', 64), gen_random_uuid(), 'XTS', repeat('0', 64))";
     }
 
     private static String line(UUID journal, int number, String side, long amount) {
@@ -138,8 +138,9 @@ class DatabaseGuaranteesIT {
     void aSuppliedCreationTransactionIdIsIgnored() throws SQLException {
         UUID id = UUID.randomUUID();
         String forged = "INSERT INTO journal (id, tenant_id, book_id, posting_key, payload_hash, operation_id,"
-                + " currency, created_xact) VALUES ('" + id + "', gen_random_uuid(), gen_random_uuid(), '" + id
-                + "', repeat('0', 64), gen_random_uuid(), 'XTS', '999999999999')";
+                + " currency, created_xact, intent_hash) VALUES ('" + id
+                + "', gen_random_uuid(), gen_random_uuid(), '" + id
+                + "', repeat('0', 64), gen_random_uuid(), 'XTS', '999999999999', repeat('0', 64))";
         execute("ledger", "ledger_app", forged, line(id, 1, "D", 5), line(id, 2, "C", 5));
 
         assertThat(kernel.count(

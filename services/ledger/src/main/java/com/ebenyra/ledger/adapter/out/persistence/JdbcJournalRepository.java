@@ -2,6 +2,7 @@ package com.ebenyra.ledger.adapter.out.persistence;
 
 import com.ebenyra.ledger.application.port.JournalRepository;
 import com.ebenyra.ledger.domain.Account;
+import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.Journal;
 import com.ebenyra.ledger.domain.JournalEntry;
 import com.ebenyra.ledger.domain.Side;
@@ -25,13 +26,13 @@ public class JdbcJournalRepository implements JournalRepository {
     }
 
     @Override
-    public boolean add(Scope scope, Journal journal, String postingKey, String payloadHash) {
+    public boolean add(Scope scope, Journal journal, String postingKey, String payloadHash, IntentClaim claim) {
         // No conflict target: every uniqueness guarantee of a journal arbitrates here.
         int inserted = jdbc.sql("""
                         INSERT INTO journal (id, tenant_id, book_id, posting_key, payload_hash,
-                            operation_id, currency, reversal_of)
+                            operation_id, currency, reversal_of, intent_hash, reservation_id)
                         VALUES (:id, :tenant, :book, :key, :hash, :operation, :currency,
-                            CAST(:reversalOf AS uuid))
+                            CAST(:reversalOf AS uuid), :intent, CAST(:reservation AS uuid))
                         ON CONFLICT DO NOTHING""")
                 .param("id", journal.id())
                 .param("tenant", scope.tenantId())
@@ -41,6 +42,8 @@ public class JdbcJournalRepository implements JournalRepository {
                 .param("operation", journal.operationId())
                 .param("currency", journal.currency().code())
                 .param("reversalOf", journal.reversalOf())
+                .param("intent", claim.intentHash())
+                .param("reservation", claim.reservationId())
                 .update();
         if (inserted == 0) {
             return false;
@@ -98,6 +101,18 @@ public class JdbcJournalRepository implements JournalRepository {
                         Side.valueOf(row.getString("side")),
                         Money.ofMinor(currency, row.getLong("amount_minor"))))
                 .list();
+    }
+
+    @Override
+    public Optional<RecordedIntent> findIntent(Scope scope, UUID operationId) {
+        return jdbc.sql("""
+                        SELECT id, intent_hash FROM journal
+                        WHERE tenant_id = :tenant AND book_id = :book AND operation_id = :operation""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("operation", operationId)
+                .query((row, n) -> new RecordedIntent(row.getObject("id", UUID.class), row.getString("intent_hash")))
+                .optional();
     }
 
     @Override

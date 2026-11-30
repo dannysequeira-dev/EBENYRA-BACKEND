@@ -270,7 +270,16 @@ class ContractFreezeIT {
                 TRANSACTIONS,
                 "/internal/v1/journals",
                 kernel.body(
-                        "postingKey", postingKey, "operationId", UUID.randomUUID(), "currency", XTS, "lines", lines));
+                        "postingKey",
+                        postingKey,
+                        "operationId",
+                        UUID.randomUUID(),
+                        "currency",
+                        XTS,
+                        "lines",
+                        lines,
+                        "intentHash",
+                        Kernel.SYNTHETIC_INTENT));
     }
 
     private static Map<String, String> line(String account, String ref, String side, String amount) {
@@ -313,7 +322,8 @@ class ContractFreezeIT {
                 Kernel.url(kernel.ledger),
                 TRANSACTIONS,
                 "/internal/v1/journals/" + journalId + "/reversal",
-                kernel.body("postingKey", postingKey, "operationId", operationId));
+                kernel.body(
+                        "postingKey", postingKey, "operationId", operationId, "intentHash", Kernel.SYNTHETIC_INTENT));
     }
 
     @Test
@@ -347,6 +357,8 @@ class ContractFreezeIT {
     void aLedgerReplayReturnsTheStoredJournalAndRefusesAnotherPayload() {
         String postingKey = "freeze-replay-" + UUID.randomUUID();
         Map<String, Object> request = kernel.body(
+                "intentHash",
+                Kernel.SYNTHETIC_INTENT,
                 "postingKey",
                 postingKey,
                 "operationId",

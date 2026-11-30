@@ -1,5 +1,6 @@
 package com.ebenyra.ledger.application.port;
 
+import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.Journal;
 import com.ebenyra.platform.core.Scope;
 import java.util.Optional;
@@ -11,11 +12,17 @@ public interface JournalRepository {
     /** The journal that a posting key created, with the hash of the command that created it. */
     record Posting(UUID journalId, String payloadHash) {}
 
+    /** @param intentHash absent for a journal older than intent fingerprints */
+    record RecordedIntent(UUID journalId, String intentHash) {}
+
     /**
      * Adds a journal with its lines. False, with nothing written, when a uniqueness guarantee refused
      * it: the posting key, one journal per operation, or one reversal per journal.
      */
-    boolean add(Scope scope, Journal journal, String postingKey, String payloadHash);
+    boolean add(Scope scope, Journal journal, String postingKey, String payloadHash, IntentClaim claim);
+
+    /** The recorded intent of the journal of an operation; empty when the operation has none. */
+    Optional<RecordedIntent> findIntent(Scope scope, UUID operationId);
 
     Optional<Journal> find(Scope scope, UUID journalId);
 

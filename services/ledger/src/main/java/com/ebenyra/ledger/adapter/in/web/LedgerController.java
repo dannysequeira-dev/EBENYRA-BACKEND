@@ -4,6 +4,7 @@ import com.ebenyra.ledger.application.JournalCommandService;
 import com.ebenyra.ledger.application.JournalView;
 import com.ebenyra.ledger.application.LedgerQueryService;
 import com.ebenyra.ledger.application.WalletJournals;
+import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.PlayerCashReference;
 import com.ebenyra.ledger.domain.PostingInstruction;
 import com.ebenyra.money.CurrencyUnit;
@@ -39,14 +40,16 @@ public class LedgerController {
             String postingKey,
             UUID operationId,
             String currency,
-            List<PostingInstruction> lines) {
+            List<PostingInstruction> lines,
+            String intentHash,
+            UUID reservationId) {
 
         public PostRequest {
             lines = lines == null ? List.of() : List.copyOf(lines);
         }
     }
 
-    public record ReversalRequest(UUID tenantId, UUID bookId, String postingKey, UUID operationId) {}
+    public record ReversalRequest(UUID tenantId, UUID bookId, String postingKey, UUID operationId, String intentHash) {}
 
     public record Position(UUID walletId, String currency, String balance) {}
 
@@ -58,7 +61,8 @@ public class LedgerController {
                 request.postingKey(),
                 required(request.operationId()),
                 CurrencyUnit.of(request.currency()),
-                request.lines());
+                request.lines(),
+                new IntentClaim(request.intentHash(), request.reservationId()));
     }
 
     @PostMapping("/journals/{journalId}/reversal")
@@ -71,7 +75,8 @@ public class LedgerController {
                 caller.scope(request.tenantId(), request.bookId()),
                 journalId,
                 request.postingKey(),
-                required(request.operationId()));
+                required(request.operationId()),
+                new IntentClaim(request.intentHash(), null));
     }
 
     @GetMapping("/journals/{journalId}")

@@ -518,7 +518,16 @@ class FinancialKernelIT {
                 TRANSACTIONS,
                 "/internal/v1/journals",
                 kernel.body(
-                        "postingKey", "p1-" + operation, "operationId", operation, "currency", "XTS", "lines", lines));
+                        "intentHash",
+                        Kernel.SYNTHETIC_INTENT,
+                        "postingKey",
+                        "p1-" + operation,
+                        "operationId",
+                        operation,
+                        "currency",
+                        "XTS",
+                        "lines",
+                        lines));
         assertThat(journal.status()).isEqualTo(200);
         assertCode(
                 kernel.post(
@@ -526,6 +535,8 @@ class FinancialKernelIT {
                         TRANSACTIONS,
                         "/internal/v1/journals",
                         kernel.body(
+                                "intentHash",
+                                Kernel.SYNTHETIC_INTENT,
                                 "postingKey",
                                 "p2-" + operation,
                                 "operationId",

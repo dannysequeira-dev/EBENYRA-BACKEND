@@ -13,4 +13,9 @@ public enum OperationType {
     public boolean guarded() {
         return this == DEPOSIT || this == RESERVE;
     }
+
+    /** The finalizations that journal the settlement of a reservation. */
+    public boolean settles() {
+        return this == FINALIZE_WIN || this == FINALIZE_LOSS || this == FINALIZE_PAYOUT;
+    }
 }

@@ -120,7 +120,7 @@ core() {
   call --header "Authorization: Bearer synthetic-sandbox-wallet-ledger-token" \
     --header "Content-Type: application/json" "$@"
 }
-out=$(core --post-data "{$SCOPE,\"postingKey\":\"smoke-journal\",\"operationId\":\"$OPERATION\",\"currency\":\"XTS\",\"lines\":[{\"account\":\"SYNTHETIC_FUNDING_CLEARING\",\"accountRef\":\"\",\"side\":\"D\",\"amount\":\"12.34\"},{\"account\":\"PLAYER_CASH_LIABILITY\",\"accountRef\":\"$wallet_id\",\"side\":\"C\",\"amount\":\"12.34\"}]}" \
+out=$(core --post-data "{$SCOPE,\"postingKey\":\"smoke-journal\",\"operationId\":\"$OPERATION\",\"currency\":\"XTS\",\"intentHash\":\"5555555555555555555555555555555555555555555555555555555555555555\",\"lines\":[{\"account\":\"SYNTHETIC_FUNDING_CLEARING\",\"accountRef\":\"\",\"side\":\"D\",\"amount\":\"12.34\"},{\"account\":\"PLAYER_CASH_LIABILITY\",\"accountRef\":\"$wallet_id\",\"side\":\"C\",\"amount\":\"12.34\"}]}" \
   http://ledger:8080/internal/v1/journals)
 journal_id=$(echo "$out" | sed -n 's/.*"journalId":"\([0-9a-f-]*\)".*/\1/p')
 [ -n "$journal_id" ] || fail "could not journal the drill funds: $out"

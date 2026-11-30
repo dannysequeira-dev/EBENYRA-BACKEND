@@ -167,6 +167,8 @@ class ReconciliationIT {
                                 TRANSACTIONS,
                                 "/internal/v1/journals",
                                 kernel.body(
+                                        "intentHash",
+                                        Kernel.SYNTHETIC_INTENT,
                                         "postingKey",
                                         "rogue-" + wallet,
                                         "operationId",
@@ -565,6 +567,8 @@ class ReconciliationIT {
                 TRANSACTIONS,
                 "/internal/v1/journals",
                 kernel.body(
+                        "intentHash",
+                        Kernel.SYNTHETIC_INTENT,
                         "postingKey",
                         "rogue-" + reference,
                         "operationId",

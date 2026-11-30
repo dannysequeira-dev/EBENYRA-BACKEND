@@ -180,6 +180,7 @@ service, in that service's own database, in one local transaction. It does not a
 `finish`. The service has one data source. The remote step adapters refuse to run while a
 transaction is active, `TransactionBoundaryIT` proves it with a real transaction manager, and an
 architecture rule requires that check of every adapter that calls another system.
+`AbruptTerminationIT` kills the process inside this transaction and finds nothing of it committed.
 
 **Rollback.** This amendment documents and enforces. Reverting it changes no data or wire format.
 

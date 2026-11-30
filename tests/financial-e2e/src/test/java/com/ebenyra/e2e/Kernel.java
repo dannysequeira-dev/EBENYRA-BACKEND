@@ -100,25 +100,60 @@ final class Kernel implements AutoCloseable {
 
     record Balance(String available, String held) {}
 
+    /** Set while Transactions runs as a child process instead of in this JVM. */
+    URI transactionsElsewhere;
+
+    private String[] walletArguments() {
+        return concat(List.of(
+                List.of(
+                        "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
+                        "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_WALLET),
+                        "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SHA256=" + sha(RECONCILIATION_FREEZE),
+                        "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SCOPES=" + bothScopes(),
+                        "--EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256=" + sha(PLAYER_ACCOUNT),
+                        "--EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES=" + bothScopes()),
+                testCaller("release-maker", RELEASE_MAKER, "wallet:unfreeze:request"),
+                testCaller("release-checker", RELEASE_CHECKER, "wallet:unfreeze:approve")));
+    }
+
+    private static String[] ledgerArguments() {
+        return new String[] {
+            "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
+            "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_LEDGER)
+        };
+    }
+
+    /** Another instance of the Wallet or the Ledger as its own process, over the same database. */
+    ChildProcess startOwnerChild(String service, String... overrides) {
+        String[] arguments = service.equals("wallet") ? walletArguments() : ledgerArguments();
+        return ChildProcess.start(service, overridden(arguments(service, arguments), overrides));
+    }
+
+    ChildProcess startTransactionsChild(String... overrides) {
+        ChildProcess child = ChildProcess.start(
+                "transactions", overridden(arguments("transactions", transactionsArguments()), overrides));
+        transactionsElsewhere = child.uri();
+        return child;
+    }
+
+    URI transactionsUri() {
+        return transactionsElsewhere != null ? transactionsElsewhere : url(transactions);
+    }
+
+    /** A repeated command line property would be joined, so an override replaces its default. */
+    private static List<String> overridden(List<String> defaults, String... overrides) {
+        List<String> arguments = new ArrayList<>(defaults);
+        for (String override : overrides) {
+            String name = override.substring(0, override.indexOf('=') + 1);
+            arguments.removeIf(argument -> argument.startsWith(name));
+            arguments.add(override);
+        }
+        return arguments;
+    }
+
     Kernel() throws IOException {
-        this.wallet = start(
-                WalletApplication.builder(),
-                "wallet",
-                concat(List.of(
-                        List.of(
-                                "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
-                                "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_WALLET),
-                                "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SHA256=" + sha(RECONCILIATION_FREEZE),
-                                "--EBENYRA_CALLER_RECONCILIATION_FREEZE_SCOPES=" + bothScopes(),
-                                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256=" + sha(PLAYER_ACCOUNT),
-                                "--EBENYRA_CALLER_PLAYER_ACCOUNT_SCOPES=" + bothScopes()),
-                        testCaller("release-maker", RELEASE_MAKER, "wallet:unfreeze:request"),
-                        testCaller("release-checker", RELEASE_CHECKER, "wallet:unfreeze:approve"))));
-        this.ledger = start(
-                LedgerApplication.builder(),
-                "ledger",
-                "--EBENYRA_CALLER_TRANSACTIONS_SHA256=" + sha(TRANSACTIONS),
-                "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_LEDGER));
+        this.wallet = start(WalletApplication.builder(), "wallet", walletArguments());
+        this.ledger = start(LedgerApplication.builder(), "ledger", ledgerArguments());
         this.walletLink = new FaultProxy(url(wallet));
         this.ledgerLink = new FaultProxy(url(ledger));
         startTransactions();
@@ -147,6 +182,12 @@ final class Kernel implements AutoCloseable {
         return "jdbc:postgresql://" + DB_HOST + ":5432/db_" + service;
     }
 
+    /** The superuser of the disposable test cluster, for what only an operator can do. */
+    static Connection administrator() throws SQLException {
+        return DriverManager.getConnection(
+                "jdbc:postgresql://" + DB_HOST + ":5432/postgres", "sandbox_admin", "sandbox-admin-synthetic");
+    }
+
     /** Opens a raw connection as the runtime or owner role of a service. */
     static Connection connect(String database, String role) throws SQLException {
         String[] parts = role.split("_", 2);
@@ -155,6 +196,10 @@ final class Kernel implements AutoCloseable {
 
     private static ConfigurableApplicationContext start(
             SpringApplicationBuilder builder, String service, String... extra) {
+        return builder.run(arguments(service, extra).toArray(String[]::new));
+    }
+
+    private static List<String> arguments(String service, String... extra) {
         List<String> args = new ArrayList<>(List.of(
                 "--server.port=0",
                 "--management.server.port=0",
@@ -168,7 +213,7 @@ final class Kernel implements AutoCloseable {
                 "--EBENYRA_DB_APP_PASSWORD=" + service + "-app-synthetic",
                 "--EBENYRA_DB_OWNER_PASSWORD=" + service + "-owner-synthetic"));
         args.addAll(Arrays.asList(extra));
-        return builder.run(args.toArray(String[]::new));
+        return args;
     }
 
     /** Reads Ledger and Wallet through the fault proxies so that outages can be injected. */
@@ -199,6 +244,12 @@ final class Kernel implements AutoCloseable {
     }
 
     private void startTransactions(SpringApplicationBuilder builder, String... overrides) {
+        List<String> args = overridden(Arrays.asList(transactionsArguments()), overrides);
+        transactions = start(builder, "transactions", args.toArray(String[]::new));
+        transactionsElsewhere = null;
+    }
+
+    private String[] transactionsArguments() {
         List<String> args = new ArrayList<>(List.of(
                 "--EBENYRA_CALLER_CASINO_ADAPTER_SHA256=" + sha(CASINO),
                 "--EBENYRA_CALLER_RECONCILIATION_SHA256=" + sha(RECONCILIATION_TRANSACTIONS),
@@ -223,13 +274,7 @@ final class Kernel implements AutoCloseable {
                 "--ebenyra.recovery.backoff-max=300ms"));
         args.addAll(testCaller("recovery-maker", RECOVERY_MAKER, "money:recovery:read,money:recovery:request"));
         args.addAll(testCaller("recovery-checker", RECOVERY_CHECKER, "money:recovery:approve"));
-        // A repeated command line property would be joined, so an override replaces its default.
-        for (String override : overrides) {
-            String name = override.substring(0, override.indexOf('=') + 1);
-            args.removeIf(argument -> argument.startsWith(name));
-            args.add(override);
-        }
-        transactions = start(builder, "transactions", args.toArray(String[]::new));
+        return args.toArray(String[]::new);
     }
 
     static String sha(String token) {
@@ -308,7 +353,7 @@ final class Kernel implements AutoCloseable {
     }
 
     Response money(String token, String path, Map<String, Object> body) {
-        return post(url(transactions), token, "/v1/money" + path, body);
+        return post(transactionsUri(), token, "/v1/money" + path, body);
     }
 
     Response deposit(UUID walletId, String amount, String key) {
@@ -369,7 +414,7 @@ final class Kernel implements AutoCloseable {
     }
 
     Response operation(String token, UUID operationId) {
-        return get(url(transactions), token, "/v1/money/operations/" + operationId + scopeQuery());
+        return get(transactionsUri(), token, "/v1/money/operations/" + operationId + scopeQuery());
     }
 
     static Response succeeded(Response response) {

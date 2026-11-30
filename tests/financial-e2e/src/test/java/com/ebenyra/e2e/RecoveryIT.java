@@ -139,8 +139,12 @@ class RecoveryIT {
                 Arguments.of(REVERSE_WIN, Link.WALLET, "/capture"),
                 Arguments.of(REVERSE_LOSS, Link.LEDGER, "/reversal"),
                 Arguments.of(REVERSE_LOSS, Link.WALLET, "/credits"));
-        return steps.flatMap(step -> Stream.of(Mode.NOT_DELIVERED, Mode.RESPONSE_LOST)
+        return steps.flatMap(step -> Stream.of(Mode.NOT_DELIVERED, Mode.RESPONSE_LOST, Mode.DUPLICATE)
                 .map(mode -> Arguments.of(step.get()[0], step.get()[1], step.get()[2], mode)));
+    }
+
+    static Stream<Arguments> everyUnknownOutcome() {
+        return everyRemoteStep().filter(arguments -> arguments.get()[3] != Mode.DUPLICATE);
     }
 
     private static FaultProxy proxy(Link link) {
@@ -153,7 +157,10 @@ class RecoveryIT {
         FaultProxy proxy = proxy(link);
         Scenario scenario = flow.run().apply(() -> proxy.inject(mode, path));
 
-        UUID operation = pending(scenario.response()).id("operationId");
+        // A duplicated command is answered at once; a lost one leaves the outcome unknown.
+        UUID operation = mode == Mode.DUPLICATE
+                ? succeeded(scenario.response()).id("operationId")
+                : pending(scenario.response()).id("operationId");
         assertThat(proxy.injectedCount()).isPositive();
         proxy.heal();
         Response done = kernel.awaitStatus(scenario.token(), operation, "SUCCEEDED");
@@ -176,7 +183,7 @@ class RecoveryIT {
 
     /** The process dies while an outcome is unknown; a new process finishes from persisted state. */
     @ParameterizedTest(name = "restart during {0}: {1} {2} {3}")
-    @MethodSource("everyRemoteStep")
+    @MethodSource("everyUnknownOutcome")
     void restartedProcessCompletesThePersistedSaga(Flow flow, Link link, String path, Mode mode) {
         FaultProxy proxy = proxy(link);
         Scenario scenario = flow.run().apply(() -> proxy.inject(mode, path));

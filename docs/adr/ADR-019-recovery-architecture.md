@@ -1,0 +1,89 @@
+# ADR-019 — Financial recovery after independent database restore
+
+- Status: accepted for implementation (owner decision of 2026-11-30, "option 2"). **Implementation in
+  progress**: the table in [Implementation status](#implementation-status) governs what exists.
+- Date: 2026-11-30
+- Owner: Danny Sequeira
+- Affects: S24, S25, S28, S29, deployment configuration, backup and restore procedure
+
+## Context
+
+Each service owns a private database, so any one of them can be restored to an earlier point than the
+others. Two failures follow from the previous design:
+
+- **FH-1, reproduced.** Only Transactions recorded idempotency keys, and it generated random
+  operation identifiers. After a restore of Transactions alone, a retried key became a new operation,
+  the owners did not recognise it, money moved twice and reconciliation passed.
+- **FH-2, from code reading.** Nothing compares reservations with holds. A restore of the Wallet alone
+  can lose a hold, after which the stake is spendable and reconciliation passes.
+
+The same cause also allows a second, competing decision after a lost one, silently lifts a wallet
+freeze that a Wallet restore forgot, and leaves effects that no operation explains.
+
+## Options
+
+1. Distributed transactions, a shared idempotency store or cross-service SQL: rejected, they break
+   database ownership.
+2. Deterministic identifiers only: rejected. They do not stop a competing decision under another key,
+   detect effects that nobody retries, or protect against an owner restore.
+3. Payload hash inside the identifier: rejected. A conflicting retry would be a new operation.
+4. A read-only hold check before settlement: rejected, it has a race and does not stop a release.
+5. Automatic rollback detection by comparing sequence numbers: rejected, concurrent commands arrive
+   out of order.
+6. Layered mechanisms in each owner, a fail-closed recovery fence held outside the databases, and
+   complete reconciliation: **chosen**.
+
+## Decision
+
+| # | Mechanism |
+|---|---|
+| M1 | **Derived identities.** Operation from tenant, book, caller, type and idempotency key, never the payload. Reservation, which is also the hold, from the reserve operation. Journal from tenant, book and operation, derived by the Ledger. Wallet from tenant, book, player and currency. `platform.core.DerivedId` is a version 8 UUID over the canonical request encoding; the purpose string carries its version |
+| M2 | **Owner intent fingerprint.** Wallet and Ledger store, in the transaction of the effect, a fingerprint of the original intent per operation, and refuse another one with `409 OPERATION_CONFLICT` |
+| M3 | **One decision per hold in the Wallet.** A saga step binds the hold to its deciding operation before the Ledger is called |
+| M4 | **One settlement journal per reservation in the Ledger**, enforced by a unique index |
+| M5 | **Recovery fence.** An epoch floor and Ed25519 verification keys in deployment configuration, outside every database. A service whose database is behind the floor is fenced: it refuses new financial operations. Leaving the fence needs a statement signed by two distinct keys held offline, bound to the epoch and to the digest of reconciliation evidence. Every effect command carries the epoch |
+| M6 | **Roll forward, never edit.** Recorded steps are sent again to a restored owner through the normal idempotent commands. Lost work found by reconciliation is quarantined: only its original intent may complete it |
+| M7 | **Complete reconciliation.** Reservations against holds, owner operation identities and fingerprints against Transactions, recorded steps against effects, one settlement, freeze regression, blocked work and epoch agreement. It cannot pass with missing or contradictory evidence |
+| M8 | **Coordinated backup and restore** with a manifest, verification, a drill and a runbook |
+
+## Trust boundaries
+
+- A restored database is not trusted to say that it was not restored. The epoch floor and the public
+  keys come from deployment configuration; the private keys are held outside the system by two people.
+- A service runtime role cannot forge admission: the stored statement is verified against the
+  configured keys.
+- The owners keep trusting the holder of the Transactions credential, as in ADR-002.
+
+## Guarantees and limits
+
+Derived identities protect only records created after this change; earlier rows keep their random
+identifiers. The cut-over is therefore recovery epoch 1.
+
+**Not detected automatically:** a restore of a dump taken within the current epoch (point-in-time
+recovery or an ad-hoc dump) that nobody declares; a restore of every database together with a
+rollback of configuration; loss of reconciliation evidence. Such a restore is found only by a
+reconciliation run, and no scheduler exists. Nothing here is a recovery point or recovery time claim.
+
+## Implementation status
+
+| Mechanism | State | Evidence |
+|---|---|---|
+| M1 derived identities | Implemented | `OperationIdentityTest`, `TransactionsRestoreIT` (the FH-1 reproduction no longer moves money) |
+| M2 to M8 | **Not implemented** | None. FH-1 remains open for competing decisions and FH-2 remains open |
+
+## Consequences and risks
+
+- More owner state and one more Wallet call per settlement once M3 lands.
+- Operators must declare restores and keep two signing keys.
+- Lost intents that no client retries have no adoption workflow.
+
+## Rollback
+
+Identifiers are stored, never derived again, so reverting a code change keeps every existing row
+valid. Later migrations are forward only.
+
+## Approval
+
+Owner instruction of 2026-11-30 approving option 2 and authorizing the required decisions, safeguards,
+persistence changes and internal contracts. G3 financial sign-off is pending; this record is not a
+financial approval.

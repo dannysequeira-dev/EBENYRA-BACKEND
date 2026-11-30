@@ -4,6 +4,7 @@ import com.ebenyra.ledger.application.port.JournalEventPublisher;
 import com.ebenyra.ledger.application.port.JournalRepository;
 import com.ebenyra.ledger.domain.Journal;
 import com.ebenyra.ledger.domain.JournalEntry;
+import com.ebenyra.ledger.domain.JournalIdentity;
 import com.ebenyra.ledger.domain.PostingInstruction;
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.platform.core.Problem;
@@ -33,7 +34,7 @@ public class JournalCommandService {
     public JournalView post(
             Scope scope, String postingKey, UUID operationId, CurrencyUnit currency, List<PostingInstruction> lines) {
         return transaction.call(() -> {
-            Journal journal = Journal.post(UUID.randomUUID(), operationId, currency, lines);
+            Journal journal = Journal.post(JournalIdentity.of(scope, operationId), operationId, currency, lines);
             List<Object> fields = new ArrayList<>(List.of(
                     "post", operationId, currency.code(), journal.entries().size()));
             for (JournalEntry entry : journal.entries()) {
@@ -50,7 +51,7 @@ public class JournalCommandService {
     public JournalView reverse(Scope scope, UUID originalId, String postingKey, UUID operationId) {
         return transaction.call(() -> {
             Journal original = journals.find(scope, originalId).orElseThrow(Problem::notFound);
-            Journal reversal = original.reversal(UUID.randomUUID(), operationId);
+            Journal reversal = original.reversal(JournalIdentity.of(scope, operationId), operationId);
             return record(scope, reversal, postingKey, RequestHash.of("reverse", operationId, originalId));
         });
     }

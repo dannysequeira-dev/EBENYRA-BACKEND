@@ -14,9 +14,6 @@ import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
 import java.io.IOException;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,20 +33,6 @@ class RestoreWithUnfinishedOperationsIT {
 
     private static final List<String> DATABASES = List.of("wallet", "ledger", "transactions");
 
-    /** Runs a command on the database server, as an operator would. A non-zero exit fails it. */
-    private static void onServer(String command) {
-        sql("COPY (SELECT 1) TO PROGRAM '" + command + "'");
-    }
-
-    private static void sql(String statement) {
-        try (Connection connection = Kernel.administrator();
-                Statement query = connection.createStatement()) {
-            query.execute(statement);
-        } catch (SQLException e) {
-            throw new IllegalStateException(statement, e);
-        }
-    }
-
     /** Row count and an order-independent content digest of every table, and every sequence. */
     private static List<String> fingerprint(String service) {
         List<String> result = new ArrayList<>();
@@ -64,21 +47,6 @@ class RestoreWithUnfinishedOperationsIT {
         result.addAll(Databases.rows(
                 service, "SELECT sequencename, last_value FROM pg_sequences WHERE schemaname = 'public' ORDER BY 1"));
         return result;
-    }
-
-    private static void dump(String service) {
-        onServer("pg_dump -U sandbox_admin --format=custom --file=/tmp/db_" + service + ".dump db_" + service);
-    }
-
-    private static void dropAndRestore(String service) {
-        String database = "db_" + service;
-        sql("DROP DATABASE " + database + " WITH (FORCE)");
-        sql("CREATE DATABASE " + database + " OWNER " + service + "_owner");
-        // Database privileges live outside a single-database dump and must be applied again.
-        sql("REVOKE CONNECT, TEMPORARY ON DATABASE " + database + " FROM PUBLIC");
-        sql("GRANT CONNECT ON DATABASE " + database + " TO " + service + "_app");
-        onServer("pg_restore -U sandbox_admin --exit-on-error --dbname=" + database + " /tmp/" + database + ".dump");
-        onServer("rm -f /tmp/" + database + ".dump");
     }
 
     private static String saga(UUID operation) {
@@ -178,8 +146,8 @@ class RestoreWithUnfinishedOperationsIT {
                     .map(RestoreWithUnfinishedOperationsIT::fingerprint)
                     .toList();
             assertThat(before).allSatisfy(tables -> assertThat(tables).isNotEmpty());
-            DATABASES.forEach(RestoreWithUnfinishedOperationsIT::dump);
-            DATABASES.forEach(RestoreWithUnfinishedOperationsIT::dropAndRestore);
+            DATABASES.forEach(Databases::dump);
+            DATABASES.forEach(Databases::dropAndRestore);
 
             assertThat(DATABASES.stream()
                             .map(RestoreWithUnfinishedOperationsIT::fingerprint)

@@ -15,6 +15,7 @@ import com.ebenyra.wallet.domain.ReleaseApproval;
 import com.ebenyra.wallet.domain.ReleaseRequest;
 import com.ebenyra.wallet.domain.StatusChange;
 import com.ebenyra.wallet.domain.Wallet;
+import com.ebenyra.wallet.domain.WalletIdentity;
 import com.ebenyra.wallet.domain.WalletStatus;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,8 +42,8 @@ public class JdbcWalletRepository implements WalletRepository {
         jdbc.sql("""
                         INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency)
                         VALUES (:id, :tenant, :book, :player, :currency)
-                        ON CONFLICT (tenant_id, book_id, player_ref, currency) DO NOTHING""")
-                .param("id", UUID.randomUUID())
+                        ON CONFLICT DO NOTHING""")
+                .param("id", WalletIdentity.of(scope, playerRef, currency))
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("player", playerRef)

@@ -73,6 +73,40 @@ final class Databases {
         }
     }
 
+    /** Runs a command on the database server, as an operator would. A non-zero exit fails it. */
+    private static void onServer(String command) {
+        administer("COPY (SELECT 1) TO PROGRAM '" + command + "'");
+    }
+
+    private static void administer(String statement) {
+        try (Connection connection = Kernel.administrator();
+                Statement query = connection.createStatement()) {
+            query.execute(statement);
+        } catch (SQLException e) {
+            throw new IllegalStateException(statement, e);
+        }
+    }
+
+    private static String dumpFile(String service) {
+        return "/tmp/db_" + service + ".dump";
+    }
+
+    static void dump(String service) {
+        onServer("pg_dump -U sandbox_admin --format=custom --file=" + dumpFile(service) + " db_" + service);
+    }
+
+    /** Replaces the database of a service with its last dump. */
+    static void dropAndRestore(String service) {
+        String database = "db_" + service;
+        administer("DROP DATABASE " + database + " WITH (FORCE)");
+        administer("CREATE DATABASE " + database + " OWNER " + service + "_owner");
+        // Database privileges live outside a single-database dump and must be applied again.
+        administer("REVOKE CONNECT, TEMPORARY ON DATABASE " + database + " FROM PUBLIC");
+        administer("GRANT CONNECT ON DATABASE " + database + " TO " + service + "_app");
+        onServer("pg_restore -U sandbox_admin --exit-on-error --dbname=" + database + " " + dumpFile(service));
+        onServer("rm -f " + dumpFile(service));
+    }
+
     interface Lock extends AutoCloseable {
 
         @Override

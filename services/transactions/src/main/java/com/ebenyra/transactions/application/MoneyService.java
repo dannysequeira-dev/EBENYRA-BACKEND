@@ -15,6 +15,7 @@ import com.ebenyra.transactions.application.port.Reservations;
 import com.ebenyra.transactions.domain.AmountBounds;
 import com.ebenyra.transactions.domain.IntentDenial;
 import com.ebenyra.transactions.domain.MoneyOperation;
+import com.ebenyra.transactions.domain.OperationIdentity;
 import com.ebenyra.transactions.domain.OperationStatus;
 import com.ebenyra.transactions.domain.OperationType;
 import com.ebenyra.transactions.domain.Product;
@@ -112,7 +113,8 @@ public class MoneyService {
         if (raced.isPresent()) {
             return view(raced.get());
         }
-        UUID reservationId = UUID.randomUUID();
+        UUID reservationId = OperationIdentity.reservation(
+                OperationIdentity.operation(scope, caller.name(), OperationType.RESERVE, key));
         MoneyOperation operation = draft(
                 scope,
                 caller.name(),
@@ -415,7 +417,7 @@ public class MoneyService {
             long captureMinor,
             long creditMinor) {
         return MoneyOperation.draft(
-                UUID.randomUUID(),
+                OperationIdentity.operation(scope, caller, type, key),
                 scope,
                 caller,
                 type,

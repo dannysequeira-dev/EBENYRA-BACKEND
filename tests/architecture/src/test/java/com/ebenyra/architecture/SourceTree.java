@@ -31,11 +31,14 @@ final class SourceTree {
         }
     }
 
-    /** Names of the service directories that contain production Java code. */
+    /**
+     * The package names of the service directories that contain production Java code. A package name
+     * cannot hold the hyphen that a directory name may.
+     */
     static List<String> servicesWithCode(Path repository) {
         try (Stream<Path> services = Files.list(repository.resolve("services"))) {
             return services.filter(service -> Files.isDirectory(service.resolve("src/main/java")))
-                    .map(service -> service.getFileName().toString())
+                    .map(service -> service.getFileName().toString().replace("-", ""))
                     .sorted()
                     .toList();
         } catch (IOException e) {

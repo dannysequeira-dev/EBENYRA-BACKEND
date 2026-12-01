@@ -25,6 +25,7 @@
     <module>services/ledger</module>
     <module>services/transactions</module>
     <module>services/reconciliation</module>
+    <module>services/recovery-control</module>
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
   </modules>
@@ -72,6 +73,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-reconciliation</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-recovery-control</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

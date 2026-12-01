@@ -73,7 +73,8 @@ reconciliation run, and no scheduler exists. Nothing here is a recovery point or
 | M3 one decision per hold, taken before the journal | Implemented (`WALLET_BIND`) | `TransactionsRestoreIT` (a forgotten journaled win cannot be released, a forgotten cancellation cannot be followed by a journaled win), `WalletRecoveryGuardIT`, `RecoveryIT`, `AbruptTerminationIT` |
 | M4 one settlement per reservation | Implemented | `TransactionsRestoreIT`: a loss after a forgotten win posts no journal |
 | M7 complete reconciliation | **Partial.** Reservations against holds, orphan holds, and unapplied journals of blocked work are checked | `HoldCheckTest`, `ReconciliationIT`, `WalletRestoreIT`. This **detects** FH-2; it does not prevent spending before a run. Not yet: owner operation identities and fingerprints, freeze regression, recovery epoch evidence |
-| M5, M6, M8 | **Not implemented** | None. Open: recovery fencing and signed reopening, re-assertion and quarantine, historical records, coordinated backup and restore tooling |
+| M5 | **Partial.** The external control plane of [ADR-020](ADR-020-recovery-control-plane.md) exists with its trust registry. No service is fenced and nothing can be reopened | `TrustDocumentTest`, `TrustRegistryIT`, `ControlDatabaseIT` |
+| M6, M8 | **Not implemented** | None. Open: recovery fencing and signed reopening, re-assertion and quarantine, historical records, coordinated backup and restore tooling |
 
 ## Consequences and risks
 
@@ -102,12 +103,27 @@ complete.
 
 ## Open review findings
 
-From the implementation review of 2026-12-01, none yet fixed: weak (small-order) Ed25519 keys are not
-refused, **which must be closed before any approval is verified**; the Wallet's decision insert does
-not re-read the winner; operation and reservation inserts rely on earlier arbitration under their
+From the implementation review of 2026-12-01.
+
+**Closed on 2026-12-01:** weak (small-order) Ed25519 keys. `platform.core.SignedStatements` accepts a
+key, for verification and for its digest, only as an exact Ed25519 SubjectPublicKeyInfo in canonical
+Base64 whose coordinate is canonical and not that of a small-order point. `SignedStatementTest`
+refuses the 14 published small-order encodings, canonical and not, other algorithms and other
+encodings. The check does no curve arithmetic: a key with only a small-order component is not
+detected. This closure has not had an independent review.
+
+**Open, none yet fixed:** the Wallet's decision insert does not re-read the winner; operation and reservation inserts rely on earlier arbitration under their
 derived keys; obligations carry no currency; reversal holds are not checked for state or amount;
 reconciliation reads are unpaged; the binding publishes no fact; a blocked operation's freeze also
 needs a governed unfreeze; derived identities change if a caller is renamed.
+
+## Amendment of 2026-12-01: where the recovery state is held
+
+[ADR-020](ADR-020-recovery-control-plane.md) changes M5. The authoritative epoch, checkpoint and
+incident state is held by an external recovery control plane with its own database cluster, not only
+by deployment configuration. The configured floor, keys held outside the system, two distinct
+approvals and verification by each service remain. Nothing above this heading is changed except the
+status table and the review findings, which record progress.
 
 ## Approval
 

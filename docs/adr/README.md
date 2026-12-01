@@ -13,7 +13,8 @@ other ID remains open.
 | [ADR-016](ADR-016-platform.md) | accepted for local containers and telemetry; hosting and CI/CD deferred |
 | [ADR-017](ADR-017-accounting.md) | accepted for the synthetic sandbox only; finance review pending |
 | [ADR-018](ADR-018-architecture-patterns.md) | accepted: architecture profile per service, hexagonal rules and ArchUnit gate; amended 2026-11-30 |
-| [ADR-019](ADR-019-recovery-architecture.md) | accepted for implementation: recovery after independent database restore; only M1 implemented |
+| [ADR-019](ADR-019-recovery-architecture.md) | accepted for implementation: recovery after independent database restore; partly implemented (see its status table); ADR-020 changes where the M5 state is held |
+| [ADR-020](ADR-020-recovery-control-plane.md) | accepted for implementation: external recovery control plane with two-of-two signing; only the skeleton and trust registry exist |
 
 An accepted record is not rewritten. A clarification or narrowing is added to it as a dated
 amendment that says what it changes, and the record's status names it. A different decision needs a
@@ -41,6 +42,8 @@ Sources: 03 §14 and proposed engineering additions. Resolve affected decisions 
 | ADR-016 | Proposed: cloud, observability and CI/CD |
 | ADR-017 | Proposed: chart of accounts, exact monetary precision and accounting rules |
 | ADR-018 | Architecture pattern per service and its enforcement |
+| ADR-019 | Financial recovery after independent database restore |
+| ADR-020 | External recovery control plane |
 
 ADR format: status, date, owner, context, affected S/D IDs, options, evidence, decision, consequences, risks, rollback, approval. Source 02 §8.3 vs 03 §4.2 conflict is recorded in ADR-002 scope. No ADR is implicitly approved by its existence.
 

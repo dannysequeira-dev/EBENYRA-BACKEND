@@ -10,3 +10,4 @@ scrape_configs:
       - {targets: ["ledger:9090"], labels: {service: ledger}}
       - {targets: ["transactions:9090"], labels: {service: transactions}}
       - {targets: ["reconciliation:9090"], labels: {service: reconciliation}}
+      - {targets: ["recovery-control:9090"], labels: {service: recovery-control}}

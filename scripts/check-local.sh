@@ -14,7 +14,7 @@ sh scripts/check-dockerfiles.sh
 if has_service test; then
   trap 'docker compose down --remove-orphans >/dev/null 2>&1 || :' EXIT
   # A fresh database per run: stale schemas must never make a test pass.
-  docker compose rm --stop --force --volumes test-db >/dev/null 2>&1 || :
+  docker compose rm --stop --force --volumes test-db test-control-db >/dev/null 2>&1 || :
   docker compose run --rm test
 elif git ls-files | grep -Eq '(^|/)(pom\.xml|build\.gradle(\.kts)?|go\.mod|Cargo\.toml|[^/]+\.csproj|package\.json)$|\.(java|go|rs|cs)$'; then
   echo "Application files detected but Compose test service missing." >&2

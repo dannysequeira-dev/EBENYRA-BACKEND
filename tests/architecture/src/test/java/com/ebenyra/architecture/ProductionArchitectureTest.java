@@ -28,7 +28,8 @@ class ProductionArchitectureTest {
             "com.ebenyra.wallet", Profile.RICH_DDD,
             "com.ebenyra.ledger", Profile.RICH_DDD,
             "com.ebenyra.transactions", Profile.RICH_DDD,
-            "com.ebenyra.reconciliation", Profile.MODERATE_DDD);
+            "com.ebenyra.reconciliation", Profile.MODERATE_DDD,
+            "com.ebenyra.recoverycontrol", Profile.MODERATE_DDD);
 
     private static final List<String> SHARED = List.of("com.ebenyra.money", "com.ebenyra.platform");
 

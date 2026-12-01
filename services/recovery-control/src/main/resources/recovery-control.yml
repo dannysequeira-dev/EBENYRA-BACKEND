@@ -1,0 +1,68 @@
+spring:
+  application:
+    name: recovery-control
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: control_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: control_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/recovery-control
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  auth:
+    callers:
+      # May submit trust documents. A document is valid only through its two root signatures.
+      trust-operator:
+        token-sha256: ${EBENYRA_CALLER_TRUST_OPERATOR_SHA256}
+        permissions: ["recovery-control:trust"]
+  recovery-control:
+    environment: ${EBENYRA_RECOVERY_ENVIRONMENT}
+    deployment: ${EBENYRA_RECOVERY_DEPLOYMENT}
+    # SHA-256 of each accepted root key, comma separated. With none, every document is refused.
+    technical-root-fingerprints: ${EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS:}
+    financial-root-fingerprints: ${EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS:}

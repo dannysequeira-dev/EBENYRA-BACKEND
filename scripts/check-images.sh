@@ -5,7 +5,7 @@ set -eu
 cd "$(git rev-parse --show-toplevel)"
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-SERVICES="wallet ledger transactions reconciliation"
+SERVICES="wallet ledger transactions reconciliation recovery-control"
 # A dedicated project name, so tearing down never touches a developer's running sandbox.
 compose() { docker compose -p ebenyra-smoke -f deploy/compose.sandbox.yaml "$@"; }
 fail() { echo "SMOKE FAILURE: $*" >&2; exit 1; }
@@ -67,6 +67,30 @@ echo "$out" | grep -q '"status":"PASSED"' || fail "reconciliation did not pass: 
 echo "$out" | grep -q '"consistent":1' || fail "reconciliation did not check the wallet: $out"
 pass "reconciliation reads the three owners and passes"
 
+out=$(call --header "Content-Type: application/json" --post-data "{}" \
+  http://recovery-control:8080/v1/recovery-control/trust-documents)
+echo "$out" | grep -q ' 401' || fail "unauthenticated recovery control call was not refused: $out"
+# The identity point as both root keys. A small-order key must never be accepted.
+WEAK_KEY=MCowBQYDK2VwAyEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+SUBMISSION="{\"document\":\"AAAA\",\"technicalRootKey\":\"$WEAK_KEY\",\"technicalSignature\":\"AAAA\""
+SUBMISSION="$SUBMISSION,\"financialRootKey\":\"$WEAK_KEY\",\"financialSignature\":\"AAAA\"}"
+out=$(call --header "Authorization: Bearer synthetic-sandbox-trust-operator-token" \
+  --header "Content-Type: application/json" --post-data "$SUBMISSION" \
+  http://recovery-control:8080/v1/recovery-control/trust-documents)
+echo "$out" | grep -q ' 400' || fail "recovery control accepted a small-order root key: $out"
+pass "recovery control refuses unauthenticated callers and a small-order key"
+
+# Succeeds when the first container can open a TCP connection to the database port of the second.
+reaches() { compose exec -T "$1" nc -z -w 3 "$2" 5432 >/dev/null 2>&1; }
+# A refusal counts only because the same probe is seen to open a connection.
+reaches recovery-control control-postgres || fail "recovery control cannot reach its own cluster"
+reaches wallet postgres || fail "the connection probe does not work from a financial service"
+for s in wallet ledger transactions reconciliation; do
+  if reaches "$s" control-postgres; then fail "$s can reach the control cluster"; fi
+done
+if reaches recovery-control postgres; then fail "recovery control can reach the financial cluster"; fi
+pass "neither cluster is reachable from the services of the other"
+
 out=$(call http://transactions:9090/actuator/health/readiness)
 echo "$out" | grep -q '"status":"UP"' || fail "readiness is not UP: $out"
 out=$(call http://transactions:9090/actuator/env)
@@ -85,7 +109,7 @@ wait_for() {
 prometheus_targets_up() {
   compose exec -T prometheus wget -q -O - \
     'http://127.0.0.1:9090/api/v1/query?query=count(up%7Bjob%3D%22ebenyra%22%7D%3D%3D1)' \
-    | grep -q '"4"'
+    | grep -q '"5"'
 }
 money_metrics_present() {
   compose exec -T prometheus wget -q -O - \

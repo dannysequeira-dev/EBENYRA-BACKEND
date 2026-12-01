@@ -34,13 +34,32 @@ services:
       timeout: 3s
       retries: 30
 
+  # The control plane never shares a cluster or a credential with the financial services.
+  test-control-db:
+    image: postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 # postgres:18-alpine
+    environment:
+      POSTGRES_USER: control_admin
+      POSTGRES_PASSWORD: control-admin-synthetic
+      EBENYRA_SERVICES: "control:recovery_control"
+    volumes:
+      - ./deploy/postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
+    tmpfs: ["/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "control_admin"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   test:
     image: maven@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 # maven:3.9-eclipse-temurin-25
     depends_on:
       test-db:
         condition: service_healthy
+      test-control-db:
+        condition: service_healthy
     environment:
       EBENYRA_TEST_DB_HOST: test-db
+      EBENYRA_TEST_CONTROL_DB_HOST: test-control-db
     volumes:
       - .:/src:ro
       - maven-repo:/root/.m2

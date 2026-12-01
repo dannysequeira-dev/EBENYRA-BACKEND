@@ -1,0 +1,381 @@
+package com.ebenyra.recoverycontrol;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ebenyra.platform.core.Digests;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HexFormat;
+import java.util.List;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What the control database enforces even if application code is wrong. Every successful change is
+ * rolled back, so that the tests depend on no order.
+ */
+class ControlDatabaseIT {
+
+    private static final String APP = "control_app";
+    private static final String OWNER = "control_owner";
+
+    private static final List<String> TABLES = List.of(
+            "control_log",
+            "control_head",
+            "trust_document",
+            "principal",
+            "authority_key",
+            "key_revocation",
+            "backup_registration",
+            "recovery_incident",
+            "incident_evidence",
+            "approval",
+            "service_watermark",
+            "lease_ack");
+
+    @BeforeAll
+    static void migrate() {
+        // No trust root: this test only needs the migrated schema.
+        ControlCluster.start("sandbox", "", "").close();
+    }
+
+    private static final String ENTRY =
+            "INSERT INTO control_log (kind, body, actor) VALUES ('TEST', 'x'::bytea, 'test')";
+
+    private static final String LATEST_ENTRY = "(SELECT max(seq) FROM control_log)";
+
+    /** A head at the start, whether or not another test has already created one. */
+    private static final List<String> HEAD = List.of(
+            ENTRY,
+            "INSERT INTO control_head (environment, deployment, epoch, log_seq, phase) VALUES ('sandbox',"
+                    + " 'local-test', 0, " + LATEST_ENTRY + ", 'LEGACY') ON CONFLICT (singleton) DO NOTHING",
+            ENTRY,
+            "UPDATE control_head SET log_seq = " + LATEST_ENTRY);
+
+    private static String head(String change) {
+        return "UPDATE control_head SET " + change + ", log_seq = " + LATEST_ENTRY;
+    }
+
+    private static String phase(String phase) {
+        return head("phase = '" + phase + "'");
+    }
+
+    private static final String FENCE = head("phase = 'FENCING', epoch = epoch + 1");
+
+    private static final List<String> TO_AWAITING = List.of(
+            FENCE,
+            phase("FENCED"),
+            phase("RESTORING"),
+            phase("REASSERTING"),
+            phase("RECONCILING"),
+            phase("AWAITING_AUTHORIZATION"));
+
+    private static List<String> statements(List<String> first, String... then) {
+        List<String> all = new ArrayList<>(first);
+        Collections.addAll(all, then);
+        return all;
+    }
+
+    private static List<String> atAwaiting(String... then) {
+        return statements(statements(HEAD, TO_AWAITING.toArray(String[]::new)), then);
+    }
+
+    /** Runs the statements in one transaction, forces the deferred checks and rolls back. */
+    private static void tryOut(String role, List<String> statements) throws SQLException {
+        try (Connection connection = ControlCluster.connect(role)) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                for (String sql : statements) {
+                    statement.execute(sql);
+                }
+                statement.execute("SET CONSTRAINTS ALL IMMEDIATE");
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    private static void assertAccepted(String role, List<String> statements) {
+        assertThatCode(() -> tryOut(role, statements)).doesNotThrowAnyException();
+    }
+
+    private static void assertRejected(String role, String message, List<String> statements) {
+        assertThatThrownBy(() -> tryOut(role, statements))
+                .as("%s: %s", role, statements.getLast())
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining(message);
+    }
+
+    private static String value(String sql) throws SQLException {
+        try (Connection connection = ControlCluster.connect(OWNER);
+                Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery(sql)) {
+            rows.next();
+            return rows.getString(1);
+        }
+    }
+
+    @Test
+    void theDatabaseNumbersAndChainsEveryLogEntry() throws Exception {
+        String forged = "INSERT INTO control_log (seq, prev_digest, entry_digest, kind, body, actor, created_xact)"
+                + " VALUES (9000, repeat('f', 64), repeat('e', 64), 'TEST', 'payload'::bytea, 'test', '1')";
+        try (Connection connection = ControlCluster.connect(APP)) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(ENTRY);
+                statement.execute(forged);
+                try (ResultSet rows = statement.executeQuery(
+                        "SELECT seq, prev_digest, entry_digest FROM control_log ORDER BY seq DESC LIMIT 2")) {
+                    rows.next();
+                    long sequence = rows.getLong("seq");
+                    String previous = rows.getString("prev_digest");
+                    String digest = rows.getString("entry_digest");
+                    rows.next();
+                    assertThat(sequence).isEqualTo(rows.getLong("seq") + 1);
+                    assertThat(previous).isEqualTo(rows.getString("entry_digest"));
+                    ByteArrayOutputStream chained = new ByteArrayOutputStream();
+                    chained.write((previous + "TEST").getBytes(StandardCharsets.UTF_8));
+                    chained.write("payload".getBytes(StandardCharsets.UTF_8));
+                    assertThat(digest).isEqualTo(HexFormat.of().formatHex(Digests.sha256(chained.toByteArray())));
+                }
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
+    void theLogIsAppendOnly() {
+        for (String change : List.of("UPDATE control_log SET actor = 'other'", "DELETE FROM control_log")) {
+            assertRejected(APP, "permission denied", List.of(ENTRY, change));
+            assertRejected(OWNER, "append-only", List.of(ENTRY, change));
+        }
+        assertRejected(APP, "permission denied", List.of("TRUNCATE control_log CASCADE"));
+    }
+
+    @Test
+    void noTableCanBeTruncatedEvenByItsOwner() {
+        for (String table : TABLES) {
+            assertRejected(OWNER, "append-only", List.of("TRUNCATE " + table + " CASCADE"));
+            assertRejected(APP, "permission denied", List.of("TRUNCATE " + table + " CASCADE"));
+        }
+    }
+
+    private static final String INCIDENT = "INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by)"
+            + " VALUES ('00000000-0000-4000-8000-0000000000a1', 900, 'test', 'test')";
+
+    private static String approval(String id, String role, String nonce, String state) {
+        return "INSERT INTO approval (approval_id, incident_id, role, principal_id, key_id, key_version, nonce,"
+                + " statement, signature, statement_digest, evidence_digest, expires_at, state, log_seq) VALUES"
+                + " ('00000000-0000-4000-8000-0000000000" + id + "', '00000000-0000-4000-8000-0000000000a1', '"
+                + role + "', 'p', 'k', 1, repeat('" + nonce + "', 32), 'x'::bytea, 'x'::bytea, repeat('0', 64),"
+                + " repeat('0', 64), now(), '" + state + "', 1)";
+    }
+
+    private static final List<String> APPROVED = List.of(INCIDENT, approval("b1", "TECHNICAL", "1", "PENDING"));
+
+    @Test
+    void approvalsAreAppendOnly() {
+        for (String change : List.of(
+                "UPDATE approval SET statement = 'y'::bytea",
+                "UPDATE approval SET evidence_digest = repeat('1', 64)",
+                "UPDATE approval SET expires_at = now() + interval '1 day'",
+                "DELETE FROM approval")) {
+            assertRejected(APP, "permission denied", statements(APPROVED, change));
+            assertRejected(OWNER, "append-only", statements(APPROVED, change));
+        }
+        for (String state : List.of("CONSUMED", "VOID")) {
+            String decided = "UPDATE approval SET state = '" + state + "'";
+            assertAccepted(APP, statements(APPROVED, decided));
+            for (String again : List.of("PENDING", "CONSUMED", "VOID")) {
+                assertRejected(
+                        APP,
+                        "cannot move from",
+                        statements(APPROVED, decided, "UPDATE approval SET state = '" + again + "'"));
+            }
+        }
+        assertRejected(APP, "must start pending", List.of(INCIDENT, approval("b2", "FINANCIAL", "2", "CONSUMED")));
+        assertRejected(
+                APP,
+                "approval_one_pending_per_role",
+                statements(APPROVED, approval("b2", "TECHNICAL", "2", "PENDING")));
+        assertRejected(APP, "approval_nonce_key", statements(APPROVED, approval("b2", "FINANCIAL", "1", "PENDING")));
+    }
+
+    @Test
+    void theHeadNeverDecreases() {
+        List<String> raised =
+                statements(HEAD, FENCE, FENCE, head("trust_version = trust_version + 2, latest_checkpoint_seq = 2"));
+        assertAccepted(APP, raised);
+        for (String lower : List.of(
+                "epoch = epoch - 1",
+                "trust_version = trust_version - 1",
+                "latest_checkpoint_seq = latest_checkpoint_seq - 1")) {
+            assertRejected(APP, "never decreases", statements(raised, head(lower)));
+            assertRejected(OWNER, "never decreases", statements(raised, head(lower)));
+        }
+        assertRejected(APP, "never decreases", statements(raised, "UPDATE control_head SET log_seq = log_seq - 1"));
+        assertRejected(APP, "permission denied", statements(raised, "DELETE FROM control_head"));
+        assertRejected(OWNER, "append-only", statements(raised, "DELETE FROM control_head"));
+        assertRejected(APP, "permission denied", statements(HEAD, head("environment = 'other'")));
+        assertRejected(OWNER, "identity is immutable", statements(HEAD, head("deployment = 'other'")));
+    }
+
+    @Test
+    void theHeadMovesOnlyAlongThePhaseGraph() {
+        // The whole path, with intake opening last, and a new incident from there.
+        assertAccepted(APP, atAwaiting(phase("RECONCILING"), phase("AWAITING_AUTHORIZATION")));
+        assertAccepted(
+                APP, atAwaiting(phase("OPEN"), head("intake = true"), FENCE.replace("SET ", "SET intake = false, ")));
+
+        for (String shortcut : List.of("OPEN", "FENCED", "RECONCILING", "AWAITING_AUTHORIZATION")) {
+            assertRejected(APP, "cannot move from", statements(HEAD, phase(shortcut)));
+            if (!shortcut.equals("FENCED")) {
+                assertRejected(APP, "cannot move from", statements(HEAD, FENCE, phase(shortcut)));
+            }
+        }
+        assertRejected(APP, "only when fencing starts", statements(HEAD, phase("FENCING") + ", epoch = epoch + 2"));
+        assertRejected(
+                APP, "only when fencing starts", statements(HEAD, FENCE, head("epoch = epoch + 1, phase = 'FENCED'")));
+        assertRejected(APP, "cannot move from", statements(HEAD, phase("FENCING")));
+        assertRejected(APP, "reopens with intake closed", atAwaiting(head("phase = 'OPEN', intake = true")));
+        assertRejected(
+                APP,
+                "only a new incident closes intake",
+                atAwaiting(phase("OPEN"), head("intake = true"), head("intake = false")));
+        assertRejected(APP, "reopens with intake closed", statements(HEAD, FENCE, head("intake = true")));
+    }
+
+    @Test
+    void aNewHeadStartsBeforeAnyRecovery() {
+        String open = "INSERT INTO control_head (environment, deployment, epoch, log_seq, phase) VALUES"
+                + " ('sandbox', 'local-test', 1, " + LATEST_ENTRY + ", 'OPEN')";
+        assertRejected(APP, "must start at the beginning", List.of(ENTRY, open));
+    }
+
+    @Test
+    void aHeadChangeNeedsALogEntryOfItsOwnTransaction() throws SQLException {
+        // Committed on its own, which changes nothing but the log.
+        try (Connection connection = ControlCluster.connect(APP);
+                Statement statement = connection.createStatement()) {
+            statement.execute(ENTRY);
+        }
+        String earlier = value("SELECT max(seq) FROM control_log");
+
+        assertRejected(
+                APP,
+                "a log entry of its own transaction",
+                List.of("INSERT INTO control_head (environment, deployment, epoch, log_seq, phase) VALUES"
+                        + " ('sandbox', 'local-test', 0, " + earlier + ", 'LEGACY')"
+                        + " ON CONFLICT (singleton) DO UPDATE SET log_seq = excluded.log_seq"));
+    }
+
+    private static String registration(String state) {
+        return "INSERT INTO backup_registration (manifest_digest, manifest, state, registered_by) VALUES"
+                + " (repeat('a', 64), 'x'::bytea, '" + state + "', 'first')";
+    }
+
+    private static final String VERIFIED = "UPDATE backup_registration SET state = 'REGISTERED',"
+            + " checkpoint_seq = 900, verification_digest = repeat('b', 64), verified_by = 'second'"
+            + " WHERE manifest_digest = repeat('a', 64)";
+
+    @Test
+    void aCheckpointRegistrationIsDecidedOnceAndByAnotherActor() {
+        List<String> pending = List.of(registration("PENDING"));
+        assertAccepted(APP, statements(pending, VERIFIED));
+        assertRejected(APP, "must start pending", List.of(registration("REJECTED")));
+        assertRejected(APP, "violates check constraint", statements(pending, VERIFIED.replace("'second'", "'first'")));
+        assertRejected(
+                APP,
+                "cannot move from",
+                statements(pending, VERIFIED, "UPDATE backup_registration SET state = 'REJECTED'"));
+        assertRejected(APP, "permission denied", statements(pending, "UPDATE backup_registration SET manifest = 'y'"));
+        assertRejected(
+                OWNER,
+                "manifest is immutable",
+                statements(pending, "UPDATE backup_registration SET manifest = 'y'::bytea"));
+        assertRejected(OWNER, "append-only", statements(pending, "DELETE FROM backup_registration"));
+    }
+
+    @Test
+    void aWatermarkNeverDecreases() {
+        List<String> seen = List.of("INSERT INTO service_watermark VALUES ('test-service', 10, 0, now())");
+        assertAccepted(APP, statements(seen, "UPDATE service_watermark SET max_seen = 11"));
+        assertRejected(APP, "never decreases", statements(seen, "UPDATE service_watermark SET max_seen = 9"));
+        assertRejected(APP, "permission denied", statements(seen, "DELETE FROM service_watermark"));
+        assertRejected(OWNER, "append-only", statements(seen, "DELETE FROM service_watermark"));
+    }
+
+    private static String key(String id, int version, String principal, char digest) {
+        return "INSERT INTO authority_key (key_id, key_version, principal_id, public_key, key_digest, not_before,"
+                + " not_after, trust_version) VALUES ('" + id + "', " + version + ", '" + principal
+                + "', 'x'::bytea, repeat('" + digest + "', 64), now(), now() + interval '1 day', 900)";
+    }
+
+    private static final List<String> REGISTRY = List.of(
+            ENTRY,
+            "INSERT INTO trust_document VALUES (900, repeat('9', 64), 'x', 'x', 'x', 'x', 'x', " + LATEST_ENTRY + ")",
+            "INSERT INTO principal VALUES ('it-alice', 'it-subject-a', 'TECHNICAL')",
+            "INSERT INTO principal VALUES ('it-bob', 'it-subject-b', 'FINANCIAL')",
+            key("it-key", 1, "it-alice", 'a'));
+
+    @Test
+    void theRegistryKeepsAuthoritiesApartAndItsHistoryUnchanged() {
+        // One principal rotates through versions of its identifier.
+        assertAccepted(APP, statements(REGISTRY, key("it-key", 2, "it-alice", 'b')));
+        assertRejected(APP, "belongs to another principal", statements(REGISTRY, key("it-key", 2, "it-bob", 'b')));
+        assertRejected(APP, "authority_key_key_digest_key", statements(REGISTRY, key("it-other", 1, "it-bob", 'a')));
+        assertRejected(
+                APP,
+                "principal_subject_key",
+                statements(REGISTRY, "INSERT INTO principal VALUES ('it-carol', 'it-subject-a', 'FINANCIAL')"));
+        assertRejected(
+                APP,
+                "principal_pkey",
+                statements(REGISTRY, "INSERT INTO principal VALUES ('it-alice', 'it-subject-c', 'FINANCIAL')"));
+        for (String table : List.of("trust_document", "principal", "authority_key")) {
+            String delete = "DELETE FROM " + table;
+            assertRejected(APP, "permission denied", statements(REGISTRY, delete));
+            assertRejected(OWNER, "append-only", statements(REGISTRY, delete));
+        }
+        assertRejected(OWNER, "append-only", statements(REGISTRY, "UPDATE principal SET role = 'FINANCIAL'"));
+        assertRejected(
+                OWNER,
+                "append-only",
+                statements(REGISTRY, "UPDATE authority_key SET not_after = now() + interval '9 days'"));
+    }
+
+    @Test
+    void theRuntimeRoleHasOnlyTheListedPrivileges() throws SQLException {
+        assertRejected(APP, "permission denied", List.of("CREATE TABLE intruder (id int)"));
+        assertRejected(APP, "permission denied", List.of("SELECT * FROM flyway_schema_history"));
+        assertRejected(APP, "must be owner", List.of("ALTER TABLE control_log DISABLE TRIGGER ALL"));
+        assertThat(value("SELECT string_agg(table_name || ':' || privilege_type, ',' ORDER BY table_name,"
+                        + " privilege_type) FROM information_schema.role_table_grants WHERE grantee = 'control_app'"
+                        + " AND privilege_type NOT IN ('SELECT', 'INSERT')"))
+                .isNull();
+        assertThat(value("SELECT string_agg(DISTINCT table_name, ',' ORDER BY table_name) FROM"
+                        + " information_schema.column_privileges WHERE grantee = 'control_app'"
+                        + " AND privilege_type = 'UPDATE'"))
+                .isEqualTo("approval,backup_registration,control_head,service_watermark");
+    }
+
+    @Test
+    void noRoleOfAFinancialServiceExistsInTheControlCluster() {
+        for (String service : List.of("wallet", "ledger", "transactions", "reconciliation")) {
+            for (String role : List.of(service + "_app", service + "_owner")) {
+                assertThatThrownBy(() -> ControlCluster.connect(role).close())
+                        .as(role)
+                        .isInstanceOf(SQLException.class);
+            }
+        }
+    }
+}

@@ -1,0 +1,57 @@
+# Recovery control plane (outside the catalog)
+
+**Partially implemented, synthetic only** ([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md)) | Platform recovery | P0
+
+Source: [ADR-019](../../docs/adr/ADR-019-recovery-architecture.md) and [ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md). It has no S number and no domain card, because it is not a business capability. See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
+
+## Authority
+Own recovery epochs, checkpoint registration, the authority trust registry, recovery approvals and the control log. It owns no balance, journal, wager or player data and moves no money.
+
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: state machine, append-only audit log. Other implementation choices require an approved specification and ADR.
+
+## Owned conceptual model
+ControlHead; TrustDocument; AuthorityKey; BackupCheckpoint; RecoveryIncident; IncidentEvidence; Approval; KeyRevocation; ServiceWatermark.
+
+Private logical DB: `db_recovery_control`, in a PostgreSQL cluster separate from the financial databases. Own credentials (`control_owner`, `control_app`), migrations, backup, restore and retention; no foreign service SQL. Never restored together with a financial database.
+
+## Semantic contracts
+Commands/queries: RegisterTrustDocument (implemented); RegisterCheckpoint; InitiateIncident; SubmitEvidence; SubmitApproval; Reopen; RevokeKey; ReadLease.
+
+Published events: none. The control log is the record.
+
+Collaborators: wallet; ledger; transactions; reconciliation. None calls it yet.
+
+## Invariants and recovery
+The log is append-only and chained by the database; the control head never decreases and each change names a log entry of its transaction; approvals are never rewritten; a trust document needs both roots; one person or key cannot stand for both authorities.
+
+When it cannot decide, it refuses.
+
+## Implementation gates
+- Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
+- Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
+- Add service-specific acceptance tests from the approved design, plus relevant concurrency, replay, recovery and contract tests.
+- No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+- Nothing beyond the sandbox before key custody and the authorities are decided.
+
+## Implemented slice
+
+`POST /v1/recovery-control/trust-documents` with the permission `recovery-control:trust`. The body
+holds `document`, `technicalRootKey`, `technicalSignature`, `financialRootKey` and
+`financialSignature`, all Base64. It answers `version`, `digest` and `logSequence`, and repeating
+the current document answers the same.
+
+Refusals: `INVALID_PUBLIC_KEY`, `MALFORMED_STATEMENT` and `INVALID_TRUST_DOCUMENT` (400),
+`RECOVERY_AUTHORIZATION_INVALID` (403), `TRUST_VERSION_CONFLICT` (409),
+`CONTROL_PLANE_MISCONFIGURED` (503). A refused submission writes nothing; refusals are not yet
+audited in the control log.
+
+| Setting | Meaning |
+|---|---|
+| `EBENYRA_RECOVERY_ENVIRONMENT` | Only `sandbox` starts |
+| `EBENYRA_RECOVERY_DEPLOYMENT` | Name that every trust document must state |
+| `EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS`, `EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS` | SHA-256 of each accepted 32 byte root key. Empty refuses every document |
+| `EBENYRA_CALLER_TRUST_OPERATOR_SHA256` | Credential that may submit |
+
+Everything else in the schema has no code yet. No financial service reads this service, so **nothing
+is fenced**. There is no signing tool: keys are held and used outside the system.

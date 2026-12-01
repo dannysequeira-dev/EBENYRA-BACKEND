@@ -56,6 +56,10 @@ SQL text, configuration files or test sources.
 A rule change is an architecture change. Update this page or ADR-018, add or adjust its controlled
 violation, and request review. Never freeze or exclude a violation to make the gate pass.
 
+A service directory may contain a hyphen that its package cannot, so the registration check compares
+the directory name without hyphens with the last package segment (`recovery-control` and
+`recoverycontrol`, [ADR-020](../adr/ADR-020-recovery-control-plane.md)). No rule changed.
+
 These narrowings have been made:
 
 - Sealed types are not placeholders, because their permitted subtypes are their content.

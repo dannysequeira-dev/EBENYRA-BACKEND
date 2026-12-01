@@ -19,7 +19,9 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 # eclipse-temurin:25-jre-alpine
 FROM eclipse-temurin@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
-RUN addgroup -S -g 10001 ebenyra && adduser -S -D -H -u 10001 -G ebenyra ebenyra
+# The pinned base image predates the fix of CVE-2026-124709. A minimum, not an exact version: Alpine
+# keeps only its newest build. Remove this once the pinned digest contains the fix.
+RUN apk add --no-cache --upgrade "libcrypto3>=3.5.9-r2" "libssl3>=3.5.9-r2" "openssl>=3.5.9-r2"     && addgroup -S -g 10001 ebenyra && adduser -S -D -H -u 10001 -G ebenyra ebenyra
 WORKDIR /app
 COPY --from=build /layers/dependencies/ ./
 COPY --from=build /layers/spring-boot-loader/ ./

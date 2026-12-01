@@ -153,6 +153,7 @@ class TransactionBoundaryIT {
         return Stream.of(
                 step(OperationType.DEPOSIT, Step.WALLET_VERIFY),
                 step(OperationType.RESERVE, Step.WALLET_HOLD),
+                step(OperationType.FINALIZE_WIN, Step.WALLET_BIND),
                 step(OperationType.DEPOSIT, Step.LEDGER_POST),
                 step(OperationType.REVERSE, Step.LEDGER_REVERSE),
                 step(OperationType.REVERSE, Step.WALLET_CAPTURE),

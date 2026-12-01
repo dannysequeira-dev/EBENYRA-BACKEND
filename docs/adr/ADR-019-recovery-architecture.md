@@ -69,9 +69,10 @@ reconciliation run, and no scheduler exists. Nothing here is a recovery point or
 | Mechanism | State | Evidence |
 |---|---|---|
 | M1 derived identities | Implemented | `OperationIdentityTest`, `TransactionsRestoreIT` (the FH-1 reproduction no longer moves money) |
-| M2 owner intent fingerprint | **Ledger only.** The Wallet does not store or check it yet | `JournalCommandServiceTest`; the database requires it on every new journal |
+| M2 owner intent fingerprint | Implemented in the Ledger and the Wallet | `JournalCommandServiceTest`, `WalletRecoveryGuardIT`; both databases require it for new effects |
+| M3 one decision per hold, taken before the journal | Implemented (`WALLET_BIND`) | `TransactionsRestoreIT` (a forgotten journaled win cannot be released, a forgotten cancellation cannot be followed by a journaled win), `WalletRecoveryGuardIT`, `RecoveryIT`, `AbruptTerminationIT` |
 | M4 one settlement per reservation | Implemented | `TransactionsRestoreIT`: a loss after a forgotten win posts no journal |
-| M3, M5 to M8 and the Wallet half of M2 | **Not implemented** | None. Open: a release competing with a journaled but unapplied settlement, lost holds (FH-2), lost freezes, effects nobody retries, recovery fencing, enhanced reconciliation, coordinated restore tooling |
+| M5 to M8 | **Not implemented** | None. Open: recovery fencing, enhanced reconciliation, lost holds (FH-2), lost freezes, effects nobody retries, historical records, coordinated restore tooling |
 
 ## Consequences and risks
 

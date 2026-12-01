@@ -12,7 +12,8 @@ public final class SagaPlan {
         return switch (type) {
             case DEPOSIT -> Step.WALLET_VERIFY;
             case RESERVE -> Step.WALLET_HOLD;
-            case FINALIZE_WIN, FINALIZE_LOSS, FINALIZE_PAYOUT -> Step.LEDGER_POST;
+            // The Wallet takes the decision of the hold before anything is journaled (ADR-019).
+            case FINALIZE_WIN, FINALIZE_LOSS, FINALIZE_PAYOUT -> Step.WALLET_BIND;
             case CANCEL -> Step.WALLET_RELEASE;
             // Funds to be taken back are secured before anything is journaled.
             case REVERSE -> net > 0 ? Step.WALLET_HOLD : Step.LEDGER_REVERSE;
@@ -23,6 +24,7 @@ public final class SagaPlan {
         return switch (current) {
             case WALLET_VERIFY -> Step.LEDGER_POST;
             case WALLET_HOLD -> type == OperationType.REVERSE ? Step.LEDGER_REVERSE : Step.DONE;
+            case WALLET_BIND -> Step.LEDGER_POST;
             case LEDGER_POST -> type == OperationType.DEPOSIT ? Step.WALLET_CREDIT : Step.WALLET_CAPTURE;
             case LEDGER_REVERSE -> afterReversal(net);
             case WALLET_CAPTURE, WALLET_CREDIT, WALLET_RELEASE -> Step.DONE;

@@ -85,7 +85,9 @@ class MoneyOperationTest {
         assertThat(path(draft(OperationType.RESERVE, 5, 0, 0))).containsExactly(Step.WALLET_HOLD);
         for (OperationType type :
                 List.of(OperationType.FINALIZE_WIN, OperationType.FINALIZE_LOSS, OperationType.FINALIZE_PAYOUT)) {
-            assertThat(path(draft(type, 5, 5, 0))).containsExactly(Step.LEDGER_POST, Step.WALLET_CAPTURE);
+            assertThat(path(draft(type, 5, 5, 0)))
+                    .as("the hold is decided before anything is journaled")
+                    .containsExactly(Step.WALLET_BIND, Step.LEDGER_POST, Step.WALLET_CAPTURE);
         }
         assertThat(path(draft(OperationType.CANCEL, 5, 0, 0))).containsExactly(Step.WALLET_RELEASE);
         assertThat(path(draft(OperationType.REVERSE, 5, 5, 8)))

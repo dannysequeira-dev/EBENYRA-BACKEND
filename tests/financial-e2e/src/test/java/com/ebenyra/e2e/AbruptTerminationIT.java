@@ -129,11 +129,14 @@ class AbruptTerminationIT {
                 new Boundary("deposit post", "LEDGER_POST", true, fixed("/journals"), AbruptTerminationIT::deposit),
                 new Boundary("deposit credit", "WALLET_CREDIT", false, fixed("/credits"), AbruptTerminationIT::deposit),
                 new Boundary("reserve hold", "WALLET_HOLD", false, fixed("/holds"), AbruptTerminationIT::reserve),
+                new Boundary("win bind", "WALLET_BIND", false, fixed("/binding"), k -> decision(k, "win")),
                 new Boundary("win post", "LEDGER_POST", true, fixed("/journals"), k -> decision(k, "win")),
                 new Boundary("win capture", "WALLET_CAPTURE", false, fixed("/capture"), k -> decision(k, "win")),
+                new Boundary("loss bind", "WALLET_BIND", false, fixed("/binding"), k -> decision(k, "loss")),
                 new Boundary("loss post", "LEDGER_POST", true, fixed("/journals"), k -> decision(k, "loss")),
                 new Boundary("loss capture", "WALLET_CAPTURE", false, fixed("/capture"), k -> decision(k, "loss")),
                 new Boundary("cancel release", "WALLET_RELEASE", false, fixed("/release"), k -> decision(k, "cancel")),
+                new Boundary("payout bind", "WALLET_BIND", false, fixed("/binding"), AbruptTerminationIT::payout),
                 new Boundary("payout post", "LEDGER_POST", true, fixed("/journals"), AbruptTerminationIT::payout),
                 new Boundary("payout capture", "WALLET_CAPTURE", false, fixed("/capture"), AbruptTerminationIT::payout),
                 new Boundary("debit hold", "WALLET_HOLD", false, fixed("/holds"), k -> reversal(k, "250.00")),
@@ -256,7 +259,7 @@ class AbruptTerminationIT {
         kernel.ledgerLink.heal();
         Databases.awaitNoBusySession("transactions");
 
-        assertThat(interrupted).hasSize(34);
+        assertThat(interrupted).hasSize(40);
         for (Interrupted each : interrupted) {
             assertThat(localStep(each.operation())).as(each.name()).isEqualTo("PENDING|" + each.step());
             assertThat(facts(each.operation())).as(each.name()).isEqualTo("0");

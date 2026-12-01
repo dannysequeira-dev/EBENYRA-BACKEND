@@ -89,6 +89,7 @@ public final class HttpSagaSteps implements SagaSteps {
         return switch (command) {
             case StepCommand.VerifyWallet verify -> verifyWallet(operation);
             case StepCommand.PlaceHold hold -> hold(operation, commandKey, hold);
+            case StepCommand.BindHold bind -> bind(operation, commandKey, bind);
             case StepCommand.PostJournal post -> postJournal(operation, commandKey, post);
             case StepCommand.ReverseJournal reverse -> reverseJournal(operation, commandKey, reverse);
             case StepCommand.Capture capture -> capture(operation, commandKey, capture);
@@ -133,6 +134,16 @@ public final class HttpSagaSteps implements SagaSteps {
             return new StepResult.Refused("CURRENCY_MISMATCH");
         }
         return walletReceipt(reply);
+    }
+
+    private StepResult bind(MoneyOperation operation, String commandKey, StepCommand.BindHold bind) {
+        return walletReceipt(exchange(
+                wallet,
+                HttpMethod.POST,
+                command(operation, commandKey),
+                WALLET + "/holds/{hold}/binding",
+                operation.walletId(),
+                bind.holdId()));
     }
 
     private StepResult capture(MoneyOperation operation, String commandKey, StepCommand.Capture capture) {

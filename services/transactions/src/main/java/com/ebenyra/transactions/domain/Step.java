@@ -4,6 +4,7 @@ package com.ebenyra.transactions.domain;
 public enum Step {
     WALLET_VERIFY,
     WALLET_HOLD,
+    WALLET_BIND,
     LEDGER_POST,
     LEDGER_REVERSE,
     WALLET_CAPTURE,

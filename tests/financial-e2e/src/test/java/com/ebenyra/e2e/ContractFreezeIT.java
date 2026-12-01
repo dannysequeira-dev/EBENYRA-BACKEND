@@ -124,6 +124,7 @@ class ContractFreezeIT {
         UUID released = cancelled.id("reservationId");
         assertThat(receiptHash(reserve, "WALLET_HOLD"))
                 .isEqualTo(RequestHash.of("hold", wallet, id(reserve), reservation, XTS, 10_000L));
+        assertThat(receiptHash(win, "WALLET_BIND")).isEqualTo(RequestHash.of("bind", wallet, reservation, id(win)));
         assertThat(receiptHash(win, "WALLET_CAPTURE"))
                 .isEqualTo(RequestHash.of(
                         "capture", wallet, reservation, id(win), win.id("journalId"), XTS, 10_000L, 0L, 25_000L));

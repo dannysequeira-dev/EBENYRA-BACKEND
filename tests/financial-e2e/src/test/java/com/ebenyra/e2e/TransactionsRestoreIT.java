@@ -99,6 +99,50 @@ class TransactionsRestoreIT {
         assertThat(kernel.ledgerPosition(wallet)).isEqualTo("150.00");
     }
 
+    /**
+     * The win was journaled but not yet applied to the Wallet when Transactions forgot it. A release
+     * of the same stake would contradict the journal, so the Wallet must refuse it.
+     */
+    @Test
+    void aForgottenJournaledWinCannotBeFollowedByARelease() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        UUID reservation = kernel.reserved(wallet, "40.00");
+        kernel.transactions.close();
+        Databases.dump("transactions");
+        kernel.startTransactions();
+        kernel.walletLink.inject(FaultProxy.Mode.NOT_DELIVERED, "/capture");
+        UUID win = pending(kernel.win(CASINO, reservation, "90.00", key())).id("operationId");
+        assertThat(kernel.journalsFor(win)).isOne();
+        kernel.transactions.close();
+        Databases.dropAndRestore("transactions");
+        kernel.walletLink.heal();
+        kernel.startTransactions();
+
+        Response cancel = pending(kernel.cancel(CASINO, reservation, key()));
+
+        assertThat(cancel.body().get("recoveryBlocked").asBoolean()).isTrue();
+        assertThat(kernel.movementsFor(cancel.id("operationId"))).isZero();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));
+        assertThat(kernel.count(
+                        "wallet", "SELECT count(*) FROM fund_hold WHERE hold_id = ? AND state = 'ACTIVE'", reservation))
+                .isOne();
+    }
+
+    /** The release happened and was forgotten: a win for the same stake must not be journaled. */
+    @Test
+    void aForgottenCancellationCannotBeFollowedByAJournaledWin() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        UUID reservation = kernel.reserved(wallet, "40.00");
+        acceptedThenForgotten(() -> kernel.cancel(CASINO, reservation, key()));
+
+        Response win = pending(kernel.win(CASINO, reservation, "90.00", key()));
+
+        assertThat(win.body().get("recoveryBlocked").asBoolean()).isTrue();
+        assertThat(kernel.journalsFor(win.id("operationId"))).isZero();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("100.00", "0.00"));
+        assertThat(kernel.ledgerPosition(wallet)).isEqualTo("100.00");
+    }
+
     @Test
     void aRetryWithAnotherPayloadNeverSucceedsAndMovesNothing() {
         UUID wallet = kernel.fundedWallet("100.00");

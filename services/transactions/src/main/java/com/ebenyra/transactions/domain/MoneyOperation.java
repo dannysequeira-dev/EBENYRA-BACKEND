@@ -107,6 +107,7 @@ public record MoneyOperation(
             case WALLET_HOLD ->
                 new StepCommand.PlaceHold(
                         reversal ? id : reservationId, reversal ? Money.ofMinor(currency, net()) : amount());
+            case WALLET_BIND -> new StepCommand.BindHold(reservationId);
             case LEDGER_POST -> new StepCommand.PostJournal(Postings.of(this));
             case LEDGER_REVERSE -> new StepCommand.ReverseJournal(originalJournalId);
             // Partial capture is disabled, so nothing is ever released here (ADR-002).

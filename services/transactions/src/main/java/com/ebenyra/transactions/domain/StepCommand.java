@@ -11,6 +11,8 @@ public sealed interface StepCommand {
 
     record PlaceHold(UUID holdId, Money amount) implements StepCommand {}
 
+    record BindHold(UUID holdId) implements StepCommand {}
+
     record PostJournal(List<PostingLine> lines) implements StepCommand {
         public PostJournal {
             lines = List.copyOf(lines);

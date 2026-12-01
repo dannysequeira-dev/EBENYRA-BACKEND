@@ -41,6 +41,16 @@ public class JdbcBackupCheckpoints implements BackupCheckpoints {
     }
 
     @Override
+    public Optional<BackupCheckpoint> registeredAt(CheckpointSequence sequence) {
+        return jdbc.sql("""
+                        SELECT * FROM backup_registration
+                        WHERE state = 'REGISTERED' AND checkpoint_seq = :sequence""")
+                .param("sequence", sequence.value())
+                .query(this::checkpoint)
+                .optional();
+    }
+
+    @Override
     public void keepPending(byte[] manifest, String manifestDigest, String registrar) {
         jdbc.sql("""
                         INSERT INTO backup_registration (manifest_digest, manifest, state, registered_by)

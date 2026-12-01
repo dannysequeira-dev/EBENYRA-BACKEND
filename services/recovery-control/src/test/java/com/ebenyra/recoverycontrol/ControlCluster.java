@@ -22,6 +22,12 @@ final class ControlCluster {
 
     static final String BACKUP_REGISTRAR = "synthetic-backup-registrar-token";
     static final String BACKUP_VERIFIER = "synthetic-backup-verifier-token";
+    static final String RECOVERY_OPERATOR = "synthetic-recovery-operator-token";
+
+    /** The lease and evidence credential of one financial service. */
+    static String serviceToken(String service) {
+        return "synthetic-recovery-" + service + "-token";
+    }
 
     private ControlCluster() {}
 
@@ -88,6 +94,11 @@ final class ControlCluster {
                 caller("TRUST_OPERATOR", TRUST_OPERATOR),
                 caller("BACKUP_REGISTRAR", BACKUP_REGISTRAR),
                 caller("BACKUP_VERIFIER", BACKUP_VERIFIER),
+                caller("RECOVERY_OPERATOR", RECOVERY_OPERATOR),
+                caller("RECOVERY_LEDGER", serviceToken("ledger")),
+                caller("RECOVERY_WALLET", serviceToken("wallet")),
+                caller("RECOVERY_TRANSACTIONS", serviceToken("transactions")),
+                caller("RECOVERY_RECONCILIATION", serviceToken("reconciliation")),
                 "--EBENYRA_RECOVERY_ENVIRONMENT=" + environment,
                 "--EBENYRA_RECOVERY_DEPLOYMENT=" + TrustFixtures.DEPLOYMENT,
                 "--EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS=" + technicalRoots,

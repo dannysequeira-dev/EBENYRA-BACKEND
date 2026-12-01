@@ -56,6 +56,24 @@ public class JdbcControlHeads implements ControlHeads {
         change("latest_checkpoint_seq = :value", Map.of("value", latest.value()), logSequence);
     }
 
+    @Override
+    public void fence(RecoveryEpoch epoch, UUID incident, long logSequence) {
+        change(
+                "phase = 'FENCING', intake = false, epoch = :epoch, incident_id = :incident",
+                Map.of("epoch", epoch.value(), "incident", incident),
+                logSequence);
+    }
+
+    @Override
+    public void move(RecoveryPhase phase, long logSequence) {
+        change("phase = :value", Map.of("value", phase.name()), logSequence);
+    }
+
+    @Override
+    public void openIntake(long logSequence) {
+        change("intake = true", Map.of(), logSequence);
+    }
+
     /** @param assignments constant text of this class, with its values as parameters */
     private void change(String assignments, Map<String, ?> values, long logSequence) {
         int updated = jdbc.sql("UPDATE control_head SET " + assignments + ", log_seq = :sequence WHERE singleton")

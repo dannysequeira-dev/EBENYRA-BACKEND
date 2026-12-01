@@ -1,0 +1,130 @@
+package com.ebenyra.recoverycontrol.adapter.out.persistence;
+
+import com.ebenyra.recoverycontrol.application.port.Incidents;
+import com.ebenyra.recoverycontrol.domain.CheckpointSequence;
+import com.ebenyra.recoverycontrol.domain.EvidenceFreeze;
+import com.ebenyra.recoverycontrol.domain.Participant;
+import com.ebenyra.recoverycontrol.domain.RecoveryEpoch;
+import com.ebenyra.recoverycontrol.domain.RecoveryIncident;
+import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
+import com.ebenyra.recoverycontrol.domain.RestoreDeclaration;
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.Arrays;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Each progress column is written alone, and the database allows each only in its phase and only for
+ * the incident that the head names.
+ */
+@Repository
+public class JdbcIncidents implements Incidents {
+
+    private final JdbcClient jdbc;
+
+    public JdbcIncidents(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public Optional<RecoveryIncident> find(UUID id, RecoveryPhase phase) {
+        return jdbc.sql("""
+                        SELECT i.*, c.manifest_digest FROM recovery_incident i
+                        LEFT JOIN backup_registration c ON c.checkpoint_seq = i.restore_checkpoint_seq
+                        WHERE i.incident_id = :id""")
+                .param("id", id)
+                .query((row, n) -> incident(row, phase))
+                .optional();
+    }
+
+    @Override
+    public void open(RecoveryIncident incident) {
+        jdbc.sql("""
+                        INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by, initiated_at)
+                        VALUES (:id, :epoch, :reason, :actor, :at)""")
+                .param("id", incident.id())
+                .param("epoch", incident.epoch().value())
+                .param("reason", incident.reason())
+                .param("actor", incident.initiatedBy())
+                .param("at", Timestamp.from(incident.initiatedAt()))
+                .update();
+    }
+
+    @Override
+    public void keepDeclaration(RecoveryIncident incident) {
+        RestoreDeclaration declared = incident.declared();
+        Long sequence = declared.checkpoint().equals(CheckpointSequence.NONE)
+                ? null
+                : declared.checkpoint().value();
+        one(jdbc.sql("""
+                        UPDATE recovery_incident SET restore_checkpoint_seq = CAST(:sequence AS bigint),
+                            restored_services = string_to_array(:services, ',')
+                        WHERE incident_id = :id""")
+                .param("sequence", sequence)
+                .param(
+                        "services",
+                        declared.restored().stream().map(Participant::code).collect(Collectors.joining(",")))
+                .param("id", incident.id())
+                .update());
+    }
+
+    @Override
+    public void keepFreeze(RecoveryIncident incident) {
+        one(jdbc.sql("""
+                        UPDATE recovery_incident SET evidence_digest = CAST(:digest AS char(64)),
+                            control_head_at_freeze = CAST(:head AS text)
+                        WHERE incident_id = :id""")
+                .param("digest", incident.freeze().map(EvidenceFreeze::digest).orElse(null))
+                .param(
+                        "head",
+                        incident.freeze().map(EvidenceFreeze::controlHead).orElse(null))
+                .param("id", incident.id())
+                .update());
+    }
+
+    private static void one(int updated) {
+        if (updated != 1) {
+            throw new IllegalStateException("The incident is missing");
+        }
+    }
+
+    private static RecoveryIncident incident(ResultSet row, RecoveryPhase phase) throws SQLException {
+        String digest = row.getString("evidence_digest");
+        Optional<EvidenceFreeze> freeze = digest == null
+                ? Optional.empty()
+                : Optional.of(new EvidenceFreeze(digest, row.getString("control_head_at_freeze")));
+        return new RecoveryIncident(
+                row.getObject("incident_id", UUID.class),
+                new RecoveryEpoch(row.getLong("epoch")),
+                phase,
+                row.getString("reason"),
+                row.getString("initiated_by"),
+                row.getTimestamp("initiated_at").toInstant(),
+                declaration(row),
+                freeze);
+    }
+
+    private static Optional<RestoreDeclaration> declaration(ResultSet row) throws SQLException {
+        Array services = row.getArray("restored_services");
+        if (services == null) {
+            return Optional.empty();
+        }
+        long sequence = row.getLong("restore_checkpoint_seq");
+        if (row.wasNull()) {
+            return Optional.of(RestoreDeclaration.nothing());
+        }
+        return Optional.of(new RestoreDeclaration(
+                new CheckpointSequence(sequence),
+                row.getString("manifest_digest"),
+                Arrays.stream((String[]) services.getArray())
+                        .map(code -> Participant.of(code)
+                                .orElseThrow(() -> new IllegalStateException("Unknown service " + code)))
+                        .collect(Collectors.toSet())));
+    }
+}

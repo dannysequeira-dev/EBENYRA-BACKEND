@@ -12,6 +12,8 @@ public interface BackupCheckpoints {
     /** The registered set with the highest sequence. */
     Optional<BackupCheckpoint> newest();
 
+    Optional<BackupCheckpoint> registeredAt(CheckpointSequence sequence);
+
     void keepPending(byte[] manifest, String manifestDigest, String registrar);
 
     void markRegistered(String manifestDigest, CheckpointSequence sequence, String reportDigest, String verifier);

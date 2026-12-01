@@ -67,9 +67,34 @@ ebenyra:
       backup-verifier:
         token-sha256: ${EBENYRA_CALLER_BACKUP_VERIFIER_SHA256}
         permissions: ["recovery-control:backup-verify"]
+      recovery-operator:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256}
+        permissions: ["recovery-control:initiate", "recovery-control:operate", "recovery-control:read"]
+      # One credential per financial service. The name is the service: it asks only for itself.
+      ledger:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_LEDGER_SHA256}
+        permissions: ["recovery-control:lease"]
+      wallet:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_WALLET_SHA256}
+        permissions: ["recovery-control:lease"]
+      transactions:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_TRANSACTIONS_SHA256}
+        permissions: ["recovery-control:lease", "recovery-control:evidence"]
+      reconciliation:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_RECONCILIATION_SHA256}
+        permissions: ["recovery-control:lease", "recovery-control:evidence"]
   recovery-control:
     environment: ${EBENYRA_RECOVERY_ENVIRONMENT}
     deployment: ${EBENYRA_RECOVERY_DEPLOYMENT}
     # SHA-256 of each accepted root key, comma separated. With none, every document is refused.
     technical-root-fingerprints: ${EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS:}
     financial-root-fingerprints: ${EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS:}
+    # Sandbox only: a PKCS#8 Ed25519 key created when the environment starts. Without it no lease
+    # is given, which leaves every service without one. No production signer exists.
+    state-key-file: ${EBENYRA_RECOVERY_STATE_KEY_FILE:}
+    # Technical sandbox defaults, not approved service levels.
+    lease-ttl: ${EBENYRA_RECOVERY_LEASE_TTL:10s}
+    transaction-timeout: ${EBENYRA_RECOVERY_TRANSACTION_TIMEOUT:5s}
+    deadline-worker:
+      enabled: ${EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED:true}
+      interval: 1s

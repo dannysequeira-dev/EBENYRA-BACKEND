@@ -8,32 +8,52 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.recoverycontrol.TrustFixtures.Block;
 import com.ebenyra.recoverycontrol.TrustFixtures.Signer;
+import com.ebenyra.recoverycontrol.application.port.ControlClock;
 import com.ebenyra.recoverycontrol.domain.AuthorityRole;
 import com.ebenyra.recoverycontrol.domain.TrustDocument;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
-import java.util.function.Supplier;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * One control plane on a database of its own, with roots and authority keys generated for the run,
- * and the HTTP and SQL access that the tests use.
+ * One control plane on a database of its own, with roots, authority keys and a state key generated
+ * for the run, a clock that tests can move, and the HTTP and SQL access that they use.
  */
 final class ControlHarness implements AutoCloseable {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    /** What differs between harnesses. */
+    record Options(boolean stateKey, boolean deadlineWorker, List<String> settings) {
+
+        static final Options DEFAULT = new Options(true, false, List.of());
+
+        Options {
+            settings = List.copyOf(settings);
+        }
+    }
 
     final Signer technicalRoot = signer();
     final Signer financialRoot = signer();
@@ -41,28 +61,54 @@ final class ControlHarness implements AutoCloseable {
     final Signer financialKey = signer();
     final Block alice = block("alice", "subject-a", AuthorityRole.TECHNICAL, "key-a", 1, technicalKey);
     final Block bob = block("bob", "subject-b", AuthorityRole.FINANCIAL, "key-b", 1, financialKey);
+    final MutableClock clock = new MutableClock();
 
     private final String database;
-    private final Supplier<SpringApplicationBuilder> builder;
-    private final String[] settings;
+    private final Options options;
+    private final Path stateKeyFile;
+    private final String statePublicKey;
     private final HttpClient http =
             HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private ConfigurableApplicationContext service;
 
-    ControlHarness(String database, Supplier<SpringApplicationBuilder> builder, String... settings) {
+    ControlHarness(String database) {
+        this(database, Options.DEFAULT);
+    }
+
+    ControlHarness(String database, Options options) {
         this.database = ControlCluster.fresh(database);
-        this.builder = builder;
-        this.settings = settings.clone();
+        this.options = options;
+        try {
+            KeyPair state = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+            this.statePublicKey =
+                    Base64.getEncoder().encodeToString(state.getPublic().getEncoded());
+            // Created for this run and deleted with it, as a sandbox supplies its state key.
+            this.stateKeyFile = Files.createTempFile("it-state-key", ".der");
+            Files.write(stateKeyFile, state.getPrivate().getEncoded());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         start();
     }
 
-    ControlHarness(String database, String... settings) {
-        this(database, RecoveryControlApplication::builder, settings);
-    }
-
     private void start() {
+        List<String> settings = new ArrayList<>(options.settings());
+        settings.add("--EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED=" + options.deadlineWorker());
+        if (options.stateKey()) {
+            settings.add("--EBENYRA_RECOVERY_STATE_KEY_FILE=" + stateKeyFile);
+        }
+        ApplicationContextInitializer<GenericApplicationContext> testClock = context -> context.registerBean(
+                "testControlClock", ControlClock.class, () -> clock, definition -> definition.setPrimary(true));
+        SpringApplicationBuilder builder = RecoveryControlApplication.builder().initializers(testClock);
         service = ControlCluster.start(
-                builder.get(), database, "sandbox", technicalRoot.fingerprint(), financialRoot.fingerprint(), settings);
+                builder,
+                database,
+                "sandbox",
+                technicalRoot.fingerprint(),
+                financialRoot.fingerprint(),
+                settings.toArray(String[]::new));
     }
 
     /** As after a crash: nothing survives but the database. */
@@ -75,10 +121,19 @@ final class ControlHarness implements AutoCloseable {
         return service.getBean(type);
     }
 
+    String statePublicKey() {
+        return statePublicKey;
+    }
+
     @Override
     public void close() {
         service.close();
         http.close();
+        try {
+            Files.deleteIfExists(stateKeyFile);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     record Answer(int status, JsonNode body) {
@@ -101,6 +156,14 @@ final class ControlHarness implements AutoCloseable {
             assertThat(status).as(String.valueOf(body)).isEqualTo(expected);
             assertThat(text("code")).isEqualTo(code);
         }
+    }
+
+    static String base64(byte[] bytes) {
+        return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    static String utf8(String base64) {
+        return new String(Base64.getDecoder().decode(base64), StandardCharsets.UTF_8);
     }
 
     Answer post(String token, String path, Object body) {

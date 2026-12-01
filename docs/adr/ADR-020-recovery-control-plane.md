@@ -1,9 +1,9 @@
 # ADR-020 — External recovery control plane
 
 - Status: accepted for implementation (owner approval of the external recovery control plane and
-  two-of-two signing). **Only the skeleton, the trust registry and checkpoint
-  registration exist**: [Implementation status](#implementation-status) governs what exists. Nothing
-  is fenced yet.
+  two-of-two signing). **The control plane has its trust registry, checkpoint
+  registration, incidents and signed lease**: [Implementation status](#implementation-status) governs
+  what exists. No financial service reads it, so nothing is fenced, and nothing can be reopened.
 - Date: 2026-12-01
 - Owner: Danny Sequeira
 - Affects: new deployable `recovery-control`; later S24, S25, S28, S29, deployment configuration and
@@ -79,6 +79,38 @@ The control plane compares what the manifest states. It reads no dump: that the 
 their digests and are consistent is the attestation of the verifier. No tool that produces or
 verifies a set is built.
 
+### Incidents, evidence and the signed lease
+
+- **Only a formal initiation advances the epoch**, by one, from any phase. The caller names the
+  incident, so that a retry advances nothing. A new incident replaces an unfinished one.
+- The phases run `FENCING`, `FENCED`, `RESTORING`, `REASSERTING`, `RECONCILING`,
+  `AWAITING_AUTHORIZATION`, and back to `RECONCILING` when evidence changes. No operator step leads to
+  `OPEN`. Phases persist, so an interrupted recovery resumes.
+- `FENCED` needs the lease TTL plus the transaction timeout plus two seconds on the control clock, and
+  a fenced gate report from every service that asked for a lease since the start. A worker takes that
+  one step and no other.
+- A restore is declared once, while fenced: a registered checkpoint of this environment with the
+  restored services, or nothing (sequence 0). The first epoch restores nothing. The newest sequence is
+  never lowered.
+- `REASSERTING` needs all four services to report a gate ready for it.
+- Evidence is canonical statements bound to the incident and epoch, kept once. Reconciliation states
+  runs; Transactions states quarantine, reassertion and escalations; only an operator reviews an
+  escalation. `RECONCILING` needs a last pass without progress that lists the escalations that stand.
+- The freeze needs: such a last pass, every refused step escalated or later applied, every
+  escalation reviewed, at least one run, and for every scope a newest run that passed or has every
+  finding quarantined. A newest `INCONCLUSIVE` or `FAILED` run blocks. New evidence clears the frozen
+  digest.
+- The frozen digest is the SHA-256 of an `ebenyra-recovery-evidence/1` document. The binding endpoint
+  returns the document and every item, so that an authority can compute it again.
+- **Lease.** `ebenyra-recovery-state/1`, defined once in `platform.core.LeaseStatement` with its
+  verification: state key signature, echoed challenge, environment, deployment and service, and an
+  epoch at or above both the configured floor and the gate of the service. One credential per service,
+  named like it. Intake opens when Ledger, Wallet and Reconciliation report an open gate.
+- **State key.** Behind the `StateSigner` port. The only adapter reads a PKCS#8 Ed25519 file that the
+  environment supplies at start; it refuses to be built outside the sandbox. With no file, no lease is
+  given and no phase changes. No key is committed, and no KMS or HSM adapter exists.
+- The configured epoch floor is checked by that verification. No service calls it yet.
+
 ### Choices made while building it
 
 The approved design left these open or could not be built as written.
@@ -98,6 +130,14 @@ The approved design left these open or could not be built as written.
 | "Schema versions match across the set" | The four databases have independent version numbers, so equality between them means nothing. They are compared per database with the newest registered set |
 | A failed verification | The verifier may attest `FAILED`, which rejects the set for good |
 | Manifest reading | The adapter picks the fields; the domain renders them again and requires the same bytes |
+| Incident row | A forward migration lets the runtime role update only the declaration, freeze and reopening columns. A trigger allows each only in its phase, for the incident that the head names |
+| Evidence document | Plain canonical lines, not a signed statement, because a run line is longer than a statement value. It adds an `items` line over every kept item, so that nothing changes without changing the digest |
+| Runs of one scope | The newest run of each scope decides. Earlier ones stay in the digest |
+| Required scopes | The control plane cannot know which scopes exist. It requires at least one run; the authorities must judge whether the bundle covers what it should |
+| Escalation review | The design required reviewed escalations and named no way to review one. It is an evidence statement that needs `recovery-control:operate` |
+| A restore of nothing | Allowed after the first epoch too, for an incident without a restore. The authorities sign sequence 0 |
+| Gate reports | Kept only for the current epoch and only while that phase is awaited |
+| Control clock | `ControlClock` is a port, so that deadlines and expiry are tested without waiting. One test uses the real clock and worker |
 
 ### Fail-closed limits of this skeleton
 
@@ -109,10 +149,11 @@ The approved design left these open or could not be built as written.
 | Part | State | Evidence |
 |---|---|---|
 | Module, image, private cluster, ArchUnit registration | Implemented | Local gates |
-| Schema with append-only and monotonic guards | Implemented for the whole designed schema. Only the log, head, trust document, principal, key and backup registration tables are written by code | `ControlDatabaseIT` |
+| Schema with append-only and monotonic guards | Implemented for the whole designed schema. The approval and revocation tables are not written by code yet | `ControlDatabaseIT` |
 | Trust registry | Implemented | `TrustDocumentTest`, `TrustRegistryIT` |
 | Checkpoint registration | Implemented in the control plane. No tool produces or verifies a backup set, and no application path reaches `OPEN` yet, so nothing can be registered outside tests | `CheckpointRegistrationIT`, `ControlDatabaseIT` |
-| Incidents, state machine, signed lease, state key | **Not implemented**. The database guards the phase graph | None for the application |
+| Incidents, state machine, evidence, deadline worker | Implemented in the control plane. The four services are only simulated by tests. A watermark regression starts no incident | `RecoveryIncidentTest`, `EvidenceSetTest`, `IncidentLifecycleIT`, `ControlDatabaseIT` |
+| Signed lease and state key | Implemented, with the sandbox signer only. No service requests or obeys a lease | `LeaseIT`, `FileKeyStateSignerTest` |
 | Approvals, revocation, reopening | **Not implemented** | None |
 | Fence in the financial services | **Not implemented** | None |
 | Scripts, drill, runbook, recovery metrics and alerts | **Not implemented** | None |
@@ -128,8 +169,10 @@ The approved design left these open or could not be built as written.
   must not trust a reopening without both approvals.
 - The log chain covers the previous digest, kind and body, not the actor or time, and does not
   separate kind from body. It shows damage; it is not proof against whoever controls the database.
-- A recovery incident row cannot yet be updated by the runtime role. The designed grants omit it,
-  and the commit that declares a restore must add what it needs by a forward migration.
+- The quiet period assumes that no database transaction of a service outlasts the configured
+  transaction timeout. No service enforces that yet. It also assumes comparable clock rates.
+- Evidence is accepted on the credential of the stating service; that service does not sign it.
+- The control plane does not detect that its own database was restored to an earlier point.
 - The key check refuses small-order and non-canonical keys by their bytes. It does no curve
   arithmetic, so a key with only a small-order component is not detected. Cryptography also cannot
   show that two keys are held by two people.

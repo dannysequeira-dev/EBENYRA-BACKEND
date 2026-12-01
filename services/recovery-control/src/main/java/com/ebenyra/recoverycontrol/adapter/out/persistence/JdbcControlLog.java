@@ -1,6 +1,7 @@
 package com.ebenyra.recoverycontrol.adapter.out.persistence;
 
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
+import com.ebenyra.recoverycontrol.domain.LogPosition;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -21,6 +22,13 @@ public class JdbcControlLog implements ControlLog {
                 .param("body", body)
                 .param("actor", actor)
                 .query(Long.class)
+                .single();
+    }
+
+    @Override
+    public LogPosition latest() {
+        return jdbc.sql("SELECT seq, entry_digest FROM control_log ORDER BY seq DESC LIMIT 1")
+                .query((row, n) -> new LogPosition(row.getLong("seq"), row.getString("entry_digest")))
                 .single();
     }
 }

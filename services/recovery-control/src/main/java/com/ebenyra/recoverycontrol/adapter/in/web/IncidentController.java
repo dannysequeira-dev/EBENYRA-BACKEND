@@ -1,0 +1,97 @@
+package com.ebenyra.recoverycontrol.adapter.in.web;
+
+import com.ebenyra.platform.Caller;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.recoverycontrol.application.ControlState;
+import com.ebenyra.recoverycontrol.application.EvidenceService;
+import com.ebenyra.recoverycontrol.application.IncidentBinding;
+import com.ebenyra.recoverycontrol.application.IncidentService;
+import com.ebenyra.recoverycontrol.application.IncidentView;
+import com.ebenyra.recoverycontrol.application.RecoveryPermissions;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** One operator may initiate an incident, because fencing is the safe direction. */
+@RestController
+@RequestMapping("/v1/recovery-control")
+public class IncidentController {
+
+    private final IncidentService incidents;
+    private final EvidenceService evidence;
+
+    public IncidentController(IncidentService incidents, EvidenceService evidence) {
+        this.incidents = incidents;
+        this.evidence = evidence;
+    }
+
+    public record Initiation(UUID incidentId, String reason) {}
+
+    public record Restore(Long checkpointSequence, Set<String> restoredServices) {
+
+        public Restore {
+            // A null entry becomes a name that no service has, and is refused as such.
+            restoredServices = restoredServices == null
+                    ? Set.of()
+                    : Set.copyOf(
+                            restoredServices.stream().map(Objects::toString).toList());
+        }
+    }
+
+    public record Step(String phase) {}
+
+    /** @param statement Base64 of the canonical evidence statement */
+    public record Evidence(String statement) {}
+
+    @GetMapping("/state")
+    public ControlState state(@RequestAttribute(Caller.ATTRIBUTE) Caller caller) {
+        caller.require(RecoveryPermissions.READ);
+        return incidents.state();
+    }
+
+    @PostMapping("/incidents")
+    public IncidentView initiate(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody Initiation request) {
+        caller.require(RecoveryPermissions.INITIATE);
+        if (request.incidentId() == null) {
+            throw Problem.invalid("INVALID_REQUEST", "An incident is named by its caller, so that a retry is safe");
+        }
+        return incidents.initiate(request.incidentId(), request.reason(), caller.name());
+    }
+
+    @PostMapping("/incidents/{id}/restore-declaration")
+    public IncidentView declareRestore(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Restore request) {
+        caller.require(RecoveryPermissions.OPERATE);
+        if (request.checkpointSequence() == null) {
+            throw Problem.invalid("INVALID_DECLARATION", "A restore names a checkpoint sequence, or 0 for nothing");
+        }
+        return incidents.declareRestore(id, request.checkpointSequence(), request.restoredServices(), caller.name());
+    }
+
+    @PostMapping("/incidents/{id}/phase")
+    public IncidentView advance(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Step request) {
+        caller.require(RecoveryPermissions.OPERATE);
+        return incidents.advance(id, request.phase(), caller.name());
+    }
+
+    /** Which caller may state which evidence is decided by the use case. */
+    @PostMapping("/incidents/{id}/evidence")
+    public EvidenceService.Receipt submit(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Evidence request) {
+        return evidence.submit(id, Requests.bytes(request.statement()), caller);
+    }
+
+    @GetMapping("/incidents/{id}/binding")
+    public IncidentBinding binding(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id) {
+        caller.require(RecoveryPermissions.READ);
+        return incidents.binding(id);
+    }
+}

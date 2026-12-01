@@ -80,6 +80,15 @@ out=$(call --header "Authorization: Bearer synthetic-sandbox-trust-operator-toke
 echo "$out" | grep -q ' 400' || fail "recovery control accepted a small-order root key: $out"
 pass "recovery control refuses unauthenticated callers and a small-order key"
 
+# The sandbox supplies no state key, so no lease can be given.
+LEASE='{"service":"wallet","challenge":"00000000000000000000000000000000","gateEpoch":0'
+LEASE="$LEASE,\"gatePhase\":\"FENCED\",\"watermark\":0}"
+out=$(call --header "Authorization: Bearer synthetic-sandbox-recovery-wallet-token" \
+  --header "Content-Type: application/json" --post-data "$LEASE" \
+  http://recovery-control:8080/v1/recovery-control/leases)
+echo "$out" | grep -q ' 503' || fail "recovery control answered a lease without a state key: $out"
+pass "recovery control gives no lease without a state key"
+
 # Succeeds when the first container can open a TCP connection to the database port of the second.
 reaches() { compose exec -T "$1" nc -z -w 3 "$2" 5432 >/dev/null 2>&1; }
 # A refusal counts only because the same probe is seen to open a connection.

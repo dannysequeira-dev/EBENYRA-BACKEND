@@ -329,5 +329,16 @@ class CheckpointRegistrationIT {
                 .isEqualTo(3);
         register(manifest(1, 30)).refused(409, "CHECKPOINT_STALE");
         assertThat(epochAndLatest()).isEqualTo("2 3");
+
+        // An incident may restore the older set. The newest number stays, and only the epoch moved.
+        RecoveryDriver driver = new RecoveryDriver(control);
+        driver.initiate();
+        driver.fence();
+        ControlHarness.Answer declared = driver.declare(1, "wallet").ok();
+        assertThat(declared.number("checkpointSequence")).isEqualTo(1);
+        assertThat(declared.text("phase")).isEqualTo("RESTORING");
+        assertThat(epochAndLatest()).isEqualTo("3 3");
+        assertThat(driver.leased("wallet", 3, "FENCED").checkpointSequence()).isEqualTo(1);
+        assertThat(register(older).ok().number("checkpointSequence")).isEqualTo(1);
     }
 }

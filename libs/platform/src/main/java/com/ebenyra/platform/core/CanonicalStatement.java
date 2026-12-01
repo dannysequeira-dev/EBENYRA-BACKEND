@@ -73,6 +73,11 @@ public record CanonicalStatement(String type, List<Field> fields) {
         return statement;
     }
 
+    /** The lines of a statement whose number of fields its reader has yet to learn. */
+    public static List<String> lines(byte[] bytes) {
+        return new String(bytes, StandardCharsets.UTF_8).lines().toList();
+    }
+
     public String value(String name) {
         return fields.stream()
                 .filter(field -> field.name().equals(name))

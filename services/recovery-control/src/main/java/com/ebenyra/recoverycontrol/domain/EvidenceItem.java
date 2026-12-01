@@ -1,0 +1,229 @@
+package com.ebenyra.recoverycontrol.domain;
+
+import com.ebenyra.platform.core.Problem;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * One piece of evidence about an incident. It is stated once, under a key that its content fixes, and
+ * never changed.
+ */
+public sealed interface EvidenceItem {
+
+    /** Which service, or the operator, may state a piece of evidence. */
+    enum Submitter {
+        RECONCILIATION,
+        TRANSACTIONS,
+        OPERATOR
+    }
+
+    EvidenceKind kind();
+
+    String key();
+
+    Submitter submitter();
+
+    boolean acceptedIn(RecoveryPhase phase);
+
+    static Problem invalid(String why) {
+        return Problem.invalid("INVALID_EVIDENCE", why);
+    }
+
+    private static boolean reconciling(RecoveryPhase phase) {
+        return phase == RecoveryPhase.RECONCILING || phase == RecoveryPhase.AWAITING_AUTHORIZATION;
+    }
+
+    /**
+     * One reconciliation run of one scope.
+     *
+     * @param checkpoint the declared checkpoint that the run checked
+     * @param findings the identifiers of what it found
+     */
+    record Run(
+            String scope,
+            String runId,
+            CheckpointSequence checkpoint,
+            RunStatus status,
+            String runDigest,
+            List<String> findings)
+            implements EvidenceItem {
+
+        public Run {
+            findings = List.copyOf(findings);
+            if ((status == RunStatus.PASSED && !findings.isEmpty())
+                    || (status == RunStatus.DISCREPANCIES && findings.isEmpty())
+                    || Set.copyOf(findings).size() != findings.size()) {
+                throw invalid("A passed run has no finding, and a run with discrepancies names each once");
+            }
+        }
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.RUN;
+        }
+
+        @Override
+        public String key() {
+            return scope + "/" + runId;
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.RECONCILIATION;
+        }
+
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return reconciling(phase);
+        }
+    }
+
+    enum RunStatus {
+        PASSED,
+        DISCREPANCIES,
+        INCONCLUSIVE,
+        FAILED
+    }
+
+    /** A lost or ambiguous operation that only its original intent may complete. */
+    record Quarantine(String category, String subject, String expectedOperation, String intentHash, String findingId)
+            implements EvidenceItem {
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.QUARANTINE;
+        }
+
+        @Override
+        public String key() {
+            return findingId;
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.TRANSACTIONS;
+        }
+
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return reconciling(phase);
+        }
+    }
+
+    /** What sending one recorded step again led to. */
+    record ReassertionStep(String owner, String operation, String step, Outcome outcome) implements EvidenceItem {
+
+        public enum Outcome {
+            APPLIED,
+            ALREADY_APPLIED,
+            ESCALATED
+        }
+
+        public String command() {
+            return owner + ":" + operation + ":" + step;
+        }
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.REASSERTION;
+        }
+
+        @Override
+        public String key() {
+            return owner + "/" + operation + "/" + step + "/" + outcome;
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.TRANSACTIONS;
+        }
+
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return phase == RecoveryPhase.REASSERTING;
+        }
+    }
+
+    /**
+     * The end of one pass over the recorded steps. A pass without progress ends reassertion.
+     *
+     * @param progressed how many steps the pass applied
+     * @param escalations how many escalations stood when the pass ended
+     * @param escalationsDigest over their sorted identifiers
+     */
+    record ReassertionPass(int pass, long progressed, long escalations, String escalationsDigest)
+            implements EvidenceItem {
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.REASSERTION;
+        }
+
+        @Override
+        public String key() {
+            return "pass/" + pass;
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.TRANSACTIONS;
+        }
+
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return phase == RecoveryPhase.REASSERTING;
+        }
+    }
+
+    /** Something that was denied or refused and that nothing repairs automatically. */
+    record Escalation(String id, String owner, String operation, String step, String reason) implements EvidenceItem {
+
+        public String command() {
+            return owner + ":" + operation + ":" + step;
+        }
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.ESCALATION;
+        }
+
+        @Override
+        public String key() {
+            return id;
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.TRANSACTIONS;
+        }
+
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return phase == RecoveryPhase.REASSERTING || reconciling(phase);
+        }
+    }
+
+    /** That a person looked at an escalation, and what they decided about it. */
+    record EscalationReview(String escalationId, String disposition) implements EvidenceItem {
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.ESCALATION;
+        }
+
+        @Override
+        public String key() {
+            return escalationId + "/review";
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.OPERATOR;
+        }
+
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return phase == RecoveryPhase.REASSERTING || reconciling(phase);
+        }
+    }
+}

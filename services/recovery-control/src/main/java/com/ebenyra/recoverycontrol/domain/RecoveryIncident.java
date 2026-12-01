@@ -1,0 +1,172 @@
+package com.ebenyra.recoverycontrol.domain;
+
+import com.ebenyra.platform.core.Problem;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+/**
+ * The incident of the current recovery epoch and where its recovery stands. Every step has a guard,
+ * and there is no step around one. An interrupted recovery resumes at the step it had reached.
+ */
+public record RecoveryIncident(
+        UUID id,
+        RecoveryEpoch epoch,
+        RecoveryPhase phase,
+        String reason,
+        String initiatedBy,
+        Instant initiatedAt,
+        Optional<RestoreDeclaration> declaration,
+        Optional<EvidenceFreeze> freeze) {
+
+    private static final Pattern REASON = Pattern.compile("[ -~]{1,500}");
+
+    /**
+     * The only way an epoch advances. It may happen from any phase, because fencing is the safe
+     * direction: a new incident replaces an unfinished one.
+     */
+    public static RecoveryIncident initiate(ControlHead head, UUID id, String reason, String actor, Instant now) {
+        if (reason == null || reason.isBlank() || !REASON.matcher(reason).matches()) {
+            throw Problem.invalid("INVALID_REQUEST", "A reason is 1 to 500 printable ASCII characters");
+        }
+        return new RecoveryIncident(
+                id, head.epoch().next(), RecoveryPhase.FENCING, reason, actor, now, Optional.empty(), Optional.empty());
+    }
+
+    /** The first recovery epoch cuts over from the time before, so it restores nothing. */
+    public boolean isGenesis() {
+        return epoch.equals(RecoveryEpoch.ZERO.next());
+    }
+
+    /**
+     * The fenced incident, once nothing can still act under an earlier lease: the quiet period has
+     * passed and every service that asked for a lease since the start has reported a fenced gate.
+     *
+     * @param leasedSinceStart the services that asked for a lease since the incident started
+     * @param fencedGates the services that reported a fenced gate of this epoch
+     */
+    public Optional<RecoveryIncident> fenced(
+            Instant now, FenceTiming timing, Set<Participant> leasedSinceStart, Set<Participant> fencedGates) {
+        boolean quiet = !now.isBefore(initiatedAt.plus(timing.quietPeriod()));
+        if (phase != RecoveryPhase.FENCING || !quiet || !fencedGates.containsAll(leasedSinceStart)) {
+            return Optional.empty();
+        }
+        return Optional.of(moved(RecoveryPhase.FENCED, declaration, freeze));
+    }
+
+    /**
+     * Records what is restored before anything is. Only a checkpoint that was verified and registered
+     * for this environment can be named, and the newest number never goes back because of it.
+     *
+     * @param named the registered checkpoint with the requested number, if there is one
+     */
+    public RecoveryIncident declareRestore(
+            CheckpointSequence requested,
+            Set<Participant> restored,
+            Optional<BackupCheckpoint> named,
+            ControlHead head) {
+        require(RecoveryPhase.FENCED, "A restore is declared while the services are fenced");
+        if (requested.equals(CheckpointSequence.NONE)) {
+            if (!restored.isEmpty()) {
+                throw invalidDeclaration("A restored database comes from a registered checkpoint");
+            }
+            return moved(RecoveryPhase.RESTORING, Optional.of(RestoreDeclaration.nothing()), freeze);
+        }
+        if (isGenesis()) {
+            throw invalidDeclaration("The first recovery epoch restores nothing");
+        }
+        if (restored.isEmpty()) {
+            throw invalidDeclaration("A checkpoint is named together with the databases it restores");
+        }
+        BackupCheckpoint checkpoint = named.filter(found -> found.sequence().equals(Optional.of(requested))
+                        && requested.value() <= head.latestCheckpoint().value())
+                .orElseThrow(() -> Problem.conflict("CHECKPOINT_UNKNOWN", "No such registered checkpoint"));
+        BackupManifest manifest = checkpoint.manifest();
+        if (!new ControlIdentity(manifest.environment(), manifest.deployment()).equals(head.identity())
+                || !restored.stream()
+                        .allMatch(participant -> manifest.dumpOrder().contains(participant.code()))) {
+            throw Problem.conflict("CHECKPOINT_OUT_OF_SCOPE", "The checkpoint does not cover this restore");
+        }
+        return moved(
+                RecoveryPhase.RESTORING,
+                Optional.of(new RestoreDeclaration(requested, checkpoint.digest(), restored)),
+                freeze);
+    }
+
+    /** Every service restarted on its restored database and is ready to be sent its commands again. */
+    public RecoveryIncident startReassertion(Set<Participant> reassertingGates) {
+        require(RecoveryPhase.RESTORING, "Reassertion follows a declared restore");
+        if (!reassertingGates.containsAll(EnumSet.allOf(Participant.class))) {
+            throw blocked("Every service must report a gate that is ready for reassertion");
+        }
+        return moved(RecoveryPhase.REASSERTING, declaration, freeze);
+    }
+
+    public RecoveryIncident startReconciliation(EvidenceSet evidence) {
+        require(RecoveryPhase.REASSERTING, "Reconciliation follows reassertion");
+        evidence.requireReassertionFinished();
+        return moved(RecoveryPhase.RECONCILING, declaration, freeze);
+    }
+
+    /**
+     * Freezes the evidence for the two authorities. Only complete evidence without anything
+     * unresolved can be frozen, so no approval can stand in for what is missing.
+     */
+    public RecoveryIncident freeze(EvidenceSet evidence, LogPosition controlHead) {
+        require(RecoveryPhase.RECONCILING, "Evidence is frozen after reconciliation");
+        evidence.requireEligible();
+        RestoreDeclaration declared = declared();
+        String digest = evidence.digest(id, epoch, declared, controlHead.text());
+        return moved(
+                RecoveryPhase.AWAITING_AUTHORIZATION,
+                declaration,
+                Optional.of(new EvidenceFreeze(digest, controlHead.text())));
+    }
+
+    /** New evidence changes what an approval would cover. */
+    public RecoveryIncident unfreeze() {
+        require(RecoveryPhase.AWAITING_AUTHORIZATION, "Only frozen evidence is unfrozen");
+        return moved(RecoveryPhase.RECONCILING, declaration, Optional.empty());
+    }
+
+    /** Which evidence belongs to the phase, and that it belongs to this incident and restore. */
+    public void requireAccepts(SubmittedEvidence submitted) {
+        if (!submitted.incident().equals(id) || !submitted.epoch().equals(epoch)) {
+            throw EvidenceItem.invalid("The evidence is bound to another incident or epoch");
+        }
+        EvidenceItem item = submitted.item();
+        if (!item.acceptedIn(phase)) {
+            throw blocked("This evidence is not accepted in the phase " + phase);
+        }
+        if (item instanceof EvidenceItem.Run run
+                && !run.checkpoint().equals(declared().checkpoint())) {
+            throw EvidenceItem.invalid("The run checked another checkpoint than the declared one");
+        }
+    }
+
+    public RestoreDeclaration declared() {
+        return declaration.orElseThrow(() -> blocked("No restore is declared"));
+    }
+
+    private void require(RecoveryPhase expected, String why) {
+        if (phase != expected) {
+            throw blocked(why);
+        }
+    }
+
+    private RecoveryIncident moved(
+            RecoveryPhase next, Optional<RestoreDeclaration> nextDeclaration, Optional<EvidenceFreeze> nextFreeze) {
+        return new RecoveryIncident(id, epoch, next, reason, initiatedBy, initiatedAt, nextDeclaration, nextFreeze);
+    }
+
+    private static Problem blocked(String why) {
+        return Problem.conflict("RECOVERY_PHASE_BLOCKED", why);
+    }
+
+    private static Problem invalidDeclaration(String why) {
+        return Problem.invalid("INVALID_DECLARATION", why);
+    }
+}

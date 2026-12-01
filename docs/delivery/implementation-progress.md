@@ -31,7 +31,7 @@ shipped artifact until S04 and S05 exist, so the open F0 protection work cannot 
 | `services/ledger` | S28: balanced append-only journals and linked reversal. |
 | `services/transactions` | S25: persisted sagas, commit decision, leases, recovery, deny-by-default protection guard ([ADR-002](../adr/ADR-002-financial-coordination.md), [ADR-017](../adr/ADR-017-accounting.md)). |
 | `services/reconciliation` | S29: Wallet-to-Ledger drift detection, evidence, one-way wallet freeze ([card](../../services/reconciliation/README.md)). |
-| `services/recovery-control` | Recovery control plane ([ADR-020](../adr/ADR-020-recovery-control-plane.md)): schema guards, trust registry and checkpoint registration only. Nothing is fenced ([card](../../services/recovery-control/README.md)). |
+| `services/recovery-control` | Recovery control plane ([ADR-020](../adr/ADR-020-recovery-control-plane.md)): trust registry, checkpoint registration, incidents and signed lease. Nothing is fenced ([card](../../services/recovery-control/README.md)). |
 | `tests/financial-e2e` | Test-only module: four services over HTTP, four databases, network fault proxy. |
 | `compose.yaml`, `scripts/` | Local gates ([local quality](../engineering/local-quality.md)). |
 | `deploy/` | Sandbox Compose, database provisioning, Prometheus, alerts, Tempo, Grafana dashboards. |

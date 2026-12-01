@@ -1,0 +1,154 @@
+package com.ebenyra.recoverycontrol.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.recoverycontrol.EvidenceFixtures;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.Test;
+
+/** Which evidence is complete enough to be authorized, and what its digest covers. */
+class EvidenceSetTest {
+
+    private static final UUID INCIDENT = UUID.fromString("00000000-0000-4000-8000-0000000000e1");
+    private static final EvidenceFixtures STATE = new EvidenceFixtures(INCIDENT, 3);
+
+    private static EvidenceSet set(byte[]... statements) {
+        List<EvidenceEntry> entries = new ArrayList<>();
+        for (byte[] statement : statements) {
+            entries.add(new EvidenceEntry(SubmittedEvidence.parse(statement), entries.size() + 1));
+        }
+        return new EvidenceSet(entries);
+    }
+
+    private static final byte[] DONE = STATE.pass(1, 0);
+    private static final byte[] PASSED = STATE.run("scope-a", "run-1", 1, "PASSED");
+
+    private static void assertIncomplete(String reason, ThrowingCallable attempt) {
+        assertThatThrownBy(attempt)
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("EVIDENCE_INCOMPLETE"))
+                .hasMessageContaining(reason);
+    }
+
+    @Test
+    void aFinishedReassertionWithAPassedRunIsEligible() {
+        assertThatCode(() -> set(DONE, PASSED).requireEligible()).doesNotThrowAnyException();
+    }
+
+    @Test
+    void whatIsMissingIsNeverEligible() {
+        assertIncomplete("no pass", () -> set(PASSED).requireEligible());
+        assertIncomplete(
+                "still made progress", () -> set(STATE.pass(1, 2), PASSED).requireEligible());
+        // A later pass with progress reopens reassertion, whatever came before.
+        assertIncomplete(
+                "still made progress", () -> set(DONE, STATE.pass(2, 1), PASSED).requireEligible());
+        assertIncomplete("No reconciliation run", () -> set(DONE).requireEligible());
+        assertIncomplete(
+                "not escalated",
+                () -> set(STATE.step("wallet", "op-1", "ESCALATED"), DONE, PASSED)
+                        .requireEligible());
+        assertIncomplete(
+                "not reviewed",
+                () -> set(STATE.escalation("e-1", "wallet", "op-1"), DONE, PASSED)
+                        .requireEligible());
+        assertThatCode(() -> set(STATE.escalation("e-1", "wallet", "op-1"), DONE, PASSED, STATE.review("e-1"))
+                        .requireEligible())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void anUnresolvedDiscrepancyOrAFailedValidationIsNeverEligible() {
+        byte[] discrepant = STATE.run("scope-a", "run-2", 1, "DISCREPANCIES", "finding-1", "finding-2");
+        assertIncomplete("DISCREPANCIES", () -> set(DONE, discrepant).requireEligible());
+        assertIncomplete(
+                "DISCREPANCIES",
+                () -> set(DONE, discrepant, STATE.quarantine("finding-1")).requireEligible());
+        assertThatCode(() -> set(DONE, discrepant, STATE.quarantine("finding-1"), STATE.quarantine("finding-2"))
+                        .requireEligible())
+                .doesNotThrowAnyException();
+        for (String status : List.of("INCONCLUSIVE", "FAILED")) {
+            byte[] bad = STATE.run("scope-a", "run-3", 1, status);
+            assertIncomplete(status, () -> set(DONE, PASSED, bad).requireEligible());
+            // Every scope needs its own good newest run.
+            assertIncomplete(
+                    status,
+                    () -> set(DONE, STATE.run("scope-b", "run-4", 1, status), PASSED)
+                            .requireEligible());
+        }
+        // Only a later run of the same scope replaces one.
+        assertThatCode(() -> set(DONE, STATE.run("scope-a", "run-3", 1, "FAILED"), PASSED)
+                        .requireEligible())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void aPassListsExactlyTheEscalationsThatStand() {
+        byte[] escalation = STATE.escalation("e-1", "ledger", "op-1");
+        assertThatCode(() -> set(escalation, STATE.pass(1, 0, "e-1")).requireReassertionFinished())
+                .doesNotThrowAnyException();
+        assertIncomplete(
+                "does not list", () -> set(escalation, STATE.pass(1, 0)).requireReassertionFinished());
+        assertIncomplete(
+                "does not list", () -> set(escalation, STATE.pass(1, 0, "e-2")).requireReassertionFinished());
+        assertIncomplete("does not list", () -> set(STATE.pass(1, 0, "e-1")).requireReassertionFinished());
+    }
+
+    @Test
+    void theDigestCoversTheBindingAndEveryItemInAnyOrderOfArrival() {
+        RestoreDeclaration declared = new RestoreDeclaration(
+                new CheckpointSequence(1), "a".repeat(64), java.util.Set.of(Participant.WALLET, Participant.LEDGER));
+        EvidenceSet items = set(DONE, PASSED, STATE.quarantine("finding-1"));
+        String digest = items.digest(INCIDENT, new RecoveryEpoch(3), declared, "7:" + "b".repeat(64));
+
+        List<EvidenceEntry> reversed = new ArrayList<>(items.entries());
+        Collections.reverse(reversed);
+        assertThat(new EvidenceSet(reversed).digest(INCIDENT, new RecoveryEpoch(3), declared, "7:" + "b".repeat(64)))
+                .isEqualTo(digest);
+        assertThat(items.document(INCIDENT, new RecoveryEpoch(3), declared, "7:" + "b".repeat(64)))
+                .startsWith("ebenyra-recovery-evidence/1\nincident=" + INCIDENT + "\nepoch=3\n")
+                .contains("\nrestored-services=ledger+wallet\n")
+                .contains("\nrun=scope-a:run-1:RECOVERY:3:PASSED:");
+
+        assertThat(List.of(
+                        items.digest(INCIDENT, new RecoveryEpoch(4), declared, "7:" + "b".repeat(64)),
+                        items.digest(INCIDENT, new RecoveryEpoch(3), declared, "8:" + "b".repeat(64)),
+                        items.digest(
+                                INCIDENT, new RecoveryEpoch(3), RestoreDeclaration.nothing(), "7:" + "b".repeat(64)),
+                        set(DONE, PASSED).digest(INCIDENT, new RecoveryEpoch(3), declared, "7:" + "b".repeat(64)),
+                        set(DONE, PASSED, STATE.quarantine("finding-1"), STATE.step("wallet", "op-1", "APPLIED"))
+                                .digest(INCIDENT, new RecoveryEpoch(3), declared, "7:" + "b".repeat(64))))
+                .doesNotHaveDuplicates()
+                .doesNotContain(digest);
+    }
+
+    @Test
+    void onlyCanonicalBoundEvidenceIsRead() {
+        String good = new String(PASSED, StandardCharsets.UTF_8);
+        for (String bad : List.of(
+                good + "\n",
+                good.replace("mode=RECOVERY", "mode=ROUTINE"),
+                good.replace("status=PASSED", "status=GREEN"),
+                good + "finding=finding-1\n",
+                good.replace("status=PASSED", "status=DISCREPANCIES"),
+                good.replace("epoch=3", "epoch=03"),
+                good.replace("scope=scope-a", "scope=a:b"),
+                good.replace("ebenyra-recovery-run/1", "ebenyra-recovery-run/2"),
+                good.replace(INCIDENT.toString(), "1-2-3-4-5"),
+                "")) {
+            assertThatThrownBy(() -> SubmittedEvidence.parse(bad.getBytes(StandardCharsets.UTF_8)))
+                    .as(bad)
+                    .isInstanceOf(Problem.class);
+        }
+        assertThat(SubmittedEvidence.parse(PASSED).statement().bytes()).isEqualTo(Arrays.copyOf(PASSED, PASSED.length));
+    }
+}

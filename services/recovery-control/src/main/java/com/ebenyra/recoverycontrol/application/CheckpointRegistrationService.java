@@ -1,6 +1,5 @@
 package com.ebenyra.recoverycontrol.application;
 
-import com.ebenyra.platform.core.CanonicalStatement;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.recoverycontrol.application.port.BackupCheckpoints;
@@ -13,7 +12,6 @@ import com.ebenyra.recoverycontrol.domain.CheckpointRules;
 import com.ebenyra.recoverycontrol.domain.CheckpointSequence;
 import com.ebenyra.recoverycontrol.domain.ControlHead;
 import com.ebenyra.recoverycontrol.domain.ControlIdentity;
-import java.util.List;
 
 /**
  * Registers backup sets in two steps by two actors. The checkpoint sequence advances only in the
@@ -110,11 +108,9 @@ public class CheckpointRegistrationService {
     }
 
     private static byte[] entry(String manifestDigest, String reportDigest) {
-        return new CanonicalStatement(
-                        "ebenyra-recovery-log-checkpoint/1",
-                        List.of(
-                                new CanonicalStatement.Field("manifest", manifestDigest),
-                                new CanonicalStatement.Field("verification-report", reportDigest)))
-                .bytes();
+        return LogEntries.of(
+                "checkpoint",
+                LogEntries.field("manifest", manifestDigest),
+                LogEntries.field("verification-report", reportDigest));
     }
 }

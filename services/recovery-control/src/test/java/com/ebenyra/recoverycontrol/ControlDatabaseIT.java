@@ -342,6 +342,66 @@ class ControlDatabaseIT {
                 statements(HEAD, registration("PENDING"), VERIFIED));
     }
 
+    private static final String CURRENT = "'00000000-0000-4000-8000-0000000000c1'";
+
+    private static String incidentUpdate(String assignments) {
+        return "UPDATE recovery_incident SET " + assignments + " WHERE incident_id = " + CURRENT;
+    }
+
+    /** A head fenced for an incident of the new epoch, as an initiation leaves it. */
+    private static List<String> initiated(String... then) {
+        return statements(
+                statements(
+                        HEAD,
+                        FENCE.replace("SET ", "SET incident_id = " + CURRENT + ", "),
+                        "INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by)" + " SELECT "
+                                + CURRENT + ", epoch, 'test', 'test' FROM control_head"),
+                then);
+    }
+
+    private static List<String> after(List<String> first, String... then) {
+        return statements(first, then);
+    }
+
+    @Test
+    void anIncidentProgressesOnlyAsTheHeadAllows() {
+        String declare = incidentUpdate("restored_services = '{}'");
+        String freeze = incidentUpdate("evidence_digest = repeat('d', 64), control_head_at_freeze = '1:d'");
+        String clear = incidentUpdate("evidence_digest = NULL, control_head_at_freeze = NULL");
+        String reopen = incidentUpdate("reopened_log_seq = 1");
+        List<String> fenced = initiated(ENTRY, phase("FENCED"));
+        List<String> reconciling = after(
+                fenced, declare, ENTRY, phase("RESTORING"), ENTRY, phase("REASSERTING"), ENTRY, phase("RECONCILING"));
+        List<String> awaiting = after(reconciling, freeze, ENTRY, phase("AWAITING_AUTHORIZATION"));
+
+        assertAccepted(APP, after(awaiting, clear, ENTRY, phase("RECONCILING"), freeze));
+        assertAccepted(APP, after(awaiting, reopen, ENTRY, phase("OPEN")));
+
+        assertRejected(APP, "declared once, while fenced", initiated(declare));
+        assertRejected(APP, "declared once, while fenced", after(fenced, declare, declare.replace("'{}'", "NULL")));
+        assertRejected(APP, "frozen after reconciliation", after(fenced, declare, freeze));
+        assertRejected(APP, "never rewritten", after(reconciling, freeze, clear));
+        assertRejected(APP, "never rewritten", after(awaiting, freeze.replace("repeat('d', 64)", "repeat('e', 64)")));
+        assertRejected(APP, "only while awaiting authorization", after(reconciling, freeze, reopen));
+        assertRejected(APP, "reopened incident is immutable", after(awaiting, reopen, clear));
+        assertRejected(
+                APP,
+                "only the current incident changes",
+                after(initiated(), FENCE.replace("SET ", "SET incident_id = NULL, "), declare));
+        assertRejected(
+                APP, "violates check constraint", after(fenced, incidentUpdate("restored_services = '{wallet}'")));
+        assertRejected(
+                APP,
+                "must start without progress",
+                List.of("INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by, restored_services)"
+                        + " VALUES (" + CURRENT + ", 901, 'test', 'test', '{}')"));
+        for (String origin : List.of("reason = 'other'", "epoch = 902", "initiated_at = now() - interval '1 day'")) {
+            assertRejected(APP, "permission denied", initiated(incidentUpdate(origin)));
+            assertRejected(OWNER, "origin of an incident is immutable", initiated(incidentUpdate(origin)));
+        }
+        assertRejected(OWNER, "append-only", initiated("DELETE FROM recovery_incident"));
+    }
+
     @Test
     void aWatermarkNeverDecreases() {
         List<String> seen = List.of("INSERT INTO service_watermark VALUES ('test-service', 10, 0, now())");
@@ -402,7 +462,12 @@ class ControlDatabaseIT {
         assertThat(value("SELECT string_agg(DISTINCT table_name, ',' ORDER BY table_name) FROM"
                         + " information_schema.column_privileges WHERE grantee = 'control_app'"
                         + " AND privilege_type = 'UPDATE'"))
-                .isEqualTo("approval,backup_registration,control_head,service_watermark");
+                .isEqualTo("approval,backup_registration,control_head,recovery_incident,service_watermark");
+        assertThat(value("SELECT string_agg(column_name, ',' ORDER BY column_name) FROM"
+                        + " information_schema.column_privileges WHERE grantee = 'control_app'"
+                        + " AND privilege_type = 'UPDATE' AND table_name = 'recovery_incident'"))
+                .isEqualTo("control_head_at_freeze,evidence_digest,reopened_log_seq,restore_checkpoint_seq,"
+                        + "restored_services");
     }
 
     @Test

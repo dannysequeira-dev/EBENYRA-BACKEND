@@ -16,7 +16,7 @@ ControlHead; TrustDocument; AuthorityKey; BackupCheckpoint; RecoveryIncident; In
 Private logical DB: `db_recovery_control`, in a PostgreSQL cluster separate from the financial databases. Own credentials (`control_owner`, `control_app`), migrations, backup, restore and retention; no foreign service SQL. Never restored together with a financial database.
 
 ## Semantic contracts
-Commands/queries: RegisterTrustDocument (implemented); RegisterCheckpoint and VerifyCheckpoint (implemented); InitiateIncident; SubmitEvidence; SubmitApproval; Reopen; RevokeKey; ReadLease.
+Commands/queries: RegisterTrustDocument (implemented); RegisterCheckpoint and VerifyCheckpoint (implemented); InitiateIncident, DeclareRestore, AdvancePhase, SubmitEvidence, ReadBinding and ReadLease (implemented); SubmitApproval; Reopen; RevokeKey.
 
 Published events: none. The control log is the record.
 
@@ -57,6 +57,18 @@ Refusals: `MALFORMED_MANIFEST` and `CHECKPOINT_OUT_OF_SCOPE` (400), `SEPARATION_
 `NOT_FOUND` (404), `TRUST_REQUIRED`, `CHECKPOINT_NOT_ELIGIBLE`, `CHECKPOINT_STALE`,
 `CHECKPOINT_INCOMPATIBLE`, `CHECKPOINT_DECIDED` and `VERIFICATION_MISMATCH` (409).
 
+| Endpoint under `/v1/recovery-control` | Permission |
+|---|---|
+| `GET /state`, `GET /incidents/{id}/binding` | `recovery-control:read` |
+| `POST /incidents` with `incidentId` and `reason` | `recovery-control:initiate` |
+| `POST /incidents/{id}/restore-declaration` with `checkpointSequence` and `restoredServices`; `POST /incidents/{id}/phase` with `phase` | `recovery-control:operate` |
+| `POST /incidents/{id}/evidence` with `statement`, Base64 | `recovery-control:evidence` as `reconciliation` or `transactions`; `recovery-control:operate` for a review |
+| `POST /leases` with `service`, `challenge`, `gateEpoch`, `gatePhase` and `watermark` | `recovery-control:lease`, by the credential named like the service |
+
+Further refusals: `INVALID_EVIDENCE` and `INVALID_DECLARATION` (400), `INCIDENT_SUPERSEDED`,
+`IDEMPOTENCY_CONFLICT`, `RECOVERY_PHASE_BLOCKED`, `CHECKPOINT_UNKNOWN`, `EVIDENCE_INCOMPLETE` and
+`EVIDENCE_CONFLICT` (409), `RECOVERY_FENCE_UNAVAILABLE` (503).
+
 | Setting | Meaning |
 |---|---|
 | `EBENYRA_RECOVERY_ENVIRONMENT` | Only `sandbox` starts |
@@ -64,6 +76,11 @@ Refusals: `MALFORMED_MANIFEST` and `CHECKPOINT_OUT_OF_SCOPE` (400), `SEPARATION_
 | `EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS`, `EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS` | SHA-256 of each accepted 32 byte root key. Empty refuses every document |
 | `EBENYRA_CALLER_TRUST_OPERATOR_SHA256` | Credential that may submit trust documents |
 | `EBENYRA_CALLER_BACKUP_REGISTRAR_SHA256`, `EBENYRA_CALLER_BACKUP_VERIFIER_SHA256` | Credentials that register and verify backup sets |
+| `EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256` | Credential that initiates and operates incidents |
+| `EBENYRA_CALLER_RECOVERY_LEDGER_SHA256`, `..._WALLET_SHA256`, `..._TRANSACTIONS_SHA256`, `..._RECONCILIATION_SHA256` | One credential per financial service |
+| `EBENYRA_RECOVERY_STATE_KEY_FILE` | Sandbox only: a PKCS#8 Ed25519 file created when the environment starts. Empty: no lease |
+| `EBENYRA_RECOVERY_LEASE_TTL`, `EBENYRA_RECOVERY_TRANSACTION_TIMEOUT` | 10s and 5s by default, between 1s and 1m. Not approved service levels |
+| `EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED` | On by default |
 
-Everything else in the schema has no code yet. No financial service reads this service, so **nothing
+Approvals, revocations and reopening have no code yet. No financial service reads this service, so **nothing
 is fenced**. There is no signing tool: keys are held and used outside the system.

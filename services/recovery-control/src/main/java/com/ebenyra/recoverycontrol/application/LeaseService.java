@@ -4,20 +4,26 @@ import com.ebenyra.platform.core.ErrorKind;
 import com.ebenyra.platform.core.LeaseStatement;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.recoverycontrol.application.port.Approvals;
 import com.ebenyra.recoverycontrol.application.port.ControlClock;
 import com.ebenyra.recoverycontrol.application.port.ControlHeads;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import com.ebenyra.recoverycontrol.application.port.GateAcknowledgements;
 import com.ebenyra.recoverycontrol.application.port.StateSigner;
 import com.ebenyra.recoverycontrol.application.port.Watermarks;
+import com.ebenyra.recoverycontrol.domain.ApprovalPolicy;
 import com.ebenyra.recoverycontrol.domain.ControlHead;
 import com.ebenyra.recoverycontrol.domain.FenceTiming;
 import com.ebenyra.recoverycontrol.domain.GateReport;
+import com.ebenyra.recoverycontrol.domain.KeptApproval;
 import com.ebenyra.recoverycontrol.domain.LeaseDecision;
+import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
 import com.ebenyra.recoverycontrol.domain.RestoreDeclaration;
+import com.ebenyra.recoverycontrol.domain.SignedApproval;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -27,6 +33,8 @@ import java.util.UUID;
 public class LeaseService {
 
     private final RecoveryContext context;
+    private final CurrentAuthorities authorities;
+    private final Approvals approvals;
     private final ControlHeads heads;
     private final ControlLog log;
     private final Watermarks watermarks;
@@ -38,6 +46,8 @@ public class LeaseService {
 
     public LeaseService(
             RecoveryContext context,
+            CurrentAuthorities authorities,
+            Approvals approvals,
             ControlHeads heads,
             ControlLog log,
             Watermarks watermarks,
@@ -47,6 +57,8 @@ public class LeaseService {
             FenceTiming timing,
             UnitOfWork transaction) {
         this.context = context;
+        this.authorities = authorities;
+        this.approvals = approvals;
         this.heads = heads;
         this.log = log;
         this.watermarks = watermarks;
@@ -63,11 +75,15 @@ public class LeaseService {
             throw new Problem(
                     ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", "No state signing key is available", true);
         }
-        byte[] statement = transaction.call(() -> state(report)).bytes();
-        return new SignedLease(Base64.getEncoder().encodeToString(statement), signer.sign(statement));
+        State state = transaction.call(() -> state(report));
+        byte[] statement = state.statement().bytes();
+        return new SignedLease(
+                Base64.getEncoder().encodeToString(statement), signer.sign(statement), state.reopening());
     }
 
-    private LeaseStatement state(GateReport report) {
+    private record State(LeaseStatement statement, SignedLease.Reopening reopening) {}
+
+    private State state(GateReport report) {
         ControlHead head = context.lockedHead();
         Instant now = clock.now();
         long floor = watermarks.observe(report.service(), report.watermark(), report.gateEpoch(), now);
@@ -75,7 +91,8 @@ public class LeaseService {
             acknowledgements.keep(head.incident().orElseThrow(Problem::notFound), report, now);
         }
         boolean intake = head.intake() || openIntakeWhenOwnersAreOpen(head);
-        return new LeaseStatement(
+        List<SignedApproval> opened = openedBy(head);
+        LeaseStatement statement = new LeaseStatement(
                 head.identity().environment(),
                 head.identity().deployment(),
                 report.service().code(),
@@ -89,8 +106,36 @@ public class LeaseService {
                 restoredCheckpoint(head),
                 log.latest().text(),
                 head.trustVersion(),
-                RestoreDeclaration.ABSENT,
+                opened.isEmpty()
+                        ? RestoreDeclaration.ABSENT
+                        : ApprovalPolicy.digestOf(opened.stream()
+                                .map(approval -> approval.statement().digest())
+                                .toList()),
                 floor);
+        return new State(statement, opened.isEmpty() ? null : proof(opened));
+    }
+
+    /** The consumed approvals of the open epoch. Without both there is no proof that it opened. */
+    private List<SignedApproval> openedBy(ControlHead head) {
+        if (head.phase() != RecoveryPhase.OPEN || head.incident().isEmpty()) {
+            return List.of();
+        }
+        List<SignedApproval> consumed = approvals.consumed(head.incident().get()).stream()
+                .map(KeptApproval::approval)
+                .toList();
+        return consumed.size() == 2 ? consumed : List.of();
+    }
+
+    private SignedLease.Reopening proof(List<SignedApproval> opened) {
+        return new SignedLease.Reopening(
+                authorities.signedTrust(opened.getFirst().statement().trustVersion()),
+                opened.stream()
+                        .map(approval -> new SignedLease.Approval(
+                                Base64.getEncoder()
+                                        .encodeToString(
+                                                approval.statement().statement().bytes()),
+                                approval.signature()))
+                        .toList());
     }
 
     private boolean openIntakeWhenOwnersAreOpen(ControlHead head) {

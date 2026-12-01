@@ -16,7 +16,7 @@ ControlHead; TrustDocument; AuthorityKey; BackupCheckpoint; RecoveryIncident; In
 Private logical DB: `db_recovery_control`, in a PostgreSQL cluster separate from the financial databases. Own credentials (`control_owner`, `control_app`), migrations, backup, restore and retention; no foreign service SQL. Never restored together with a financial database.
 
 ## Semantic contracts
-Commands/queries: RegisterTrustDocument (implemented); RegisterCheckpoint and VerifyCheckpoint (implemented); InitiateIncident, DeclareRestore, AdvancePhase, SubmitEvidence, ReadBinding and ReadLease (implemented); SubmitApproval; Reopen; RevokeKey.
+Commands/queries: RegisterTrustDocument (implemented); RegisterCheckpoint and VerifyCheckpoint (implemented); InitiateIncident, DeclareRestore, AdvancePhase, SubmitEvidence, ReadBinding, ReadLease, SubmitApproval, Reopen and RevokeKey (implemented).
 
 Published events: none. The control log is the record.
 
@@ -43,7 +43,7 @@ the current document answers the same.
 
 Refusals: `INVALID_PUBLIC_KEY`, `MALFORMED_STATEMENT` and `INVALID_TRUST_DOCUMENT` (400),
 `RECOVERY_AUTHORIZATION_INVALID` (403), `TRUST_VERSION_CONFLICT` (409),
-`CONTROL_PLANE_MISCONFIGURED` (503). A refused submission writes nothing; refusals are not yet
+`CONTROL_PLANE_MISCONFIGURED` (503). A refused trust document writes nothing and is not yet
 audited in the control log.
 
 `POST /v1/recovery-control/checkpoints/registrations` (`recovery-control:backup-register`) takes
@@ -64,10 +64,16 @@ Refusals: `MALFORMED_MANIFEST` and `CHECKPOINT_OUT_OF_SCOPE` (400), `SEPARATION_
 | `POST /incidents/{id}/restore-declaration` with `checkpointSequence` and `restoredServices`; `POST /incidents/{id}/phase` with `phase` | `recovery-control:operate` |
 | `POST /incidents/{id}/evidence` with `statement`, Base64 | `recovery-control:evidence` as `reconciliation` or `transactions`; `recovery-control:operate` for a review |
 | `POST /leases` with `service`, `challenge`, `gateEpoch`, `gatePhase` and `watermark` | `recovery-control:lease`, by the credential named like the service |
+| `POST /incidents/{id}/approvals` with `statement` and `signature`, Base64 | `recovery-control:approval-submit` |
+| `POST /incidents/{id}/reopen` | `recovery-control:operate` |
+| `POST /revocations` with `statement` and `signature`, Base64 | `recovery-control:revoke` |
 
 Further refusals: `INVALID_EVIDENCE` and `INVALID_DECLARATION` (400), `INCIDENT_SUPERSEDED`,
 `IDEMPOTENCY_CONFLICT`, `RECOVERY_PHASE_BLOCKED`, `CHECKPOINT_UNKNOWN`, `EVIDENCE_INCOMPLETE` and
-`EVIDENCE_CONFLICT` (409), `RECOVERY_FENCE_UNAVAILABLE` (503).
+`EVIDENCE_CONFLICT` (409), `RECOVERY_FENCE_UNAVAILABLE` (503). For approvals and revocations also
+`INVALID_REVOCATION` (400), `RECOVERY_AUTHORIZATION_INVALID`, `KEY_REVOKED` and `APPROVAL_EXPIRED`
+(403), and `APPROVAL_REPLAYED` and `APPROVAL_ALREADY_PENDING` (409). Their refusals are entered in
+the control log ([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#approvals-revocation-and-reopening)).
 
 | Setting | Meaning |
 |---|---|
@@ -77,10 +83,11 @@ Further refusals: `INVALID_EVIDENCE` and `INVALID_DECLARATION` (400), `INCIDENT_
 | `EBENYRA_CALLER_TRUST_OPERATOR_SHA256` | Credential that may submit trust documents |
 | `EBENYRA_CALLER_BACKUP_REGISTRAR_SHA256`, `EBENYRA_CALLER_BACKUP_VERIFIER_SHA256` | Credentials that register and verify backup sets |
 | `EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256` | Credential that initiates and operates incidents |
+| `EBENYRA_CALLER_APPROVAL_SUBMITTER_SHA256`, `EBENYRA_CALLER_REVOCATION_SUBMITTER_SHA256` | Credentials that submit approvals and revocations. Only the signatures make them count |
 | `EBENYRA_CALLER_RECOVERY_LEDGER_SHA256`, `..._WALLET_SHA256`, `..._TRANSACTIONS_SHA256`, `..._RECONCILIATION_SHA256` | One credential per financial service |
 | `EBENYRA_RECOVERY_STATE_KEY_FILE` | Sandbox only: a PKCS#8 Ed25519 file created when the environment starts. Empty: no lease |
 | `EBENYRA_RECOVERY_LEASE_TTL`, `EBENYRA_RECOVERY_TRANSACTION_TIMEOUT` | 10s and 5s by default, between 1s and 1m. Not approved service levels |
 | `EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED` | On by default |
 
-Approvals, revocations and reopening have no code yet. No financial service reads this service, so **nothing
-is fenced**. There is no signing tool: keys are held and used outside the system.
+No financial service reads this service, so **nothing is fenced**, and a reopening changes only the
+state of this service. There is no signing tool: keys are held and used outside the system.

@@ -450,6 +450,26 @@ class ControlDatabaseIT {
                 statements(REGISTRY, "UPDATE authority_key SET not_after = now() + interval '9 days'"));
     }
 
+    private static String revoked(String reason, char nonce) {
+        return "INSERT INTO key_revocation (key_id, key_version, reason, effective_at, statement, signature, nonce,"
+                + " log_seq) VALUES ('it-key', 1, '" + reason + "', now(), 'x'::bytea, 'x'::bytea, repeat('"
+                + nonce + "', 32), " + LATEST_ENTRY + ")";
+    }
+
+    @Test
+    void aRevocationIsRecordedOncePerReasonAndNeverChanged() {
+        List<String> rotated = statements(REGISTRY, revoked("ROTATED", '1'));
+        assertAccepted(APP, statements(rotated, revoked("COMPROMISED", '2')));
+        assertRejected(APP, "key_revocation_pkey", statements(rotated, revoked("ROTATED", '2')));
+        assertRejected(APP, "key_revocation_nonce_key", statements(rotated, revoked("COMPROMISED", '1')));
+        assertRejected(APP, "key_revocation_reason_known", statements(REGISTRY, revoked("BORED", '1')));
+        for (String change : List.of("UPDATE key_revocation SET reason = 'PERSONNEL'", "DELETE FROM key_revocation")) {
+            assertRejected(APP, "permission denied", statements(rotated, change));
+            assertRejected(OWNER, "append-only", statements(rotated, change));
+        }
+        assertRejected(APP, "approval_role_known", List.of(INCIDENT, approval("b9", "OPERATOR", "9", "PENDING")));
+    }
+
     @Test
     void theRuntimeRoleHasOnlyTheListedPrivileges() throws SQLException {
         assertRejected(APP, "permission denied", List.of("CREATE TABLE intruder (id int)"));

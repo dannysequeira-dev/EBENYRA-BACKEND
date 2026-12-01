@@ -46,6 +46,7 @@ public class IncidentService {
     private final GateAcknowledgements acknowledgements;
     private final Watermarks watermarks;
     private final ControlClock clock;
+    private final ApprovalVoiding voiding;
     private final FenceTiming timing;
     private final UnitOfWork transaction;
 
@@ -59,6 +60,7 @@ public class IncidentService {
             GateAcknowledgements acknowledgements,
             Watermarks watermarks,
             ControlClock clock,
+            ApprovalVoiding voiding,
             FenceTiming timing,
             UnitOfWork transaction) {
         this.context = context;
@@ -70,6 +72,7 @@ public class IncidentService {
         this.acknowledgements = acknowledgements;
         this.watermarks = watermarks;
         this.clock = clock;
+        this.voiding = voiding;
         this.timing = timing;
         this.transaction = transaction;
     }
@@ -102,6 +105,7 @@ public class IncidentService {
                     actor);
             heads.fence(incident.epoch(), id, sequence);
             incidents.open(incident);
+            voiding.voidPending(approval -> true, "SUPERSEDED_BY_INCIDENT", actor);
             LOG.warn(
                     "Recovery incident {} started epoch {}",
                     id,

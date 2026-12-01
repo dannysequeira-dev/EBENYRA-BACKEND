@@ -28,6 +28,7 @@ public class EvidenceService {
     private final ControlLog log;
     private final Incidents incidents;
     private final IncidentEvidence evidence;
+    private final ApprovalVoiding voiding;
     private final UnitOfWork transaction;
 
     public EvidenceService(
@@ -36,12 +37,14 @@ public class EvidenceService {
             ControlLog log,
             Incidents incidents,
             IncidentEvidence evidence,
+            ApprovalVoiding voiding,
             UnitOfWork transaction) {
         this.context = context;
         this.heads = heads;
         this.log = log;
         this.incidents = incidents;
         this.evidence = evidence;
+        this.voiding = voiding;
         this.transaction = transaction;
     }
 
@@ -73,11 +76,15 @@ public class EvidenceService {
             if (incident.phase() != RecoveryPhase.AWAITING_AUTHORIZATION) {
                 return receipt(submitted, incident.phase());
             }
-            return receipt(submitted, unfreeze(incident, sequence).phase());
+            return receipt(submitted, unfreeze(incident, sequence, actor.name()).phase());
         });
     }
 
-    private RecoveryIncident unfreeze(RecoveryIncident incident, long sequence) {
+    private RecoveryIncident unfreeze(RecoveryIncident incident, long sequence, String actor) {
+        voiding.voidPending(
+                approval -> approval.approval().statement().incident().equals(incident.id()),
+                "EVIDENCE_CHANGED",
+                actor);
         RecoveryIncident reconciling = incident.unfreeze();
         // Written first: the database clears frozen evidence only while the head still awaits.
         incidents.keepFreeze(reconciling);

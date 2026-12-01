@@ -23,6 +23,8 @@ final class ControlCluster {
     static final String BACKUP_REGISTRAR = "synthetic-backup-registrar-token";
     static final String BACKUP_VERIFIER = "synthetic-backup-verifier-token";
     static final String RECOVERY_OPERATOR = "synthetic-recovery-operator-token";
+    static final String APPROVAL_SUBMITTER = "synthetic-approval-submitter-token";
+    static final String REVOCATION_SUBMITTER = "synthetic-revocation-submitter-token";
 
     /** The lease and evidence credential of one financial service. */
     static String serviceToken(String service) {
@@ -95,6 +97,8 @@ final class ControlCluster {
                 caller("BACKUP_REGISTRAR", BACKUP_REGISTRAR),
                 caller("BACKUP_VERIFIER", BACKUP_VERIFIER),
                 caller("RECOVERY_OPERATOR", RECOVERY_OPERATOR),
+                caller("APPROVAL_SUBMITTER", APPROVAL_SUBMITTER),
+                caller("REVOCATION_SUBMITTER", REVOCATION_SUBMITTER),
                 caller("RECOVERY_LEDGER", serviceToken("ledger")),
                 caller("RECOVERY_WALLET", serviceToken("wallet")),
                 caller("RECOVERY_TRANSACTIONS", serviceToken("transactions")),

@@ -27,6 +27,8 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -59,12 +61,12 @@ final class ControlHarness implements AutoCloseable {
     final Signer financialRoot = signer();
     final Signer technicalKey = signer();
     final Signer financialKey = signer();
-    final Block alice = block("alice", "subject-a", AuthorityRole.TECHNICAL, "key-a", 1, technicalKey);
-    final Block bob = block("bob", "subject-b", AuthorityRole.FINANCIAL, "key-b", 1, financialKey);
+    final Block alice = current(block("alice", "subject-a", AuthorityRole.TECHNICAL, "key-a", 1, technicalKey));
+    final Block bob = current(block("bob", "subject-b", AuthorityRole.FINANCIAL, "key-b", 1, financialKey));
     final MutableClock clock = new MutableClock();
 
     private final String database;
-    private final Options options;
+    private Options options;
     private final Path stateKeyFile;
     private final String statePublicKey;
     private final HttpClient http =
@@ -109,6 +111,20 @@ final class ControlHarness implements AutoCloseable {
                 technicalRoot.fingerprint(),
                 financialRoot.fingerprint(),
                 settings.toArray(String[]::new));
+    }
+
+    /** Valid from yesterday for a year, whenever the test runs. */
+    static Block current(Block block) {
+        Instant now = Instant.now();
+        return block.withValidity(
+                AuthorizationFixtures.second(now.minus(Duration.ofDays(1))),
+                AuthorizationFixtures.second(now.plus(Duration.ofDays(365))));
+    }
+
+    void restart(Options changed) {
+        service.close();
+        options = changed;
+        start();
     }
 
     /** As after a crash: nothing survives but the database. */
@@ -202,6 +218,14 @@ final class ControlHarness implements AutoCloseable {
         byte[] first = document(1, TrustDocument.NO_PREVIOUS, List.of(alice, bob));
         post(ControlCluster.TRUST_OPERATOR, "/trust-documents", signed(first, technicalRoot, financialRoot))
                 .ok();
+    }
+
+    /** The successor of the newest trust document, signed by both roots. */
+    Answer succeedTrust(List<Block> blocks) {
+        String[] newest = value("SELECT concat(version, ' ', digest) FROM trust_document ORDER BY version DESC LIMIT 1")
+                .split(" ");
+        byte[] next = document(Integer.parseInt(newest[0]) + 1, newest[1], blocks);
+        return post(ControlCluster.TRUST_OPERATOR, "/trust-documents", signed(next, technicalRoot, financialRoot));
     }
 
     List<String> rows(String sql) {

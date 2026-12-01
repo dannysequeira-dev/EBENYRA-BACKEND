@@ -191,9 +191,7 @@ class LeaseIT {
     void intakeOpensOnlyAfterTheOwnersReportAnOpenGate() {
         control.registerTrust();
         RecoveryDriver driver = new RecoveryDriver(control);
-        driver.toAwaiting();
-        // Stands for the authorized reopening, which the next change builds.
-        control.moveHead("phase = 'OPEN'");
+        driver.toOpen();
 
         assertThat(driver.leased("transactions", 1, "OPEN").intake()).isFalse();
         assertThat(driver.leased("ledger", 1, "OPEN").intake()).isFalse();

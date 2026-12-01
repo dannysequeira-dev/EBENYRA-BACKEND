@@ -3,7 +3,6 @@ package com.ebenyra.recoverycontrol.domain;
 import com.ebenyra.platform.core.CanonicalStatement;
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.platform.core.SignedStatements;
-import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -44,7 +43,6 @@ public record TrustDocument(
 
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern NUMBER = Pattern.compile("[1-9][0-9]{0,8}");
-    private static final Pattern TIME = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z");
 
     public TrustDocument {
         keys = List.copyOf(keys);
@@ -158,23 +156,7 @@ public record TrustDocument(
 
     /** UTC to the second, which the registry also stores without loss. */
     private static Instant time(String text) {
-        if (!TIME.matcher(text).matches()) {
-            throw badTime();
-        }
-        Instant time;
-        try {
-            time = Instant.parse(text);
-        } catch (DateTimeException e) {
-            throw badTime();
-        }
-        // Such as 24:00:00, which is read as another day.
-        if (!time.toString().equals(text)) {
-            throw badTime();
-        }
-        return time;
-    }
-
-    private static RuntimeException badTime() {
-        return TrustRules.refused("A time is an RFC 3339 UTC time to the second");
+        return StatementTimes.parse(text)
+                .orElseThrow(() -> TrustRules.refused("A time is an RFC 3339 UTC time to the second"));
     }
 }

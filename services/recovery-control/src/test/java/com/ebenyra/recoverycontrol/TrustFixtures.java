@@ -85,6 +85,10 @@ public final class TrustFixtures {
             return new Block(principal, subject, role, keyId, keyVersion, other, notBefore, notAfter);
         }
 
+        public Block withValidity(String from, String until) {
+            return new Block(principal, subject, role, keyId, keyVersion, publicKey, from, until);
+        }
+
         public Block withNotAfter(String other) {
             return new Block(principal, subject, role, keyId, keyVersion, publicKey, notBefore, other);
         }

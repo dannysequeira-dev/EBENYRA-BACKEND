@@ -132,6 +132,28 @@ public record RecoveryIncident(
         return moved(RecoveryPhase.RECONCILING, declaration, Optional.empty());
     }
 
+    /**
+     * The only way to {@code OPEN}. The evidence must still be complete, and the authorization must
+     * cover exactly this incident and its frozen evidence: no approval stands in for either.
+     */
+    public RecoveryIncident reopen(ReopenAuthorization authorization) {
+        require(RecoveryPhase.AWAITING_AUTHORIZATION, "Only an incident that awaits authorization reopens");
+        if (!authorization.covers(this)) {
+            throw blocked("The authorization covers another incident or other evidence");
+        }
+        return moved(RecoveryPhase.OPEN, declaration, freeze);
+    }
+
+    /** Refuses unless the frozen evidence is still all there is, unchanged and complete. */
+    public void requireEvidenceStillComplete(EvidenceSet evidence) {
+        EvidenceFreeze frozen = freeze.filter(any -> phase == RecoveryPhase.AWAITING_AUTHORIZATION)
+                .orElseThrow(() -> Problem.conflict("EVIDENCE_INCOMPLETE", "The evidence is not complete and frozen"));
+        evidence.requireEligible();
+        if (!frozen.digest().equals(evidence.digest(id, epoch, declared(), frozen.controlHead()))) {
+            throw Problem.conflict("EVIDENCE_INCOMPLETE", "The evidence differs from what was frozen");
+        }
+    }
+
     /** Which evidence belongs to the phase, and that it belongs to this incident and restore. */
     public void requireAccepts(SubmittedEvidence submitted) {
         if (!submitted.incident().equals(id) || !submitted.epoch().equals(epoch)) {

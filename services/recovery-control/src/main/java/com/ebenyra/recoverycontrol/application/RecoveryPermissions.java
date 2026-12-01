@@ -11,6 +11,8 @@ public final class RecoveryPermissions {
     public static final String READ = "recovery-control:read";
     public static final String LEASE = "recovery-control:lease";
     public static final String EVIDENCE = "recovery-control:evidence";
+    public static final String APPROVAL_SUBMIT = "recovery-control:approval-submit";
+    public static final String REVOKE = "recovery-control:revoke";
 
     private RecoveryPermissions() {}
 }

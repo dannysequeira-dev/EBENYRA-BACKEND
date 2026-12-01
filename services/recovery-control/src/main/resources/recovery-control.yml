@@ -70,6 +70,13 @@ ebenyra:
       recovery-operator:
         token-sha256: ${EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256}
         permissions: ["recovery-control:initiate", "recovery-control:operate", "recovery-control:read"]
+      # Both only submit: an approval or revocation counts through its signature alone.
+      approval-submitter:
+        token-sha256: ${EBENYRA_CALLER_APPROVAL_SUBMITTER_SHA256}
+        permissions: ["recovery-control:approval-submit"]
+      revocation-submitter:
+        token-sha256: ${EBENYRA_CALLER_REVOCATION_SUBMITTER_SHA256}
+        permissions: ["recovery-control:revoke"]
       # One credential per financial service. The name is the service: it asks only for itself.
       ledger:
         token-sha256: ${EBENYRA_CALLER_RECOVERY_LEDGER_SHA256}

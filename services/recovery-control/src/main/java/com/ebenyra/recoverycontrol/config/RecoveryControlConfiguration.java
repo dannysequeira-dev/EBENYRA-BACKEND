@@ -5,12 +5,19 @@ import com.ebenyra.platform.ServiceAuthProperties;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.recoverycontrol.adapter.out.config.ConfiguredTrustAnchors;
 import com.ebenyra.recoverycontrol.adapter.out.crypto.FileKeyStateSigner;
+import com.ebenyra.recoverycontrol.application.ApprovalService;
+import com.ebenyra.recoverycontrol.application.ApprovalVoiding;
 import com.ebenyra.recoverycontrol.application.CheckpointRegistrationService;
+import com.ebenyra.recoverycontrol.application.CurrentAuthorities;
 import com.ebenyra.recoverycontrol.application.EvidenceService;
 import com.ebenyra.recoverycontrol.application.IncidentService;
 import com.ebenyra.recoverycontrol.application.LeaseService;
 import com.ebenyra.recoverycontrol.application.RecoveryContext;
+import com.ebenyra.recoverycontrol.application.RefusalAudit;
+import com.ebenyra.recoverycontrol.application.ReopenService;
+import com.ebenyra.recoverycontrol.application.RevocationService;
 import com.ebenyra.recoverycontrol.application.TrustRegistryService;
+import com.ebenyra.recoverycontrol.application.port.Approvals;
 import com.ebenyra.recoverycontrol.application.port.AuthorityKeys;
 import com.ebenyra.recoverycontrol.application.port.BackupCheckpoints;
 import com.ebenyra.recoverycontrol.application.port.ControlClock;
@@ -20,6 +27,7 @@ import com.ebenyra.recoverycontrol.application.port.GateAcknowledgements;
 import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
 import com.ebenyra.recoverycontrol.application.port.Incidents;
 import com.ebenyra.recoverycontrol.application.port.ManifestReader;
+import com.ebenyra.recoverycontrol.application.port.Revocations;
 import com.ebenyra.recoverycontrol.application.port.StateSigner;
 import com.ebenyra.recoverycontrol.application.port.TrustAnchors;
 import com.ebenyra.recoverycontrol.application.port.TrustDocuments;
@@ -49,9 +57,10 @@ public class RecoveryControlConfiguration {
             TrustDocuments documents,
             AuthorityKeys keys,
             TrustAnchors anchors,
+            ApprovalVoiding voiding,
             UnitOfWork transaction,
             RecoveryControlProperties settings) {
-        return new TrustRegistryService(heads, log, documents, keys, anchors, transaction, identity(settings));
+        return new TrustRegistryService(heads, log, documents, keys, anchors, voiding, transaction, identity(settings));
     }
 
     /** One credential must never be able to both register a backup set and attest its verification. */
@@ -101,6 +110,7 @@ public class RecoveryControlConfiguration {
             GateAcknowledgements acknowledgements,
             Watermarks watermarks,
             ControlClock clock,
+            ApprovalVoiding voiding,
             FenceTiming timing,
             UnitOfWork transaction) {
         return new IncidentService(
@@ -113,6 +123,7 @@ public class RecoveryControlConfiguration {
                 acknowledgements,
                 watermarks,
                 clock,
+                voiding,
                 timing,
                 transaction);
     }
@@ -124,13 +135,16 @@ public class RecoveryControlConfiguration {
             ControlLog log,
             Incidents incidents,
             IncidentEvidence evidence,
+            ApprovalVoiding voiding,
             UnitOfWork transaction) {
-        return new EvidenceService(context, heads, log, incidents, evidence, transaction);
+        return new EvidenceService(context, heads, log, incidents, evidence, voiding, transaction);
     }
 
     @Bean
     LeaseService leaseService(
             RecoveryContext context,
+            CurrentAuthorities authorities,
+            Approvals approvals,
             ControlHeads heads,
             ControlLog log,
             Watermarks watermarks,
@@ -139,7 +153,87 @@ public class RecoveryControlConfiguration {
             ControlClock clock,
             FenceTiming timing,
             UnitOfWork transaction) {
-        return new LeaseService(context, heads, log, watermarks, acknowledgements, signer, clock, timing, transaction);
+        return new LeaseService(
+                context,
+                authorities,
+                approvals,
+                heads,
+                log,
+                watermarks,
+                acknowledgements,
+                signer,
+                clock,
+                timing,
+                transaction);
+    }
+
+    @Bean
+    ApprovalVoiding approvalVoiding(Approvals approvals, ControlLog log) {
+        return new ApprovalVoiding(approvals, log);
+    }
+
+    @Bean
+    CurrentAuthorities currentAuthorities(
+            TrustDocuments documents, TrustAnchors anchors, Revocations revocations, ControlClock clock) {
+        return new CurrentAuthorities(documents, anchors, revocations, clock);
+    }
+
+    @Bean
+    RefusalAudit refusalAudit(ControlLog log, UnitOfWork transaction) {
+        return new RefusalAudit(log, transaction);
+    }
+
+    @Bean
+    ApprovalService approvalService(
+            RecoveryContext context,
+            CurrentAuthorities authorities,
+            ApprovalVoiding voiding,
+            RefusalAudit audit,
+            Approvals approvals,
+            ControlLog log,
+            UnitOfWork transaction) {
+        return new ApprovalService(context, authorities, voiding, audit, approvals, log, transaction);
+    }
+
+    @Bean
+    ReopenService reopenService(
+            RecoveryContext context,
+            CurrentAuthorities authorities,
+            RefusalAudit audit,
+            Approvals approvals,
+            IncidentEvidence evidence,
+            Incidents incidents,
+            ControlHeads heads,
+            ControlLog log,
+            UnitOfWork transaction) {
+        return new ReopenService(context, authorities, audit, approvals, evidence, incidents, heads, log, transaction);
+    }
+
+    @Bean
+    RevocationService revocationService(
+            RecoveryContext context,
+            CurrentAuthorities authorities,
+            TrustAnchors anchors,
+            ApprovalVoiding voiding,
+            RefusalAudit audit,
+            IncidentService incidents,
+            Approvals approvals,
+            AuthorityKeys keys,
+            Revocations revocations,
+            ControlLog log,
+            UnitOfWork transaction) {
+        return new RevocationService(
+                context,
+                authorities,
+                anchors,
+                voiding,
+                audit,
+                incidents,
+                approvals,
+                keys,
+                revocations,
+                log,
+                transaction);
     }
 
     private static ControlIdentity identity(RecoveryControlProperties settings) {

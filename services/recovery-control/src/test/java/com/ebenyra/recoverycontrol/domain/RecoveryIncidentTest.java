@@ -270,7 +270,8 @@ class RecoveryIncidentTest {
                 }
             }
         }
-        // No other method of the aggregate returns an incident, so there is no further way to move one.
+        // No other method of the aggregate returns an incident. reopen alone leads to OPEN, and only with an
+        // authorization that the two-of-two decision creates (ApprovalPolicyTest).
         assertThat(java.util.Arrays.stream(RecoveryIncident.class.getMethods())
                         .filter(method -> method.getDeclaringClass() == RecoveryIncident.class)
                         .filter(method -> method.getReturnType() == RecoveryIncident.class
@@ -283,7 +284,8 @@ class RecoveryIncidentTest {
                         "startReassertion",
                         "startReconciliation",
                         "freeze",
-                        "unfreeze");
+                        "unfreeze",
+                        "reopen");
     }
 
     @Test

@@ -88,6 +88,14 @@ public class JdbcIncidents implements Incidents {
                 .update());
     }
 
+    @Override
+    public void keepReopening(RecoveryIncident incident, long logSequence) {
+        one(jdbc.sql("UPDATE recovery_incident SET reopened_log_seq = :sequence WHERE incident_id = :id")
+                .param("sequence", logSequence)
+                .param("id", incident.id())
+                .update());
+    }
+
     private static void one(int updated) {
         if (updated != 1) {
             throw new IllegalStateException("The incident is missing");

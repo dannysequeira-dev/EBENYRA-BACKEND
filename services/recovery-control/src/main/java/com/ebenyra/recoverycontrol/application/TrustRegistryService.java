@@ -27,6 +27,7 @@ public class TrustRegistryService {
     private final TrustDocuments documents;
     private final AuthorityKeys keys;
     private final TrustAnchors anchors;
+    private final ApprovalVoiding voiding;
     private final UnitOfWork transaction;
     private final ControlIdentity served;
 
@@ -36,6 +37,7 @@ public class TrustRegistryService {
             TrustDocuments documents,
             AuthorityKeys keys,
             TrustAnchors anchors,
+            ApprovalVoiding voiding,
             UnitOfWork transaction,
             ControlIdentity served) {
         this.heads = heads;
@@ -43,6 +45,7 @@ public class TrustRegistryService {
         this.documents = documents;
         this.keys = keys;
         this.anchors = anchors;
+        this.voiding = voiding;
         this.transaction = transaction;
         this.served = served;
     }
@@ -70,6 +73,8 @@ public class TrustRegistryService {
             long sequence = log.enter(LOG_KIND, signed.bytes(), actor);
             documents.keep(verified, sequence);
             keys.register(added, document.version());
+            // An approval names the trust document it was made under.
+            voiding.voidPending(approval -> true, "TRUST_CHANGED", actor);
             if (head.isEmpty()) {
                 heads.open(served, document.version(), sequence);
             } else {

@@ -25,4 +25,7 @@ public interface Incidents {
 
     /** Writes or clears the frozen evidence, before the head moves. */
     void keepFreeze(RecoveryIncident incident);
+
+    /** Writes the reopening, once, while the head still awaits authorization. */
+    void keepReopening(RecoveryIncident incident, long logSequence);
 }

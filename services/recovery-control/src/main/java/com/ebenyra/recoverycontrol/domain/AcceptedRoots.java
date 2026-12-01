@@ -1,5 +1,6 @@
 package com.ebenyra.recoverycontrol.domain;
 
+import com.ebenyra.platform.core.SignedStatements;
 import java.util.Collections;
 import java.util.Set;
 
@@ -17,6 +18,15 @@ public record AcceptedRoots(Set<String> technical, Set<String> financial) {
         if (!Collections.disjoint(technical, financial)) {
             throw TrustRules.refused("No root may be accepted for both authorities");
         }
+    }
+
+    /** @param rootKey Base64 of a root public key */
+    public boolean acceptsTechnical(String rootKey) {
+        return technical.contains(SignedStatements.keyDigest(rootKey));
+    }
+
+    public boolean acceptsFinancial(String rootKey) {
+        return financial.contains(SignedStatements.keyDigest(rootKey));
     }
 
     boolean accepts(TrustRoots roots) {

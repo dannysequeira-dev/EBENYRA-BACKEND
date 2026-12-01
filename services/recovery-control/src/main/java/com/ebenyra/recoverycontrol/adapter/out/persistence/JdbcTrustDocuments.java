@@ -50,6 +50,23 @@ public class JdbcTrustDocuments implements TrustDocuments {
                 .update();
     }
 
+    @Override
+    public Optional<SignedTrustDocument> signed(int version) {
+        return jdbc.sql("SELECT * FROM trust_document WHERE version = :version")
+                .param("version", version)
+                .query((row, n) -> new SignedTrustDocument(
+                        encoded(row.getBytes("body")),
+                        encoded(row.getBytes("technical_root_key")),
+                        encoded(row.getBytes("technical_root_sig")),
+                        encoded(row.getBytes("financial_root_key")),
+                        encoded(row.getBytes("financial_root_sig"))))
+                .optional();
+    }
+
+    private static String encoded(byte[] bytes) {
+        return Base64.getEncoder().encodeToString(bytes);
+    }
+
     private static byte[] decoded(String base64) {
         return Base64.getDecoder().decode(base64);
     }

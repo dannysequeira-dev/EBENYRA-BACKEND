@@ -156,6 +156,30 @@ final class RecoveryDriver {
         advance("AWAITING_AUTHORIZATION").ok();
     }
 
+    /** What an authority renders from the binding of this incident. */
+    AuthorizationFixtures.Draft approval(TrustFixtures.Block authority) {
+        return AuthorizationFixtures.approval(binding().ok().body(), authority, control.clock.now());
+    }
+
+    ControlHarness.Answer approve(Map<String, String> signed) {
+        return control.post(ControlCluster.APPROVAL_SUBMITTER, "/incidents/" + incident + "/approvals", signed);
+    }
+
+    void approveBoth() {
+        approve(approval(control.alice).signedBy(control.technicalKey)).ok();
+        approve(approval(control.bob).signedBy(control.financialKey)).ok();
+    }
+
+    ControlHarness.Answer reopen() {
+        return operate("/reopen", Map.of());
+    }
+
+    void toOpen() {
+        toAwaiting();
+        approveBoth();
+        reopen().ok();
+    }
+
     String phase() {
         return control.value("SELECT phase FROM control_head");
     }

@@ -2,8 +2,9 @@
 
 - Status: accepted for implementation (owner approval of the external recovery control plane and
   two-of-two signing). **The control plane has its trust registry, checkpoint
-  registration, incidents and signed lease**: [Implementation status](#implementation-status) governs
-  what exists. No financial service reads it, so nothing is fenced, and nothing can be reopened.
+  registration, incidents, signed lease, approvals, revocation and reopening**:
+  [Implementation status](#implementation-status) governs what exists. No financial service reads
+  it, so nothing is fenced, and its reopening changes only its own state.
 - Date: 2026-12-01
 - Owner: Danny Sequeira
 - Affects: new deployable `recovery-control`; later S24, S25, S28, S29, deployment configuration and
@@ -28,7 +29,7 @@ financial databases. Configuration cannot hold changing state.
 
 - `services/recovery-control`, package `com.ebenyra.recoverycontrol`, profile Moderate DDD +
   Hexagonal ([ADR-018](ADR-018-architecture-patterns.md)). It is outside the service catalog and has
-  no S number, because it is not a business capability. It will own recovery epochs, checkpoint
+  no S number, because it is not a business capability. It owns recovery epochs, checkpoint
   registration, the authority trust registry, approvals and an audit log, and no financial data.
 - Database `db_recovery_control` in its own cluster, with its own credentials, volume and network.
   No role of a financial service exists there. It is never restored together with a financial
@@ -111,6 +112,36 @@ verifies a set is built.
   given and no phase changes. No key is committed, and no KMS or HSM adapter exists.
 - The configured epoch floor is checked by that verification. No service calls it yet.
 
+### Approvals, revocation and reopening
+
+- An `ebenyra-recovery-approval/1` statement binds environment, deployment, action, incident, epoch,
+  checkpoint sequence and digest, evidence digest, the control head at the freeze, role, principal,
+  subject, key identifier and version, trust version, nonce, issue and expiry. Only `REOPEN` is
+  accepted; `REANCHOR` and `ADMIT_LEGACY_CHECKPOINT` are refused as not built.
+- An approval counts only while: it is bound to the current frozen incident; the current trust
+  document, verified again against the configured roots at each use, gives that key to that
+  principal, subject and role; the signature verifies; the key is not revoked and is inside its
+  validity; and the approval is at most 24 hours long, issued at most 120 seconds ahead and not more
+  than 120 seconds past its expiry. A nonce is accepted once, ever, also for identical bytes.
+- One pending approval per role. A valid one is never displaced; one that no longer counts is voided
+  when its role submits again.
+- Pending approvals are voided by a new incident, by changed evidence, by a new trust document and
+  by revocation.
+- **Reopening is an explicit operator request** and the only way to `OPEN`. Under the head lock it
+  first checks that the frozen evidence is still complete and unchanged, then judges both approvals
+  again, and requires one technical and one financial approval from two principals, two subjects and
+  two keys. It consumes both and opens with intake closed. Nothing reopens by itself.
+- The lease of an open epoch carries the two approvals, their trust document and, in the signed
+  statement, the digest of the pair, so that a service can verify the opening against its own roots.
+- **Revocation** (`ebenyra-recovery-revocation/1`) is signed by the key itself or by a root of the
+  current document that configuration accepts, and takes effect when recorded. `COMPROMISED` also
+  voids the other pending approval of the same incident, and starts a new incident if the key took
+  part in the reopening of the open epoch. Consumed approvals are never rewritten.
+- Every refused approval, reopening and revocation that reaches a use case is entered in the control
+  log, in a transaction of its own, with the refusal code and a digest of the submission. A request
+  refused for authentication, permission or shape before that is not entered. Refused trust
+  documents are still not entered.
+
 ### Choices made while building it
 
 The approved design left these open or could not be built as written.
@@ -138,8 +169,12 @@ The approved design left these open or could not be built as written.
 | A restore of nothing | Allowed after the first epoch too, for an incident without a restore. The authorities sign sequence 0 |
 | Gate reports | Kept only for the current epoch and only while that phase is awaited |
 | Control clock | `ControlClock` is a port, so that deadlines and expiry are tested without waiting. One test uses the real clock and worker |
+| Revocations per key | One per key version and reason, by a forward migration, so that a rotated key can later be reported compromised |
+| Trust change | Voids pending approvals, because each names the trust version under which it was made |
+| Proposed values | The design proposed the lease times, the 24 hour validity, the 120 second skew and the new incident after a compromise. They are built as proposed; no separate owner decision on them is recorded |
+| Reopening guard | The database allows `OPEN` only along the phase graph. It does not itself require two consumed approvals |
 
-### Fail-closed limits of this skeleton
+### Fail-closed limits
 
 - It starts only with the environment `sandbox`. No production custody of keys is selected.
 - With no configured root it refuses every document. The shipped sandbox configures none.
@@ -149,12 +184,12 @@ The approved design left these open or could not be built as written.
 | Part | State | Evidence |
 |---|---|---|
 | Module, image, private cluster, ArchUnit registration | Implemented | Local gates |
-| Schema with append-only and monotonic guards | Implemented for the whole designed schema. The approval and revocation tables are not written by code yet | `ControlDatabaseIT` |
+| Schema with append-only and monotonic guards | Implemented, with forward migrations for the checkpoint sequence, incident progress and revocations | `ControlDatabaseIT` |
 | Trust registry | Implemented | `TrustDocumentTest`, `TrustRegistryIT` |
-| Checkpoint registration | Implemented in the control plane. No tool produces or verifies a backup set, and no application path reaches `OPEN` yet, so nothing can be registered outside tests | `CheckpointRegistrationIT`, `ControlDatabaseIT` |
+| Checkpoint registration | Implemented in the control plane. No tool produces or verifies a backup set, and a set can be registered only after an authorized reopening, with simulated services | `CheckpointRegistrationIT`, `ReopenIT`, `ControlDatabaseIT` |
 | Incidents, state machine, evidence, deadline worker | Implemented in the control plane. The four services are only simulated by tests. A watermark regression starts no incident | `RecoveryIncidentTest`, `EvidenceSetTest`, `IncidentLifecycleIT`, `ControlDatabaseIT` |
 | Signed lease and state key | Implemented, with the sandbox signer only. No service requests or obeys a lease | `LeaseIT`, `FileKeyStateSignerTest` |
-| Approvals, revocation, reopening | **Not implemented** | None |
+| Approvals, revocation, reopening | Implemented in the control plane. Authority and root keys exist only as keys that tests generate. No signing tool or custody is built | `ApprovalPolicyTest`, `ReopenIT` |
 | Fence in the financial services | **Not implemented** | None |
 | Scripts, drill, runbook, recovery metrics and alerts | **Not implemented** | None |
 
@@ -172,6 +207,11 @@ The approved design left these open or could not be built as written.
 - The quiet period assumes that no database transaction of a service outlasts the configured
   transaction timeout. No service enforces that yet. It also assumes comparable clock rates.
 - Evidence is accepted on the credential of the stating service; that service does not sign it.
+- The authorities decide on evidence that the control plane shows them. They can compute its digest
+  again, but not whether the services stated all of it.
+- Whoever may submit can add refusal entries to the control log without limit.
+- A root that configuration newly accepts cannot revoke until a trust document signed by it is
+  registered.
 - The control plane does not detect that its own database was restored to an earlier point.
 - The key check refuses small-order and non-canonical keys by their bytes. It does no curve
   arithmetic, so a key with only a small-order component is not detected. Cryptography also cannot

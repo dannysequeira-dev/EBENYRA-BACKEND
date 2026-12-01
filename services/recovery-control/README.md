@@ -16,14 +16,14 @@ ControlHead; TrustDocument; AuthorityKey; BackupCheckpoint; RecoveryIncident; In
 Private logical DB: `db_recovery_control`, in a PostgreSQL cluster separate from the financial databases. Own credentials (`control_owner`, `control_app`), migrations, backup, restore and retention; no foreign service SQL. Never restored together with a financial database.
 
 ## Semantic contracts
-Commands/queries: RegisterTrustDocument (implemented); RegisterCheckpoint; InitiateIncident; SubmitEvidence; SubmitApproval; Reopen; RevokeKey; ReadLease.
+Commands/queries: RegisterTrustDocument (implemented); RegisterCheckpoint and VerifyCheckpoint (implemented); InitiateIncident; SubmitEvidence; SubmitApproval; Reopen; RevokeKey; ReadLease.
 
 Published events: none. The control log is the record.
 
 Collaborators: wallet; ledger; transactions; reconciliation. None calls it yet.
 
 ## Invariants and recovery
-The log is append-only and chained by the database; the control head never decreases and each change names a log entry of its transaction; approvals are never rewritten; a trust document needs both roots; one person or key cannot stand for both authorities.
+The log is append-only and chained by the database; the control head never decreases and each change names a log entry of its transaction; the checkpoint sequence advances only with a registered set and never the epoch; approvals are never rewritten; a trust document needs both roots; one person or key cannot stand for both authorities.
 
 When it cannot decide, it refuses.
 
@@ -46,12 +46,24 @@ Refusals: `INVALID_PUBLIC_KEY`, `MALFORMED_STATEMENT` and `INVALID_TRUST_DOCUMEN
 `CONTROL_PLANE_MISCONFIGURED` (503). A refused submission writes nothing; refusals are not yet
 audited in the control log.
 
+`POST /v1/recovery-control/checkpoints/registrations` (`recovery-control:backup-register`) takes
+`manifest`, the Base64 of a canonical `ebenyra-backup/2` document. `POST
+.../registrations/{manifestDigest}/verification` (`recovery-control:backup-verify`) takes
+`verificationReportDigest` and `outcome` (`VERIFIED` or `FAILED`). Both answer `manifestDigest`,
+`state` and `checkpointSequence`. Repeating either changes nothing
+([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#checkpoint-registration)).
+
+Refusals: `MALFORMED_MANIFEST` and `CHECKPOINT_OUT_OF_SCOPE` (400), `SEPARATION_REQUIRED` (403),
+`NOT_FOUND` (404), `TRUST_REQUIRED`, `CHECKPOINT_NOT_ELIGIBLE`, `CHECKPOINT_STALE`,
+`CHECKPOINT_INCOMPATIBLE`, `CHECKPOINT_DECIDED` and `VERIFICATION_MISMATCH` (409).
+
 | Setting | Meaning |
 |---|---|
 | `EBENYRA_RECOVERY_ENVIRONMENT` | Only `sandbox` starts |
 | `EBENYRA_RECOVERY_DEPLOYMENT` | Name that every trust document must state |
 | `EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS`, `EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS` | SHA-256 of each accepted 32 byte root key. Empty refuses every document |
-| `EBENYRA_CALLER_TRUST_OPERATOR_SHA256` | Credential that may submit |
+| `EBENYRA_CALLER_TRUST_OPERATOR_SHA256` | Credential that may submit trust documents |
+| `EBENYRA_CALLER_BACKUP_REGISTRAR_SHA256`, `EBENYRA_CALLER_BACKUP_VERIFIER_SHA256` | Credentials that register and verify backup sets |
 
 Everything else in the schema has no code yet. No financial service reads this service, so **nothing
 is fenced**. There is no signing tool: keys are held and used outside the system.

@@ -84,6 +84,20 @@ class ControlDatabaseIT {
         return all;
     }
 
+    private static final String NEXT_SEQUENCE = "(SELECT latest_checkpoint_seq + 1 FROM control_head)";
+
+    /** Registers one backup set and moves the head to its sequence, as one change. */
+    private static List<String> checkpoint(char digest) {
+        return List.of(
+                "INSERT INTO backup_registration (manifest_digest, manifest, state, registered_by) VALUES"
+                        + " (repeat('" + digest + "', 64), 'x'::bytea, 'PENDING', 'first')",
+                "UPDATE backup_registration SET state = 'REGISTERED', checkpoint_seq = " + NEXT_SEQUENCE
+                        + ", verification_digest = repeat('b', 64), verified_by = 'second'"
+                        + " WHERE manifest_digest = repeat('" + digest + "', 64)",
+                ENTRY,
+                head("latest_checkpoint_seq = latest_checkpoint_seq + 1"));
+    }
+
     private static List<String> atAwaiting(String... then) {
         return statements(statements(HEAD, TO_AWAITING.toArray(String[]::new)), then);
     }
@@ -212,8 +226,8 @@ class ControlDatabaseIT {
 
     @Test
     void theHeadNeverDecreases() {
-        List<String> raised =
-                statements(HEAD, FENCE, FENCE, head("trust_version = trust_version + 2, latest_checkpoint_seq = 2"));
+        List<String> raised = statements(HEAD, FENCE, FENCE, head("trust_version = trust_version + 2"));
+        raised.addAll(checkpoint('c'));
         assertAccepted(APP, raised);
         for (String lower : List.of(
                 "epoch = epoch - 1",
@@ -284,13 +298,14 @@ class ControlDatabaseIT {
     }
 
     private static final String VERIFIED = "UPDATE backup_registration SET state = 'REGISTERED',"
-            + " checkpoint_seq = 900, verification_digest = repeat('b', 64), verified_by = 'second'"
+            + " checkpoint_seq = " + NEXT_SEQUENCE + ", verification_digest = repeat('b', 64), verified_by = 'second'"
             + " WHERE manifest_digest = repeat('a', 64)";
 
     @Test
     void aCheckpointRegistrationIsDecidedOnceAndByAnotherActor() {
-        List<String> pending = List.of(registration("PENDING"));
-        assertAccepted(APP, statements(pending, VERIFIED));
+        List<String> pending = statements(HEAD, registration("PENDING"));
+        assertAccepted(
+                APP, statements(pending, VERIFIED, ENTRY, head("latest_checkpoint_seq = latest_checkpoint_seq + 1")));
         assertRejected(APP, "must start pending", List.of(registration("REJECTED")));
         assertRejected(APP, "violates check constraint", statements(pending, VERIFIED.replace("'second'", "'first'")));
         assertRejected(
@@ -303,6 +318,28 @@ class ControlDatabaseIT {
                 "manifest is immutable",
                 statements(pending, "UPDATE backup_registration SET manifest = 'y'::bytea"));
         assertRejected(OWNER, "append-only", statements(pending, "DELETE FROM backup_registration"));
+    }
+
+    @Test
+    void theCheckpointSequenceAdvancesOnlyWithARegisteredSet() {
+        assertAccepted(APP, statements(HEAD, checkpoint('c').toArray(String[]::new)));
+        String needsASet = "needs a registered backup set";
+        String advance = head("latest_checkpoint_seq = latest_checkpoint_seq + 1");
+        assertRejected(APP, needsASet, statements(HEAD, ENTRY, advance));
+        assertRejected(APP, needsASet, statements(HEAD, registration("PENDING"), ENTRY, advance));
+        assertRejected(
+                APP,
+                needsASet,
+                statements(
+                        HEAD,
+                        registration("PENDING"),
+                        VERIFIED.replace(NEXT_SEQUENCE, "(SELECT latest_checkpoint_seq + 2 FROM control_head)"),
+                        ENTRY,
+                        head("latest_checkpoint_seq = latest_checkpoint_seq + 2")));
+        assertRejected(
+                APP,
+                "needs the control head to reach its sequence",
+                statements(HEAD, registration("PENDING"), VERIFIED));
     }
 
     @Test

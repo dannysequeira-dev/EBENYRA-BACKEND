@@ -1,7 +1,9 @@
 package com.ebenyra.platform.core;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 /** SHA-256 helpers. */
 public final class Digests {
@@ -14,5 +16,15 @@ public final class Digests {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is unavailable", e);
         }
+    }
+
+    /** As 64 lowercase hexadecimal characters. */
+    public static String sha256Hex(byte[] input) {
+        return HexFormat.of().formatHex(sha256(input));
+    }
+
+    /** Of the UTF-8 encoding of the text. */
+    public static String sha256Hex(String text) {
+        return sha256Hex(text.getBytes(StandardCharsets.UTF_8));
     }
 }

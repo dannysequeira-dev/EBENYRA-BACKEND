@@ -9,6 +9,7 @@ import com.ebenyra.recoverycontrol.application.port.TrustAnchors;
 import com.ebenyra.recoverycontrol.application.port.TrustDocuments;
 import com.ebenyra.recoverycontrol.domain.AuthorityKey;
 import com.ebenyra.recoverycontrol.domain.ControlHead;
+import com.ebenyra.recoverycontrol.domain.ControlIdentity;
 import com.ebenyra.recoverycontrol.domain.CurrentTrust;
 import com.ebenyra.recoverycontrol.domain.SignedTrustDocument;
 import com.ebenyra.recoverycontrol.domain.TrustDocument;
@@ -27,7 +28,7 @@ public class TrustRegistryService {
     private final AuthorityKeys keys;
     private final TrustAnchors anchors;
     private final UnitOfWork transaction;
-    private final ControlHead served;
+    private final ControlIdentity served;
 
     public TrustRegistryService(
             ControlHeads heads,
@@ -36,15 +37,14 @@ public class TrustRegistryService {
             AuthorityKeys keys,
             TrustAnchors anchors,
             UnitOfWork transaction,
-            String environment,
-            String deployment) {
+            ControlIdentity served) {
         this.heads = heads;
         this.log = log;
         this.documents = documents;
         this.keys = keys;
         this.anchors = anchors;
         this.transaction = transaction;
-        this.served = new ControlHead(environment, deployment);
+        this.served = served;
     }
 
     /**
@@ -54,7 +54,7 @@ public class TrustRegistryService {
     public TrustRegistration register(SignedTrustDocument signed, String actor) {
         VerifiedTrustDocument verified = signed.verify(anchors.accepted());
         TrustDocument document = verified.document();
-        if (!new ControlHead(document.environment(), document.deployment()).equals(served)) {
+        if (!new ControlIdentity(document.environment(), document.deployment()).equals(served)) {
             throw Problem.invalid("INVALID_TRUST_DOCUMENT", "The document is for another environment or deployment");
         }
         return transaction.call(() -> {

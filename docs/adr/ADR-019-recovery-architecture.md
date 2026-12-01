@@ -73,7 +73,7 @@ reconciliation run, and no scheduler exists. Nothing here is a recovery point or
 | M3 one decision per hold, taken before the journal | Implemented (`WALLET_BIND`) | `TransactionsRestoreIT` (a forgotten journaled win cannot be released, a forgotten cancellation cannot be followed by a journaled win), `WalletRecoveryGuardIT`, `RecoveryIT`, `AbruptTerminationIT` |
 | M4 one settlement per reservation | Implemented | `TransactionsRestoreIT`: a loss after a forgotten win posts no journal |
 | M7 complete reconciliation | **Partial.** Reservations against holds, orphan holds, and unapplied journals of blocked work are checked | `HoldCheckTest`, `ReconciliationIT`, `WalletRestoreIT`. This **detects** FH-2; it does not prevent spending before a run. Not yet: owner operation identities and fingerprints, freeze regression, recovery epoch evidence |
-| M5 | **Partial.** The external control plane of [ADR-020](ADR-020-recovery-control-plane.md) exists with its trust registry. No service is fenced and nothing can be reopened | `TrustDocumentTest`, `TrustRegistryIT`, `ControlDatabaseIT` |
+| M5 | **Partial.** The external control plane of [ADR-020](ADR-020-recovery-control-plane.md) exists with its trust registry and checkpoint registration. No service is fenced and nothing can be reopened | `TrustDocumentTest`, `TrustRegistryIT`, `ControlDatabaseIT`, `CheckpointRegistrationIT` |
 | M6, M8 | **Not implemented** | None. Open: recovery fencing and signed reopening, re-assertion and quarantine, historical records, coordinated backup and restore tooling |
 
 ## Consequences and risks

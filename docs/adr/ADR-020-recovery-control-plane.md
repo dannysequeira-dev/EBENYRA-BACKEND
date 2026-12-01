@@ -1,8 +1,9 @@
 # ADR-020 — External recovery control plane
 
 - Status: accepted for implementation (owner approval of the external recovery control plane and
-  two-of-two signing). **Only the skeleton and the trust registry exist**:
-  [Implementation status](#implementation-status) governs what exists. Nothing is fenced yet.
+  two-of-two signing). **Only the skeleton, the trust registry and checkpoint
+  registration exist**: [Implementation status](#implementation-status) governs what exists. Nothing
+  is fenced yet.
 - Date: 2026-12-01
 - Owner: Danny Sequeira
 - Affects: new deployable `recovery-control`; later S24, S25, S28, S29, deployment configuration and
@@ -58,6 +59,26 @@ two root public keys and signatures. The permission only allows submission.
 - The log entry, document, keys and control head commit in one local transaction. One advisory lock
   serializes registrations.
 
+### Checkpoint registration
+
+`BackupCheckpointSequence` and `RecoveryEpoch` are two counters. A backup set is registered by one
+credential (`recovery-control:backup-register`) and verified by another
+(`recovery-control:backup-verify`); one credential cannot hold both. Registration is idempotent by
+the digest of the canonical `ebenyra-backup/2` manifest and consumes no number. Verification takes
+the next number in the same transaction as the log entry, the registration and the head, and never
+changes the epoch. The database refuses a head that advances without a registered set, and a
+registered set that the head does not reach.
+
+A set is accepted only if its recorded evidence agrees with the head and itself: environment and
+deployment; each of the four databases once, dumped Ledger, Wallet, Transactions, Reconciliation; the
+head epoch and an open gate in every database; the criterion `owners-before-transactions` met; and no
+database counter or schema version behind the newest registered set of the same epoch. Only while the
+head is `OPEN`. The same checks run again at verification. The manifest holds no time.
+
+The control plane compares what the manifest states. It reads no dump: that the files exist, match
+their digests and are consistent is the attestation of the verifier. No tool that produces or
+verifies a set is built.
+
 ### Choices made while building it
 
 The approved design left these open or could not be built as written.
@@ -72,6 +93,11 @@ The approved design left these open or could not be built as written.
 | Control head creation | By the first trust document, at epoch 0 in phase `LEGACY`; a migration does not know the deployment |
 | Privileges | Named tables, so nothing on the migration history; `UPDATE` limited to the columns that change. `TRUNCATE` is refused for every table |
 | Signature verification | The domain calls `SignedStatements`, which is a pure shared function. A port around it would add no boundary |
+| When a set is registered | Only while the head is `OPEN`. A set taken during a recovery or before the first epoch is refused; admitting a pre-cutover set (`ADMIT_LEGACY_CHECKPOINT`) is not built |
+| Staleness | Judged by the database counters and schema versions of the newest registered set of the same epoch. The design did not say how an old set is recognised without a time |
+| "Schema versions match across the set" | The four databases have independent version numbers, so equality between them means nothing. They are compared per database with the newest registered set |
+| A failed verification | The verifier may attest `FAILED`, which rejects the set for good |
+| Manifest reading | The adapter picks the fields; the domain renders them again and requires the same bytes |
 
 ### Fail-closed limits of this skeleton
 
@@ -83,9 +109,9 @@ The approved design left these open or could not be built as written.
 | Part | State | Evidence |
 |---|---|---|
 | Module, image, private cluster, ArchUnit registration | Implemented | Local gates |
-| Schema with append-only and monotonic guards | Implemented for the whole designed schema. Only the log, head, trust document, principal and key tables are written by code | `ControlDatabaseIT` |
+| Schema with append-only and monotonic guards | Implemented for the whole designed schema. Only the log, head, trust document, principal, key and backup registration tables are written by code | `ControlDatabaseIT` |
 | Trust registry | Implemented | `TrustDocumentTest`, `TrustRegistryIT` |
-| Checkpoint registration | **Not implemented** | None |
+| Checkpoint registration | Implemented in the control plane. No tool produces or verifies a backup set, and no application path reaches `OPEN` yet, so nothing can be registered outside tests | `CheckpointRegistrationIT`, `ControlDatabaseIT` |
 | Incidents, state machine, signed lease, state key | **Not implemented**. The database guards the phase graph | None for the application |
 | Approvals, revocation, reopening | **Not implemented** | None |
 | Fence in the financial services | **Not implemented** | None |

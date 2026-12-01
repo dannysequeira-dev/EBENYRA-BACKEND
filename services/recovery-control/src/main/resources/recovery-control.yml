@@ -60,6 +60,13 @@ ebenyra:
       trust-operator:
         token-sha256: ${EBENYRA_CALLER_TRUST_OPERATOR_SHA256}
         permissions: ["recovery-control:trust"]
+      # Registration and verification of backup sets must never share a credential.
+      backup-registrar:
+        token-sha256: ${EBENYRA_CALLER_BACKUP_REGISTRAR_SHA256}
+        permissions: ["recovery-control:backup-register"]
+      backup-verifier:
+        token-sha256: ${EBENYRA_CALLER_BACKUP_VERIFIER_SHA256}
+        permissions: ["recovery-control:backup-verify"]
   recovery-control:
     environment: ${EBENYRA_RECOVERY_ENVIRONMENT}
     deployment: ${EBENYRA_RECOVERY_DEPLOYMENT}

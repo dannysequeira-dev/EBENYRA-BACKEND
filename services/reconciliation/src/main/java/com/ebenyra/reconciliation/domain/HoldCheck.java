@@ -46,7 +46,9 @@ public final class HoldCheck {
                             Evaluator.Kind.RESERVATION_WITHOUT_HOLD, null, subject + " and the Wallet has no hold"));
         }
         boolean consistent = switch (reservation.state()) {
-            case "RESERVE_PENDING", "RESERVED" -> hold.state().equals("ACTIVE");
+            // Transactions leaves these states before an operation asks for the decision, so a
+            // decided hold here belongs to an operation that Transactions no longer knows.
+            case "RESERVE_PENDING", "RESERVED" -> hold.state().equals("ACTIVE") && hold.decidedBy() == null;
             case "FINALIZE_PENDING", "RELEASE_PENDING" -> true;
             case "SETTLED_WIN", "SETTLED_LOSS", "SETTLED_PAYOUT", "REVERSAL_PENDING", "REVERSED" ->
                 hold.state().equals("CAPTURED");

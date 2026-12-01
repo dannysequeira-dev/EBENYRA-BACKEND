@@ -89,7 +89,7 @@ class MoneyOperationTest {
                     .as("the hold is decided before anything is journaled")
                     .containsExactly(Step.WALLET_BIND, Step.LEDGER_POST, Step.WALLET_CAPTURE);
         }
-        assertThat(path(draft(OperationType.CANCEL, 5, 0, 0))).containsExactly(Step.WALLET_RELEASE);
+        assertThat(path(draft(OperationType.CANCEL, 5, 0, 0))).containsExactly(Step.WALLET_BIND, Step.WALLET_RELEASE);
         assertThat(path(draft(OperationType.REVERSE, 5, 5, 8)))
                 .as("funds taken back are secured before anything is journaled")
                 .containsExactly(Step.WALLET_HOLD, Step.LEDGER_REVERSE, Step.WALLET_CAPTURE);
@@ -110,8 +110,16 @@ class MoneyOperationTest {
         }
         assertThat(at(draft(OperationType.DEPOSIT, 5, 0, 0), Step.WALLET_CREDIT).decide(refused))
                 .isEqualTo(new SagaDecision.Block("no"));
-        assertThat(draft(OperationType.FINALIZE_WIN, 5, 5, 9).decide(refused)).isEqualTo(new SagaDecision.Block("no"));
-        assertThat(draft(OperationType.CANCEL, 5, 0, 0).decide(refused)).isEqualTo(new SagaDecision.Block("no"));
+        MoneyOperation win = draft(OperationType.FINALIZE_WIN, 5, 5, 9);
+        MoneyOperation cancel = draft(OperationType.CANCEL, 5, 0, 0);
+        assertThat(win.decide(refused))
+                .as("a refused binding has done nothing")
+                .isEqualTo(new SagaDecision.Reject("no"));
+        assertThat(cancel.decide(refused)).isEqualTo(new SagaDecision.Reject("no"));
+        assertThat(at(win, Step.LEDGER_POST).decide(refused)).isEqualTo(new SagaDecision.Block("no"));
+        assertThat(at(cancel, Step.WALLET_RELEASE).decide(refused)).isEqualTo(new SagaDecision.Block("no"));
+        assertThat(win.settlement(OperationStatus.REJECTED, () -> null))
+                .isEqualTo(new ReservationTransition(ReservationState.FINALIZE_PENDING, ReservationState.RESERVED));
         assertThat(draft(OperationType.RESERVE, 5, 0, 0).decide(new StepResult.Blocked("b")))
                 .isEqualTo(new SagaDecision.Block("b"));
         assertThat(draft(OperationType.RESERVE, 5, 0, 0).decide(new StepResult.Unknown("u")))

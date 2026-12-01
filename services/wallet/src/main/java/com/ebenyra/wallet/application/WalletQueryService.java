@@ -45,7 +45,8 @@ public class WalletQueryService {
                             .map(hold -> new WalletHolds.Hold(
                                     hold.id(),
                                     hold.amount().toAmountString(),
-                                    hold.state().name()))
+                                    hold.state().name(),
+                                    hold.decidedBy()))
                             .toList());
         });
     }

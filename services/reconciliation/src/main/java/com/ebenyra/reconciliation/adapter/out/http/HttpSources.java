@@ -262,8 +262,14 @@ public final class HttpSources implements WalletSource, LedgerSource, InFlightOp
                 .forEach(node -> holds.add(new WalletHolds.Held(
                         UUID.fromString(text(node, "holdId")),
                         Money.parse(text(node, "amount"), currency),
-                        text(node, "state"))));
+                        text(node, "state"),
+                        optionalId(node, "decidedBy"))));
         return new WalletHolds(required(body, "version").asLong(), holds);
+    }
+
+    private static UUID optionalId(JsonNode body, String field) {
+        JsonNode node = body.get(field);
+        return node == null || node.isNull() ? null : UUID.fromString(node.asString());
     }
 
     private static Set<UUID> identifiers(JsonNode body, String field) {

@@ -151,10 +151,12 @@ public record MoneyOperation(
                 transition(
                         ReservationState.RESERVE_PENDING,
                         succeeded ? ReservationState.RESERVED : ReservationState.RESERVE_REJECTED);
-            case FINALIZE_WIN -> transition(ReservationState.FINALIZE_PENDING, ReservationState.SETTLED_WIN);
-            case FINALIZE_LOSS -> transition(ReservationState.FINALIZE_PENDING, ReservationState.SETTLED_LOSS);
-            case FINALIZE_PAYOUT -> transition(ReservationState.FINALIZE_PENDING, ReservationState.SETTLED_PAYOUT);
-            case CANCEL -> transition(ReservationState.RELEASE_PENDING, ReservationState.VOIDED);
+            // A decision that is refused its hold has done nothing, so the stake is undecided again.
+            case FINALIZE_WIN -> decided(ReservationState.FINALIZE_PENDING, succeeded, ReservationState.SETTLED_WIN);
+            case FINALIZE_LOSS -> decided(ReservationState.FINALIZE_PENDING, succeeded, ReservationState.SETTLED_LOSS);
+            case FINALIZE_PAYOUT ->
+                decided(ReservationState.FINALIZE_PENDING, succeeded, ReservationState.SETTLED_PAYOUT);
+            case CANCEL -> decided(ReservationState.RELEASE_PENDING, succeeded, ReservationState.VOIDED);
             // A refused reversal leaves the original settlement in force.
             case REVERSE ->
                 transition(
@@ -162,6 +164,11 @@ public record MoneyOperation(
                         succeeded ? ReservationState.REVERSED : settledState(originalType.get()));
             case DEPOSIT -> throw new IllegalStateException(type + " has no reservation");
         };
+    }
+
+    private static ReservationTransition decided(
+            ReservationState pending, boolean succeeded, ReservationState outcome) {
+        return transition(pending, succeeded ? outcome : ReservationState.RESERVED);
     }
 
     private static ReservationTransition transition(ReservationState from, ReservationState to) {

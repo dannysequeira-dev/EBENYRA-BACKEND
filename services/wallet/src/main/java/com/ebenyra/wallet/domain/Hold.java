@@ -26,8 +26,12 @@ public record Hold(UUID id, UUID walletId, Money amount, HoldState state, UUID d
      * One operation decides a hold. Once an operation has taken the decision, which it does before it
      * journals anything, no other operation may end the hold.
      */
+    boolean isDecidableBy(UUID operationId) {
+        return decidedBy == null || decidedBy.equals(operationId);
+    }
+
     void requireDecidableBy(UUID operationId) {
-        if (decidedBy != null && !decidedBy.equals(operationId)) {
+        if (!isDecidableBy(operationId)) {
             throw Problem.conflict("HOLD_DECIDED", "Another operation decides this hold");
         }
     }

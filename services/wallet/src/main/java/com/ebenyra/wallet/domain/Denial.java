@@ -6,5 +6,7 @@ package com.ebenyra.wallet.domain;
  */
 public enum Denial {
     WALLET_BLOCKED,
-    INSUFFICIENT_FUNDS
+    INSUFFICIENT_FUNDS,
+    /** A binding only: the hold has ended, or another operation decides it. */
+    HOLD_DECIDED
 }

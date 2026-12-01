@@ -133,6 +133,7 @@ class RecoveryIT {
                 Arguments.of(LOSS, Link.WALLET, "/binding"),
                 Arguments.of(LOSS, Link.LEDGER, "/journals"),
                 Arguments.of(LOSS, Link.WALLET, "/capture"),
+                Arguments.of(CANCEL, Link.WALLET, "/binding"),
                 Arguments.of(CANCEL, Link.WALLET, "/release"),
                 Arguments.of(PAYOUT, Link.WALLET, "/binding"),
                 Arguments.of(PAYOUT, Link.LEDGER, "/journals"),

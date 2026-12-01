@@ -11,5 +11,6 @@ public record WalletHolds(long version, List<Held> holds) {
         holds = List.copyOf(holds);
     }
 
-    public record Held(UUID holdId, Money amount, String state) {}
+    /** @param decidedBy absent while no operation holds the decision */
+    public record Held(UUID holdId, Money amount, String state, UUID decidedBy) {}
 }

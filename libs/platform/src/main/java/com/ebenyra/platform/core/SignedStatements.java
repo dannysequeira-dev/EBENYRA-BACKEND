@@ -46,7 +46,13 @@ public final class SignedStatements {
             Signature verifier = Signature.getInstance(ALGORITHM);
             verifier.initVerify(key);
             verifier.update(statement);
-            return verifier.verify(Base64.getDecoder().decode(encodedSignature));
+            byte[] signature = Base64.getDecoder().decode(encodedSignature);
+            // One signature has one text: the decoder alone also accepts it without padding.
+            if (signature.length != 64
+                    || !Base64.getEncoder().encodeToString(signature).equals(encodedSignature)) {
+                return false;
+            }
+            return verifier.verify(signature);
         } catch (IllegalArgumentException e) {
             return false;
         } catch (NoSuchAlgorithmException e) {

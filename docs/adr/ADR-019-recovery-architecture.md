@@ -81,10 +81,33 @@ reconciliation run, and no scheduler exists. Nothing here is a recovery point or
 - Operators must declare restores and keep two signing keys.
 - Lost intents that no client retries have no adoption workflow.
 
-## Rollback
+## Rollback and upgrade
 
-Identifiers are stored, never derived again, so reverting a code change keeps every existing row
-valid. Later migrations are forward only.
+Identifiers are stored, never derived again. **The code cannot be rolled back across these
+migrations:** an earlier Ledger cannot write a journal without a fingerprint, an earlier Wallet cannot
+write an effect without a claim, and an earlier Transactions cannot start or read the new steps.
+Correct a fault with a forward change.
+
+Upgrade without mixing versions: stop new intents, wait until no operation is pending, stop every
+service, upgrade the Ledger and the Wallet, then Transactions and Reconciliation, and only then accept
+intents again. A mixed deployment blocks operations (a missing route or a missing fingerprint), and
+each then needs a governed resume.
+
+## A refused decision
+
+A finalization or cancellation first asks the Wallet for the decision of the hold. A refusal is
+recorded, the operation ends `REJECTED` with `HOLD_DECIDED`, having done nothing, and the reservation
+returns to `RESERVED`. This lets the original decision that Transactions forgot be sent again and
+complete.
+
+## Open review findings
+
+From the implementation review of 2026-12-01, none yet fixed: weak (small-order) Ed25519 keys are not
+refused, **which must be closed before any approval is verified**; the Wallet's decision insert does
+not re-read the winner; operation and reservation inserts rely on earlier arbitration under their
+derived keys; obligations carry no currency; reversal holds are not checked for state or amount;
+reconciliation reads are unpaged; the binding publishes no fact; a blocked operation's freeze also
+needs a governed unfreeze; derived identities change if a caller is renamed.
 
 ## Approval
 

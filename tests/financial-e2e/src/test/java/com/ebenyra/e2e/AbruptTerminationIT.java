@@ -135,6 +135,7 @@ class AbruptTerminationIT {
                 new Boundary("loss bind", "WALLET_BIND", false, fixed("/binding"), k -> decision(k, "loss")),
                 new Boundary("loss post", "LEDGER_POST", true, fixed("/journals"), k -> decision(k, "loss")),
                 new Boundary("loss capture", "WALLET_CAPTURE", false, fixed("/capture"), k -> decision(k, "loss")),
+                new Boundary("cancel bind", "WALLET_BIND", false, fixed("/binding"), k -> decision(k, "cancel")),
                 new Boundary("cancel release", "WALLET_RELEASE", false, fixed("/release"), k -> decision(k, "cancel")),
                 new Boundary("payout bind", "WALLET_BIND", false, fixed("/binding"), AbruptTerminationIT::payout),
                 new Boundary("payout post", "LEDGER_POST", true, fixed("/journals"), AbruptTerminationIT::payout),
@@ -259,7 +260,7 @@ class AbruptTerminationIT {
         kernel.ledgerLink.heal();
         Databases.awaitNoBusySession("transactions");
 
-        assertThat(interrupted).hasSize(40);
+        assertThat(interrupted).hasSize(42);
         for (Interrupted each : interrupted) {
             assertThat(localStep(each.operation())).as(each.name()).isEqualTo("PENDING|" + each.step());
             assertThat(facts(each.operation())).as(each.name()).isEqualTo("0");

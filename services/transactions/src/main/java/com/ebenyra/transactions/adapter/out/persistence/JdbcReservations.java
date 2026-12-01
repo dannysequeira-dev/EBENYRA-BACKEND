@@ -75,8 +75,13 @@ public class JdbcReservations implements Reservations {
     @Override
     public List<Expired> expired(Product product, int limit) {
         return jdbc.sql("""
-                        SELECT * FROM reservation WHERE state = 'RESERVED' AND product = :product
+                        SELECT * FROM reservation r WHERE state = 'RESERVED' AND product = :product
                             AND expires_at <= now()
+                            -- A refused cancellation means another operation holds the decision. Expiry
+                            -- cannot win it, and must not crowd out reservations that can still expire.
+                            AND NOT EXISTS (SELECT 1 FROM money_operation o
+                                WHERE o.reservation_id = r.reservation_id AND o.type = 'CANCEL'
+                                    AND o.status = 'REJECTED')
                         ORDER BY expires_at, reservation_id LIMIT :limit""")
                 .param("product", product.name())
                 .param("limit", limit)

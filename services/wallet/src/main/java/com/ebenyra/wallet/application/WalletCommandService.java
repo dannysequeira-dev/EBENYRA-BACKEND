@@ -13,6 +13,7 @@ import com.ebenyra.wallet.application.port.WalletRepository;
 import com.ebenyra.wallet.domain.Amounts;
 import com.ebenyra.wallet.domain.BalanceChange;
 import com.ebenyra.wallet.domain.CaptureTerms;
+import com.ebenyra.wallet.domain.Denial;
 import com.ebenyra.wallet.domain.Hold;
 import com.ebenyra.wallet.domain.HoldDecision;
 import com.ebenyra.wallet.domain.OperationClaim;
@@ -20,6 +21,7 @@ import com.ebenyra.wallet.domain.Reason;
 import com.ebenyra.wallet.domain.StatusChange;
 import com.ebenyra.wallet.domain.Wallet;
 import java.time.Clock;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -128,7 +130,11 @@ public class WalletCommandService {
         return once(scope, commandKey, hash, operationId, intentHash, () -> {
             Wallet wallet = locked(scope, walletId);
             Hold hold = wallets.findHold(scope, wallet, holdId).orElseThrow(Problem::notFound);
-            wallet.bind(hold, operationId);
+            Optional<Denial> refusal = wallet.bind(hold, operationId);
+            if (refusal.isPresent()) {
+                // Recorded, so that the caller gets the same answer however often it asks.
+                return CommandResult.denied(wallet, refusal.get());
+            }
             wallets.decide(scope, holdId, operationId);
             return CommandResult.applied(wallet, null);
         });

@@ -124,8 +124,8 @@ class WalletTest {
                 () -> wallet.capture(bound, terms, UUID.randomUUID(), UUID.randomUUID()),
                 ErrorKind.CONFLICT,
                 "HOLD_DECIDED");
-        assertProblem(() -> wallet.bind(bound, UUID.randomUUID()), ErrorKind.CONFLICT, "HOLD_DECIDED");
-        wallet.bind(bound, decider);
+        assertThat(wallet.bind(bound, UUID.randomUUID())).contains(Denial.HOLD_DECIDED);
+        assertThat(wallet.bind(bound, decider)).isEmpty();
         assertThat(wallet.capture(bound, terms, decider, UUID.randomUUID()).ended())
                 .isPresent();
     }
@@ -135,7 +135,7 @@ class WalletTest {
         Wallet wallet = wallet("0.00", "100.00");
         for (HoldState terminal : List.of(HoldState.CAPTURED, HoldState.RELEASED)) {
             Hold ended = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), terminal, null);
-            assertProblem(() -> wallet.bind(ended, UUID.randomUUID()), ErrorKind.CONFLICT, "HOLD_DECIDED");
+            assertThat(wallet.bind(ended, UUID.randomUUID())).contains(Denial.HOLD_DECIDED);
         }
     }
 

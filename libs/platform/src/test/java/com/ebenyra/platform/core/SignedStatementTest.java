@@ -91,6 +91,9 @@ class SignedStatementTest {
         assertThat(SignedStatements.verifies(tampered, signature, encoded(signer)))
                 .isFalse();
         assertThat(SignedStatements.verifies(bytes, signature, encoded(keys()))).isFalse();
+        assertThat(SignedStatements.verifies(bytes, signature.replace("=", ""), encoded(signer)))
+                .as("the same signature written another way")
+                .isFalse();
         assertThat(SignedStatements.verifies(bytes, "not base64!", encoded(signer)))
                 .isFalse();
         assertThat(SignedStatements.verifies(bytes, Base64.getEncoder().encodeToString(new byte[64]), encoded(signer)))

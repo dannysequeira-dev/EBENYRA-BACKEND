@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -108,8 +107,14 @@ class WalletRecoveryGuardIT {
 
         assertCode(release(wallet, hold, rival), 409, "HOLD_DECIDED");
         assertCode(capture(wallet, hold, rival, "40.00"), 409, "HOLD_DECIDED");
-        assertCode(bind(wallet, hold, rival), 409, "HOLD_DECIDED");
+        UUID refusedBinder = UUID.randomUUID();
+        for (int replay = 0; replay < 2; replay++) {
+            Response refused = bind(wallet, hold, refusedBinder);
+            assertThat(refused.text("status")).isEqualTo("DENIED");
+            assertThat(refused.text("reason")).isEqualTo("HOLD_DECIDED");
+        }
 
+        assertThat(receipts(refusedBinder)).isOne();
         assertThat(receipts(rival)).isZero();
         assertThat(kernel.movementsFor(rival)).isZero();
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));
@@ -161,11 +166,10 @@ class WalletRecoveryGuardIT {
                 CompletableFuture<Response> released = together(threads, start, () -> release(wallet, hold, releaser));
                 start.countDown();
 
-                List<Integer> statuses =
-                        List.of(bound.join().status(), released.join().status());
+                boolean bindWon = "APPLIED".equals(bound.join().text("status"));
+                boolean releaseWon = released.join().status() == 200;
 
-                assertThat(statuses).as("round %d", round).containsExactlyInAnyOrder(200, 409);
-                boolean bindWon = bound.join().status() == 200;
+                assertThat(bindWon).as("round %d: exactly one wins", round).isNotEqualTo(releaseWon);
                 assertThat(kernel.balance(wallet))
                         .isEqualTo(bindWon ? new Balance("60.00", "40.00") : new Balance("100.00", "0.00"));
                 assertThat(kernel.count(

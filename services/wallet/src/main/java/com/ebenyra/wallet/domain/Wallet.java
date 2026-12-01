@@ -7,6 +7,7 @@ import com.ebenyra.platform.core.Problem;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -145,12 +146,10 @@ public final class Wallet {
      * Reserves the decision of a hold for one operation, before that operation changes anything
      * elsewhere. Allowed while frozen: an existing obligation must stay settleable.
      */
-    public void bind(Hold hold, UUID operationId) {
+    public Optional<Denial> bind(Hold hold, UUID operationId) {
         requireOwn(hold);
-        if (hold.state() != HoldState.ACTIVE) {
-            throw Problem.conflict("HOLD_DECIDED", "The hold has already ended");
-        }
-        hold.requireDecidableBy(operationId);
+        boolean available = hold.state() == HoldState.ACTIVE && hold.isDecidableBy(operationId);
+        return available ? Optional.empty() : Optional.of(Denial.HOLD_DECIDED);
     }
 
     public BalanceChange release(Hold hold, UUID operationId) {

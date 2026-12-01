@@ -89,9 +89,10 @@ class TransactionsRestoreIT {
         UUID reservation = kernel.reserved(wallet, "40.00");
         acceptedThenForgotten(() -> kernel.win(CASINO, reservation, "90.00", key()));
 
-        Response loss = pending(kernel.loss(CASINO, reservation, "40.00", key()));
+        Response loss = kernel.loss(CASINO, reservation, "40.00", key());
 
-        assertThat(loss.body().get("recoveryBlocked").asBoolean()).isTrue();
+        assertThat(loss.text("status")).as(loss.body().toString()).isEqualTo("REJECTED");
+        assertThat(loss.text("reason")).isEqualTo("HOLD_DECIDED");
         assertThat(kernel.journalsFor(loss.id("operationId"))).isZero();
         assertThat(kernel.count("ledger", "SELECT count(*) FROM journal WHERE reservation_id = ?", reservation))
                 .isOne();
@@ -118,9 +119,12 @@ class TransactionsRestoreIT {
         kernel.walletLink.heal();
         kernel.startTransactions();
 
-        Response cancel = pending(kernel.cancel(CASINO, reservation, key()));
+        Response cancel = kernel.cancel(CASINO, reservation, key());
 
-        assertThat(cancel.body().get("recoveryBlocked").asBoolean()).isTrue();
+        // Refused before it did anything, so it ends and leaves the stake to the original decision.
+        assertThat(cancel.text("status")).as(cancel.body().toString()).isEqualTo("REJECTED");
+        assertThat(cancel.text("reason")).isEqualTo("HOLD_DECIDED");
+        assertThat(cancel.text("reservationState")).isEqualTo("RESERVED");
         assertThat(kernel.movementsFor(cancel.id("operationId"))).isZero();
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));
         assertThat(kernel.count(
@@ -128,19 +132,68 @@ class TransactionsRestoreIT {
                 .isOne();
     }
 
-    /** The release happened and was forgotten: a win for the same stake must not be journaled. */
     @Test
     void aForgottenCancellationCannotBeFollowedByAJournaledWin() {
         UUID wallet = kernel.fundedWallet("100.00");
         UUID reservation = kernel.reserved(wallet, "40.00");
         acceptedThenForgotten(() -> kernel.cancel(CASINO, reservation, key()));
 
-        Response win = pending(kernel.win(CASINO, reservation, "90.00", key()));
+        Response win = kernel.win(CASINO, reservation, "90.00", key());
 
-        assertThat(win.body().get("recoveryBlocked").asBoolean()).isTrue();
+        assertThat(win.text("status")).as(win.body().toString()).isEqualTo("REJECTED");
         assertThat(kernel.journalsFor(win.id("operationId"))).isZero();
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("100.00", "0.00"));
         assertThat(kernel.ledgerPosition(wallet)).isEqualTo("100.00");
+    }
+
+    /**
+     * A forgotten win that had taken its hold, then the expiry of the reservation. The expiry must
+     * neither block the stake for ever nor crowd out others: the original win, sent again, completes.
+     */
+    @Test
+    void theForgottenWinCanStillCompleteAfterItsExpiryWasRefused() {
+        // Long enough to accept the win first. One at a time, so that a stuck one would starve the rest.
+        String[] expiry = {"--ebenyra.reservations.expiry.CASINO=20s", "--ebenyra.reservations.expiry-batch-size=1"};
+        UUID wallet = kernel.fundedWallet("100.00");
+        kernel.transactions.close();
+        kernel.startTransactions(expiry);
+        UUID reservation = kernel.reserved(wallet, "40.00");
+        String winKey = key();
+        kernel.transactions.close();
+        Databases.dump("transactions");
+        kernel.startTransactions(expiry);
+        kernel.walletLink.inject(FaultProxy.Mode.NOT_DELIVERED, "/capture");
+        UUID forgotten =
+                pending(kernel.win(CASINO, reservation, "90.00", winKey)).id("operationId");
+        kernel.transactions.close();
+        Databases.dropAndRestore("transactions");
+        kernel.walletLink.heal();
+        kernel.startTransactions(expiry);
+        Kernel.await(() -> refusedExpiries(reservation), count -> count == 1L);
+        UUID later = kernel.reserved(wallet, "10.00");
+
+        Kernel.await(
+                () -> kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM reservation WHERE reservation_id = ? AND state = 'VOIDED'",
+                        later),
+                count -> count == 1L);
+        Response retried = succeeded(kernel.win(CASINO, reservation, "90.00", winKey));
+
+        assertThat(retried.id("operationId")).isEqualTo(forgotten);
+        assertThat(retried.text("reservationState")).isEqualTo("SETTLED_WIN");
+        assertThat(refusedExpiries(reservation)).isOne();
+        assertThat(kernel.journalsFor(forgotten)).isOne();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("150.00", "0.00"));
+        assertThat(kernel.ledgerPosition(wallet)).isEqualTo("150.00");
+    }
+
+    private long refusedExpiries(UUID reservation) {
+        return kernel.count(
+                "transactions",
+                "SELECT count(*) FROM money_operation WHERE reservation_id = ? AND type = 'CANCEL' "
+                        + "AND status = 'REJECTED' AND status_reason = 'HOLD_DECIDED'",
+                reservation);
     }
 
     @Test

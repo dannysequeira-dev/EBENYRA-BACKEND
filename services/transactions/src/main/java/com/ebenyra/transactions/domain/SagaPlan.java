@@ -13,8 +13,8 @@ public final class SagaPlan {
             case DEPOSIT -> Step.WALLET_VERIFY;
             case RESERVE -> Step.WALLET_HOLD;
             // The Wallet takes the decision of the hold before anything is journaled (ADR-019).
-            case FINALIZE_WIN, FINALIZE_LOSS, FINALIZE_PAYOUT -> Step.WALLET_BIND;
-            case CANCEL -> Step.WALLET_RELEASE;
+            // So does a cancellation, so that a decision which loses is refused while it has done nothing.
+            case FINALIZE_WIN, FINALIZE_LOSS, FINALIZE_PAYOUT, CANCEL -> Step.WALLET_BIND;
             // Funds to be taken back are secured before anything is journaled.
             case REVERSE -> net > 0 ? Step.WALLET_HOLD : Step.LEDGER_REVERSE;
         };
@@ -24,7 +24,7 @@ public final class SagaPlan {
         return switch (current) {
             case WALLET_VERIFY -> Step.LEDGER_POST;
             case WALLET_HOLD -> type == OperationType.REVERSE ? Step.LEDGER_REVERSE : Step.DONE;
-            case WALLET_BIND -> Step.LEDGER_POST;
+            case WALLET_BIND -> type == OperationType.CANCEL ? Step.WALLET_RELEASE : Step.LEDGER_POST;
             case LEDGER_POST -> type == OperationType.DEPOSIT ? Step.WALLET_CREDIT : Step.WALLET_CAPTURE;
             case LEDGER_REVERSE -> afterReversal(net);
             case WALLET_CAPTURE, WALLET_CREDIT, WALLET_RELEASE -> Step.DONE;
@@ -44,6 +44,7 @@ public final class SagaPlan {
      * happened, so only then may an operation be reported as rejected.
      */
     public static boolean mayReject(OperationType type, Step step, long net) {
-        return step == first(type, net) && (step == Step.WALLET_HOLD || step == Step.WALLET_VERIFY);
+        return step == first(type, net)
+                && (step == Step.WALLET_HOLD || step == Step.WALLET_VERIFY || step == Step.WALLET_BIND);
     }
 }

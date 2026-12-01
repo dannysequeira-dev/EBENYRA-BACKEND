@@ -20,7 +20,7 @@ class HoldCheckTest {
 
     private static List<Evaluator.Kind> kinds(String reservationState, String holdState, String held) {
         List<WalletHolds.Held> holds =
-                holdState == null ? List.of() : List.of(new WalletHolds.Held(STAKE, xts(held), holdState));
+                holdState == null ? List.of() : List.of(new WalletHolds.Held(STAKE, xts(held), holdState, null));
         return HoldCheck.check(
                         new WalletHolds(1, holds),
                         new Obligations(
@@ -75,11 +75,25 @@ class HoldCheckTest {
         WalletHolds holds = new WalletHolds(
                 1,
                 List.of(
-                        new WalletHolds.Held(STAKE, xts("10.00"), "ACTIVE"),
-                        new WalletHolds.Held(reversal, xts("5.00"), "ACTIVE")));
+                        new WalletHolds.Held(STAKE, xts("10.00"), "ACTIVE", null),
+                        new WalletHolds.Held(reversal, xts("5.00"), "ACTIVE", null)));
 
         assertThat(HoldCheck.check(holds, new Obligations(List.of(), Set.of(reversal))))
                 .extracting(Evaluator.Finding::kind)
                 .containsExactly(Evaluator.Kind.ORPHAN_HOLD);
+    }
+
+    @Test
+    void aDecidedHoldUnderAnUndecidedReservationContradictsIt() {
+        for (String state : List.of("RESERVED", "RESERVE_PENDING")) {
+            WalletHolds holds =
+                    new WalletHolds(1, List.of(new WalletHolds.Held(STAKE, xts("10.00"), "ACTIVE", UUID.randomUUID())));
+
+            assertThat(HoldCheck.check(
+                            holds,
+                            new Obligations(List.of(new Obligations.Reserved(STAKE, state, xts("10.00"))), Set.of())))
+                    .extracting(Evaluator.Finding::kind)
+                    .containsExactly(Evaluator.Kind.RESERVATION_STATE_MISMATCH);
+        }
     }
 }

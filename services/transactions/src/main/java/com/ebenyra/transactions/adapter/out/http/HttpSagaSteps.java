@@ -215,6 +215,7 @@ public final class HttpSagaSteps implements SagaSteps {
         Map<String, Object> body = scope(operation);
         body.put("commandKey", commandKey);
         body.put("operationId", operation.id());
+        body.put("intentHash", operation.payloadHash());
         return body;
     }
 

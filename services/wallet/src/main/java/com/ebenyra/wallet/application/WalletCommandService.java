@@ -7,6 +7,7 @@ import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.RequestHash;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.wallet.application.port.OperationClaims;
 import com.ebenyra.wallet.application.port.WalletEventPublisher;
 import com.ebenyra.wallet.application.port.WalletRepository;
 import com.ebenyra.wallet.domain.Amounts;
@@ -14,6 +15,7 @@ import com.ebenyra.wallet.domain.BalanceChange;
 import com.ebenyra.wallet.domain.CaptureTerms;
 import com.ebenyra.wallet.domain.Hold;
 import com.ebenyra.wallet.domain.HoldDecision;
+import com.ebenyra.wallet.domain.OperationClaim;
 import com.ebenyra.wallet.domain.Reason;
 import com.ebenyra.wallet.domain.StatusChange;
 import com.ebenyra.wallet.domain.Wallet;
@@ -34,6 +36,7 @@ public class WalletCommandService {
     private final WalletRepository wallets;
     private final WalletEventPublisher events;
     private final IdempotentCommands commands;
+    private final OperationClaims claims;
     private final UnitOfWork transaction;
     private final Clock clock;
 
@@ -41,11 +44,13 @@ public class WalletCommandService {
             WalletRepository wallets,
             WalletEventPublisher events,
             IdempotentCommands commands,
+            OperationClaims claims,
             UnitOfWork transaction,
             Clock clock) {
         this.wallets = wallets;
         this.events = events;
         this.commands = commands;
+        this.claims = claims;
         this.transaction = transaction;
         this.clock = clock;
     }
@@ -58,11 +63,17 @@ public class WalletCommandService {
     }
 
     public CommandResult hold(
-            Scope scope, UUID walletId, String commandKey, UUID operationId, UUID holdId, Money amount) {
+            Scope scope,
+            UUID walletId,
+            String commandKey,
+            UUID operationId,
+            UUID holdId,
+            Money amount,
+            String intentHash) {
         Amounts.requirePositive(amount);
         String hash = RequestHash.of(
                 "hold", walletId, operationId, holdId, amount.currency().code(), amount.minorUnits());
-        return once(scope, commandKey, hash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, () -> {
             Wallet wallet = locked(scope, walletId, amount.currency());
             return switch (wallet.hold(holdId, amount, operationId)) {
                 case HoldDecision.Denied denied -> CommandResult.denied(wallet, denied.reason());
@@ -78,7 +89,8 @@ public class WalletCommandService {
             String commandKey,
             UUID operationId,
             UUID journalId,
-            CaptureTerms terms) {
+            CaptureTerms terms,
+            String intentHash) {
         String hash = RequestHash.of(
                 "capture",
                 walletId,
@@ -89,29 +101,52 @@ public class WalletCommandService {
                 terms.capture().minorUnits(),
                 terms.release().minorUnits(),
                 terms.credit().minorUnits());
-        return once(scope, commandKey, hash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, () -> {
             Wallet wallet = locked(scope, walletId, terms.capture().currency());
             Hold hold = activeHold(scope, wallet, holdId);
             return apply(scope, wallet.capture(hold, terms, operationId, journalId));
         });
     }
 
-    public CommandResult release(Scope scope, UUID walletId, UUID holdId, String commandKey, UUID operationId) {
+    public CommandResult release(
+            Scope scope, UUID walletId, UUID holdId, String commandKey, UUID operationId, String intentHash) {
         String hash = RequestHash.of("release", walletId, holdId, operationId);
-        return once(scope, commandKey, hash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, () -> {
             Wallet wallet = locked(scope, walletId);
             Hold hold = activeHold(scope, wallet, holdId);
             return apply(scope, wallet.release(hold, operationId));
         });
     }
 
+    /**
+     * Reserves the decision of a hold for an operation before it is journaled, so that no other
+     * operation can end the hold afterwards. It moves no money.
+     */
+    public CommandResult bind(
+            Scope scope, UUID walletId, UUID holdId, String commandKey, UUID operationId, String intentHash) {
+        String hash = RequestHash.of("bind", walletId, holdId, operationId);
+        return once(scope, commandKey, hash, operationId, intentHash, () -> {
+            Wallet wallet = locked(scope, walletId);
+            Hold hold = wallets.findHold(scope, wallet, holdId).orElseThrow(Problem::notFound);
+            wallet.bind(hold, operationId);
+            wallets.decide(scope, holdId, operationId);
+            return CommandResult.applied(wallet, null);
+        });
+    }
+
     /** Adds funds that the Ledger has already journaled. */
     public CommandResult credit(
-            Scope scope, UUID walletId, String commandKey, UUID operationId, UUID journalId, Money amount) {
+            Scope scope,
+            UUID walletId,
+            String commandKey,
+            UUID operationId,
+            UUID journalId,
+            Money amount,
+            String intentHash) {
         Amounts.requirePositive(amount);
         String hash = RequestHash.of(
                 "credit", walletId, operationId, journalId, amount.currency().code(), amount.minorUnits());
-        return once(scope, commandKey, hash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, () -> {
             Wallet wallet = locked(scope, walletId, amount.currency());
             return apply(scope, wallet.credit(amount, operationId, journalId));
         });
@@ -127,8 +162,22 @@ public class WalletCommandService {
         });
     }
 
-    private CommandResult once(Scope scope, String commandKey, String hash, Supplier<CommandResult> effect) {
-        return transaction.call(() -> commands.execute(scope, commandKey, hash, CommandResult.class, effect));
+    /**
+     * The claim, the receipt and the effect commit together. The claim comes first: an operation
+     * applied for one intent must not replay a receipt for another.
+     */
+    private CommandResult once(
+            Scope scope,
+            String commandKey,
+            String hash,
+            UUID operationId,
+            String intentHash,
+            Supplier<CommandResult> effect) {
+        OperationClaim claim = new OperationClaim(intentHash);
+        return transaction.call(() -> {
+            claim.requireSameIntent(claims.claim(scope, operationId, claim.intentHash()));
+            return commands.execute(scope, commandKey, hash, CommandResult.class, effect);
+        });
     }
 
     private CommandResult apply(Scope scope, BalanceChange change) {

@@ -124,7 +124,7 @@ out=$(core --post-data "{$SCOPE,\"postingKey\":\"smoke-journal\",\"operationId\"
   http://ledger:8080/internal/v1/journals)
 journal_id=$(echo "$out" | sed -n 's/.*"journalId":"\([0-9a-f-]*\)".*/\1/p')
 [ -n "$journal_id" ] || fail "could not journal the drill funds: $out"
-out=$(core --post-data "{$SCOPE,\"commandKey\":\"smoke-credit\",\"operationId\":\"$OPERATION\",\"journalId\":\"$journal_id\",\"amount\":\"12.34\",\"currency\":\"XTS\"}" \
+out=$(core --post-data "{$SCOPE,\"commandKey\":\"smoke-credit\",\"intentHash\":\"5555555555555555555555555555555555555555555555555555555555555555\",\"operationId\":\"$OPERATION\",\"journalId\":\"$journal_id\",\"amount\":\"12.34\",\"currency\":\"XTS\"}" \
   "http://wallet:8080/internal/v1/wallets/$wallet_id/credits")
 echo "$out" | grep -q '"status":"APPLIED"' || fail "could not credit the drill funds: $out"
 

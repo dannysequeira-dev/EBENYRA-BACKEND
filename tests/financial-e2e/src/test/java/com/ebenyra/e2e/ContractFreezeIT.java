@@ -568,6 +568,8 @@ class ContractFreezeIT {
                 TRANSACTIONS,
                 "/internal/v1/wallets/" + unknown + "/holds",
                 kernel.body(
+                        "intentHash",
+                        Kernel.SYNTHETIC_INTENT,
                         "commandKey",
                         commandKey,
                         "operationId",

@@ -95,9 +95,10 @@ public class JdbcWalletRepository implements WalletRepository {
     @Override
     public Optional<Hold> findHold(Scope scope, Wallet wallet, UUID holdId) {
         return jdbc.sql("""
-                        SELECT amount_minor, state FROM fund_hold
-                        WHERE hold_id = :hold AND wallet_id = :wallet
-                            AND tenant_id = :tenant AND book_id = :book""")
+                        SELECT h.amount_minor, h.state, d.operation_id AS decided_by FROM fund_hold h
+                        LEFT JOIN hold_decision d ON d.hold_id = h.hold_id
+                        WHERE h.hold_id = :hold AND h.wallet_id = :wallet
+                            AND h.tenant_id = :tenant AND h.book_id = :book""")
                 .param("hold", holdId)
                 .param("wallet", wallet.id())
                 .param("tenant", scope.tenantId())
@@ -106,7 +107,8 @@ public class JdbcWalletRepository implements WalletRepository {
                         holdId,
                         wallet.id(),
                         Money.ofMinor(wallet.currency(), row.getLong("amount_minor")),
-                        HoldState.valueOf(row.getString("state"))))
+                        HoldState.valueOf(row.getString("state")),
+                        row.getObject("decided_by", UUID.class)))
                 .optional();
     }
 
@@ -118,10 +120,27 @@ public class JdbcWalletRepository implements WalletRepository {
                 && !addHold(scope, after.id(), change.opened().orElseThrow(), change.operationId())) {
             return false;
         }
-        change.ended().ifPresent(this::endHold);
+        // The database ends a hold only for the operation that decided it.
+        change.ended().ifPresent(end -> {
+            decide(scope, end.holdId(), end.operationId());
+            endHold(end);
+        });
         saveBalance(scope, after);
         change.movements().forEach(movement -> addMovement(scope, after, movement));
         return true;
+    }
+
+    @Override
+    public void decide(Scope scope, UUID holdId, UUID operationId) {
+        jdbc.sql("""
+                        INSERT INTO hold_decision (hold_id, tenant_id, book_id, operation_id)
+                        SELECT :hold, :tenant, :book, :operation
+                        WHERE NOT EXISTS (SELECT 1 FROM hold_decision WHERE hold_id = :hold)""")
+                .param("hold", holdId)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("operation", operationId)
+                .update();
     }
 
     @Override

@@ -114,7 +114,7 @@ public final class Wallet {
                 changed(balance.holding(amount)),
                 operationId,
                 List.of(Movement.temporary(MovementKind.HOLD, amount, holdId, operationId)),
-                new Hold(holdId, id, amount, HoldState.ACTIVE),
+                new Hold(holdId, id, amount, HoldState.ACTIVE, null),
                 null,
                 new WalletEvent.FundsReserved(operationId)));
     }
@@ -139,6 +139,18 @@ public final class Wallet {
                 null,
                 end,
                 new WalletEvent.ReservationCaptured(operationId));
+    }
+
+    /**
+     * Reserves the decision of a hold for one operation, before that operation changes anything
+     * elsewhere. Allowed while frozen: an existing obligation must stay settleable.
+     */
+    public void bind(Hold hold, UUID operationId) {
+        requireOwn(hold);
+        if (hold.state() != HoldState.ACTIVE) {
+            throw Problem.conflict("HOLD_DECIDED", "The hold has already ended");
+        }
+        hold.requireDecidableBy(operationId);
     }
 
     public BalanceChange release(Hold hold, UUID operationId) {

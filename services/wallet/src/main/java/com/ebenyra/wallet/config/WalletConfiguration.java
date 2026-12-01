@@ -9,6 +9,7 @@ import com.ebenyra.wallet.application.FreezeReleaseService;
 import com.ebenyra.wallet.application.WalletCommandService;
 import com.ebenyra.wallet.application.WalletPermissions;
 import com.ebenyra.wallet.application.WalletQueryService;
+import com.ebenyra.wallet.application.port.OperationClaims;
 import com.ebenyra.wallet.application.port.WalletEventPublisher;
 import com.ebenyra.wallet.application.port.WalletHistory;
 import com.ebenyra.wallet.application.port.WalletRepository;
@@ -36,8 +37,9 @@ public class WalletConfiguration {
             WalletRepository wallets,
             WalletEventPublisher events,
             IdempotentCommands commands,
+            OperationClaims claims,
             UnitOfWork transaction) {
-        return new WalletCommandService(wallets, events, commands, transaction, Clock.systemUTC());
+        return new WalletCommandService(wallets, events, commands, claims, transaction, Clock.systemUTC());
     }
 
     @Bean

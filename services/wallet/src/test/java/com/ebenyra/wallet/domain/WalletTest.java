@@ -75,7 +75,7 @@ class WalletTest {
     @Test
     void aCaptureAccountsForTheWholeHoldAndCitesItsJournalOnPermanentMovements() {
         Wallet wallet = wallet("0.00", "100.00");
-        Hold hold = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), HoldState.ACTIVE);
+        Hold hold = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), HoldState.ACTIVE, null);
         UUID journal = UUID.randomUUID();
 
         BalanceChange change = wallet.capture(
@@ -97,7 +97,7 @@ class WalletTest {
     @Test
     void aHoldEndsOnceAndOnlyWithItsExactAmount() {
         Wallet wallet = wallet("0.00", "100.00");
-        Hold active = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), HoldState.ACTIVE);
+        Hold active = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), HoldState.ACTIVE, null);
         assertProblem(
                 () -> wallet.capture(
                         active,
@@ -107,15 +107,42 @@ class WalletTest {
                 ErrorKind.CONFLICT,
                 "HOLD_AMOUNT_MISMATCH");
         for (HoldState terminal : List.of(HoldState.CAPTURED, HoldState.RELEASED)) {
-            Hold ended = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), terminal);
+            Hold ended = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), terminal, null);
             assertProblem(() -> wallet.release(ended, UUID.randomUUID()), ErrorKind.CONFLICT, "HOLD_TERMINAL");
+        }
+    }
+
+    @Test
+    void aDecidedHoldCanOnlyBeEndedByTheOperationThatDecidedIt() {
+        Wallet wallet = wallet("0.00", "100.00");
+        UUID decider = UUID.randomUUID();
+        Hold bound = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), HoldState.ACTIVE, decider);
+        CaptureTerms terms = new CaptureTerms(xts("100.00"), xts("0.00"), xts("0.00"));
+
+        assertProblem(() -> wallet.release(bound, UUID.randomUUID()), ErrorKind.CONFLICT, "HOLD_DECIDED");
+        assertProblem(
+                () -> wallet.capture(bound, terms, UUID.randomUUID(), UUID.randomUUID()),
+                ErrorKind.CONFLICT,
+                "HOLD_DECIDED");
+        assertProblem(() -> wallet.bind(bound, UUID.randomUUID()), ErrorKind.CONFLICT, "HOLD_DECIDED");
+        wallet.bind(bound, decider);
+        assertThat(wallet.capture(bound, terms, decider, UUID.randomUUID()).ended())
+                .isPresent();
+    }
+
+    @Test
+    void anEndedHoldCannotBeBound() {
+        Wallet wallet = wallet("0.00", "100.00");
+        for (HoldState terminal : List.of(HoldState.CAPTURED, HoldState.RELEASED)) {
+            Hold ended = new Hold(UUID.randomUUID(), wallet.id(), xts("100.00"), terminal, null);
+            assertProblem(() -> wallet.bind(ended, UUID.randomUUID()), ErrorKind.CONFLICT, "HOLD_DECIDED");
         }
     }
 
     @Test
     void theAggregateRefusesAHoldOfAnotherWallet() {
         Wallet wallet = wallet("0.00", "100.00");
-        Hold foreign = new Hold(UUID.randomUUID(), UUID.randomUUID(), xts("100.00"), HoldState.ACTIVE);
+        Hold foreign = new Hold(UUID.randomUUID(), UUID.randomUUID(), xts("100.00"), HoldState.ACTIVE, null);
         CaptureTerms terms = new CaptureTerms(xts("100.00"), xts("0.00"), xts("0.00"));
 
         assertThatThrownBy(() -> wallet.release(foreign, UUID.randomUUID())).isInstanceOf(IllegalStateException.class);
@@ -137,7 +164,7 @@ class WalletTest {
     @Test
     void aFrozenWalletStillSettlesAndAcceptsConfirmedFunds() {
         Wallet frozen = wallet("0.00", "10.00").freeze(new Reason("drift")).after();
-        Hold hold = new Hold(UUID.randomUUID(), frozen.id(), xts("10.00"), HoldState.ACTIVE);
+        Hold hold = new Hold(UUID.randomUUID(), frozen.id(), xts("10.00"), HoldState.ACTIVE, null);
 
         assertThat(frozen.release(hold, UUID.randomUUID()).after().balance())
                 .isEqualTo(new Balance(xts("10.00"), xts("0.00")));

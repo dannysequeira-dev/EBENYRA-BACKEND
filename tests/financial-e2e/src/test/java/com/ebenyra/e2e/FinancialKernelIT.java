@@ -467,6 +467,8 @@ class FinancialKernelIT {
         UUID hold = UUID.randomUUID();
         UUID operation = UUID.randomUUID();
         Map<String, Object> command = kernel.body(
+                "intentHash",
+                Kernel.SYNTHETIC_INTENT,
                 "commandKey",
                 "direct-" + hold,
                 "operationId",
@@ -486,7 +488,8 @@ class FinancialKernelIT {
         command.put("amount", "11.00");
         assertCode(kernel.post(base, TRANSACTIONS, path, command), 409, "IDEMPOTENCY_CONFLICT");
 
-        Map<String, Object> release = kernel.body("commandKey", "release-" + hold, "operationId", operation);
+        Map<String, Object> release = kernel.body(
+                "intentHash", Kernel.SYNTHETIC_INTENT, "commandKey", "release-" + hold, "operationId", operation);
         assertThat(kernel.post(base, TRANSACTIONS, path + "/" + hold + "/release", release)
                         .text("status"))
                 .isEqualTo("APPLIED");
@@ -550,6 +553,8 @@ class FinancialKernelIT {
         assertThat(kernel.journalsFor(operation)).isOne();
 
         Map<String, Object> credit = kernel.body(
+                "intentHash",
+                Kernel.SYNTHETIC_INTENT,
                 "commandKey",
                 "c1-" + operation,
                 "operationId",

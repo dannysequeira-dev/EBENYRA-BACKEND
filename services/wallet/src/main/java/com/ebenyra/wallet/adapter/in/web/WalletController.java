@@ -47,7 +47,8 @@ public class WalletController {
             UUID operationId,
             UUID holdId,
             String amount,
-            String currency) {}
+            String currency,
+            String intentHash) {}
 
     public record CaptureRequest(
             UUID tenantId,
@@ -58,9 +59,12 @@ public class WalletController {
             String capture,
             String release,
             String credit,
-            String currency) {}
+            String currency,
+            String intentHash) {}
 
-    public record ReleaseRequest(UUID tenantId, UUID bookId, String commandKey, UUID operationId) {}
+    public record ReleaseRequest(UUID tenantId, UUID bookId, String commandKey, UUID operationId, String intentHash) {}
+
+    public record BindingRequest(UUID tenantId, UUID bookId, String commandKey, UUID operationId, String intentHash) {}
 
     public record CreditRequest(
             UUID tenantId,
@@ -69,7 +73,8 @@ public class WalletController {
             UUID operationId,
             UUID journalId,
             String amount,
-            String currency) {}
+            String currency,
+            String intentHash) {}
 
     @PostMapping
     public WalletView open(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody OpenRequest request) {
@@ -152,7 +157,8 @@ public class WalletController {
                 request.commandKey(),
                 required(request.operationId()),
                 required(request.holdId()),
-                Money.parse(request.amount(), currency));
+                Money.parse(request.amount(), currency),
+                request.intentHash());
     }
 
     @PostMapping("/{walletId}/holds/{holdId}/capture")
@@ -173,7 +179,8 @@ public class WalletController {
                 new CaptureTerms(
                         Money.parse(request.capture(), currency),
                         Money.parse(request.release(), currency),
-                        Money.parse(request.credit(), currency)));
+                        Money.parse(request.credit(), currency)),
+                request.intentHash());
     }
 
     @PostMapping("/{walletId}/holds/{holdId}/release")
@@ -188,7 +195,25 @@ public class WalletController {
                 walletId,
                 holdId,
                 request.commandKey(),
-                required(request.operationId()));
+                required(request.operationId()),
+                request.intentHash());
+    }
+
+    /** Takes the decision of a hold for an operation before the operation is journaled (ADR-019). */
+    @PostMapping("/{walletId}/holds/{holdId}/binding")
+    public CommandResult bind(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @PathVariable UUID holdId,
+            @RequestBody BindingRequest request) {
+        caller.require(WalletPermissions.WRITE);
+        return commands.bind(
+                caller.scope(request.tenantId(), request.bookId()),
+                walletId,
+                holdId,
+                request.commandKey(),
+                required(request.operationId()),
+                request.intentHash());
     }
 
     @PostMapping("/{walletId}/credits")
@@ -203,7 +228,8 @@ public class WalletController {
                 request.commandKey(),
                 required(request.operationId()),
                 required(request.journalId()),
-                Money.parse(request.amount(), CurrencyUnit.of(request.currency())));
+                Money.parse(request.amount(), CurrencyUnit.of(request.currency())),
+                request.intentHash());
     }
 
     private static UUID required(UUID value) {

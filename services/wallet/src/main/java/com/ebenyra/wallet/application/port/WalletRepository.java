@@ -29,6 +29,12 @@ public interface WalletRepository {
 
     Optional<Hold> findHold(Scope scope, Wallet wallet, UUID holdId);
 
+    /**
+     * Records that the operation decides the hold. The wallet must have allowed it under its lock;
+     * repeating it for the same operation changes nothing.
+     */
+    void decide(Scope scope, UUID holdId, UUID operationId);
+
     /** False, with nothing else written, when the identifier of a new hold is already used. */
     boolean save(Scope scope, BalanceChange change);
 

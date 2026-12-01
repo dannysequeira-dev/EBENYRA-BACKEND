@@ -201,6 +201,8 @@ class ReconciliationIT {
         freshScope();
         UUID wallet = kernel.fundedWallet("100.00");
         Map<String, Object> credit = kernel.body(
+                "intentHash",
+                Kernel.SYNTHETIC_INTENT,
                 "commandKey",
                 "rogue-" + wallet,
                 "operationId",
@@ -254,6 +256,8 @@ class ReconciliationIT {
         // by a service it was not issued for.
         UUID wallet = kernel.fundedWallet("100.00");
         Map<String, Object> hold = kernel.body(
+                "intentHash",
+                Kernel.SYNTHETIC_INTENT,
                 "commandKey",
                 "x-" + wallet,
                 "operationId",

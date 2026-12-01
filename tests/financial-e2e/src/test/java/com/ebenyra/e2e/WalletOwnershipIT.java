@@ -40,6 +40,8 @@ class WalletOwnershipIT {
 
     private static Map<String, Object> holdCommand(String commandKey, UUID holdId, String amount) {
         return kernel.body(
+                "intentHash",
+                Kernel.SYNTHETIC_INTENT,
                 "commandKey",
                 commandKey,
                 "operationId",
@@ -88,6 +90,8 @@ class WalletOwnershipIT {
                         other,
                         "holds/" + hold + "/capture",
                         kernel.body(
+                                "intentHash",
+                                Kernel.SYNTHETIC_INTENT,
                                 "commandKey",
                                 captureKey,
                                 "operationId",
@@ -109,7 +113,13 @@ class WalletOwnershipIT {
                         TRANSACTIONS,
                         other,
                         "holds/" + hold + "/release",
-                        kernel.body("commandKey", releaseKey, "operationId", UUID.randomUUID())),
+                        kernel.body(
+                                "intentHash",
+                                Kernel.SYNTHETIC_INTENT,
+                                "commandKey",
+                                releaseKey,
+                                "operationId",
+                                UUID.randomUUID())),
                 404,
                 "NOT_FOUND");
 

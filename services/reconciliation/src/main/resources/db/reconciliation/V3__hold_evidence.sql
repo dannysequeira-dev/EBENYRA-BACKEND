@@ -1,0 +1,6 @@
+-- ADR-019: findings about holds and about journals that blocked work never applied.
+ALTER TABLE discrepancy DROP CONSTRAINT discrepancy_kind_check;
+ALTER TABLE discrepancy ADD CONSTRAINT discrepancy_kind_check CHECK (kind IN (
+    'MOVEMENT_WITHOUT_JOURNAL', 'JOURNAL_WITHOUT_MOVEMENT', 'AMOUNT_MISMATCH', 'OPERATION_MISMATCH',
+    'BALANCE_MISMATCH', 'ORPHAN_LEDGER_ACCOUNT', 'BLOCKED_UNAPPLIED_JOURNAL',
+    'RESERVATION_WITHOUT_HOLD', 'RESERVATION_STATE_MISMATCH', 'ORPHAN_HOLD'));

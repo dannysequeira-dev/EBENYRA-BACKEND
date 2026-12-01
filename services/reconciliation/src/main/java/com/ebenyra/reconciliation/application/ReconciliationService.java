@@ -13,12 +13,14 @@ import com.ebenyra.reconciliation.application.port.WalletFreeze;
 import com.ebenyra.reconciliation.application.port.WalletSource;
 import com.ebenyra.reconciliation.domain.Discrepancy;
 import com.ebenyra.reconciliation.domain.Evaluator;
+import com.ebenyra.reconciliation.domain.HoldCheck;
 import com.ebenyra.reconciliation.domain.Orphan;
 import com.ebenyra.reconciliation.domain.Orphans;
 import com.ebenyra.reconciliation.domain.PlayerCashAccount;
 import com.ebenyra.reconciliation.domain.ReconciliationRun;
 import com.ebenyra.reconciliation.domain.RunStatus;
 import com.ebenyra.reconciliation.domain.RunTotals;
+import com.ebenyra.reconciliation.domain.WalletHolds;
 import com.ebenyra.reconciliation.domain.WalletReading;
 import com.ebenyra.reconciliation.domain.WalletSnapshot;
 import java.time.Duration;
@@ -250,7 +252,7 @@ public class ReconciliationService {
     }
 
     /**
-     * Reads wallet, journals, pending operations, then the wallet version again. A movement is always
+     * Reads wallet, holds, journals, open operations and obligations, then the wallet version again. A movement is always
      * written after its journal, so with an unchanged version the readings are consistent enough to
      * compare. An empty result means the wallet kept changing.
      */
@@ -262,18 +264,20 @@ public class ReconciliationService {
                 case WalletReading.Stable stable -> {
                     WalletSnapshot before = stable.snapshot();
                     currency = before.currency();
+                    WalletHolds holds = wallets.holds(scope, walletId, currency);
                     var journals = ledger.journals(scope, walletId, currency);
-                    var pending = operations.pending(scope, walletId);
-                    if (wallets.version(scope, walletId) == before.version()) {
-                        return new Evaluation(
-                                currency,
-                                Optional.of(Evaluator.evaluate(
-                                        currency,
-                                        before.available(),
-                                        before.held(),
-                                        before.movements(),
-                                        journals,
-                                        pending)));
+                    var open = operations.open(scope, walletId);
+                    var obligations = operations.obligations(scope, walletId, currency);
+                    if (holds.version() == before.version() && wallets.version(scope, walletId) == before.version()) {
+                        Evaluator.Result money = Evaluator.evaluate(
+                                currency, before.available(), before.held(), before.movements(), journals, open);
+                        List<Evaluator.Finding> findings = new ArrayList<>(money.findings());
+                        findings.addAll(HoldCheck.check(holds, obligations));
+                        // Blocked work with nothing yet to contradict it is uncertain, not agreement.
+                        boolean unfinished = money.inFlight()
+                                || !open.blocked().isEmpty()
+                                || !open.advancing().isEmpty();
+                        return new Evaluation(currency, Optional.of(new Evaluator.Result(findings, unfinished)));
                     }
                 }
             }

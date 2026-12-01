@@ -34,6 +34,22 @@ public class WalletQueryService {
         return transaction.readOnly(() -> history.walletIds(scope, after, limit));
     }
 
+    /** One snapshot, so that the holds belong to the version they are reported with. */
+    public WalletHolds holds(Scope scope, UUID walletId) {
+        return transaction.snapshot(() -> {
+            Wallet wallet = required(scope, walletId);
+            return new WalletHolds(
+                    walletId,
+                    wallet.version(),
+                    history.holds(walletId, wallet.currency()).stream()
+                            .map(hold -> new WalletHolds.Hold(
+                                    hold.id(),
+                                    hold.amount().toAmountString(),
+                                    hold.state().name()))
+                            .toList());
+        });
+    }
+
     /** One snapshot, so that the balances and the movements describe the same instant. */
     public WalletAudit audit(Scope scope, UUID walletId, UUID after, int limit) {
         return transaction.snapshot(() -> {

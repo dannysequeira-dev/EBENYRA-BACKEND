@@ -128,7 +128,25 @@ class ReconciliationIT {
     }
 
     @Test
-    void aBlockedOperationPreventsAPassWithoutFreezing() throws IOException {
+    void aBlockedOperationWithNothingJournaledPreventsAPassWithoutFreezing() throws IOException {
+        freshScope();
+        UUID wallet = kernel.fundedWallet("1000.00");
+        UUID reservation = kernel.reserved(wallet, "100.00");
+        kernel.walletLink.inject(Mode.CONFLICT, "/binding");
+        UUID operation =
+                pending(kernel.win(CASINO, reservation, "250.00", key())).id("operationId");
+        Kernel.await(
+                () -> kernel.operation(CASINO, operation),
+                r -> r.body().get("recoveryBlocked").asBoolean());
+        kernel.walletLink.heal();
+
+        assertThat(run().text("status")).isEqualTo("INCONCLUSIVE");
+        assertThat(findings(wallet)).isEmpty();
+    }
+
+    /** The win is journaled and the Wallet will never hear of it until a person resumes the work. */
+    @Test
+    void aBlockedUnappliedJournalIsADiscrepancyAndNeverPasses() throws IOException {
         freshScope();
         UUID wallet = kernel.fundedWallet("1000.00");
         UUID reservation = kernel.reserved(wallet, "100.00");
@@ -140,8 +158,10 @@ class ReconciliationIT {
                 r -> r.body().get("recoveryBlocked").asBoolean());
         kernel.walletLink.heal();
 
-        assertThat(run().text("status")).isEqualTo("INCONCLUSIVE");
-        assertThat(findings(wallet)).isEmpty();
+        Response result = run();
+
+        assertThat(result.text("status")).as(result.body().toString()).isEqualTo("DISCREPANCIES");
+        assertThat(findings(wallet)).contains("BLOCKED_UNAPPLIED_JOURNAL");
     }
 
     @Test

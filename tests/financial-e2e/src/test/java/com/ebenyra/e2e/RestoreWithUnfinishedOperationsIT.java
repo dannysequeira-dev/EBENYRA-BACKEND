@@ -132,7 +132,7 @@ class RestoreWithUnfinishedOperationsIT {
             UUID firstReservation = kernel.reserved(firstWallet, "10.00");
             UUID secondWallet = kernel.fundedWallet("100.00");
             UUID secondReservation = kernel.reserved(secondWallet, "10.00");
-            kernel.walletLink.inject(Mode.CONFLICT, "/capture");
+            kernel.walletLink.inject(Mode.CONFLICT, "/binding");
             UUID blocked = pending(kernel.win(CASINO, firstReservation, "30.00", key()))
                     .id("operationId");
             UUID requested = pending(kernel.win(CASINO, secondReservation, "30.00", key()))

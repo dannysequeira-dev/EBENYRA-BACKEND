@@ -19,6 +19,9 @@ public interface Reservations {
 
     Optional<Reservation> find(Scope scope, String caller, UUID id);
 
+    /** Every reservation against a wallet, for reconciliation, whoever owns it. */
+    List<Reservation> ofWallet(Scope scope, UUID walletId);
+
     /** Confirmed, undecided reservations whose own time-to-live has passed. */
     List<Expired> expired(Product product, int limit);
 

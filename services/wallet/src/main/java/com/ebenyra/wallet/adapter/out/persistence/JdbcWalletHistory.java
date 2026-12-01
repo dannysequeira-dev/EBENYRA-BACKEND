@@ -4,6 +4,8 @@ import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.wallet.application.port.WalletHistory;
+import com.ebenyra.wallet.domain.Hold;
+import com.ebenyra.wallet.domain.HoldState;
 import com.ebenyra.wallet.domain.Movement;
 import com.ebenyra.wallet.domain.MovementKind;
 import java.util.List;
@@ -32,6 +34,22 @@ public class JdbcWalletHistory implements WalletHistory {
                 .param("after", after)
                 .param("limit", limit)
                 .query(UUID.class)
+                .list();
+    }
+
+    @Override
+    public List<Hold> holds(UUID walletId, CurrencyUnit currency) {
+        return jdbc.sql("""
+                        SELECT h.hold_id, h.wallet_id, h.amount_minor, h.state, d.operation_id AS decided_by
+                        FROM fund_hold h LEFT JOIN hold_decision d ON d.hold_id = h.hold_id
+                        WHERE h.wallet_id = :id ORDER BY h.hold_id""")
+                .param("id", walletId)
+                .query((row, n) -> new Hold(
+                        row.getObject("hold_id", UUID.class),
+                        row.getObject("wallet_id", UUID.class),
+                        Money.ofMinor(currency, row.getLong("amount_minor")),
+                        HoldState.valueOf(row.getString("state")),
+                        row.getObject("decided_by", UUID.class)))
                 .list();
     }
 

@@ -232,7 +232,7 @@ class AbruptTerminationIT {
         UUID blockedOperation;
         try (ChildProcess saga = kernel.startTransactionsChild(PATIENT_SAGA_OWNER)) {
             blocked = decision(kernel, "win");
-            kernel.walletLink.inject(Mode.CONFLICT, "/capture");
+            kernel.walletLink.inject(Mode.CONFLICT, "/binding");
             blockedOperation = pending(blocked.send().get()).id("operationId");
             kernel.walletLink.heal();
 
@@ -314,7 +314,7 @@ class AbruptTerminationIT {
                         "transactions",
                         "SELECT recovery_blocked, status, step FROM money_operation WHERE id = ?",
                         blockedOperation))
-                .isEqualTo("t|PENDING|WALLET_CAPTURE");
+                .isEqualTo("t|PENDING|WALLET_BIND");
         UUID request = recovery(RECOVERY_MAKER, blockedOperation, "resume-requests", kernel.body("reason", "synthetic"))
                 .id("requestId");
         assertThat(recovery(RECOVERY_CHECKER, blockedOperation, "resume-approvals", kernel.body("requestId", request))

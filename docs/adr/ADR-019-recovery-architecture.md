@@ -72,7 +72,8 @@ reconciliation run, and no scheduler exists. Nothing here is a recovery point or
 | M2 owner intent fingerprint | Implemented in the Ledger and the Wallet | `JournalCommandServiceTest`, `WalletRecoveryGuardIT`; both databases require it for new effects |
 | M3 one decision per hold, taken before the journal | Implemented (`WALLET_BIND`) | `TransactionsRestoreIT` (a forgotten journaled win cannot be released, a forgotten cancellation cannot be followed by a journaled win), `WalletRecoveryGuardIT`, `RecoveryIT`, `AbruptTerminationIT` |
 | M4 one settlement per reservation | Implemented | `TransactionsRestoreIT`: a loss after a forgotten win posts no journal |
-| M5 to M8 | **Not implemented** | None. Open: recovery fencing, enhanced reconciliation, lost holds (FH-2), lost freezes, effects nobody retries, historical records, coordinated restore tooling |
+| M7 complete reconciliation | **Partial.** Reservations against holds, orphan holds, and unapplied journals of blocked work are checked | `HoldCheckTest`, `ReconciliationIT`, `WalletRestoreIT`. This **detects** FH-2; it does not prevent spending before a run. Not yet: owner operation identities and fingerprints, freeze regression, recovery epoch evidence |
+| M5, M6, M8 | **Not implemented** | None. Open: recovery fencing and signed reopening, re-assertion and quarantine, historical records, coordinated backup and restore tooling |
 
 ## Consequences and risks
 

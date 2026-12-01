@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -28,6 +27,13 @@ public final class Evaluator {
         AMOUNT_MISMATCH,
         OPERATION_MISMATCH,
         BALANCE_MISMATCH,
+        /** A journal that a blocked operation never applied to the Wallet. It will not apply itself. */
+        BLOCKED_UNAPPLIED_JOURNAL,
+        /** Transactions owns a stake that the Wallet does not hold. */
+        RESERVATION_WITHOUT_HOLD,
+        RESERVATION_STATE_MISMATCH,
+        /** The Wallet holds funds that nothing in Transactions owns. */
+        ORPHAN_HOLD,
         /** Player cash lines that no wallet explains; found outside the per-wallet comparison. */
         ORPHAN_LEDGER_ACCOUNT
     }
@@ -52,7 +58,7 @@ public final class Evaluator {
             Money held,
             List<Movement> movements,
             List<Journal> journals,
-            Set<UUID> pendingOperations) {
+            OpenOperations open) {
         List<Finding> findings = new ArrayList<>();
         Map<UUID, List<Movement>> byJournal = new LinkedHashMap<>();
         for (Movement movement : movements) {
@@ -78,7 +84,12 @@ public final class Evaluator {
             position = position.plus(journalNet);
             List<Movement> applied = byJournal.get(journal.journalId());
             if (applied == null) {
-                if (pendingOperations.contains(journal.operationId())) {
+                if (open.blocked().contains(journal.operationId())) {
+                    findings.add(new Finding(
+                            Kind.BLOCKED_UNAPPLIED_JOURNAL,
+                            journal.journalId(),
+                            "A blocked operation has not applied a net effect of " + journalNet));
+                } else if (open.advancing().contains(journal.operationId())) {
                     inFlight = true;
                     awaited = awaited.plus(journalNet);
                 } else if (!journalNet.isZero()) {

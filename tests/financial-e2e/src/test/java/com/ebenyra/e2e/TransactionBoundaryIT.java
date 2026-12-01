@@ -74,7 +74,8 @@ class TransactionBoundaryIT {
             byte[] body = ("{\"status\":\"APPLIED\",\"movementId\":\"" + UUID.randomUUID() + "\",\"journalId\":\""
                             + UUID.randomUUID() + "\",\"currency\":\"XTS\",\"version\":1,\"available\":\"0.00\","
                             + "\"held\":\"0.00\",\"movements\":[],\"walletIds\":[],\"journals\":[],"
-                            + "\"references\":[],\"operationIds\":[]}")
+                            + "\"references\":[],\"operationIds\":[],\"blockedOperationIds\":[],\"holds\":[],"
+                            + "\"reservations\":[],\"reversalOperationIds\":[]}")
                     .getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
@@ -172,7 +173,9 @@ class TransactionBoundaryIT {
                 read("wallet version", source -> source.version(SCOPE, WALLET)),
                 read("ledger journals", source -> source.journals(SCOPE, WALLET, CurrencyUnit.XTS)),
                 read("ledger accounts", source -> source.accounts(SCOPE)),
-                read("pending operations", source -> source.pending(SCOPE, WALLET)),
+                read("open operations", source -> source.open(SCOPE, WALLET)),
+                read("wallet obligations", source -> source.obligations(SCOPE, WALLET, CurrencyUnit.XTS)),
+                read("wallet holds", source -> source.holds(SCOPE, WALLET, CurrencyUnit.XTS)),
                 read("wallet freeze", source -> source.freeze(SCOPE, WALLET, "synthetic")));
     }
 

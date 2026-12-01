@@ -32,7 +32,8 @@ class EvaluatorTest {
 
     private static Result evaluate(
             String balance, List<Movement> movements, List<Journal> journals, Set<UUID> pending) {
-        return Evaluator.evaluate(CurrencyUnit.XTS, xts(balance), xts("0"), movements, journals, pending);
+        return Evaluator.evaluate(
+                CurrencyUnit.XTS, xts(balance), xts("0"), movements, journals, new OpenOperations(pending, Set.of()));
     }
 
     private static List<Kind> kinds(Result result) {
@@ -101,5 +102,21 @@ class EvaluatorTest {
     void aBalanceThatDisagreesWithMatchingMovementsIsDrift() {
         assertThat(kinds(evaluate("7", List.of(movement("CREDIT", "5")), List.of(journal("0", "5")), Set.of())))
                 .containsExactly(Kind.BALANCE_MISMATCH);
+    }
+
+    @Test
+    void aBlockedOperationExplainsNothingSoItsUnappliedJournalIsAFinding() {
+        for (Journal unapplied : List.of(journal("0", "5"), journal("5", "5"))) {
+            Result result = Evaluator.evaluate(
+                    CurrencyUnit.XTS,
+                    xts("0"),
+                    xts("0"),
+                    List.of(),
+                    List.of(unapplied),
+                    new OpenOperations(Set.of(), Set.of(OPERATION)));
+
+            assertThat(result.findings()).extracting(Evaluator.Finding::kind).contains(Kind.BLOCKED_UNAPPLIED_JOURNAL);
+            assertThat(result.inFlight()).isFalse();
+        }
     }
 }

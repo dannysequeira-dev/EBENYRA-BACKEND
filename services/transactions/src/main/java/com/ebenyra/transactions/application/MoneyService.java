@@ -18,6 +18,7 @@ import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.OperationIdentity;
 import com.ebenyra.transactions.domain.OperationStatus;
 import com.ebenyra.transactions.domain.OperationType;
+import com.ebenyra.transactions.domain.PendingOperation;
 import com.ebenyra.transactions.domain.Product;
 import com.ebenyra.transactions.domain.Reservation;
 import com.ebenyra.transactions.domain.ReservationExpiry;
@@ -277,8 +278,20 @@ public class MoneyService {
     }
 
     /** The operations of a wallet that are still in flight, for reconciliation. */
-    public List<UUID> inFlight(Scope scope, UUID walletId) {
-        return operations.pendingOperationIds(scope, walletId);
+    public List<PendingOperation> inFlight(Scope scope, UUID walletId) {
+        return operations.pendingOperations(scope, walletId);
+    }
+
+    /** What reconciliation compares the Wallet holds with. */
+    public WalletObligations obligations(Scope scope, UUID walletId) {
+        return new WalletObligations(
+                reservations.ofWallet(scope, walletId).stream()
+                        .map(reservation -> new WalletObligations.Obligation(
+                                reservation.id(),
+                                reservation.state().name(),
+                                reservation.stake().toAmountString()))
+                        .toList(),
+                operations.reversalIds(scope, walletId));
     }
 
     /**

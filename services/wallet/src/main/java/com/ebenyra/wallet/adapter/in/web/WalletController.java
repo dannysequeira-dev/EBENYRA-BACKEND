@@ -7,6 +7,7 @@ import com.ebenyra.platform.core.Problem;
 import com.ebenyra.wallet.application.CommandResult;
 import com.ebenyra.wallet.application.WalletAudit;
 import com.ebenyra.wallet.application.WalletCommandService;
+import com.ebenyra.wallet.application.WalletHolds;
 import com.ebenyra.wallet.application.WalletPermissions;
 import com.ebenyra.wallet.application.WalletQueryService;
 import com.ebenyra.wallet.application.WalletView;
@@ -123,6 +124,16 @@ public class WalletController {
         // mistake a truncated history for drift.
         int size = limit == null ? UNPAGED : limit;
         return queries.audit(caller.scope(tenantId, bookId), walletId, after, size);
+    }
+
+    @GetMapping("/{walletId}/holds")
+    public WalletHolds holds(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId) {
+        caller.require(WalletPermissions.AUDIT);
+        return queries.holds(caller.scope(tenantId, bookId), walletId);
     }
 
     @PostMapping("/{walletId}/freeze")

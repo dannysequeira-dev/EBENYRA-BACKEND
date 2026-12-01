@@ -61,6 +61,18 @@ public class JdbcReservations implements Reservations {
     }
 
     @Override
+    public List<Reservation> ofWallet(Scope scope, UUID walletId) {
+        return jdbc.sql("""
+                        SELECT * FROM reservation WHERE tenant_id = :tenant AND book_id = :book
+                            AND wallet_id = :wallet ORDER BY reservation_id""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("wallet", walletId)
+                .query(JdbcReservations::reservation)
+                .list();
+    }
+
+    @Override
     public List<Expired> expired(Product product, int limit) {
         return jdbc.sql("""
                         SELECT * FROM reservation WHERE state = 'RESERVED' AND product = :product

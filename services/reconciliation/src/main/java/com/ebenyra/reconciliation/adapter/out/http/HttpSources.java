@@ -10,7 +10,10 @@ import com.ebenyra.reconciliation.application.port.LedgerSource;
 import com.ebenyra.reconciliation.application.port.WalletFreeze;
 import com.ebenyra.reconciliation.application.port.WalletSource;
 import com.ebenyra.reconciliation.domain.Evaluator;
+import com.ebenyra.reconciliation.domain.Obligations;
+import com.ebenyra.reconciliation.domain.OpenOperations;
 import com.ebenyra.reconciliation.domain.PlayerCashAccount;
+import com.ebenyra.reconciliation.domain.WalletHolds;
 import com.ebenyra.reconciliation.domain.WalletReading;
 import com.ebenyra.reconciliation.domain.WalletSnapshot;
 import java.net.URI;
@@ -216,15 +219,56 @@ public final class HttpSources implements WalletSource, LedgerSource, InFlightOp
     }
 
     @Override
-    public Set<UUID> pending(Scope scope, UUID walletId) {
+    public OpenOperations open(Scope scope, UUID walletId) {
         JsonNode body = get(
                 transactions,
                 "/v1/money/reconciliation/wallets/{wallet}/pending" + SCOPE_QUERY,
                 walletId,
                 scope.tenantId(),
                 scope.bookId());
+        Set<UUID> blocked = identifiers(body, "blockedOperationIds");
+        Set<UUID> advancing = identifiers(body, "operationIds");
+        advancing.removeAll(blocked);
+        return new OpenOperations(advancing, blocked);
+    }
+
+    @Override
+    public Obligations obligations(Scope scope, UUID walletId, CurrencyUnit currency) {
+        JsonNode body = get(
+                transactions,
+                "/v1/money/reconciliation/wallets/{wallet}/obligations" + SCOPE_QUERY,
+                walletId,
+                scope.tenantId(),
+                scope.bookId());
+        List<Obligations.Reserved> reservations = new ArrayList<>();
+        required(body, "reservations")
+                .forEach(node -> reservations.add(new Obligations.Reserved(
+                        UUID.fromString(text(node, "reservationId")),
+                        text(node, "state"),
+                        Money.parse(text(node, "amount"), currency))));
+        return new Obligations(reservations, identifiers(body, "reversalOperationIds"));
+    }
+
+    @Override
+    public WalletHolds holds(Scope scope, UUID walletId, CurrencyUnit currency) {
+        JsonNode body = get(
+                wallet,
+                "/internal/v1/wallets/{wallet}/holds" + SCOPE_QUERY,
+                walletId,
+                scope.tenantId(),
+                scope.bookId());
+        List<WalletHolds.Held> holds = new ArrayList<>();
+        required(body, "holds")
+                .forEach(node -> holds.add(new WalletHolds.Held(
+                        UUID.fromString(text(node, "holdId")),
+                        Money.parse(text(node, "amount"), currency),
+                        text(node, "state"))));
+        return new WalletHolds(required(body, "version").asLong(), holds);
+    }
+
+    private static Set<UUID> identifiers(JsonNode body, String field) {
         Set<UUID> ids = new HashSet<>();
-        required(body, "operationIds").forEach(node -> ids.add(UUID.fromString(node.asString())));
+        required(body, field).forEach(node -> ids.add(UUID.fromString(node.asString())));
         return ids;
     }
 

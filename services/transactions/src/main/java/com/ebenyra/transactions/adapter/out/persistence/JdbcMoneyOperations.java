@@ -7,6 +7,7 @@ import com.ebenyra.transactions.domain.Backlog;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.OperationStatus;
 import com.ebenyra.transactions.domain.OperationType;
+import com.ebenyra.transactions.domain.PendingOperation;
 import com.ebenyra.transactions.domain.Product;
 import com.ebenyra.transactions.domain.Step;
 import java.sql.ResultSet;
@@ -202,10 +203,24 @@ public class JdbcMoneyOperations implements MoneyOperations {
     }
 
     @Override
-    public List<UUID> pendingOperationIds(Scope scope, UUID walletId) {
+    public List<PendingOperation> pendingOperations(Scope scope, UUID walletId) {
+        return jdbc.sql("""
+                        SELECT id, recovery_blocked FROM money_operation
+                        WHERE tenant_id = :tenant AND book_id = :book
+                            AND wallet_id = :wallet AND status = 'PENDING'""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("wallet", walletId)
+                .query((row, n) ->
+                        new PendingOperation(row.getObject("id", UUID.class), row.getBoolean("recovery_blocked")))
+                .list();
+    }
+
+    @Override
+    public List<UUID> reversalIds(Scope scope, UUID walletId) {
         return jdbc.sql("""
                         SELECT id FROM money_operation WHERE tenant_id = :tenant AND book_id = :book
-                            AND wallet_id = :wallet AND status = 'PENDING'""")
+                            AND wallet_id = :wallet AND type = 'REVERSE' ORDER BY id""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("wallet", walletId)

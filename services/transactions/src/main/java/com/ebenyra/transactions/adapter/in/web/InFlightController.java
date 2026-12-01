@@ -3,6 +3,8 @@ package com.ebenyra.transactions.adapter.in.web;
 import com.ebenyra.platform.Caller;
 import com.ebenyra.transactions.application.MoneyPermissions;
 import com.ebenyra.transactions.application.MoneyService;
+import com.ebenyra.transactions.application.WalletObligations;
+import com.ebenyra.transactions.domain.PendingOperation;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,9 +23,11 @@ public class InFlightController {
         this.money = money;
     }
 
-    public record InFlight(List<UUID> operationIds) {
+    /** {@code blockedOperationIds} is the subset of {@code operationIds} that does not advance. */
+    public record InFlight(List<UUID> operationIds, List<UUID> blockedOperationIds) {
         public InFlight {
             operationIds = List.copyOf(operationIds);
+            blockedOperationIds = List.copyOf(blockedOperationIds);
         }
     }
 
@@ -34,6 +38,22 @@ public class InFlightController {
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId) {
         caller.require(MoneyPermissions.RECONCILE);
-        return new InFlight(money.inFlight(caller.scope(tenantId, bookId), walletId));
+        var pending = money.inFlight(caller.scope(tenantId, bookId), walletId);
+        return new InFlight(
+                pending.stream().map(PendingOperation::operationId).toList(),
+                pending.stream()
+                        .filter(PendingOperation::blocked)
+                        .map(PendingOperation::operationId)
+                        .toList());
+    }
+
+    @GetMapping("/v1/money/reconciliation/wallets/{walletId}/obligations")
+    public WalletObligations obligations(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId) {
+        caller.require(MoneyPermissions.RECONCILE);
+        return money.obligations(caller.scope(tenantId, bookId), walletId);
     }
 }

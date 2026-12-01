@@ -22,9 +22,12 @@ import com.ebenyra.reconciliation.application.port.ReconciliationMetrics;
 import com.ebenyra.reconciliation.application.port.ReconciliationRuns;
 import com.ebenyra.reconciliation.application.port.WalletFreeze;
 import com.ebenyra.reconciliation.application.port.WalletSource;
+import com.ebenyra.reconciliation.domain.Obligations;
+import com.ebenyra.reconciliation.domain.OpenOperations;
 import com.ebenyra.reconciliation.domain.ReconciliationRun;
 import com.ebenyra.reconciliation.domain.RunStatus;
 import com.ebenyra.reconciliation.domain.RunTotals;
+import com.ebenyra.reconciliation.domain.WalletHolds;
 import com.ebenyra.reconciliation.domain.WalletReading;
 import com.ebenyra.reconciliation.domain.WalletSnapshot;
 import java.time.Duration;
@@ -84,7 +87,9 @@ class ReconciliationServiceTest {
     void oneWalletWithNoHistory() {
         when(wallets.walletIds(SCOPE)).thenReturn(List.of(WALLET));
         when(ledger.journals(SCOPE, WALLET, CurrencyUnit.XTS)).thenReturn(List.of());
-        when(operations.pending(SCOPE, WALLET)).thenReturn(Set.of());
+        when(operations.open(SCOPE, WALLET)).thenReturn(new OpenOperations(Set.of(), Set.of()));
+        when(operations.obligations(SCOPE, WALLET, CurrencyUnit.XTS)).thenReturn(new Obligations(List.of(), Set.of()));
+        when(wallets.holds(SCOPE, WALLET, CurrencyUnit.XTS)).thenReturn(new WalletHolds(1, List.of()));
         when(wallets.version(SCOPE, WALLET)).thenReturn(1L);
         when(runs.find(eq(SCOPE), any()))
                 .thenReturn(Optional.of(new ReconciliationRun(
@@ -161,6 +166,26 @@ class ReconciliationServiceTest {
     }
 
     @Test
+    void holdsOfAnotherVersionDiscardTheReading() {
+        when(wallets.read(SCOPE, WALLET)).thenReturn(reading("0.00"));
+        when(wallets.holds(SCOPE, WALLET, CurrencyUnit.XTS)).thenReturn(new WalletHolds(2, List.of()));
+
+        assertFinished(RunStatus.INCONCLUSIVE, new RunTotals(0, 0, 1, 0, 0));
+
+        verifyNoInteractions(freezer);
+    }
+
+    @Test
+    void blockedWorkWithNothingToContradictItNeverPasses() {
+        when(wallets.read(SCOPE, WALLET)).thenReturn(reading("0.00"));
+        when(operations.open(SCOPE, WALLET)).thenReturn(new OpenOperations(Set.of(), Set.of(UUID.randomUUID())));
+
+        assertFinished(RunStatus.INCONCLUSIVE, new RunTotals(0, 1, 0, 0, 0));
+
+        verifyNoInteractions(freezer);
+    }
+
+    @Test
     void theLedgerAccountsAreListedBeforeTheWalletsAndTheVersionIsReadLast() {
         when(wallets.read(SCOPE, WALLET)).thenReturn(reading("0.00"));
 
@@ -171,7 +196,8 @@ class ReconciliationServiceTest {
         order.verify(wallets).walletIds(SCOPE);
         order.verify(wallets).read(SCOPE, WALLET);
         order.verify(ledger).journals(SCOPE, WALLET, CurrencyUnit.XTS);
-        order.verify(operations).pending(SCOPE, WALLET);
+        order.verify(operations).open(SCOPE, WALLET);
+        order.verify(operations).obligations(SCOPE, WALLET, CurrencyUnit.XTS);
         order.verify(wallets).version(SCOPE, WALLET);
     }
 }

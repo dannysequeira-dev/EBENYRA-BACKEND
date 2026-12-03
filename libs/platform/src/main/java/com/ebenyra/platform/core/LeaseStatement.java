@@ -18,6 +18,9 @@ import java.util.regex.Pattern;
  * @param checkpointSequence the checkpoint that the incident restores, or 0
  * @param controlHead the newest control log entry as {@code <sequence>:<digest>}
  * @param authorization digest of the approvals that opened the epoch, or {@code -}
+ * @param reopenedAt when the open epoch was reopened, as an RFC 3339 UTC time to the second, or
+ *     {@code -}; the expiry of an approval is judged at this time
+ * @param reopenedLogSequence the control log entry of the reopening, or 0
  * @param watermarkEpoch the epoch to which the watermark floor belongs, always the signed epoch
  * @param watermarkFloor the highest watermark that an open gate of this service reported in that
  *     epoch, or 0; it says nothing about earlier epochs
@@ -37,6 +40,8 @@ public record LeaseStatement(
         String controlHead,
         long trustVersion,
         String authorization,
+        String reopenedAt,
+        long reopenedLogSequence,
         long watermarkEpoch,
         long watermarkFloor) {
 
@@ -57,6 +62,8 @@ public record LeaseStatement(
             "control-head",
             "trust-version",
             "authorization",
+            "reopened-at",
+            "reopened-log-seq",
             "watermark-epoch",
             "watermark-floor");
 
@@ -94,6 +101,8 @@ public record LeaseStatement(
                 controlHead,
                 Long.toString(trustVersion),
                 authorization,
+                reopenedAt,
+                Long.toString(reopenedLogSequence),
                 Long.toString(watermarkEpoch),
                 Long.toString(watermarkFloor));
         List<CanonicalStatement.Field> fields = new ArrayList<>();
@@ -162,6 +171,8 @@ public record LeaseStatement(
                 statement.value("control-head"),
                 number(statement, "trust-version"),
                 statement.value("authorization"),
+                statement.value("reopened-at"),
+                number(statement, "reopened-log-seq"),
                 number(statement, "watermark-epoch"),
                 number(statement, "watermark-floor"));
     }

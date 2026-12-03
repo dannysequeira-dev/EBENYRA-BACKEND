@@ -101,6 +101,7 @@ class ProductionArchitectureTest {
                                 ArchitectureRules.outboundAdaptersImplementPorts(service),
                                 ArchitectureRules.declaredPortsAreImplemented(service, PRODUCTION),
                                 ArchitectureRules.theCompositionRootOnlyWires(service),
+                                ArchitectureRules.admissionIsNotDecidedInTheDomain(service),
                                 ArchitectureRules.theEntryPointOnlyStarts(service),
                                 ArchitectureRules.everyClassBelongsToALayer(service))
                         .map(ProductionArchitectureTest::test));
@@ -111,6 +112,12 @@ class ProductionArchitectureTest {
         for (String service : services()) {
             ArchitectureRules.remoteAdaptersRefuseOpenTransactions(service).check(PRODUCTION);
         }
+    }
+
+    @Test
+    void sharedRemoteMechanismsRefuseOpenTransactions() {
+        ArchitectureRules.sharedRemoteMechanismsRefuseOpenTransactions("com.ebenyra.platform")
+                .check(PRODUCTION);
     }
 
     /** A source outside the owned packages would never be imported, so no rule would see it. */

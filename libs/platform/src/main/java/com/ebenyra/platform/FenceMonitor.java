@@ -1,0 +1,151 @@
+package com.ebenyra.platform;
+
+import com.ebenyra.platform.core.AdmissionMode;
+import com.ebenyra.platform.core.ErrorKind;
+import com.ebenyra.platform.core.FenceLease;
+import com.ebenyra.platform.core.GateView;
+import com.ebenyra.platform.core.LeaseSource;
+import com.ebenyra.platform.core.LeaseStatement;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.ReopeningVerifier;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Holds the verified lease of a service. It asks outside any transaction and fails closed:
+ *
+ * <ul>
+ *   <li>A lease is relied on for the shorter of the time it states and the configured maximum, counted
+ *       from the moment the request was sent.
+ *   <li>A state that cannot be verified, that is behind what the service knows, or whose opening
+ *       cannot be verified, removes the lease at once.
+ *   <li>An answer that does not come leaves the lease to run out.
+ *   <li>The state before the first recovery epoch is accepted only if configured, and never once the
+ *       gate or the configured floor shows epoch 1 or more. An open epoch without a verified opening
+ *       is refused.
+ * </ul>
+ */
+public final class FenceMonitor {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FenceMonitor.class);
+
+    private static final Set<String> PHASES =
+            Set.of("FENCING", "FENCED", "RESTORING", "REASSERTING", "RECONCILING", "AWAITING_AUTHORIZATION");
+
+    private final FenceProperties properties;
+    private final LeaseSource source;
+    private final GateView gate;
+    private final LongSupplier nanos;
+    private final Supplier<String> challenges;
+
+    private volatile FenceLease lease;
+    private long highestEpoch;
+
+    public FenceMonitor(
+            FenceProperties properties,
+            LeaseSource source,
+            GateView gate,
+            LongSupplier monotonicNanos,
+            Supplier<String> challenges) {
+        this.properties = properties;
+        this.source = source;
+        this.gate = gate;
+        this.nanos = monotonicNanos;
+        this.challenges = challenges;
+        // Fails at construction without roots rather than admitting anything.
+        properties.policy();
+    }
+
+    /** One request and verification. Returns whether a lease was accepted. */
+    public synchronized boolean refresh() {
+        GateView.State state = gate.read();
+        String challenge = challenges.get();
+        long sent = nanos.getAsLong();
+        LeaseSource.Answer answer;
+        try {
+            answer = source.request(challenge, state);
+        } catch (Problem unanswered) {
+            LOG.warn("No lease answer: {}", unanswered.code());
+            return false;
+        }
+        try {
+            accept(answer, challenge, state, sent);
+            return true;
+        } catch (Problem refused) {
+            LOG.warn("The state was refused and the lease is removed: {}", refused.code());
+            lease = null;
+            return false;
+        }
+    }
+
+    private void accept(LeaseSource.Answer answer, String challenge, GateView.State state, long sent) {
+        LeaseStatement statement = LeaseStatement.verified(
+                answer.statement(),
+                answer.signature(),
+                new LeaseStatement.Expected(
+                        properties.environment(),
+                        properties.deployment(),
+                        properties.service(),
+                        challenge,
+                        properties.stateKey(),
+                        Math.max(properties.epochFloor(), highestEpoch),
+                        state.epoch()));
+        switch (statement.phase()) {
+            case "OPEN" -> ReopeningVerifier.verify(statement, answer.reopening(), properties.policy());
+            case "LEGACY" -> requireLegacyAllowed(statement, state);
+            default -> {
+                if (!PHASES.contains(statement.phase())) {
+                    throw refused("The state names a phase that is not known");
+                }
+            }
+        }
+        long ttl = Math.min(statement.leaseTtlMillis(), properties.maxLeaseTtl().toMillis());
+        highestEpoch = Math.max(highestEpoch, statement.epoch());
+        lease = new FenceLease(statement, sent + ttl * 1_000_000L);
+    }
+
+    private void requireLegacyAllowed(LeaseStatement statement, GateView.State state) {
+        if (!properties.allowLegacy()
+                || statement.epoch() != 0
+                || state.epoch() != 0
+                || properties.epochFloor() != 0
+                || highestEpoch != 0) {
+            throw refused("The state before the first recovery epoch is not accepted");
+        }
+    }
+
+    private static Problem refused(String why) {
+        return new Problem(ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", why, true);
+    }
+
+    /** The lease, if it is still valid. */
+    public Optional<FenceLease> lease() {
+        FenceLease held = lease;
+        return held != null && held.validAt(nanos.getAsLong()) ? Optional.of(held) : Optional.empty();
+    }
+
+    /** Removes the lease, for a service that sees its own gate change. */
+    public void fence() {
+        lease = null;
+    }
+
+    /**
+     * The valid lease, if it permits the mode.
+     *
+     * @param needsIntake whether the work is new money intake
+     * @throws Problem retryable: no valid lease, or a phase that does not allow the mode
+     */
+    public FenceLease admit(AdmissionMode mode, boolean needsIntake) {
+        FenceLease held = lease().orElseThrow(() -> new Problem(
+                ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", "No valid recovery lease is held", true));
+        if (!held.permits(mode, needsIntake)) {
+            throw new Problem(
+                    ErrorKind.UNAVAILABLE, "RECOVERY_IN_PROGRESS", "A recovery is in progress for this work", true);
+        }
+        return held;
+    }
+}

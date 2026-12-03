@@ -7,6 +7,7 @@ import com.ebenyra.recoverycontrol.domain.Participant;
 import com.ebenyra.recoverycontrol.domain.RecoveryEpoch;
 import com.ebenyra.recoverycontrol.domain.RecoveryIncident;
 import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
+import com.ebenyra.recoverycontrol.domain.ReopeningRecord;
 import com.ebenyra.recoverycontrol.domain.RestoreDeclaration;
 import java.sql.Array;
 import java.sql.ResultSet;
@@ -86,6 +87,19 @@ public class JdbcIncidents implements Incidents {
                         incident.freeze().map(EvidenceFreeze::controlHead).orElse(null))
                 .param("id", incident.id())
                 .update());
+    }
+
+    @Override
+    public Optional<ReopeningRecord> reopening(UUID id) {
+        return jdbc.sql("""
+                        SELECT i.reopened_log_seq, l.recorded_at FROM recovery_incident i
+                        JOIN control_log l ON l.seq = i.reopened_log_seq
+                        WHERE i.incident_id = :id""")
+                .param("id", id)
+                .query((row, n) -> new ReopeningRecord(
+                        row.getLong("reopened_log_seq"),
+                        row.getTimestamp("recorded_at").toInstant()))
+                .optional();
     }
 
     @Override

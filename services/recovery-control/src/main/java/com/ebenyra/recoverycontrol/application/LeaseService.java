@@ -9,6 +9,7 @@ import com.ebenyra.recoverycontrol.application.port.ControlClock;
 import com.ebenyra.recoverycontrol.application.port.ControlHeads;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import com.ebenyra.recoverycontrol.application.port.GateAcknowledgements;
+import com.ebenyra.recoverycontrol.application.port.Incidents;
 import com.ebenyra.recoverycontrol.application.port.StateSigner;
 import com.ebenyra.recoverycontrol.application.port.Watermarks;
 import com.ebenyra.recoverycontrol.domain.ApprovalPolicy;
@@ -18,6 +19,7 @@ import com.ebenyra.recoverycontrol.domain.GateReport;
 import com.ebenyra.recoverycontrol.domain.KeptApproval;
 import com.ebenyra.recoverycontrol.domain.LeaseDecision;
 import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
+import com.ebenyra.recoverycontrol.domain.ReopeningRecord;
 import com.ebenyra.recoverycontrol.domain.RestoreDeclaration;
 import com.ebenyra.recoverycontrol.domain.SignedApproval;
 import java.time.Instant;
@@ -35,6 +37,7 @@ public class LeaseService {
     private final RecoveryContext context;
     private final CurrentAuthorities authorities;
     private final Approvals approvals;
+    private final Incidents incidents;
     private final ControlHeads heads;
     private final ControlLog log;
     private final Watermarks watermarks;
@@ -48,6 +51,7 @@ public class LeaseService {
             RecoveryContext context,
             CurrentAuthorities authorities,
             Approvals approvals,
+            Incidents incidents,
             ControlHeads heads,
             ControlLog log,
             Watermarks watermarks,
@@ -59,6 +63,7 @@ public class LeaseService {
         this.context = context;
         this.authorities = authorities;
         this.approvals = approvals;
+        this.incidents = incidents;
         this.heads = heads;
         this.log = log;
         this.watermarks = watermarks;
@@ -94,6 +99,16 @@ public class LeaseService {
         }
         boolean intake = head.intake() || openIntakeWhenOwnersAreOpen(head);
         List<SignedApproval> opened = openedBy(head);
+        // Approvals expire at the reopening, not at the lease: the time travels inside the signed state.
+        ReopeningRecord reopening = opened.isEmpty()
+                ? null
+                : incidents
+                        .reopening(head.incident().orElseThrow())
+                        .orElseThrow(() -> new Problem(
+                                ErrorKind.UNAVAILABLE,
+                                "RECOVERY_FENCE_UNAVAILABLE",
+                                "An open epoch has no recorded reopening",
+                                true));
         LeaseStatement statement = new LeaseStatement(
                 head.identity().environment(),
                 head.identity().deployment(),
@@ -113,6 +128,10 @@ public class LeaseService {
                         : ApprovalPolicy.digestOf(opened.stream()
                                 .map(approval -> approval.statement().digest())
                                 .toList()),
+                reopening == null
+                        ? RestoreDeclaration.ABSENT
+                        : reopening.at().truncatedTo(ChronoUnit.SECONDS).toString(),
+                reopening == null ? 0 : reopening.logSequence(),
                 floorEpoch,
                 floor);
         return new State(statement, opened.isEmpty() ? null : proof(opened));

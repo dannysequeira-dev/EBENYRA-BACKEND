@@ -97,5 +97,9 @@ about whether the work committed. The database refuses an opening without one co
 each role for its incident, and an epoch without its incident; a runtime role that writes consistent
 rows of its own still satisfies both, so a service must verify the approvals itself.
 
+The lease also carries `reopened-at`, `reopened-log-seq` and `watermark-epoch`. Every service will
+verify an opening with `platform.core.ReopeningVerifier`
+([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#what-a-service-verifies)).
+
 No financial service reads this service, so **nothing is fenced**, and a reopening changes only the
 state of this service. There is no signing tool: keys are held and used outside the system.

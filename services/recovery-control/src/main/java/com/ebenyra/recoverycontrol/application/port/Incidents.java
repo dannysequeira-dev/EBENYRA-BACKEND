@@ -2,6 +2,7 @@ package com.ebenyra.recoverycontrol.application.port;
 
 import com.ebenyra.recoverycontrol.domain.RecoveryIncident;
 import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
+import com.ebenyra.recoverycontrol.domain.ReopeningRecord;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,6 +26,9 @@ public interface Incidents {
 
     /** Writes or clears the frozen evidence, before the head moves. */
     void keepFreeze(RecoveryIncident incident);
+
+    /** The control log entry and the time of the reopening, if the incident was reopened. */
+    Optional<ReopeningRecord> reopening(UUID id);
 
     /** Writes the reopening, once, while the head still awaits authorization. */
     void keepReopening(RecoveryIncident incident, long logSequence);

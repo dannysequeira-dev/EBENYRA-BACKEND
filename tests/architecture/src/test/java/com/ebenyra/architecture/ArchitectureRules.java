@@ -40,13 +40,35 @@ final class ArchitectureRules {
     private static final List<String> TECHNICAL_PORTS = List.of(
             "com.ebenyra.platform.core.UnitOfWork",
             "com.ebenyra.platform.core.OutboxWriter",
-            "com.ebenyra.platform.core.IdempotentCommands");
+            "com.ebenyra.platform.core.IdempotentCommands",
+            "com.ebenyra.platform.core.AdmissionGate",
+            "com.ebenyra.platform.core.AdmissionMode");
+
+    /** What decides whether a command is admitted. The domain never sees any of it. */
+    private static final List<String> ADMISSION = List.of(
+            "com.ebenyra.platform.core.AdmissionGate",
+            "com.ebenyra.platform.core.AdmissionMode",
+            "com.ebenyra.platform.core.FenceLease",
+            "com.ebenyra.platform.core.GateView",
+            "com.ebenyra.platform.core.LeaseSource",
+            "com.ebenyra.platform.core.ReopeningVerifier",
+            "com.ebenyra.platform.FenceMonitor");
+
+    /** The types through which a class calls another system. */
+    private static final List<String> REMOTE_CLIENTS = List.of(
+            "org.springframework.web.client.RestClient",
+            "org.springframework.web.client.RestTemplate",
+            "org.springframework.web.reactive.function.client.WebClient",
+            "java.net.http.HttpClient",
+            "java.net.Socket");
 
     /** The shared classes that carry out persistence, publication and transactions. */
     private static final List<String> SHARED_MECHANISMS = List.of(
             "com.ebenyra.platform.Outbox",
             "com.ebenyra.platform.CommandReceipts",
-            "com.ebenyra.platform.SpringUnitOfWork");
+            "com.ebenyra.platform.SpringUnitOfWork",
+            "com.ebenyra.platform.FenceMonitor",
+            "com.ebenyra.platform.HttpFenceLeaseClient");
 
     /** Libraries through which a class queries, transacts or calls a remote system. */
     private static final String[] IO_LIBRARIES = {
@@ -364,14 +386,7 @@ final class ArchitectureRules {
      * runtime check does the refusing; this rule makes sure that a new adapter has one.
      */
     static ArchRule remoteAdaptersRefuseOpenTransactions(String service) {
-        DescribedPredicate<JavaClass> remoteClient = anyOf(
-                "are remote clients",
-                List.of(
-                        "org.springframework.web.client.RestClient",
-                        "org.springframework.web.client.RestTemplate",
-                        "org.springframework.web.reactive.function.client.WebClient",
-                        "java.net.http.HttpClient",
-                        "java.net.Socket"));
+        DescribedPredicate<JavaClass> remoteClient = anyOf("are remote clients", REMOTE_CLIENTS);
         ArchCondition<JavaClass> checkTheTransaction = new ArchCondition<>("check for an open transaction") {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
@@ -396,6 +411,53 @@ final class ArchitectureRules {
                 .areTopLevelClasses()
                 .should(checkTheTransaction)
                 .as("remote adapters of " + service + " refuse to run inside a transaction");
+    }
+
+    /**
+     * A shared mechanism that calls another system refuses to run inside a transaction, as the
+     * adapters of a service do. It applies to the classes of the shared package itself, not to the
+     * framework-free core, and it looks at the calls that are made, so that configuring a client does
+     * not count as using one.
+     */
+    static ArchRule sharedRemoteMechanismsRefuseOpenTransactions(String shared) {
+        ArchCondition<JavaClass> checkTheTransaction = new ArchCondition<>("check for an open transaction") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                boolean calls = type.getMethodCallsFromSelf().stream()
+                        .anyMatch(call ->
+                                REMOTE_CLIENTS.contains(call.getTargetOwner().getName()));
+                boolean checks = type.getMethodCallsFromSelf().stream()
+                        .anyMatch(call -> call.getName().equals("isActualTransactionActive")
+                                && call.getTargetOwner()
+                                        .getName()
+                                        .equals("org.springframework.transaction.support."
+                                                + "TransactionSynchronizationManager"));
+                if (calls && !checks) {
+                    events.add(SimpleConditionEvent.violated(
+                            type, type.getName() + " calls a remote system without refusing an open transaction"));
+                }
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(shared)
+                .and()
+                .areTopLevelClasses()
+                .should(checkTheTransaction)
+                .as("shared remote mechanisms in " + shared + " refuse to run inside a transaction");
+    }
+
+    /**
+     * Whether a command is admitted is decided by the fence and the application layer, never by a rule
+     * of the domain: the domain depends on no part of it.
+     */
+    static ArchRule admissionIsNotDecidedInTheDomain(String service) {
+        return noClasses()
+                .that()
+                .resideInAPackage(service + ".domain..")
+                .should()
+                .dependOnClassesThat(anyOf("take part in admission", ADMISSION))
+                .as("the domain of " + service + " does not decide admission");
     }
 
     static ArchRule servicesDoNotImportEachOther(String service, List<String> allServices) {

@@ -1,5 +1,6 @@
 package com.ebenyra.recoverycontrol.domain;
 
+import com.ebenyra.platform.core.ApprovalWindow;
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.platform.core.ErrorKind;
 import com.ebenyra.platform.core.Problem;
@@ -15,10 +16,10 @@ import java.util.stream.Collectors;
 public final class ApprovalPolicy {
 
     /** The longest window between the issue and the expiry of an approval. */
-    public static final Duration LONGEST_VALIDITY = Duration.ofHours(24);
+    public static final Duration LONGEST_VALIDITY = ApprovalWindow.LONGEST_VALIDITY;
 
     /** How far the clock of a signer may differ. */
-    public static final Duration CLOCK_SKEW = Duration.ofSeconds(120);
+    public static final Duration CLOCK_SKEW = ApprovalWindow.CLOCK_SKEW;
 
     private ApprovalPolicy() {}
 

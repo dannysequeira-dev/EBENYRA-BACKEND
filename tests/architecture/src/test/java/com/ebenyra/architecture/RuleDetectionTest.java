@@ -78,6 +78,16 @@ class RuleDetectionTest {
                         "unguardedremote",
                         "UnguardedClient calls a remote system"),
                 violation(
+                        "shared mechanism calls a remote system inside a transaction",
+                        ArchitectureRules.sharedRemoteMechanismsRefuseOpenTransactions(VIOLATIONS + "sharedremote"),
+                        "sharedremote",
+                        "UnguardedSharedClient calls a remote system"),
+                violation(
+                        "domain decides admission",
+                        ArchitectureRules.admissionIsNotDecidedInTheDomain(VIOLATIONS + "domainadmission"),
+                        "domainadmission",
+                        "AdmittingRule"),
+                violation(
                         "domain uses a type nested in a technical port",
                         ArchitectureRules.domainIsPure(VIOLATIONS + "nestedport"),
                         "nestedport",
@@ -271,6 +281,7 @@ class RuleDetectionTest {
         JavaClasses compliant = classesOf(COMPLIANT);
         List.of(
                         ArchitectureRules.domainIsPure(COMPLIANT),
+                        ArchitectureRules.admissionIsNotDecidedInTheDomain(COMPLIANT),
                         ArchitectureRules.applicationDependsOnNoAdapterOrFramework(COMPLIANT),
                         ArchitectureRules.inboundAdaptersOnlyCallUseCases(COMPLIANT),
                         ArchitectureRules.adapterKindsAreIndependent(COMPLIANT),

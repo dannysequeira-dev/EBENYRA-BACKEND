@@ -9,6 +9,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.platform.core.LeaseStatement;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.ReopeningVerifier;
 import com.ebenyra.platform.core.SignedStatements;
 import com.ebenyra.recoverycontrol.AuthorizationFixtures.Draft;
 import com.ebenyra.recoverycontrol.TrustFixtures.Block;
@@ -141,6 +143,35 @@ class ReopenIT {
             approved.add(Digests.sha256Hex(statement));
         }
         assertThat(approved).containsExactlyInAnyOrder(first.digest(), second.digest());
+
+        // The one verification that every service makes accepts what the control plane really sends.
+        List<ReopeningVerifier.Approval> given = new ArrayList<>();
+        for (JsonNode approval : body.get("reopening").get("approvals")) {
+            given.add(new ReopeningVerifier.Approval(
+                    approval.get("statement").asString(),
+                    approval.get("signature").asString()));
+        }
+        ReopeningVerifier.Proof proof = new ReopeningVerifier.Proof(
+                trust.get("document").asString(),
+                trust.get("technicalRootKey").asString(),
+                trust.get("technicalSignature").asString(),
+                trust.get("financialRootKey").asString(),
+                trust.get("financialSignature").asString(),
+                given);
+        ReopeningVerifier.Policy policy = new ReopeningVerifier.Policy(
+                TrustFixtures.ENVIRONMENT,
+                TrustFixtures.DEPLOYMENT,
+                Set.of(control.technicalRoot.fingerprint()),
+                Set.of(control.financialRoot.fingerprint()),
+                1);
+        ReopeningVerifier.verify(lease, proof, policy);
+        assertThat(lease.reopenedLogSequence())
+                .isEqualTo(Long.parseLong(control.value("SELECT seq FROM control_log WHERE kind = 'REOPENED'")));
+        assertThat(lease.reopenedAt()).matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z");
+        // A service that requires a newer trust document refuses this one.
+        ReopeningVerifier.Policy newer = new ReopeningVerifier.Policy(
+                policy.environment(), policy.deployment(), policy.technicalRoots(), policy.financialRoots(), 2);
+        assertThatThrownBy(() -> ReopeningVerifier.verify(lease, proof, newer)).isInstanceOf(Problem.class);
     }
 
     @Test

@@ -41,8 +41,11 @@ financial databases. Configuration cannot hold changing state.
 - No private key enters the system or the repository. The services verify Ed25519 with the JDK
   (`platform.core.SignedStatements`) over canonical bytes (`platform.core.CanonicalStatement`).
 - Where this changes ADR-019 M5: the authoritative epoch, checkpoint and incident state is in the
-  control plane. The configured epoch floor and verification of both approvals by every service stay,
-  so the control plane alone cannot reopen. It will be able to keep the services fenced.
+  control plane. The configured epoch floor and verification of both approvals by every service stay.
+  The control plane alone cannot make a service accept an opening: it can keep services fenced, and
+  it can present an opening only with two approvals that verify against roots in the configuration of
+  the service. What a service cannot check is stated under
+  [What a service verifies](#what-a-service-verifies).
 
 ### Trust registry
 
@@ -142,6 +145,42 @@ verifies a set is built.
   refused for authentication, permission or shape before that is not entered. Refused trust
   documents are still not entered.
 
+### What a service verifies
+
+`platform.core.ReopeningVerifier` is the one verification, shared by every service (it is built and
+tested in `libs/platform`; no service calls it yet). `FenceMonitor` holds the result.
+
+- **The state.** The state key signature, the echoed challenge, environment, deployment and service,
+  and an epoch at or above both the configured floor and the gate of the service
+  (`LeaseStatement.verified`). The floor of the watermark must belong to the signed epoch.
+- **An open epoch from 1 needs its opening.** It is refused without a proof. The verifier checks both
+  root signatures over the trust document against fingerprints in the configuration of the service;
+  that the document is for this environment and deployment and not older than a configured minimum
+  trust version; that no authority key is a root key; that exactly two approvals, one technical and
+  one financial, name this environment, deployment, incident, epoch, checkpoint, evidence and trust
+  document; that their keys belong to the principal, subject and role that the document names and
+  verify the signatures; that the two are different principals, subjects (after NFC and lower
+  casing) and keys; and that the digest of the pair equals the signed `authorization`. The proof is
+  never trusted for its own sake: it travels beside the signed state and is verified in full.
+- **Expiry means expiry at the reopening.** The state signs `reopened-at` and `reopened-log-seq`.
+  Approvals and keys are judged at that time, with the 120 second skew and the 24 hour limit.
+  Judging them at the time of the lease would make every service fence itself about a day after each
+  reopening. No clock of the service takes part.
+- **Legacy.** The state before the first recovery epoch is refused unless the service is configured
+  for it, and then only while its gate, the configured floor and every lease it has held show epoch 0.
+  Once any of them shows epoch 1 or more it is never accepted. Without the configuration the service
+  admits nothing before the first reopening, which is the fail-closed choice.
+- **Lease time.** A lease counts from the moment the request was sent, on a monotonic clock, and for
+  the shorter of the stated time and a configured maximum. A state that fails verification removes
+  the lease at once. An answer that does not come lets it run out.
+- **What a service cannot check.** Revocation: revocations exist only in the control plane. A
+  compromised key that took part in an opening makes the control plane start a new incident, which
+  fences every service; a service never sees the revocation itself. A compromised control plane that
+  holds the state key and presents revoked but unexpired keys is not detected by services until the
+  configured minimum trust version is raised past the document that lists those keys. Services also
+  cannot check that the approvals were consumed, that the evidence was complete, or that two keys
+  belong to two people.
+
 ### Choices made while building it
 
 The approved design left these open or could not be built as written.
@@ -197,7 +236,8 @@ The approved design left these open or could not be built as written.
 | Incidents, state machine, evidence, deadline worker | Implemented in the control plane. The four services are only simulated by tests. A watermark regression starts no incident | `RecoveryIncidentTest`, `EvidenceSetTest`, `IncidentLifecycleIT`, `ControlDatabaseIT` |
 | Signed lease and state key | Implemented, with the sandbox signer only. No service requests or obeys a lease | `LeaseIT`, `FileKeyStateSignerTest` |
 | Approvals, revocation, reopening | Implemented in the control plane. Authority and root keys exist only as keys that tests generate. No signing tool or custody is built | `ApprovalPolicyTest`, `ReopenIT` |
-| Fence in the financial services | **Not implemented** | None |
+| Platform fence client and shared opening verification | Implemented in `libs/platform`, not wired into any service | `ReopeningVerifierTest`, `FenceMonitorTest`, `ReopenIT`, two ArchUnit rules with controlled violations |
+| Fence in the financial services | **Not implemented**: no service reads a lease, no gate or admission trigger exists | None |
 | Scripts, drill, runbook, recovery metrics and alerts | **Not implemented** | None |
 
 ## Consequences and risks

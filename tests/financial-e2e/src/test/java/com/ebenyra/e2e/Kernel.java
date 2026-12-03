@@ -25,6 +25,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -58,6 +60,12 @@ final class Kernel implements AutoCloseable {
     static final String RESTORE_OPERATOR = "synthetic-restore-operator-token";
 
     private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
+
+    /** Set by a test that runs the services against the real control plane; null means the stand-in. */
+    static volatile Function<String, List<String>> recoveryArguments;
+
+    /** The epoch that a stand-in sender puts on a command; a test with the real control plane sets it. */
+    static volatile LongSupplier recoveryEpoch;
 
     final JsonMapper json = JsonMapper.builder().build();
     final HttpClient http =
@@ -225,8 +233,11 @@ final class Kernel implements AutoCloseable {
                 "--EBENYRA_DB_URL=" + jdbcUrl(service),
                 "--EBENYRA_DB_APP_PASSWORD=" + service + "-app-synthetic",
                 "--EBENYRA_DB_OWNER_PASSWORD=" + service + "-owner-synthetic"));
-        // Every service leases its recovery state from the stand-in control plane and verifies it.
-        args.addAll(TestControlPlane.shared().arguments(service));
+        // Every service leases its recovery state from the stand-in control plane, or from the real one
+        // when a test says so, and verifies it either way.
+        Function<String, List<String>> real = recoveryArguments;
+        args.addAll(
+                real != null ? real.apply(service) : TestControlPlane.shared().arguments(service));
         args.addAll(Arrays.asList(extra));
         return args;
     }
@@ -316,7 +327,10 @@ final class Kernel implements AutoCloseable {
                 body,
                 Map.of(
                         "Ebenyra-Recovery-Epoch",
-                        Long.toString(TestControlPlane.shared().epoch())));
+                        Long.toString(
+                                recoveryEpoch != null
+                                        ? recoveryEpoch.getAsLong()
+                                        : TestControlPlane.shared().epoch())));
     }
 
     Response post(URI base, String token, String path, Object body, Map<String, String> headers) {

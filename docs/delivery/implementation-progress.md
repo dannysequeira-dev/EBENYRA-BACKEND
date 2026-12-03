@@ -18,10 +18,10 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 10 | Recovery evidence of Reconciliation (recovery runs, freeze regression, evidence statement) | done: `7c9261d` |
 | 11 | Review fixes L4, M2, L5; reassertion, quarantine, escalation, legacy policy; restore tests | done in the commit that carries this line (see its message); the six restore ITs and the gate passed |
 | 12 | Scripts, drill, runbook, metrics, alerts, dashboard panel | done: `2a8e898`; `sh scripts/check-images.sh` passed before it (see below) |
-| 13 | Review of the fence, second round: M1, M3, M4, L1 to L3, L6 to L10 (L4, L5, M2 were fixed in commit 11) | done in the commit that carries this line (see its message and [the evidence](#review-of-the-fence-second-round)) |
-| 14 | The missing spec-14 tests: restores through the whole fenced procedure, and one authorized reopening through the real control plane | next |
+| 13 | Review of the fence, second round: M1, M3, M4, L1 to L3, L6 to L10 (L4, L5, M2 were fixed in commit 11) | done: `fb44101`, gate passed ([evidence](#review-of-the-fence-second-round)) |
+| 14 | The missing spec-14 tests: restores through the whole fenced procedure, and one authorized reopening through the real control plane | done in the commit that carries this line ([evidence](#commit-14-the-spec-14-tests-2026-12-03-synthetic-data)) |
 
-Next exact task: commit 14 if it is not done, then the findings of the independent review of commits 7c9261d to 2a8e898.
+Next exact task: the findings of the independent review of commits 7c9261d to 2a8e898.
 
 Not built yet: the watermark reaction and alert, production signing and key custody, off-site backup storage, a
 backup scheduler, point-in-time recovery, and paging of the new reconciliation reads.
@@ -35,6 +35,24 @@ reported; an unreadable owner ends the run `FAILED`; an operation that Transacti
 `UNKNOWN_OPERATION` and its wallet is frozen; the same key with another amount is `INTENT_MISMATCH`;
 a freeze lost in a Wallet restore is found as `FREEZE_REGRESSION` and applied again. The stand-in
 control plane keeps the statements: the real evidence endpoint is not called by these tests.
+
+### Commit 14: the spec-14 tests (2026-12-03, synthetic data)
+
+No file of the repository lists "spec-14"; the items below are those named when the work was handed over. Each is
+either covered by a test that already existed, and then no new test was written, or by a new one.
+
+| Item | Test |
+|---|---|
+| Competing release after a Transactions restore, through reassertion and quarantine | New: `RestoreUnderFenceIT.aReleaseThatCompetesWithAForgottenWinIsRefusedAndTheWinCompletesOnce`. Fence raised, Transactions restored to before a journaled win, recorded steps reasserted, recovery run, quarantine with the original intent, reopening; then the release is `REJECTED HOLD_DECIDED` and the win completes once. The unfenced version of the case is `TransactionsRestoreIT.aForgottenJournaledWinCannotBeFollowedByARelease` |
+| Missing hold | Existing, no new test: `WalletRestoreIT.aLostHoldIsNeverReportedAsPassedAndFreezesTheWallet` and `aDeclaredRestoreRollsTheLostCreditAndHoldForward` (under the fence) |
+| Duplicates | New: `RestoreUnderFenceIT.aSecondReassertionAppliesNothingAndDuplicatesNothing`; existing: the retries of `TransactionsRestoreIT` |
+| Concurrent conflicts | New: `RestoreUnderFenceIT.competingDecisionsSentTogetherSettleTheForgottenStakeExactlyOnce` (nine concurrent decisions on the quarantined stake: one journal, the stake settled once). "Exactly once" is what this run observed; the effects are deduplicated by derived identity, as the race analysis of ADR-020 says. Existing: the concurrency tests of `FinancialKernelIT` |
+| Stale epoch refused | Existing: `RecoveryFenceIT.staleEpochHeaderRefused`; new: `aLeaseThatIsStillValidDoesNotAdmitOnAGateOfAnotherEpoch` and, against the real control plane, the stale header check of `RealControlPlaneIT` |
+| One authorized reopening against the real control plane | New: `RealControlPlaneIT`. It starts `recovery-control` in the test JVM on its own database, runs the sandbox bootstrap program (`scripts/recovery-bootstrap`) to generate every key at run time in a temporary directory that is deleted afterwards, starts the four services in fresh databases with only the public state key and the root fingerprints, runs the bootstrap `open` (trust document, incident, restore declaration, evidence, two approvals, reopening) and checks that the services were closed before, open after verifying both approvals themselves, take a deposit, and refuse a command of another epoch |
+
+What `RealControlPlaneIT` does not prove: the two authorities and the evidence statements of Transactions and
+Reconciliation are played by the bootstrap program, as in the sandbox, and not by the services' own reassertion and
+recovery runs; there is no signing tool and no custody of keys; the incident restores nothing.
 
 ### Review of the fence, second round (2026-12-03, synthetic data)
 
@@ -65,7 +83,7 @@ whenever they are replaced.
 
 | Command | Result |
 |---|---|
-| `sh scripts/check-local.sh` through the hook of each commit | Passed. Last run: 69 platform, 120 architecture and 270 financial integration tests, 0 failures, 0 skipped; the control plane has 78 integration tests |
+| `sh scripts/check-local.sh` through the hook of each commit | Passed. Gate of commit 13 (`fb44101`): 80 platform, 120 architecture and 294 financial integration tests, 0 failures, 0 skipped; the control plane has 78 integration tests. Commit 14 adds four integration tests (`RestoreUnderFenceIT` 3, `RealControlPlaneIT` 1), each run alone before the commit with 0 failures; the totals of its own gate are not recorded in this file |
 | `sh scripts/check-images.sh` after commit C and after commit D | Passed: the sandbox is opened through the real control plane with keys generated for the run, owner effects without or with another epoch are refused, every database restores identically, SIGTERM drains, no fixable HIGH or CRITICAL finding. The first run after C found CVE-2026-140044 in the BusyBox packages of the base image; the images now require the fixed packages |
 
 **Known weaknesses of this slice.** The stand-in control plane of the integration tests is not the real

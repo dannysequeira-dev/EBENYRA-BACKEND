@@ -1,6 +1,7 @@
 package com.ebenyra.e2e;
 
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -98,6 +99,24 @@ final class Databases {
 
     static void dump(String service) {
         onServer("pg_dump -U sandbox_admin --format=custom --file=" + dumpFile(service) + " db_" + service);
+    }
+
+    /** A new, empty database of a service, provisioned as the cluster provisions one. */
+    static void fresh(String service) {
+        String database = "db_" + service;
+        administer("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
+        administer("CREATE DATABASE " + database + " OWNER " + service + "_owner");
+        administer("REVOKE CONNECT, TEMPORARY ON DATABASE " + database + " FROM PUBLIC");
+        administer("GRANT CONNECT ON DATABASE " + database + " TO " + service + "_app");
+        try (Connection connection = DriverManager.getConnection(
+                        Kernel.jdbcUrl(service), "sandbox_admin", "sandbox-admin-synthetic");
+                Statement statement = connection.createStatement()) {
+            statement.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC");
+            statement.execute("GRANT USAGE, CREATE ON SCHEMA public TO " + service + "_owner");
+            statement.execute("GRANT USAGE ON SCHEMA public TO " + service + "_app");
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Replaces the database of a service with its last dump. */

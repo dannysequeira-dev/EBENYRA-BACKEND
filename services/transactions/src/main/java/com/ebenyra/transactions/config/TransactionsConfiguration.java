@@ -116,8 +116,12 @@ public class TransactionsConfiguration {
 
     @Bean
     ReservationExpiryService reservationExpiryService(
-            Reservations reservations, MoneyService money, ReservationExpiry expiry, MoneyMetrics metrics) {
-        return new ReservationExpiryService(reservations, money, expiry, metrics);
+            Reservations reservations,
+            MoneyService money,
+            ReservationExpiry expiry,
+            MoneyMetrics metrics,
+            UnitOfWork transaction) {
+        return new ReservationExpiryService(reservations, money, expiry, metrics, transaction);
     }
 
     /** A dangerous grant stops the service, so configuration alone cannot introduce one. */

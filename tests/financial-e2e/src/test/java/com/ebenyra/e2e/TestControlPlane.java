@@ -184,16 +184,26 @@ final class TestControlPlane {
         phase = next;
     }
 
-    /** The two authorities approve and the epoch opens, with intake closed or open. */
-    synchronized void reopen() {
+    /** The two authorities approve and the epoch opens: the owners first, intake still closed. */
+    synchronized void reopenWithIntakeClosed() {
         if (phase.equals("OPEN") && openedEpoch == epoch) {
             // An epoch is opened once: another opening would be another authorization for it.
-            intake = true;
             return;
         }
         opening = openingFor(epoch, incident);
         openedEpoch = epoch;
         phase = "OPEN";
+        intake = false;
+    }
+
+    /** The control plane opens intake last, once the owners report an open gate. */
+    synchronized void openIntake() {
+        intake = true;
+    }
+
+    /** The epoch opens and, with it, intake. */
+    synchronized void reopen() {
+        reopenWithIntakeClosed();
         intake = true;
     }
 

@@ -14,10 +14,11 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | A | Review findings M1, M3, L1 to L7 | done: `da8caa9` |
 | B | Platform fence client, shared reopening verifier, two ArchUnit rules | done: `851c153` |
 | C | Gate migrations, admission triggers, wiring in four services, `RecoveryFenceIT` | done: `2233622`, with the sandbox bootstrap and BusyBox fix in the commit after it; image gate passed |
-| D | Transactions modes, workers, intake last, `FenceRaceIT` | not started |
+| D | Transactions modes, workers, intake last, `FenceRaceIT` | in progress |
 
-Next exact task: commit D (Transactions modes, workers fenced, intake last, `FenceRaceIT`), then
-`sh scripts/check-images.sh`.
+Next exact task: finish commit D (commit through the hook), then `sh scripts/check-images.sh`. After that:
+independent review of commits A to D, a complete recovery drill, and reassertion and quarantine
+(spec commits 10 and 11), which are not built.
 
 ## Where things stand
 

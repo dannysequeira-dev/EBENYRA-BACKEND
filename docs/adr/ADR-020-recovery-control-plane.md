@@ -215,7 +215,21 @@ setting that disables the fence: a service without that configuration does not s
   without a lease 503 `RECOVERY_FENCE_UNAVAILABLE`, before any use case runs. Transactions sends the
   epoch of its lease at the moment it sends, and sends nothing without one.
 - **Workers.** The recovery worker claims only as `REGULAR` work and waits while fenced; the expiry
-  worker creates its cancellation as `REGULAR` work; recording a step is `RECORD`.
+  worker first asks to be admitted as `REGULAR` work and, if it is refused, does nothing and waits for
+  the next cycle; the cancellation it creates is `REGULAR` work too. Recording a step, a deferral or a
+  blockage is `RECORD`, admitted in every phase because it states a fact and not a new effect.
+- **Intake opens last.** Client intents and decisions are `INTAKE`: they need the intake flag that the
+  control plane signs only after Ledger, Wallet and Reconciliation report an open gate. While it is
+  closed the owners already take the effects that Transactions sends and the workers finish what was
+  accepted. The ordering by the control plane is tested there (`LeaseIT`); here only the reaction of
+  the services is (`FenceRaceIT.intakeOpensAfterOwners`).
+- **In-flight work.** An operation accepted before the fence either completes or stays pending,
+  whatever step it stood at; nothing new is admitted once all gates are fenced, although clients go
+  on asking, and after the reopening each accepted operation is finished exactly once
+  (`FenceRaceIT.incidentWithInFlightOperationsLeavesNoHalfEffect`, 30 concurrent clients). A journal
+  that was written before the fence and a credit that was refused after it are completed later by the
+  same idempotent commands: the owners hold a half effect for the length of the incident, which
+  reconciliation reads as in flight, not as drift.
 - **No distributed transaction.** Nothing here spans databases. A remote call is never made inside a
   transaction.
 
@@ -291,7 +305,7 @@ The approved design left these open or could not be built as written.
 | Signed lease and state key | Implemented, with the sandbox signer only. No service requests or obeys a lease | `LeaseIT`, `FileKeyStateSignerTest` |
 | Approvals, revocation, reopening | Implemented in the control plane. Authority and root keys exist only as keys that tests generate. No signing tool or custody is built | `ApprovalPolicyTest`, `ReopenIT` |
 | Platform fence client and shared opening verification | Implemented in `libs/platform`, not wired into any service | `ReopeningVerifierTest`, `FenceMonitorTest`, `ReopenIT`, two ArchUnit rules with controlled violations |
-| Fence in the financial services: gates, admission triggers, epoch header, workers | Implemented in Wallet, Ledger, Transactions and Reconciliation. Reassertion, quarantine and the `REASSERT` and `QUARANTINE` writes are not built | `RecoveryFenceIT`, `DatabaseGuaranteesIT`, the image gate |
+| Fence in the financial services: gates, admission triggers, epoch header, workers, intake last | Implemented in Wallet, Ledger, Transactions and Reconciliation. Reassertion, quarantine and the `REASSERT` and `QUARANTINE` writes are not built | `RecoveryFenceIT`, `FenceRaceIT`, `DatabaseGuaranteesIT`, the image gate |
 | Scripts, drill, runbook, recovery metrics and alerts | **Not implemented** | None |
 
 ## Consequences and risks

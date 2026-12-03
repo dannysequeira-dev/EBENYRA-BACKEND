@@ -565,14 +565,15 @@ class RecoveryFenceIT {
         control.signWithUntrustedKey(true);
 
         Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 503);
-        assertRefused(
-                walletPost(
+        // Each service notices at its own next request for a lease, so the Wallet follows within a moment.
+        Response refused = Kernel.await(
+                () -> walletPost(
                         wallet,
                         "/holds",
                         hold("untrusted-" + UUID.randomUUID(), UUID.randomUUID()),
                         epoch(control.epoch())),
-                503,
-                "RECOVERY_FENCE_UNAVAILABLE");
+                response -> response.status() == 503);
+        assertRefused(refused, 503, "RECOVERY_FENCE_UNAVAILABLE");
         control.signWithUntrustedKey(false);
         Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 200);
     }

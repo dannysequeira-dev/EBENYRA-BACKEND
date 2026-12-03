@@ -1,6 +1,8 @@
 package com.ebenyra.transactions.application;
 
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.transactions.application.port.MoneyMetrics;
 import com.ebenyra.transactions.application.port.Reservations;
 import com.ebenyra.transactions.domain.Product;
@@ -21,16 +23,32 @@ public class ReservationExpiryService {
     private final MoneyService money;
     private final ReservationExpiry expiry;
     private final MoneyMetrics metrics;
+    private final UnitOfWork transaction;
 
     public ReservationExpiryService(
-            Reservations reservations, MoneyService money, ReservationExpiry expiry, MoneyMetrics metrics) {
+            Reservations reservations,
+            MoneyService money,
+            ReservationExpiry expiry,
+            MoneyMetrics metrics,
+            UnitOfWork transaction) {
         this.reservations = reservations;
         this.money = money;
         this.expiry = expiry;
         this.metrics = metrics;
+        this.transaction = transaction;
     }
 
+    /**
+     * Cancels what is due. A cancellation is new work of this service, so while it is fenced the
+     * worker waits: one admission as regular work at the start decides, and it does nothing else.
+     */
     public void expireDue() {
+        try {
+            transaction.admittedRun(AdmissionMode.REGULAR, () -> {});
+        } catch (Problem fenced) {
+            LOG.debug("Expiry waits: {}", fenced.code());
+            return;
+        }
         // Removing the configuration also stops the expiry of reservations created under it.
         for (Product product : expiry.timeToLive().keySet()) {
             for (Reservations.Expired expired : reservations.expired(product, expiry.batchSize())) {

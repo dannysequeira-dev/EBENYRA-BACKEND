@@ -209,8 +209,9 @@ public final class RecoveryBootstrap {
         trust.add(new String[] {"deployment", DEPLOYMENT});
         trust.add(new String[] {"version", "1"});
         trust.add(new String[] {"previous-digest", "0".repeat(64)});
-        authority(trust, "technical-principal", "technical-subject", "TECHNICAL", "technical-key", directory, now);
+        // Keys are listed ordered by identifier.
         authority(trust, "financial-principal", "financial-subject", "FINANCIAL", "financial-key", directory, now);
+        authority(trust, "technical-principal", "technical-subject", "TECHNICAL", "technical-key", directory, now);
         byte[] trustBytes = lines("ebenyra-recovery-trust/1", trust);
         Map<String, String> submission = new LinkedHashMap<>();
         submission.put("document", base64(trustBytes));
@@ -220,6 +221,9 @@ public final class RecoveryBootstrap {
         submission.put("financialSignature", sign(financialRoot, trustBytes));
         waitFor("the control plane accepts a trust document", 60, () -> {
             Answer answer = call("POST", "/trust-documents", "trust-operator", json(submission));
+            if (answer.status() == 400 || answer.status() == 403) {
+                throw new IllegalStateException("The trust document was refused: " + answer.body());
+            }
             return answer.status() == 200 || answer.status() == 409;
         });
 

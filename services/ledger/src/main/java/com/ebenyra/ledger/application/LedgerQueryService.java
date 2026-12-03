@@ -2,6 +2,7 @@ package com.ebenyra.ledger.application;
 
 import com.ebenyra.ledger.application.port.JournalRepository;
 import com.ebenyra.ledger.application.port.PlayerCashPositions;
+import com.ebenyra.ledger.domain.JournalFact;
 import com.ebenyra.ledger.domain.PlayerCashMovement;
 import com.ebenyra.ledger.domain.PlayerCashReference;
 import com.ebenyra.money.CurrencyUnit;
@@ -42,6 +43,11 @@ public class LedgerQueryService {
             return new WalletJournals(
                     found.stream().limit(size).map(WalletJournal::of).toList(), next);
         });
+    }
+
+    /** One consistent read of the identity of every journal of a wallet. */
+    public List<JournalFact> journalFacts(Scope scope, UUID walletId, CurrencyUnit currency) {
+        return transaction.readOnly(() -> positions.journalFacts(scope, walletId, currency));
     }
 
     /** So that reconciliation can find lines that no wallet explains. */

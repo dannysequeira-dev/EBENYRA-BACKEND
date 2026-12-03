@@ -41,6 +41,30 @@ public class ReconciliationController {
         return service.run(caller.scope(request.tenantId(), request.bookId()), caller.name());
     }
 
+    /**
+     * @param incidentId the incident that the run serves
+     * @param checkpointSequence the checkpoint that was restored, or 0 when nothing was
+     */
+    public record RecoveryRunRequest(UUID tenantId, UUID bookId, UUID incidentId, Long checkpointSequence) {}
+
+    /**
+     * A run for a recovery, which states its own evidence and hands it to the control plane. The
+     * answer says whether the control plane kept it.
+     */
+    @PostMapping("/recovery-runs")
+    public ReconciliationService.RecoveryRunResult recoveryRun(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody RecoveryRunRequest request) {
+        caller.require("reconciliation:run");
+        if (request.incidentId() == null || request.checkpointSequence() == null || request.checkpointSequence() < 0) {
+            throw Problem.invalid("INVALID_REQUEST", "A recovery run names its incident and checkpoint");
+        }
+        return service.recoveryRun(
+                caller.scope(request.tenantId(), request.bookId()),
+                caller.name(),
+                request.incidentId(),
+                request.checkpointSequence());
+    }
+
     @GetMapping("/runs/{runId}")
     public ReconciliationRun get(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,

@@ -40,6 +40,70 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
     }
 
     @Override
+    public void startRecovery(
+            UUID runId, Scope scope, String requestedBy, UUID incidentId, long epoch, long checkpoint) {
+        jdbc.sql("""
+                        INSERT INTO reconciliation_run (id, tenant_id, book_id, requested_by, status, mode,
+                            recovery_epoch, incident_id, checkpoint_sequence)
+                        VALUES (:id, :tenant, :book, :by, 'RUNNING', 'RECOVERY', :epoch, :incident, :checkpoint)""")
+                .param("id", runId)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("by", requestedBy)
+                .param("epoch", epoch)
+                .param("incident", incidentId)
+                .param("checkpoint", checkpoint)
+                .update();
+    }
+
+    @Override
+    public void finishRecovery(UUID runId, RunStatus status, RunTotals totals, int findings, String evidenceDigest) {
+        jdbc.sql("""
+                        UPDATE reconciliation_run SET status = :status, consistent = :consistent,
+                            in_flight = :inFlight, inconclusive = :inconclusive,
+                            discrepant = :discrepant, orphans = :orphans, uncertain = :uncertain,
+                            findings = :findings, evidence_digest = :digest, finished_at = now()
+                        WHERE id = :id AND status = 'RUNNING'""")
+                .param("status", status.name())
+                .param("consistent", totals.consistent())
+                .param("inFlight", totals.inFlight())
+                .param("inconclusive", totals.inconclusive())
+                .param("discrepant", totals.discrepant())
+                .param("orphans", totals.orphans())
+                .param("uncertain", totals.uncertain())
+                .param("findings", findings)
+                .param("digest", evidenceDigest)
+                .param("id", runId)
+                .update();
+    }
+
+    @Override
+    public long recordedFreezeSequence(Scope scope, UUID walletId) {
+        return jdbc.sql("""
+                        SELECT coalesce(max(freeze_sequence), 0) FROM wallet_freeze_record
+                        WHERE wallet_id = :wallet AND tenant_id = :tenant AND book_id = :book""")
+                .param("wallet", walletId)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
+    public void recordFreeze(Scope scope, UUID walletId, UUID runId, long freezeSequence) {
+        jdbc.sql("""
+                        INSERT INTO wallet_freeze_record (tenant_id, book_id, wallet_id, freeze_sequence, run_id)
+                        VALUES (:tenant, :book, :wallet, :sequence, :run)
+                        ON CONFLICT (wallet_id, freeze_sequence) DO NOTHING""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("wallet", walletId)
+                .param("sequence", freezeSequence)
+                .param("run", runId)
+                .update();
+    }
+
+    @Override
     public void finish(UUID runId, RunStatus status, RunTotals totals) {
         jdbc.sql("""
                         UPDATE reconciliation_run SET status = :status, consistent = :consistent,
@@ -152,7 +216,8 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
                 row.getInt("in_flight"),
                 row.getInt("inconclusive"),
                 row.getInt("discrepant"),
-                row.getInt("orphans"));
+                row.getInt("orphans"),
+                row.getInt("uncertain"));
         return new ReconciliationRun(
                 row.getObject("id", UUID.class),
                 RunStatus.valueOf(row.getString("status")),

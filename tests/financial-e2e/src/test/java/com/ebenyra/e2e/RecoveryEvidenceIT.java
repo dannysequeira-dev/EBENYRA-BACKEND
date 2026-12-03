@@ -1,0 +1,212 @@
+package com.ebenyra.e2e;
+
+import static com.ebenyra.e2e.Kernel.CASINO;
+import static com.ebenyra.e2e.Kernel.OPERATIONS;
+import static com.ebenyra.e2e.Kernel.key;
+import static com.ebenyra.e2e.Kernel.succeeded;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.ebenyra.e2e.Kernel.Response;
+import com.ebenyra.recoverycontrol.domain.EvidenceItem;
+import com.ebenyra.recoverycontrol.domain.SubmittedEvidence;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.ConfigurableApplicationContext;
+
+/**
+ * Recovery-mode reconciliation against the real owners: what it finds when a database was restored
+ * behind another, that it never passes on missing or inconsistent evidence, and that the evidence it
+ * hands to the control plane is the evidence the control plane parses.
+ */
+class RecoveryEvidenceIT {
+
+    private Kernel kernel;
+    private final UUID incident = UUID.randomUUID();
+
+    @BeforeEach
+    void startServices() throws IOException {
+        kernel = new Kernel();
+        TestControlPlane.shared().clearEvidence();
+        TestControlPlane.shared().answerEvidenceWith(200);
+    }
+
+    @AfterEach
+    void stopServices() {
+        kernel.walletLink.heal();
+        kernel.ledgerLink.heal();
+        kernel.close();
+    }
+
+    private Response recoveryRun(ConfigurableApplicationContext reconciliation) {
+        Response run = kernel.post(
+                Kernel.url(reconciliation),
+                OPERATIONS,
+                "/v1/reconciliation/recovery-runs",
+                kernel.body("incidentId", incident, "checkpointSequence", 0));
+        assertThat(run.status()).as(run.body().toString()).isEqualTo(200);
+        return run;
+    }
+
+    private List<String> kinds(ConfigurableApplicationContext reconciliation, UUID wallet) {
+        return kernel.get(
+                        Kernel.url(reconciliation),
+                        OPERATIONS,
+                        "/v1/reconciliation/discrepancies" + kernel.scopeQuery())
+                .body()
+                .get("discrepancies")
+                .valueStream()
+                .filter(node -> wallet.toString().equals(node.get("walletId").asString()))
+                .map(node -> node.get("kind").asString())
+                .toList();
+    }
+
+    private boolean frozen(UUID wallet) {
+        return kernel.count("wallet", "SELECT count(*) FROM wallet_account WHERE id = ? AND status = 'FROZEN'", wallet)
+                == 1;
+    }
+
+    /** A wallet with a deposit, a reservation that was won and one that is still held. */
+    private UUID busyWallet() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        succeeded(kernel.win(CASINO, kernel.reserved(wallet, "20.00"), "50.00", key()));
+        kernel.reserved(wallet, "10.00");
+        return wallet;
+    }
+
+    @Test
+    void aHealthyScopePassesAndStatesEvidenceThatTheControlPlaneParses() {
+        busyWallet();
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Response run = recoveryRun(reconciliation);
+
+            assertThat(run.body().get("run").get("status").asString()).isEqualTo("PASSED");
+            assertThat(run.body().get("evidenceKept").asBoolean()).isTrue();
+            assertThat(run.body().get("epoch").asLong())
+                    .isEqualTo(TestControlPlane.shared().epoch());
+            List<byte[]> statements = TestControlPlane.shared().evidenceStatements();
+            assertThat(statements).hasSize(1);
+            SubmittedEvidence parsed = SubmittedEvidence.parse(statements.getFirst());
+            assertThat(parsed.incident()).isEqualTo(incident);
+            assertThat(parsed.item()).isInstanceOf(EvidenceItem.Run.class);
+            assertThat(((EvidenceItem.Run) parsed.item()).status()).isEqualTo(EvidenceItem.RunStatus.PASSED);
+            assertThat(new String(statements.getFirst(), StandardCharsets.UTF_8))
+                    .contains("run-digest=" + run.text("evidenceDigest") + "\n");
+        }
+    }
+
+    @Test
+    void evidenceThatTheControlPlaneRefusesIsReportedNotHidden() {
+        busyWallet();
+        TestControlPlane.shared().answerEvidenceWith(409);
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Response run = recoveryRun(reconciliation);
+
+            assertThat(run.body().get("evidenceKept").asBoolean()).isFalse();
+            assertThat(run.text("evidenceReceipt")).isEqualTo("REFUSED_409");
+        }
+    }
+
+    @Test
+    void aRunThatCannotReadAnOwnerIsFailedAndNeverPassed() {
+        busyWallet();
+        kernel.walletLink.inject(FaultProxy.Mode.NOT_DELIVERED, "/recovery-evidence");
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Response run = recoveryRun(reconciliation);
+
+            assertThat(run.body().get("run").get("status").asString()).isEqualTo("FAILED");
+        }
+    }
+
+    @Test
+    void anOperationThatTransactionsForgotIsUnknownToItAndTheWalletIsFrozen() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        kernel.transactions.close();
+        Databases.dump("transactions");
+        kernel.startTransactions();
+        succeeded(kernel.deposit(wallet, "25.00", key()));
+        kernel.transactions.close();
+        Databases.dropAndRestore("transactions");
+        kernel.startTransactions();
+
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Response run = recoveryRun(reconciliation);
+
+            assertThat(run.body().get("run").get("status").asString()).isEqualTo("DISCREPANCIES");
+            assertThat(kinds(reconciliation, wallet)).contains("UNKNOWN_OPERATION");
+        }
+        assertThat(frozen(wallet)).isTrue();
+        assertThat(TestControlPlane.shared().evidenceStatements()).hasSize(1);
+        assertThat(new String(TestControlPlane.shared().evidenceStatements().getFirst(), StandardCharsets.UTF_8))
+                .contains("status=DISCREPANCIES\n")
+                .contains("finding=");
+    }
+
+    @Test
+    void theSameKeyWithAnotherAmountAfterTheRestoreIsAnIntentConflict() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        String idempotencyKey = key();
+        kernel.transactions.close();
+        Databases.dump("transactions");
+        kernel.startTransactions();
+        succeeded(kernel.deposit(wallet, "25.00", idempotencyKey));
+        kernel.transactions.close();
+        Databases.dropAndRestore("transactions");
+        kernel.startTransactions();
+        Response conflicting = kernel.deposit(wallet, "30.00", idempotencyKey);
+        assertThat(conflicting.text("status")).isNotEqualTo("SUCCEEDED");
+
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Response run = recoveryRun(reconciliation);
+
+            assertThat(run.body().get("run").get("status").asString()).isEqualTo("DISCREPANCIES");
+            assertThat(kinds(reconciliation, wallet)).contains("INTENT_MISMATCH");
+        }
+        assertThat(frozen(wallet)).isTrue();
+    }
+
+    @Test
+    void aFreezeLostInAWalletRestoreIsFoundAndAppliedAgainWithoutAnyoneAsking() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        Databases.dump("wallet");
+        kernel.reserved(wallet, "40.00");
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            // Drift that the run confirms: the reservation is real, and then its hold is lost.
+            Databases.restoreKeepingTheDump("wallet");
+            Kernel.await(
+                    () -> kernel.get(
+                                    Kernel.url(kernel.wallet),
+                                    Kernel.TRANSACTIONS,
+                                    "/internal/v1/wallets/" + UUID.randomUUID() + kernel.scopeQuery())
+                            .status(),
+                    status -> status == 404);
+            Response first = recoveryRun(reconciliation);
+            assertThat(first.body().get("run").get("status").asString()).isEqualTo("DISCREPANCIES");
+            assertThat(frozen(wallet)).isTrue();
+            long frozenSequence =
+                    kernel.count("reconciliation", "SELECT max(freeze_sequence) FROM wallet_freeze_record");
+            assertThat(frozenSequence).isPositive();
+
+            // The Wallet is restored again, to the dump taken before the freeze.
+            Databases.dropAndRestore("wallet");
+            Kernel.await(
+                    () -> kernel.get(
+                                    Kernel.url(kernel.wallet),
+                                    Kernel.TRANSACTIONS,
+                                    "/internal/v1/wallets/" + UUID.randomUUID() + kernel.scopeQuery())
+                            .status(),
+                    status -> status == 404);
+            assertThat(frozen(wallet)).isFalse();
+
+            Response second = recoveryRun(reconciliation);
+
+            assertThat(second.body().get("run").get("status").asString()).isEqualTo("DISCREPANCIES");
+            assertThat(kinds(reconciliation, wallet)).contains("FREEZE_REGRESSION");
+        }
+        assertThat(frozen(wallet)).isTrue();
+    }
+}

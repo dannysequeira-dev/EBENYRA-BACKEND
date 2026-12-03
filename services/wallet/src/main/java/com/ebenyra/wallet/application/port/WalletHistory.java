@@ -4,6 +4,7 @@ import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.wallet.domain.Hold;
 import com.ebenyra.wallet.domain.Movement;
+import com.ebenyra.wallet.domain.OperationEffects;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,4 +19,7 @@ public interface WalletHistory {
 
     /** Permanent movements in identifier order, after the given one. */
     List<Movement> permanentMovements(UUID walletId, CurrencyUnit currency, UUID after, int limit);
+
+    /** Every operation that has an effect on the wallet, in identifier order. */
+    List<OperationEffects> operationEffects(Scope scope, UUID walletId);
 }

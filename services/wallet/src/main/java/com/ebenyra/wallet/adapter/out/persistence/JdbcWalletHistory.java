@@ -8,6 +8,7 @@ import com.ebenyra.wallet.domain.Hold;
 import com.ebenyra.wallet.domain.HoldState;
 import com.ebenyra.wallet.domain.Movement;
 import com.ebenyra.wallet.domain.MovementKind;
+import com.ebenyra.wallet.domain.OperationEffects;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -70,6 +71,34 @@ public class JdbcWalletHistory implements WalletHistory {
                         row.getObject("hold_id", UUID.class),
                         row.getObject("operation_id", UUID.class),
                         row.getObject("journal_id", UUID.class)))
+                .list();
+    }
+
+    @Override
+    public List<OperationEffects> operationEffects(Scope scope, UUID walletId) {
+        return jdbc.sql("""
+                        SELECT e.operation_id, c.intent_hash,
+                            array_agg(DISTINCT e.effect ORDER BY e.effect) AS effects
+                        FROM (
+                            SELECT opened_operation_id AS operation_id, 'HOLD' AS effect
+                                FROM fund_hold WHERE wallet_id = :wallet
+                            UNION ALL
+                            SELECT d.operation_id, 'DECISION'
+                                FROM hold_decision d JOIN fund_hold h ON h.hold_id = d.hold_id
+                                WHERE h.wallet_id = :wallet
+                            UNION ALL
+                            SELECT operation_id, kind FROM wallet_movement
+                                WHERE wallet_id = :wallet AND kind <> 'HOLD'
+                        ) e
+                        LEFT JOIN operation_claim c ON c.tenant_id = :tenant AND c.book_id = :book
+                            AND c.operation_id = e.operation_id
+                        GROUP BY e.operation_id, c.intent_hash ORDER BY e.operation_id""")
+                .param("wallet", walletId)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .query((row, n) -> new OperationEffects(
+                        row.getObject("operation_id", UUID.class), row.getString("intent_hash"), List.of((String[])
+                                row.getArray("effects").getArray())))
                 .list();
     }
 }

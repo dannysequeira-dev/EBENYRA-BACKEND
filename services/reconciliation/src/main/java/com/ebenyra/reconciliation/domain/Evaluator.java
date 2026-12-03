@@ -35,7 +35,26 @@ public final class Evaluator {
         /** The Wallet holds funds that nothing in Transactions owns. */
         ORPHAN_HOLD,
         /** Player cash lines that no wallet explains; found outside the per-wallet comparison. */
-        ORPHAN_LEDGER_ACCOUNT
+        ORPHAN_LEDGER_ACCOUNT,
+        /** An owner holds an effect of an operation that Transactions does not know. */
+        UNKNOWN_OPERATION,
+        /** An owner holds an operation under another intent than the one Transactions recorded. */
+        INTENT_MISMATCH,
+        /** An owner effect that has no fingerprint, so its intent cannot be verified. */
+        LEGACY_UNVERIFIABLE,
+        /** Transactions recorded a step whose effect the owner does not hold. */
+        MISSING_EFFECT,
+        /** The Ledger holds another journal for an operation than the one Transactions recorded. */
+        JOURNAL_ID_MISMATCH,
+        /** An owner holds an effect of an operation that Transactions rejected. */
+        EFFECT_OF_REJECTED,
+        DUPLICATE_SETTLEMENT,
+        /** A reservation and the settlement journals of the Ledger disagree. */
+        SETTLEMENT_MISMATCH,
+        /** The operation that holds the decision of a hold is not the one Transactions recorded. */
+        HOLD_DECISION_MISMATCH,
+        /** A freeze that Reconciliation saw confirmed is gone from the Wallet. */
+        FREEZE_REGRESSION
     }
 
     public record Movement(String kind, Money amount, UUID operationId, UUID journalId) {}

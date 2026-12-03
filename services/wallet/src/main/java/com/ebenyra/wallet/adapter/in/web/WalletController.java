@@ -10,6 +10,7 @@ import com.ebenyra.wallet.application.WalletCommandService;
 import com.ebenyra.wallet.application.WalletHolds;
 import com.ebenyra.wallet.application.WalletPermissions;
 import com.ebenyra.wallet.application.WalletQueryService;
+import com.ebenyra.wallet.application.WalletRecoveryEvidence;
 import com.ebenyra.wallet.application.WalletView;
 import com.ebenyra.wallet.domain.CaptureTerms;
 import java.util.List;
@@ -134,6 +135,16 @@ public class WalletController {
             @RequestParam UUID bookId) {
         caller.require(WalletPermissions.AUDIT);
         return queries.holds(caller.scope(tenantId, bookId), walletId);
+    }
+
+    @GetMapping("/{walletId}/recovery-evidence")
+    public WalletRecoveryEvidence recoveryEvidence(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId) {
+        caller.require(WalletPermissions.AUDIT);
+        return queries.recoveryEvidence(caller.scope(tenantId, bookId), walletId);
     }
 
     @PostMapping("/{walletId}/freeze")

@@ -71,6 +71,8 @@ final class TestControlPlane {
     private volatile boolean intake = true;
     private volatile String incident = UUID.randomUUID().toString();
     private volatile boolean reachable = true;
+    private volatile int evidenceStatus = 200;
+    private final List<byte[]> evidence = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile long ttlMillis = 3_000;
     private volatile KeyPair signer = stateKey;
     private volatile boolean withProof = true;
@@ -99,6 +101,7 @@ final class TestControlPlane {
             throw new UncheckedIOException(e);
         }
         server.createContext("/v1/recovery-control/leases", this::lease);
+        server.createContext("/v1/recovery-control/incidents/", this::evidence);
         server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
         server.start();
     }
@@ -228,6 +231,20 @@ final class TestControlPlane {
         ttlMillis = millis;
     }
 
+    /** The statements that services handed to the evidence endpoint, in order. */
+    List<byte[]> evidenceStatements() {
+        return List.copyOf(evidence);
+    }
+
+    void clearEvidence() {
+        evidence.clear();
+    }
+
+    /** What the evidence endpoint answers; anything but 200 refuses the statement. */
+    void answerEvidenceWith(int status) {
+        evidenceStatus = status;
+    }
+
     Report reported(String service) {
         return reports.get(service);
     }
@@ -329,6 +346,17 @@ final class TestControlPlane {
                             request.get("gatePhase").asString(),
                             request.get("watermark").longValue()));
             respond(exchange, 200, answer(service, request.get("challenge").asString()));
+        }
+    }
+
+    private void evidence(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            JsonNode request = JSON.readTree(exchange.getRequestBody().readAllBytes());
+            int status = evidenceStatus;
+            if (status == 200) {
+                evidence.add(Base64.getDecoder().decode(request.get("statement").asString()));
+            }
+            respond(exchange, status, "{}");
         }
     }
 

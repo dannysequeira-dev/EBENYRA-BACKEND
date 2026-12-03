@@ -5,6 +5,7 @@ import com.ebenyra.transactions.domain.Backlog;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.OperationType;
 import com.ebenyra.transactions.domain.PendingOperation;
+import com.ebenyra.transactions.domain.RecordedOperation;
 import com.ebenyra.transactions.domain.Step;
 import java.time.Duration;
 import java.util.List;
@@ -39,6 +40,9 @@ public interface MoneyOperations {
     void receipt(MoneyOperation operation, String reference);
 
     List<PendingOperation> pendingOperations(Scope scope, UUID walletId);
+
+    /** Every operation of a wallet with its recorded steps, in identifier order. */
+    List<RecordedOperation> recordedOperations(Scope scope, UUID walletId);
 
     /** The reversals of a wallet, whatever their outcome. */
     List<UUID> reversalIds(Scope scope, UUID walletId);

@@ -1,8 +1,11 @@
 package com.ebenyra.reconciliation.config;
 
 import com.ebenyra.platform.FenceConfiguration;
+import com.ebenyra.platform.FenceProperties;
 import com.ebenyra.platform.TransportPolicy;
+import com.ebenyra.platform.core.AdmissionGate;
 import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.reconciliation.adapter.out.http.HttpRecoveryEvidence;
 import com.ebenyra.reconciliation.adapter.out.http.HttpSources;
 import com.ebenyra.reconciliation.application.ReconciliationService;
 import com.ebenyra.reconciliation.application.port.InFlightOperations;
@@ -10,6 +13,8 @@ import com.ebenyra.reconciliation.application.port.LedgerSource;
 import com.ebenyra.reconciliation.application.port.ReconciliationEvents;
 import com.ebenyra.reconciliation.application.port.ReconciliationMetrics;
 import com.ebenyra.reconciliation.application.port.ReconciliationRuns;
+import com.ebenyra.reconciliation.application.port.RecoveryControlEvidence;
+import com.ebenyra.reconciliation.application.port.RecoverySources;
 import com.ebenyra.reconciliation.application.port.WalletFreeze;
 import com.ebenyra.reconciliation.application.port.WalletSource;
 import org.springframework.context.annotation.Bean;
@@ -44,6 +49,12 @@ public class ReconciliationConfiguration {
     }
 
     @Bean
+    HttpRecoveryEvidence recoveryEvidence(
+            FenceProperties fence, RestClient.Builder builder, TransportPolicy transport) {
+        return new HttpRecoveryEvidence(fence, builder, transport);
+    }
+
+    @Bean
     ReconciliationService reconciliationService(
             WalletSource wallets,
             LedgerSource ledger,
@@ -53,6 +64,9 @@ public class ReconciliationConfiguration {
             ReconciliationEvents events,
             ReconciliationMetrics metrics,
             UnitOfWork transaction,
+            RecoverySources recovery,
+            RecoveryControlEvidence evidence,
+            AdmissionGate epochs,
             ReconciliationProperties settings) {
         return new ReconciliationService(
                 wallets,
@@ -65,6 +79,9 @@ public class ReconciliationConfiguration {
                 transaction,
                 settings.parallelism(),
                 settings.attempts(),
-                settings.retryDelay());
+                settings.retryDelay(),
+                recovery,
+                evidence,
+                epochs);
     }
 }

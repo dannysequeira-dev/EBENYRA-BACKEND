@@ -25,6 +25,18 @@ public interface ReconciliationRuns {
 
     void markFrozen(UUID runId, UUID walletId);
 
+    /** Starts a run that reads for a recovery: the epoch, incident and checkpoint are part of it. */
+    void startRecovery(UUID runId, Scope scope, String requestedBy, UUID incidentId, long epoch, long checkpoint);
+
+    /** Ends a recovery run with the digest of its evidence. */
+    void finishRecovery(UUID runId, RunStatus status, RunTotals totals, int findings, String evidenceDigest);
+
+    /** The highest freeze sequence that the Wallet was seen to confirm; 0 when none. */
+    long recordedFreezeSequence(Scope scope, UUID walletId);
+
+    /** Remembers a confirmed freeze. A lower sequence than the one known changes nothing. */
+    void recordFreeze(Scope scope, UUID walletId, UUID runId, long freezeSequence);
+
     Optional<ReconciliationRun> find(Scope scope, UUID runId);
 
     List<Discrepancy> discrepancies(Scope scope, int limit);

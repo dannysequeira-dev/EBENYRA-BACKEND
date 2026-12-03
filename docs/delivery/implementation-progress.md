@@ -15,10 +15,22 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | B | Platform fence client, shared reopening verifier, two ArchUnit rules | done: `851c153` |
 | C | Gate migrations, admission triggers, wiring in four services, `RecoveryFenceIT` | done: `2233622`, with the sandbox bootstrap and BusyBox fix in the commit after it; image gate passed |
 | D | Transactions modes, workers, intake last, `FenceRaceIT` | done: `73d437c`; image gate passed |
+| 10 | Recovery evidence of Reconciliation (recovery runs, freeze regression, evidence statement) | done in the working tree of the commit that carries this line; see the evidence below |
 
-Next exact task: an independent review of commits A to D. Not built yet: reassertion, quarantine and
-escalation (spec commits 10 and 11), the recovery evidence of Reconciliation, coordinated backup and
-restore tooling, metrics and alerts for the fence, and the watermark reaction.
+Next exact task: commit 11 (reassertion, quarantine, escalation, legacy policy and the restore tests),
+after the review fixes L4, M2 and L5 of the independent review of the fence. An independent review of
+commit 10 has not been done. Not built yet: reassertion, quarantine and escalation, coordinated backup
+and restore tooling, metrics and alerts for the fence, and the watermark reaction.
+
+### Commit 10: evidence (2026-12-03, synthetic data)
+
+`RecoveryEvaluatorTest`, `RecoveryRunEvidenceTest` and `RecoveryRunServiceTest` cover each check,
+the digest and the run rules. `RecoveryEvidenceIT` (6 tests) runs the real owners: a healthy scope
+passes and states evidence that the control plane's own parser reads; a refused statement is
+reported; an unreadable owner ends the run `FAILED`; an operation that Transactions forgot is
+`UNKNOWN_OPERATION` and its wallet is frozen; the same key with another amount is `INTENT_MISMATCH`;
+a freeze lost in a Wallet restore is found as `FREEZE_REGRESSION` and applied again. The stand-in
+control plane keeps the statements: the real evidence endpoint is not called by these tests.
 
 ### Evidence of the recovery fence (2026-12-03, synthetic data)
 

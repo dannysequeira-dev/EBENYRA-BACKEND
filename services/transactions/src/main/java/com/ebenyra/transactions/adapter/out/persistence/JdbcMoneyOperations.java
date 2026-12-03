@@ -9,6 +9,7 @@ import com.ebenyra.transactions.domain.OperationStatus;
 import com.ebenyra.transactions.domain.OperationType;
 import com.ebenyra.transactions.domain.PendingOperation;
 import com.ebenyra.transactions.domain.Product;
+import com.ebenyra.transactions.domain.RecordedOperation;
 import com.ebenyra.transactions.domain.Step;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -213,6 +214,32 @@ public class JdbcMoneyOperations implements MoneyOperations {
                 .param("wallet", walletId)
                 .query((row, n) ->
                         new PendingOperation(row.getObject("id", UUID.class), row.getBoolean("recovery_blocked")))
+                .list();
+    }
+
+    @Override
+    public List<RecordedOperation> recordedOperations(Scope scope, UUID walletId) {
+        return jdbc.sql("""
+                        SELECT o.id, o.type, o.status, o.step, o.recovery_blocked, o.reservation_id,
+                            o.payload_hash, o.journal_id,
+                            coalesce((SELECT array_agg(r.step ORDER BY r.recorded_at, r.step)
+                                      FROM step_receipt r WHERE r.operation_id = o.id), '{}') AS steps
+                        FROM money_operation o
+                        WHERE o.tenant_id = :tenant AND o.book_id = :book AND o.wallet_id = :wallet
+                        ORDER BY o.id""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("wallet", walletId)
+                .query((row, n) -> new RecordedOperation(
+                        row.getObject("id", UUID.class),
+                        OperationType.valueOf(row.getString("type")),
+                        OperationStatus.valueOf(row.getString("status")),
+                        Step.valueOf(row.getString("step")),
+                        row.getBoolean("recovery_blocked"),
+                        row.getObject("reservation_id", UUID.class),
+                        row.getString("payload_hash"),
+                        row.getObject("journal_id", UUID.class),
+                        List.of((String[]) row.getArray("steps").getArray())))
                 .list();
     }
 

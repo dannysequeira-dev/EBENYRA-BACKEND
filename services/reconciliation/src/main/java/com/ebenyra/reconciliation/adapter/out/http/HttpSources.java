@@ -7,12 +7,16 @@ import com.ebenyra.platform.TransportPolicy;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.reconciliation.application.port.InFlightOperations;
 import com.ebenyra.reconciliation.application.port.LedgerSource;
+import com.ebenyra.reconciliation.application.port.RecoverySources;
 import com.ebenyra.reconciliation.application.port.WalletFreeze;
 import com.ebenyra.reconciliation.application.port.WalletSource;
 import com.ebenyra.reconciliation.domain.Evaluator;
+import com.ebenyra.reconciliation.domain.JournalFact;
 import com.ebenyra.reconciliation.domain.Obligations;
 import com.ebenyra.reconciliation.domain.OpenOperations;
 import com.ebenyra.reconciliation.domain.PlayerCashAccount;
+import com.ebenyra.reconciliation.domain.RecordedOperation;
+import com.ebenyra.reconciliation.domain.WalletEvidence;
 import com.ebenyra.reconciliation.domain.WalletHolds;
 import com.ebenyra.reconciliation.domain.WalletReading;
 import com.ebenyra.reconciliation.domain.WalletSnapshot;
@@ -38,7 +42,8 @@ import tools.jackson.databind.JsonNode;
  * Reads the canonical owners through their APIs. The only command it can send is a wallet freeze, with its own credential.
  * Any failure or unreadable answer is an exception: missing evidence is never treated as agreement.
  */
-public final class HttpSources implements WalletSource, LedgerSource, InFlightOperations, WalletFreeze {
+public final class HttpSources
+        implements WalletSource, LedgerSource, InFlightOperations, WalletFreeze, RecoverySources {
 
     private static final String SCOPE_QUERY = "?tenantId={tenant}&bookId={book}";
 
@@ -265,6 +270,78 @@ public final class HttpSources implements WalletSource, LedgerSource, InFlightOp
                         text(node, "state"),
                         optionalId(node, "decidedBy"))));
         return new WalletHolds(required(body, "version").asLong(), holds);
+    }
+
+    @Override
+    public List<RecordedOperation> recordedOperations(Scope scope, UUID walletId) {
+        JsonNode body = get(
+                transactions,
+                "/v1/money/reconciliation/wallets/{wallet}/operations" + SCOPE_QUERY,
+                walletId,
+                scope.tenantId(),
+                scope.bookId());
+        List<RecordedOperation> operations = new ArrayList<>();
+        required(body, "operations").forEach(node -> {
+            Set<String> steps = new HashSet<>();
+            required(node, "completedSteps").forEach(step -> steps.add(step.asString()));
+            operations.add(new RecordedOperation(
+                    UUID.fromString(text(node, "operationId")),
+                    text(node, "type"),
+                    text(node, "status"),
+                    required(node, "blocked").asBoolean(),
+                    optionalId(node, "reservationId"),
+                    text(node, "payloadHash"),
+                    optionalId(node, "journalId"),
+                    steps));
+        });
+        return operations;
+    }
+
+    @Override
+    public WalletEvidence walletEvidence(Scope scope, UUID walletId) {
+        JsonNode body = get(
+                wallet,
+                "/internal/v1/wallets/{wallet}/recovery-evidence" + SCOPE_QUERY,
+                walletId,
+                scope.tenantId(),
+                scope.bookId());
+        List<WalletEvidence.Effects> operations = new ArrayList<>();
+        required(body, "operations").forEach(node -> {
+            Set<String> effects = new HashSet<>();
+            required(node, "effects").forEach(effect -> effects.add(effect.asString()));
+            JsonNode hash = node.get("intentHash");
+            operations.add(new WalletEvidence.Effects(
+                    UUID.fromString(text(node, "operationId")),
+                    hash == null || hash.isNull() ? null : hash.asString(),
+                    effects));
+        });
+        return new WalletEvidence(
+                required(body, "version").asLong(),
+                text(body, "status"),
+                required(body, "freezeSequence").asLong(),
+                operations);
+    }
+
+    @Override
+    public List<JournalFact> journalFacts(Scope scope, UUID walletId, CurrencyUnit currency) {
+        JsonNode body = get(
+                ledger,
+                "/internal/v1/positions/player-cash/{wallet}/journal-facts" + SCOPE_QUERY + "&currency={currency}",
+                walletId,
+                scope.tenantId(),
+                scope.bookId(),
+                currency.code());
+        List<JournalFact> facts = new ArrayList<>();
+        required(body, "journals").forEach(node -> {
+            JsonNode hash = node.get("intentHash");
+            facts.add(new JournalFact(
+                    UUID.fromString(text(node, "journalId")),
+                    UUID.fromString(text(node, "operationId")),
+                    hash == null || hash.isNull() ? null : hash.asString(),
+                    optionalId(node, "reservationId"),
+                    optionalId(node, "reversalOf")));
+        });
+        return facts;
     }
 
     private static UUID optionalId(JsonNode body, String field) {

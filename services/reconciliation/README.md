@@ -52,3 +52,37 @@ implemented.
 **Upgrade order:** Wallet, Ledger and Reconciliation may be upgraded in any order, because a read
 without a `limit` stays complete. A Reconciliation build that pages requires the Wallet and Ledger
 that serve the orphan account listing; against older ones a run ends `FAILED`.
+
+### Recovery runs (ADR-019 M7)
+
+`POST /v1/reconciliation/recovery-runs` with `tenantId`, `bookId`, `incidentId` and
+`checkpointSequence` (0 when nothing was restored), with the permission `reconciliation:run`. It is
+refused without a valid lease, and it is bound to the epoch of that lease. On top of the money and
+hold checks it reads, for each wallet, what Transactions recorded (before and after the owners), what
+the Wallet states in one snapshot (`/internal/v1/wallets/{id}/recovery-evidence`) and what the Ledger
+states (`.../journal-facts`), and finds:
+
+| Finding | Meaning |
+|---|---|
+| `UNKNOWN_OPERATION` | An owner holds an effect of an operation that Transactions does not know |
+| `INTENT_MISMATCH` | An owner holds an operation under another intent fingerprint than Transactions recorded |
+| `LEGACY_UNVERIFIABLE` | An owner effect has no fingerprint, so its intent cannot be verified |
+| `MISSING_EFFECT` | Transactions recorded a step (it has a receipt) whose effect the owner does not hold |
+| `JOURNAL_ID_MISMATCH` | The Ledger holds another journal for an operation than the one recorded |
+| `EFFECT_OF_REJECTED` | An owner holds an effect of an operation that Transactions rejected |
+| `DUPLICATE_SETTLEMENT`, `SETTLEMENT_MISMATCH` | Settlement journals and reservation states disagree |
+| `HOLD_DECISION_MISMATCH` | The operation that holds the decision of a hold is not the recorded one |
+| `FREEZE_REGRESSION` | A freeze that this service saw the Wallet confirm is gone while the wallet is active |
+
+A finding freezes its wallet through the `FREEZE` admission mode, in every phase, and the freeze
+sequence the Wallet confirms is stored (`wallet_freeze_record`, append-only). Work that still
+advances is *in flight*; blocked work is *uncertain* and counted apart; neither lets a run pass. A
+recovery run is `PASSED` only with no finding, nothing in flight or uncertain, and the digest of its
+evidence (a database check). An unreadable source ends it `FAILED`; a changed epoch ends it
+`FAILED`. The run states its evidence as an `ebenyra-recovery-run/1` statement and hands it to the
+control plane with this service's own credential. The answer carries `evidenceKept` and
+`evidenceReceipt`: a refusal or an outage is reported, and the run stays what it was.
+
+**Not covered:** disagreement between the gates that the sources report (no source states its gate
+to a reader), paging of the new reads (they are complete and unpaged), and operations that touch no
+wallet of the scope.

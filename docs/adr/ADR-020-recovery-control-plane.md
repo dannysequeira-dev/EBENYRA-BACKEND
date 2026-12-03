@@ -306,6 +306,7 @@ The approved design left these open or could not be built as written.
 | Approvals, revocation, reopening | Implemented in the control plane. Authority and root keys exist only as keys that tests generate. No signing tool or custody is built | `ApprovalPolicyTest`, `ReopenIT` |
 | Platform fence client and shared opening verification | Implemented in `libs/platform`, not wired into any service | `ReopeningVerifierTest`, `FenceMonitorTest`, `ReopenIT`, two ArchUnit rules with controlled violations |
 | Fence in the financial services: gates, admission triggers, epoch header, workers, intake last | Implemented in Wallet, Ledger, Transactions and Reconciliation. Reassertion, quarantine and the `REASSERT` and `QUARANTINE` writes are not built | `RecoveryFenceIT`, `FenceRaceIT`, `DatabaseGuaranteesIT`, the image gate |
+| Recovery evidence of Reconciliation | Implemented: `POST /v1/reconciliation/recovery-runs` states an `ebenyra-recovery-run/1` statement to the evidence endpoint with the credential of the service. The stand-in control plane of the integration tests keeps the statement and the test parses it with the real `SubmittedEvidence`; the real endpoint is not called by those tests | `RecoveryEvidenceIT` |
 | Scripts, drill, runbook, recovery metrics and alerts | **Not implemented** | None |
 
 ## Consequences and risks

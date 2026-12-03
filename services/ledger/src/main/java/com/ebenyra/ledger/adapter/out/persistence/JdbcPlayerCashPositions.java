@@ -1,6 +1,7 @@
 package com.ebenyra.ledger.adapter.out.persistence;
 
 import com.ebenyra.ledger.application.port.PlayerCashPositions;
+import com.ebenyra.ledger.domain.JournalFact;
 import com.ebenyra.ledger.domain.PlayerCashMovement;
 import com.ebenyra.ledger.domain.PlayerCashReference;
 import com.ebenyra.money.CurrencyUnit;
@@ -36,6 +37,28 @@ public class JdbcPlayerCashPositions implements PlayerCashPositions {
                 .query(Long.class)
                 .single();
         return Money.ofMinor(currency, minor);
+    }
+
+    @Override
+    public List<JournalFact> journalFacts(Scope scope, UUID walletId, CurrencyUnit currency) {
+        return jdbc.sql("""
+                        SELECT j.id, j.operation_id, j.intent_hash, j.reservation_id, j.reversal_of
+                        FROM journal j
+                        WHERE j.tenant_id = :tenant AND j.book_id = :book AND j.currency = :currency
+                            AND EXISTS (SELECT 1 FROM journal_line l WHERE l.journal_id = j.id
+                                AND l.account = 'PLAYER_CASH_LIABILITY' AND l.account_ref = :wallet)
+                        ORDER BY j.id""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("currency", currency.code())
+                .param("wallet", walletId.toString())
+                .query((row, n) -> new JournalFact(
+                        row.getObject("id", UUID.class),
+                        row.getObject("operation_id", UUID.class),
+                        row.getString("intent_hash"),
+                        row.getObject("reservation_id", UUID.class),
+                        row.getObject("reversal_of", UUID.class)))
+                .list();
     }
 
     @Override

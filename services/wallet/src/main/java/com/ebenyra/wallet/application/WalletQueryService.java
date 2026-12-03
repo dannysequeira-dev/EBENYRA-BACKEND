@@ -77,6 +77,19 @@ public class WalletQueryService {
         });
     }
 
+    /** One snapshot of the freeze and of every operation that touched the wallet. */
+    public WalletRecoveryEvidence recoveryEvidence(Scope scope, UUID walletId) {
+        return transaction.snapshot(() -> {
+            Wallet wallet = required(scope, walletId);
+            return new WalletRecoveryEvidence(
+                    walletId,
+                    wallet.version(),
+                    wallet.status().name(),
+                    wallet.freezeSequence(),
+                    history.operationEffects(scope, walletId));
+        });
+    }
+
     private Wallet required(Scope scope, UUID walletId) {
         return wallets.find(scope, walletId).orElseThrow(Problem::notFound);
     }

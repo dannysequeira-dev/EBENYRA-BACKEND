@@ -5,6 +5,7 @@ import com.ebenyra.ledger.application.JournalView;
 import com.ebenyra.ledger.application.LedgerQueryService;
 import com.ebenyra.ledger.application.WalletJournals;
 import com.ebenyra.ledger.domain.IntentClaim;
+import com.ebenyra.ledger.domain.JournalFact;
 import com.ebenyra.ledger.domain.PlayerCashReference;
 import com.ebenyra.ledger.domain.PostingInstruction;
 import com.ebenyra.money.CurrencyUnit;
@@ -136,6 +137,24 @@ public class LedgerController {
         int size = limit == null ? UNPAGED : page(limit);
         return queries.playerCashJournals(
                 caller.scope(tenantId, bookId), walletId, CurrencyUnit.of(currency), after, size);
+    }
+
+    public record JournalFacts(List<JournalFact> journals) {
+        public JournalFacts {
+            journals = List.copyOf(journals);
+        }
+    }
+
+    @GetMapping("/positions/player-cash/{walletId}/journal-facts")
+    public JournalFacts journalFacts(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam String currency) {
+        caller.require("ledger:read");
+        return new JournalFacts(
+                queries.journalFacts(caller.scope(tenantId, bookId), walletId, CurrencyUnit.of(currency)));
     }
 
     /** Leaves room for the one extra row that detects a further page. */

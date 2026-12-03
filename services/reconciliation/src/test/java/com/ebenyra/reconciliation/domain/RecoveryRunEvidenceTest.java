@@ -1,0 +1,101 @@
+package com.ebenyra.reconciliation.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ebenyra.platform.core.CanonicalStatement;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** The evidence that the authorities sign over must change whenever any part of the run changes. */
+class RecoveryRunEvidenceTest {
+
+    private static final UUID INCIDENT = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private static final UUID RUN = UUID.fromString("00000000-0000-4000-8000-000000000002");
+    private static final UUID FINDING = UUID.fromString("00000000-0000-4000-8000-000000000003");
+
+    private static RecoveryRunEvidence evidence(RunStatus status, RunTotals totals, List<String> findings) {
+        return new RecoveryRunEvidence(INCIDENT, 4, 7, "tenant.book", RUN, status, totals, findings);
+    }
+
+    private static final RunTotals CLEAN = new RunTotals(2, 0, 0, 0, 0);
+
+    @Test
+    void theStatementIsTheCanonicalRunOfTheControlPlane() {
+        String text = new String(evidence(RunStatus.PASSED, CLEAN, List.of()).statement(), StandardCharsets.UTF_8);
+
+        assertThat(text.lines().toList())
+                .startsWith(
+                        "ebenyra-recovery-run/1",
+                        "incident=" + INCIDENT,
+                        "epoch=4",
+                        "scope=tenant.book",
+                        "run-id=" + RUN,
+                        "mode=RECOVERY",
+                        "checkpoint-sequence=7",
+                        "status=PASSED");
+        assertThat(text).contains("run-digest=").doesNotContain("finding=");
+    }
+
+    @Test
+    void aFindingIsNamedByItsIdentifierInTheStatementAndByItsKindInTheDigest() {
+        RecoveryRunEvidence found =
+                evidence(RunStatus.DISCREPANCIES, new RunTotals(0, 0, 0, 1, 0), List.of("INTENT_MISMATCH:" + FINDING));
+
+        assertThat(new String(found.statement(), StandardCharsets.UTF_8)).contains("finding=" + FINDING + "\n");
+        assertThat(found.digest())
+                .isNotEqualTo(evidence(
+                                RunStatus.DISCREPANCIES,
+                                new RunTotals(0, 0, 0, 1, 0),
+                                List.of("UNKNOWN_OPERATION:" + FINDING))
+                        .digest());
+    }
+
+    @Test
+    void everyPartOfTheRunChangesTheDigest() {
+        String base = evidence(RunStatus.PASSED, CLEAN, List.of()).digest();
+
+        assertThat(base).matches("[0-9a-f]{64}");
+        assertThat(new RecoveryRunEvidence(INCIDENT, 5, 7, "tenant.book", RUN, RunStatus.PASSED, CLEAN, List.of())
+                        .digest())
+                .isNotEqualTo(base);
+        assertThat(new RecoveryRunEvidence(INCIDENT, 4, 8, "tenant.book", RUN, RunStatus.PASSED, CLEAN, List.of())
+                        .digest())
+                .isNotEqualTo(base);
+        assertThat(new RecoveryRunEvidence(INCIDENT, 4, 7, "tenant.other", RUN, RunStatus.PASSED, CLEAN, List.of())
+                        .digest())
+                .isNotEqualTo(base);
+        assertThat(evidence(RunStatus.PASSED, new RunTotals(3, 0, 0, 0, 0), List.of())
+                        .digest())
+                .isNotEqualTo(base);
+        assertThat(evidence(RunStatus.PASSED, new RunTotals(2, 0, 0, 0, 0, 1), List.of())
+                        .digest())
+                .isNotEqualTo(base);
+        assertThat(evidence(RunStatus.PASSED, CLEAN, List.of()).digest()).isEqualTo(base);
+    }
+
+    @Test
+    void theOrderOfTheFindingsDoesNotChangeTheDigest() {
+        RunTotals totals = new RunTotals(0, 0, 0, 2, 0);
+        List<String> forward = List.of("A_KIND:" + FINDING, "B_KIND:" + RUN);
+
+        assertThat(evidence(RunStatus.DISCREPANCIES, totals, forward).digest())
+                .isEqualTo(evidence(RunStatus.DISCREPANCIES, totals, List.of(forward.get(1), forward.get(0)))
+                        .digest());
+    }
+
+    @Test
+    void aRunThatHasNotFinishedIsNoEvidence() {
+        assertThatThrownBy(() -> evidence(RunStatus.RUNNING, CLEAN, List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void theStatementIsOneThatTheCanonicalParserReadsBack() {
+        byte[] bytes = evidence(RunStatus.PASSED, CLEAN, List.of()).statement();
+
+        assertThat(CanonicalStatement.lines(bytes)).first().isEqualTo("ebenyra-recovery-run/1");
+    }
+}

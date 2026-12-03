@@ -102,6 +102,16 @@ final class Databases {
 
     /** Replaces the database of a service with its last dump. */
     static void dropAndRestore(String service) {
+        restore(service);
+        onServer("rm -f " + dumpFile(service));
+    }
+
+    /** Like {@link #dropAndRestore}, but keeps the dump, so that a database can be restored to it twice. */
+    static void restoreKeepingTheDump(String service) {
+        restore(service);
+    }
+
+    private static void restore(String service) {
         String database = "db_" + service;
         administer("DROP DATABASE " + database + " WITH (FORCE)");
         administer("CREATE DATABASE " + database + " OWNER " + service + "_owner");
@@ -109,7 +119,6 @@ final class Databases {
         administer("REVOKE CONNECT, TEMPORARY ON DATABASE " + database + " FROM PUBLIC");
         administer("GRANT CONNECT ON DATABASE " + database + " TO " + service + "_app");
         onServer("pg_restore -U sandbox_admin --exit-on-error --dbname=" + database + " " + dumpFile(service));
-        onServer("rm -f " + dumpFile(service));
     }
 
     interface Lock extends AutoCloseable {

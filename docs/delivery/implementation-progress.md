@@ -14,11 +14,27 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | A | Review findings M1, M3, L1 to L7 | done: `da8caa9` |
 | B | Platform fence client, shared reopening verifier, two ArchUnit rules | done: `851c153` |
 | C | Gate migrations, admission triggers, wiring in four services, `RecoveryFenceIT` | done: `2233622`, with the sandbox bootstrap and BusyBox fix in the commit after it; image gate passed |
-| D | Transactions modes, workers, intake last, `FenceRaceIT` | in progress |
+| D | Transactions modes, workers, intake last, `FenceRaceIT` | done: `73d437c`; image gate passed |
 
-Next exact task: finish commit D (commit through the hook), then `sh scripts/check-images.sh`. After that:
-independent review of commits A to D, a complete recovery drill, and reassertion and quarantine
-(spec commits 10 and 11), which are not built.
+Next exact task: an independent review of commits A to D. Not built yet: reassertion, quarantine and
+escalation (spec commits 10 and 11), the recovery evidence of Reconciliation, coordinated backup and
+restore tooling, metrics and alerts for the fence, and the watermark reaction.
+
+### Evidence of the recovery fence (2026-12-03, synthetic data)
+
+| Command | Result |
+|---|---|
+| `sh scripts/check-local.sh` through the hook of each commit | Passed. Last run: 69 platform, 120 architecture and 270 financial integration tests, 0 failures, 0 skipped; the control plane has 78 integration tests |
+| `sh scripts/check-images.sh` after commit C and after commit D | Passed: the sandbox is opened through the real control plane with keys generated for the run, owner effects without or with another epoch are refused, every database restores identically, SIGTERM drains, no fixable HIGH or CRITICAL finding. The first run after C found CVE-2026-140044 in the BusyBox packages of the base image; the images now require the fixed packages |
+
+**Known weaknesses of this slice.** The stand-in control plane of the integration tests is not the real
+one: the real one is exercised by its own tests and by the image gate, which opens the sandbox
+through it. A compromised runtime role can write a gate row and the admission setting itself.
+`transaction_timeout` is a setting of the role and a compromised role can reset it. Restores within
+the current epoch are not detected, and no service reacts to the watermark. A service that moves its
+gate has no lease for a moment, so a request in that moment is refused and retried. `FREEZE` may touch
+the whole of `wallet_account`. A deliberate defect was not run against `FenceRaceIT`. No reviewer has
+read commits A to D.
 
 ## Where things stand
 

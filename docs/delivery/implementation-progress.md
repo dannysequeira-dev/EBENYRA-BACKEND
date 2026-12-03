@@ -17,13 +17,12 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | D | Transactions modes, workers, intake last, `FenceRaceIT` | done: `73d437c`; image gate passed |
 | 10 | Recovery evidence of Reconciliation (recovery runs, freeze regression, evidence statement) | done: `7c9261d` |
 | 11 | Review fixes L4, M2, L5; reassertion, quarantine, escalation, legacy policy; restore tests | done in the commit that carries this line (see its message); the six restore ITs and the gate passed |
-| 12 | Scripts, drill, runbook, metrics, alerts, dashboard panel | not started; then `sh scripts/check-images.sh` |
+| 12 | Scripts, drill, runbook, metrics, alerts, dashboard panel | built in the commit that carries this line; `sh scripts/check-images.sh` passed before it (see below) |
 
-Next exact task: commit 12 (scripts for coordinated backup, checkpoint registration, restore, control-plane
-init and approval helper; the disaster-recovery drill; `docs/operations/disaster-recovery.md`; `ebenyra_recovery_*`
-metrics, alerts and a Grafana panel), then `sh scripts/check-images.sh`. An independent review of commits 10
-and 11 has not been done. Not built yet: the watermark reaction, and the fence review findings M1, M3, M4,
-L1 to L3 and L6 to L10.
+Next exact task: an independent review of commits 10 to 12, then the fence review findings M1, M3, M4, L1 to
+L3 and L6 to L10 as one separate commit. Not built yet: the watermark reaction and alert, production signing and
+key custody, off-site backup storage, a backup scheduler, point-in-time recovery, and paging of the new
+reconciliation reads.
 
 ### Commit 10: evidence (2026-12-03, synthetic data)
 
@@ -481,3 +480,15 @@ the recovery run, Transactions with the Wallet or the Ledger restored to another
 completed once), an interrupted reassertion resumed after a restart, and legacy and mixed records
 escalated and never rewritten. The reassertion cannot tell newly applied effects from held ones, and
 reasserts only the steps that have a receipt.
+
+### Commit 12: scripts, drill, runbook, metrics (2026-12-03, synthetic data)
+
+`sh scripts/check-images.sh` passed (exit 0) with the drill wired in: coordinated backup in the fixed order,
+a non-canonical manifest refused, the registering credential refused as verifier, registration and verification
+with the real control plane (checkpoint 1), a repeated registration changing nothing, a restore refused while
+the deployment is open, and a restore of the Transactions database identical to the manifest. The fence metrics,
+the four alerts and the dashboard panel were found in Prometheus and Grafana. The first two runs found two
+mistakes of the drill itself (it ran after smoke checks that write to the owners without Transactions, which a
+backup rightly refuses, and a "tampered" manifest in the canonical encoding is simply another set). The drill
+backs up a deployment with no operations, because the shipped Transactions artifact accepts no intent: it proves
+the procedure, not the content of a busy set. No recovery with approvals was run by a script; no tool signs.

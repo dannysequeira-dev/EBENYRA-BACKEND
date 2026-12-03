@@ -300,6 +300,49 @@ class FenceMonitorTest {
     }
 
     @Test
+    void theMetricsShowTheEpochThePhaseTheAgeOfTheLeaseAndEveryRefusal() {
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry registry =
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        FenceMonitor monitor = monitor();
+        new FenceMetrics(monitor).bindTo(registry);
+        assertThat(registry.get("ebenyra.recovery.epoch").gauge().value()).isEqualTo(-1.0);
+        assertThat(registry.get("ebenyra.recovery.lease.age").gauge().value()).isEqualTo(-1.0);
+        assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_FENCE_UNAVAILABLE");
+
+        answerWith(3, "FENCED");
+        monitor.refresh();
+        clock.addAndGet(2 * SECOND);
+
+        assertThat(registry.get("ebenyra.recovery.epoch").gauge().value()).isEqualTo(3.0);
+        assertThat(registry.get("ebenyra.recovery.phase")
+                        .tag("phase", "FENCED")
+                        .gauge()
+                        .value())
+                .isEqualTo(1.0);
+        assertThat(registry.get("ebenyra.recovery.phase")
+                        .tag("phase", "OPEN")
+                        .gauge()
+                        .value())
+                .isZero();
+        assertThat(registry.get("ebenyra.recovery.lease.age").gauge().value()).isEqualTo(2.0);
+        assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_IN_PROGRESS");
+        assertThat(registry.get("ebenyra.recovery.refusals")
+                        .tag("reason", "RECOVERY_IN_PROGRESS")
+                        .counter()
+                        .count())
+                .isEqualTo(1.0);
+        assertThat(registry.get("ebenyra.recovery.refusals")
+                        .tag("reason", "RECOVERY_FENCE_UNAVAILABLE")
+                        .counter()
+                        .count())
+                .isEqualTo(1.0);
+        // A lease that has run out still shows its age, which keeps growing while the control plane is silent.
+        clock.addAndGet(60 * SECOND);
+        assertThat(registry.get("ebenyra.recovery.epoch").gauge().value()).isEqualTo(-1.0);
+        assertThat(registry.get("ebenyra.recovery.lease.age").gauge().value()).isEqualTo(62.0);
+    }
+
+    @Test
     void intakeNeedsTheSignedIntakeFlag() {
         FenceMonitor monitor = monitor();
         gate = new GateView.State(1, "OPEN", 0);

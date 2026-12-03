@@ -65,8 +65,8 @@ public final class RecoveryEpochHeaderFilter extends OncePerRequestFilter {
         }
     }
 
-    private static void refuse(HttpServletResponse response, int status, String code, String message)
-            throws IOException {
+    private void refuse(HttpServletResponse response, int status, String code, String message) throws IOException {
+        monitor.recordRefusal(code);
         response.setStatus(status);
         response.setContentType("application/json");
         // The correlation id is restricted to a safe alphabet by CorrelationFilter.

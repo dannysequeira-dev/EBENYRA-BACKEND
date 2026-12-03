@@ -9,7 +9,9 @@ import com.ebenyra.platform.core.LeaseStatement;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.ReopeningVerifier;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -106,6 +108,8 @@ public final class FenceMonitor {
         long ttl = Math.min(statement.leaseTtlMillis(), properties.maxLeaseTtl().toMillis());
         highestEpoch = Math.max(highestEpoch, statement.epoch());
         lease = new FenceLease(statement, sent + ttl * 1_000_000L);
+        grantedNanos = sent;
+        granted = true;
     }
 
     private void requireLegacyAllowed(LeaseStatement statement, GateView.State state) {
@@ -120,6 +124,28 @@ public final class FenceMonitor {
 
     private static Problem refused(String why) {
         return new Problem(ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", why, true);
+    }
+
+    private volatile long grantedNanos;
+    private volatile boolean granted;
+    private volatile Consumer<String> refusals = reason -> {};
+
+    /** Tells a listener, such as the metrics, every time work is refused for the fence. */
+    public void onRefusal(Consumer<String> listener) {
+        this.refusals = listener;
+    }
+
+    /** Counts a refusal that this service gave because of the fence. */
+    public void recordRefusal(String reason) {
+        refusals.accept(reason);
+    }
+
+    /**
+     * How long ago a lease was last accepted, whether or not it is still valid, so that a control plane
+     * that has gone quiet shows as a growing age.
+     */
+    public OptionalLong leaseAgeNanos() {
+        return granted ? OptionalLong.of(nanos.getAsLong() - grantedNanos) : OptionalLong.empty();
     }
 
     /** The lease, if it is still valid. */
@@ -139,9 +165,13 @@ public final class FenceMonitor {
      * @throws Problem retryable: no valid lease, or a phase that does not allow the mode
      */
     public FenceLease admit(AdmissionMode mode) {
-        FenceLease held = lease().orElseThrow(() -> new Problem(
-                ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", "No valid recovery lease is held", true));
+        FenceLease held = lease().orElseThrow(() -> {
+            recordRefusal("RECOVERY_FENCE_UNAVAILABLE");
+            return new Problem(
+                    ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", "No valid recovery lease is held", true);
+        });
         if (!held.permits(mode)) {
+            recordRefusal("RECOVERY_IN_PROGRESS");
             throw new Problem(
                     ErrorKind.UNAVAILABLE, "RECOVERY_IN_PROGRESS", "A recovery is in progress for this work", true);
         }

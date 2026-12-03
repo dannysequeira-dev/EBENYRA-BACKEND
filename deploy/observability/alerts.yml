@@ -19,3 +19,24 @@ groups:
         expr: ebenyra_reconciliation_discrepant_wallets > 0
         labels: {severity: critical}
         annotations: {summary: "A wallet disagrees with the Ledger"}
+      # The recovery fence (ADR-019, ADR-020). A service that is not open refuses new money work.
+      - alert: RecoveryFenced
+        expr: max by (service) (ebenyra_recovery_phase{phase!="OPEN"}) == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} has been fenced or in recovery for more than a minute"}
+      - alert: RecoveryLeaseStale
+        expr: ebenyra_recovery_lease_age_seconds > 30 or ebenyra_recovery_lease_age_seconds == -1
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} holds no fresh lease from the recovery control plane, so it refuses money work"}
+      - alert: RecoveryEpochSkew
+        expr: max(ebenyra_recovery_epoch) != min(ebenyra_recovery_epoch)
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "The services are not in the same recovery epoch"}
+      - alert: RecoveryRefusals
+        expr: sum by (service, reason) (increase(ebenyra_recovery_refusals_total[5m])) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} refused work because of the recovery fence ({{ $labels.reason }})"}
+

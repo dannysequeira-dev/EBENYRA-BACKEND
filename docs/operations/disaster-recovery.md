@@ -1,0 +1,150 @@
+# Disaster recovery of the financial databases
+
+Status: **sandbox only, synthetic data.** This runbook describes what the repository builds
+([ADR-019](../adr/ADR-019-recovery-architecture.md), [ADR-020](../adr/ADR-020-recovery-control-plane.md)) and
+what it does not. It is not a production procedure, and nothing here is a recovery point objective (RPO), a
+recovery time objective (RTO), a zero-data-loss guarantee or a production readiness claim. Gates G3 and G6
+stay open.
+
+## What exists and what does not
+
+| Exists | Does not exist |
+|---|---|
+| Coordinated logical backup in a fixed order, verified in scratch databases, with an `ebenyra-backup/2` manifest ([scripts](#scripts)) | Point-in-time recovery, continuous archiving, a backup scheduler, off-site or write-once storage |
+| Registration and verification of a backup set by two credentials at the control plane | A production signer or custody of the keys (KMS or HSM): **production signing is not built** |
+| An incident, a declared restore, fencing of the four financial services, reassertion, quarantine, reconciliation evidence and a reopening that needs two approvals | A tool that holds or uses an authority key. Approvals are signed outside the system |
+| Metrics, alerts and a dashboard panel for the fence | An alert on a watermark regression, and any reaction of the services to the watermark |
+| A drill of the scripts in the sandbox, run by the image gate | Any drill with real approvals, real keys or production data |
+
+Two keys are needed to reopen: a technical and a financial authority, under a trust document that two roots sign.
+The system checks distinct principals, subjects and key material. It cannot prove that two people hold the two
+keys; that rests on the custody of the keys, which is not decided.
+
+## Guarantees and limits
+
+- **Roll forward, never edit.** A restored owner is rolled forward by sending the steps that Transactions
+  recorded again through the normal idempotent commands. Nothing edits a balance or a journal.
+- **Never automatic.** Nothing creates, releases, reverses or compensates a financial obligation on its own. What an
+  owner refuses, and what is older than derived identities, becomes an escalation for a person. What is lost or
+  ambiguous is quarantined: only its recorded intent can complete it.
+- **Not exactly once.** An effect that was admitted and committed before the fence is real. Owners deduplicate by
+  derived identity. Effects that nobody retries and that no record explains are found by reconciliation, not
+  prevented.
+- **Within one epoch, a restore is not detected.** A restore of a dump taken in the current epoch that nobody declares
+  (a point-in-time restore, an ad-hoc dump) is found only by a reconciliation run, and no scheduler exists. Only a
+  restore to an older epoch is detected by the gate. A restore of every database together with a rollback of the
+  configuration, a restore of the control plane together with the financial databases, and loss of reconciliation
+  evidence are not detected.
+- **No arbitrary rollback detection.** There is no counter that detects an undeclared restore in general.
+- **Dumps are not of one instant.** The services keep running during a backup. The order (Ledger, Wallet,
+  Transactions, Reconciliation) and the manifest's consistency block say which owner operations the later dump of
+  Transactions does not cover, and how many recorded ledger steps have no journal in the Ledger dump.
+- **Data loss.** Whatever happened after the checkpoint and was not retried is lost unless an owner still holds it. There
+  is no zero-data-loss claim. The recovery point is the age of the newest registered checkpoint, which no
+  schedule keeps.
+- **Availability.** A control plane that cannot be reached stops all money movement after the lease time (10 seconds in
+  the sandbox). That is the chosen fail-closed cost. It is a single instance.
+- **Legacy records.** Records from before derived identities (`identity_version` NULL, no intent fingerprint) cannot
+  be verified by anything. They are never rewritten or sent again. They are escalated, quarantined as `LEGACY`, and
+  appear in the evidence that the authorities sign.
+
+## Scripts
+
+All scripts are in `scripts/dr/`. They use the synthetic credentials of the sandbox and hold no key.
+
+| Script | What it does |
+|---|---|
+| `backup-coordinated.sh <project> <dir>` | Dumps Ledger, Wallet, Transactions and Reconciliation in that order, restores each dump into a scratch database, reads every fact of the manifest from the copy, compares operation identifiers as files, and writes `manifest.json` (the one canonical encoding) and its digest. It refuses a deployment whose gate is not open and a set whose owner operations are not in the Transactions dump |
+| `register-checkpoint.sh <project> <dir>` | Registers the manifest with `backup-registrar` and verifies it with `backup-verifier`. One credential cannot do both |
+| `restore-coordinated.sh <project> <dir> <databases>` | Checks the digests, refuses unless the control plane is fenced or restoring (or the caller sets `EBENYRA_DR_ALLOW_OPEN=yes` for a drill), stops the services, replaces the databases and their privileges, starts the services |
+| `dr-drill.sh <project>` | Runs the above against an open sandbox and checks the refusals. Run by `scripts/check-images.sh` right after the sandbox is opened, because the smoke checks that follow write to the owners without Transactions, which a coordinated backup refuses. The shipped Transactions artifact accepts no intent, so the drill proves the procedure on a set without operations, not the content of a busy one |
+
+Control-plane initialization of the sandbox (trust document, first epoch, opening) is `scripts/recovery-bootstrap`,
+which generates its keys at run time. The approval statements that the authorities sign are rendered and verified by
+the control plane (`GET /v1/recovery-control/incidents/{id}/binding` returns the fields and the evidence bundle, from
+which an authority computes the digest again). There is no tool that signs: signing with a file key exists only in the
+bootstrap of the sandbox, and a production signer is not built.
+
+## Procedure
+
+1. **Back up.** `sh scripts/dr/backup-coordinated.sh <project> <dir>`, then
+   `sh scripts/dr/register-checkpoint.sh <project> <dir>`. A backup never changes the epoch. Keep the directory
+   outside the failure domain; no such storage is selected.
+2. **Decide to recover.** A person with `recovery-control:initiate` opens an incident
+   (`POST /v1/recovery-control/incidents`). That advances the epoch and fences every service. Fencing is the safe
+   direction and one actor suffices. A service that never learns of it runs out of lease and fences itself.
+3. **Wait for `FENCED`.** The control plane declares it only after every service has acknowledged a fenced gate and the
+   lease time plus the transaction timeout plus two seconds have passed. Check the metric
+   `ebenyra_recovery_phase` and the alert `RecoveryFenced`.
+4. **Declare the restore.** `POST .../incidents/{id}/restore-declaration` with the registered checkpoint sequence and the
+   restored services (or sequence 0 and none). A restore that is not declared is not a recovery.
+5. **Restore the data.** `sh scripts/dr/restore-coordinated.sh <project> <dir> <databases>`. Restore the control plane
+   never together with a financial database.
+6. **Reassert.** The control plane moves to `RESTORING` and then `REASSERTING` once every gate is ready.
+   `POST /v1/money/restore/reassertions` (permission `money:restore:reassert`, held by no shipped credential) sends the
+   recorded steps again, Ledger first, until a pass applies nothing new. Read its report: `escalations` must be
+   reviewed by a person; `evidenceKept` must be true. If it is interrupted, call it again: it resumes with the next
+   pass.
+7. **Reconcile.** In `RECONCILING`, `POST /v1/reconciliation/recovery-runs` for every scope with the incident and the
+   checkpoint. Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
+   others freeze their wallet. A lost freeze is applied again by the run itself. A run is never `PASSED` with a finding,
+   unfinished or blocked work, an unreadable source or a changed epoch.
+8. **Quarantine and review.** For each finding that is to stand, `POST /v1/money/restore/quarantine`. An operator reviews
+   each escalation (an `escalation-review` statement). New evidence voids pending approvals.
+9. **Authorize.** When the evidence is complete the incident is `AWAITING_AUTHORIZATION` and its digest is frozen. Each
+   authority recomputes the digest from the binding, signs an approval outside the system and submits it. Two
+   approvals from two principals, subjects and keys are needed.
+10. **Reopen.** `POST .../incidents/{id}/reopen` with `recovery-control:operate`. The owners open first; intake opens
+    last. Each service verifies both approvals against its own roots.
+11. **Afterwards.** Take a new backup and register it. Record the real results.
+
+### If it is interrupted
+
+Phases persist. A control plane that restarts resumes at its phase. A service that restarts keeps its gate and gets no
+lease until it verifies one. Reassertion resumes from its kept passes. Evidence that was refused or lost stays in the
+database of the service that stated it and is stated again by the next call. A reopening that fails is refused and
+entered in the control log; nothing opens by itself.
+
+### If the control plane fails
+
+Every service refuses money work after the lease time (alert `RecoveryLeaseStale`). Restore the control plane from its
+own backup, never with a financial database. It does not detect that its own database was restored to an earlier point.
+A control plane restored behind a reopening leaves the services fenced until a new incident reopens them. There is no
+tool to re-anchor a lost control plane.
+
+## Keys, rotation and revocation
+
+- **Approval keys.** Rotate by registering a new trust document (version + 1, signed by both roots) that adds a key
+  version. A key digest is never reused.
+- **Revocation.** `POST /v1/recovery-control/revocations`, signed by the key itself or by a root. It takes effect at once,
+  voids pending approvals of that key and, for `COMPROMISED`, the other pending approval of the incident. If the key took
+  part in the reopening of the open epoch, a new incident starts. Services never see a revocation: a compromised key that
+  was used in an opening is answered by that new incident, which fences every service. A person who leaves needs a trust
+  document that drops all of their key versions, as well as a revocation of the one that is known.
+- **Trust roots.** A root rotation announces `next-roots` in the current document, signed by the old roots. Operators
+  add the new fingerprints next to the old in the configuration of the control plane and of every service, then register
+  a document that the new roots sign, then remove the old. **Emergency revocation of a root** is not a revocation:
+  a root can only be replaced through that rotation, which needs both current roots. The loss of a root, and the
+  re-anchoring of a control plane, need a ceremony that is not built and an owner decision (custody of keys).
+- **State key.** The signing key of the control plane's leases is a file in the sandbox. A production custody (KMS or HSM)
+  is not selected and not built; the service refuses to start outside the sandbox.
+
+## Verification and reopening criteria
+
+A deployment is reopened only when all of these hold, each shown by evidence in the control plane:
+
+- a checkpoint is registered and its restore declared;
+- the last reassertion pass applied nothing new and lists every escalation that stands, and each is reviewed;
+- for every scope, the newest recovery run passed, or every finding of it is quarantined;
+- both approvals bind the incident, the epoch, the checkpoint, the evidence digest and the control head, and verify against
+  the roots in the configuration of each service.
+
+The authorities judge whether the scopes covered are all the scopes that exist; the control plane cannot know them.
+
+## Assumptions
+
+- Services and databases of one deployment share an environment and a deployment name.
+- Clocks run at comparable rates. The fence's quiet time assumes that no database transaction outlasts the configured
+  timeout. A compromised runtime role can reset it.
+- RPO and RTO are not assumed, measured or promised. The drill proves that the scripts work on synthetic data in one
+  sandbox.

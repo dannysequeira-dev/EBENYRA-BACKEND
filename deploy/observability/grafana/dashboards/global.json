@@ -219,6 +219,49 @@
           "legendFormat": "runs {{status}}"
         }
       ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Recovery fence: epoch, phase, lease age and refusals",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ebenyra_recovery_epoch",
+          "legendFormat": "epoch {{service}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (service) (ebenyra_recovery_phase{phase!=\"OPEN\"})",
+          "legendFormat": "not open {{service}}"
+        },
+        {
+          "refId": "C",
+          "expr": "ebenyra_recovery_lease_age_seconds",
+          "legendFormat": "lease age {{service}}"
+        },
+        {
+          "refId": "D",
+          "expr": "sum by (service, reason) (increase(ebenyra_recovery_refusals_total[5m]))",
+          "legendFormat": "refusals {{service}} {{reason}}"
+        }
+      ]
     }
   ]
 }

@@ -307,7 +307,7 @@ The approved design left these open or could not be built as written.
 | Platform fence client and shared opening verification | Implemented in `libs/platform`, not wired into any service | `ReopeningVerifierTest`, `FenceMonitorTest`, `ReopenIT`, two ArchUnit rules with controlled violations |
 | Fence in the financial services: gates, admission triggers, epoch header, workers, intake last | Implemented in Wallet, Ledger, Transactions and Reconciliation. Reassertion and quarantine are built in the next row | `RecoveryFenceIT`, `FenceRaceIT`, `DatabaseGuaranteesIT`, the image gate |
 | Recovery evidence of Reconciliation | Implemented: `POST /v1/reconciliation/recovery-runs` states an `ebenyra-recovery-run/1` statement to the evidence endpoint with the credential of the service. The stand-in control plane of the integration tests keeps the statement and the test parses it with the real `SubmittedEvidence`; the real endpoint is not called by those tests | `RecoveryEvidenceIT` |
-| Scripts, drill, runbook, recovery metrics and alerts | **Not implemented** | None |
+| Scripts, drill, runbook, recovery metrics and alerts | Implemented for the sandbox: `scripts/dr/`, the drill in the image gate, [the runbook](../operations/disaster-recovery.md), `ebenyra_recovery_epoch`, `ebenyra_recovery_phase`, `ebenyra_recovery_lease_age_seconds` and `ebenyra_recovery_refusals_total{reason}` from the four financial services, four alerts (fenced for a minute, stale lease, epoch skew, refusals) and a dashboard panel, checked by the image gate. The control plane exports no metric of its own, there is no alert on a watermark regression (no service reacts to the watermark), and no tool signs an approval | `FenceMonitorTest`, the image gate |
 
 ## Consequences and risks
 

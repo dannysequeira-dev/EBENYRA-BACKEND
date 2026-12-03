@@ -11,6 +11,10 @@ docker compose run --rm lint
 has_service secrets || { echo "Compose secrets service missing." >&2; exit 1; }
 docker compose run --rm secrets
 sh scripts/check-dockerfiles.sh
+# Every shell script must at least parse: the recovery scripts are run rarely and under stress.
+for script in $(git ls-files --cached --others --exclude-standard '*.sh'); do
+  sh -n "$script" || { echo "Shell syntax error in $script" >&2; exit 1; }
+done
 if has_service test; then
   trap 'docker compose down --remove-orphans >/dev/null 2>&1 || :' EXIT
   # A fresh database per run: stale schemas must never make a test pass.

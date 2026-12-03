@@ -41,6 +41,11 @@ public class FenceConfiguration {
     }
 
     @Bean
+    FenceMetrics fenceMetrics(FenceMonitor monitor) {
+        return new FenceMetrics(monitor);
+    }
+
+    @Bean
     AdmissionGate admissionGate(JdbcClient jdbc, FenceMonitor monitor) {
         return new JdbcAdmissionGate(jdbc, monitor);
     }

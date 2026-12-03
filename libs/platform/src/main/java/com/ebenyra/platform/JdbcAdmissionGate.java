@@ -80,7 +80,8 @@ public final class JdbcAdmissionGate implements AdmissionGate {
                 .orElseThrow(() -> unavailable("RECOVERY_FENCE_UNAVAILABLE", "No valid recovery lease is held"));
     }
 
-    private static Problem unavailable(String code, String message) {
+    private Problem unavailable(String code, String message) {
+        monitor.recordRefusal(code);
         return new Problem(ErrorKind.UNAVAILABLE, code, message, true);
     }
 }

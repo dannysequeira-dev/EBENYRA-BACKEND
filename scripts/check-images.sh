@@ -53,6 +53,13 @@ MSYS_NO_PATHCONV=1 docker run --rm --network ebenyra-smoke_lease \
   java /src/RecoveryBootstrap.java open /out http://recovery-control:8080 || fail "the sandbox could not be opened"
 pass "the sandbox is opened through the control plane with keys generated for this run"
 
+# The coordinated backup, its registration with the real control plane and a restore, with the real
+# scripts. It runs before the smoke checks below, because they write to the owners directly, with
+# operations that Transactions does not know. A coordinated backup of that state is refused, which
+# is what it is for. The shipped Transactions artifact refuses intents, so this drill backs up an
+# empty ledger of operations: it proves the procedure, not the content.
+sh scripts/dr/dr-drill.sh ebenyra-smoke
+
 # Runs an HTTP call from inside the sandbox network and prints status and body.
 call() {
   compose exec -T wallet sh -c 'wget -S -q -O - "$@" 2>&1 || :' call "$@" | tr -d '\r'
@@ -162,10 +169,22 @@ grafana_dashboards() {
     'wget -q -O - "http://admin:sandbox-grafana-synthetic@127.0.0.1:3000/api/search?tag=ebenyra"' \
     | grep -q 'ebenyra-global'
 }
+recovery_metrics_present() {
+  compose exec -T prometheus wget -q -O -     'http://127.0.0.1:9090/api/v1/query?query=ebenyra_recovery_epoch' | grep -q 'ebenyra_recovery_epoch'
+}
+recovery_alerts_loaded() {
+  compose exec -T prometheus wget -q -O - 'http://127.0.0.1:9090/api/v1/rules'     | grep -q 'RecoveryFenced' && compose exec -T prometheus wget -q -O - 'http://127.0.0.1:9090/api/v1/rules'     | grep -q 'RecoveryLeaseStale'
+}
+recovery_panel_provisioned() {
+  compose exec -T grafana sh -c     'wget -q -O - "http://admin:sandbox-grafana-synthetic@127.0.0.1:3000/api/dashboards/uid/ebenyra-global"'     | grep -q 'Recovery fence'
+}
 wait_for "Prometheus scrapes every service" prometheus_targets_up
 wait_for "money recovery metrics are queryable" money_metrics_present
 wait_for "traces from a service reach Tempo" traces_present
 wait_for "Grafana has the provisioned dashboards" grafana_dashboards
+wait_for "the recovery fence metrics are queryable" recovery_metrics_present
+wait_for "the recovery fence alerts are loaded" recovery_alerts_loaded
+wait_for "the recovery fence panel is provisioned" recovery_panel_provisioned
 
 compose logs wallet 2>/dev/null | grep -q '"ecs"' || fail "logs are not structured"
 if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|-(app|owner)-synthetic'; then

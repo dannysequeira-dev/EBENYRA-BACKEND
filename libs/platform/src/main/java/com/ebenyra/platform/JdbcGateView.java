@@ -17,9 +17,14 @@ public final class JdbcGateView implements GateView {
 
     @Override
     public State read() {
-        return jdbc.sql("SELECT epoch, phase, nextval('recovery_watermark') AS watermark FROM recovery_gate"
-                        + " WHERE singleton")
-                .query((row, n) -> new State(row.getLong("epoch"), row.getString("phase"), row.getLong("watermark")))
+        return jdbc.sql("SELECT epoch, phase, nextval('recovery_watermark') AS watermark,"
+                        + " (SELECT coalesce(max(epoch), 0) FROM recovery_gate_event) AS event_epoch"
+                        + " FROM recovery_gate WHERE singleton")
+                .query((row, n) -> new State(
+                        row.getLong("epoch"),
+                        row.getString("phase"),
+                        row.getLong("watermark"),
+                        row.getLong("event_epoch")))
                 .single();
     }
 }

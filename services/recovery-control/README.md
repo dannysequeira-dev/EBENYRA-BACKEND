@@ -20,7 +20,7 @@ Commands/queries: RegisterTrustDocument (implemented); RegisterCheckpoint and Ve
 
 Published events: none. The control log is the record.
 
-Collaborators: wallet; ledger; transactions; reconciliation. None calls it yet.
+Collaborators: wallet, ledger, transactions and reconciliation request a lease from it every few seconds, report their gate, and (Transactions and Reconciliation) state recovery evidence to it. Each is fenced by what it answers.
 
 ## Invariants and recovery
 The log is append-only and chained by the database; the control head never decreases and each change names a log entry of its transaction; the checkpoint sequence advances only with a registered set and never the epoch; approvals are never rewritten; a trust document needs both roots; one principal string, subject string or key cannot stand for both authorities. The subject is compared after NFC and lower casing. The system cannot prove that two different people hold the two keys: personal separation rests on the two root holders, who sign the trust document, and on the custody of the keys. No authority key may be a root key. An epoch's watermark floor belongs to that epoch and is raised only by an open gate of it.
@@ -86,7 +86,7 @@ the control log ([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#appr
 | `EBENYRA_CALLER_APPROVAL_SUBMITTER_SHA256`, `EBENYRA_CALLER_REVOCATION_SUBMITTER_SHA256` | Credentials that submit approvals and revocations. Only the signatures make them count |
 | `EBENYRA_CALLER_RECOVERY_LEDGER_SHA256`, `..._WALLET_SHA256`, `..._TRANSACTIONS_SHA256`, `..._RECONCILIATION_SHA256` | One credential per financial service |
 | `EBENYRA_RECOVERY_STATE_KEY_FILE` | Sandbox only: a PKCS#8 Ed25519 file created when the environment starts. Empty: no lease |
-| `EBENYRA_RECOVERY_LEASE_TTL`, `EBENYRA_RECOVERY_TRANSACTION_TIMEOUT` | 10s and 5s by default, between 1s and 1m. Not approved service levels |
+| `EBENYRA_RECOVERY_LEASE_TTL`, `EBENYRA_RECOVERY_TRANSACTION_TIMEOUT` | 10s and 5s by default, between 1s and 1m. The transaction timeout may not be below the 5s that the services enforce on their database roles and connections (`FenceTimeouts`): a smaller value is refused at start. Not approved service levels |
 | `EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED` | On by default |
 
 Known limits of the revocation and audit design: a revocation applies to one key version. A
@@ -97,9 +97,12 @@ about whether the work committed. The database refuses an opening without one co
 each role for its incident, and an epoch without its incident; a runtime role that writes consistent
 rows of its own still satisfies both, so a service must verify the approvals itself.
 
-The lease also carries `reopened-at`, `reopened-log-seq` and `watermark-epoch`. Every service will
-verify an opening with `platform.core.ReopeningVerifier`
+The lease also carries `reopened-at`, `reopened-log-seq` and `watermark-epoch`. Every service
+verifies an opening with `platform.core.ReopeningVerifier`
 ([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#what-a-service-verifies)).
 
-No financial service reads this service, so **nothing is fenced**, and a reopening changes only the
-state of this service. There is no signing tool: keys are held and used outside the system.
+Wallet, Ledger, Transactions and Reconciliation lease from this service and are fenced by it
+([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#the-fence-in-the-four-services)); a reopening opens their
+gates only through the lease. In the integration tests of those services a stand-in answers instead of this one; the
+image gate opens the sandbox through the real one. The state of this service changes only through its own use cases.
+There is no signing tool: keys are held and used outside the system.

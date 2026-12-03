@@ -12,13 +12,21 @@ import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Problem;
 import java.io.IOException;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -467,10 +475,10 @@ class RecoveryFenceIT {
         try (Connection connection = Kernel.connect("wallet", "wallet_app")) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
+                // The head stays what it is: a gate never goes back to an earlier one, forged or not.
                 statement.execute("INSERT INTO recovery_gate_event (epoch, phase, authorization_digest, control_head)"
-                        + " VALUES (" + fenced + ", 'OPEN', repeat('a', 64), '1:x')");
-                statement.execute("UPDATE recovery_gate SET phase = 'OPEN', authorization_digest = repeat('a', 64),"
-                        + " control_head = '1:x'");
+                        + " SELECT epoch, 'OPEN', repeat('a', 64), control_head FROM recovery_gate");
+                statement.execute("UPDATE recovery_gate SET phase = 'OPEN', authorization_digest = repeat('a', 64)");
             }
             connection.commit();
         }
@@ -642,6 +650,192 @@ class RecoveryFenceIT {
                     response -> "RECOVERY_IN_PROGRESS".equals(response.text("code")));
             assertRefused(waiting, 503, "RECOVERY_IN_PROGRESS");
             assertThat(gate("wallet")).isEqualTo(fenced + "|FENCED");
+        }
+    }
+
+    // ---- Races that are decided by order, not by luck ----
+
+    /** A fence on the database of one service that has a coordinator of its own. */
+    private record Racer(
+            FenceMonitor monitor,
+            TransactionTemplate transaction,
+            JdbcAdmissionGate gate,
+            FenceCoordinator coordinator) {}
+
+    /**
+     * Like the stand-alone fence above, with a coordinator. The five seconds that the role allows a transaction
+     * are not what these tests examine, so a slow machine must not abort them.
+     */
+    private static Racer racer(String service) {
+        DriverManagerDataSource database =
+                new DriverManagerDataSource(Kernel.jdbcUrl(service), service + "_app", service + "-app-synthetic");
+        Properties patient = new Properties();
+        patient.setProperty("options", "-c transaction_timeout=60000");
+        database.setConnectionProperties(patient);
+        JdbcClient jdbc = JdbcClient.create(database);
+        FenceMonitor monitor = FenceSupport.monitor(service, new JdbcGateView(jdbc));
+        DataSourceTransactionManager manager = new DataSourceTransactionManager(database);
+        return new Racer(
+                monitor,
+                new TransactionTemplate(manager),
+                new JdbcAdmissionGate(jdbc, monitor),
+                new FenceCoordinator(monitor, jdbc, manager, FenceSupport.properties(service)));
+    }
+
+    /** Waits until a session of the database is blocked on a lock in the update of the gate row. */
+    private static void awaitGateUpdateBlocked(String database) throws SQLException, InterruptedException {
+        String blocked = "SELECT count(*) FROM pg_stat_activity WHERE datname = ? AND wait_event_type = 'Lock'"
+                + " AND pid <> pg_backend_pid() AND query LIKE '%UPDATE recovery_gate SET%'";
+        try (Connection administrator = Kernel.administrator();
+                PreparedStatement statement = administrator.prepareStatement(blocked)) {
+            statement.setString(1, database);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+            while (System.nanoTime() < deadline) {
+                try (ResultSet rows = statement.executeQuery()) {
+                    rows.next();
+                    if (rows.getLong(1) > 0) {
+                        return;
+                    }
+                }
+                Thread.sleep(50);
+            }
+        }
+        throw new AssertionError("The change of the gate was not waiting for the admitted transaction");
+    }
+
+    @Test
+    void aChangeOfTheGateWaitsForATransactionThatWasAdmittedBefore() throws Exception {
+        long before = control.epoch();
+        FenceCoordinator running = kernel.wallet.getBean(FenceCoordinator.class);
+        // Only the coordinator of this test moves the gate of the wallet meanwhile.
+        running.stop();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        CountDownLatch admitted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            Racer racer = racer("wallet");
+            assertThat(racer.monitor().lease()).isPresent();
+            Future<?> holder = threads.submit(() -> racer.transaction().executeWithoutResult(status -> {
+                racer.gate().admit(AdmissionMode.REGULAR);
+                admitted.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(admitted.await(15, TimeUnit.SECONDS)).isTrue();
+
+            // An incident starts and the service learns of it with a new lease.
+            control.incident();
+            Future<?> change = threads.submit(racer.coordinator()::tick);
+            awaitGateUpdateBlocked("db_wallet");
+
+            // The change is queued behind the admitted transaction: nothing of it is committed.
+            assertThat(gate("wallet")).isEqualTo(before + "|OPEN");
+            assertThat(change.isDone()).isFalse();
+            assertThat(holder.isDone()).isFalse();
+
+            release.countDown();
+            holder.get(15, TimeUnit.SECONDS);
+            change.get(15, TimeUnit.SECONDS);
+            assertThat(gate("wallet")).isEqualTo(control.epoch() + "|FENCED");
+        } finally {
+            release.countDown();
+            threads.shutdownNow();
+            running.start();
+        }
+    }
+
+    @Test
+    void aLeaseThatIsStillValidDoesNotAdmitOnAGateOfAnotherEpoch() {
+        // The lease outlives the change of the gate by far, so only the gate can refuse.
+        control.ttl(10_000);
+        Racer racer = racer("wallet");
+        long leased = racer.monitor().lease().orElseThrow().epoch();
+        assertThat(leased).isEqualTo(control.epoch());
+        racer.transaction().executeWithoutResult(status -> racer.gate().admit(AdmissionMode.REGULAR));
+
+        incident();
+        reopen();
+        assertThat(control.epoch()).isGreaterThan(leased);
+
+        // The monitor has not asked again: its lease is valid and of the old epoch. The gate row that the
+        // transaction reads is of the new one.
+        assertThat(racer.monitor().lease().orElseThrow().epoch()).isEqualTo(leased);
+        assertThatThrownBy(() -> racer.transaction()
+                        .executeWithoutResult(status -> racer.gate().admit(AdmissionMode.REGULAR)))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("RECOVERY_EPOCH_MISMATCH"));
+    }
+
+    // ---- The gate never goes back ----
+
+    private static void writeGate(String role, String eventSql, String updateSql) throws SQLException {
+        try (Connection connection = Kernel.connect("wallet", role)) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(eventSql);
+                statement.execute(updateSql);
+            }
+            connection.commit();
+        }
+    }
+
+    @Test
+    void theDatabaseRefusesAGateThatGoesBackToAnEarlierControlHead() {
+        String head = "'1:" + "0".repeat(64) + "'";
+        for (String role : List.of("wallet_app", "wallet_owner")) {
+            assertThatThrownBy(() -> writeGate(
+                            role,
+                            "INSERT INTO recovery_gate_event (epoch, phase, authorization_digest, control_head)"
+                                    + " SELECT epoch, phase, authorization_digest, " + head + " FROM recovery_gate",
+                            "UPDATE recovery_gate SET control_head = " + head))
+                    .as(role)
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("never goes back");
+            assertThatThrownBy(() -> writeGate(
+                            role,
+                            "INSERT INTO recovery_gate_event (epoch, phase, authorization_digest, control_head)"
+                                    + " SELECT epoch, phase, authorization_digest, 'x' FROM recovery_gate",
+                            "UPDATE recovery_gate SET control_head = 'x'"))
+                    .as(role)
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("<sequence>:<digest>");
+        }
+    }
+
+    @Test
+    void aLeaseBehindTheGateIsNotFollowedAndLeavesTheServiceFenced() throws SQLException {
+        FenceCoordinator running = kernel.wallet.getBean(FenceCoordinator.class);
+        running.stop();
+        long ahead = control.headSequence() + 1_000;
+        try {
+            // The gate has followed a control head that is later than the one the control plane states now.
+            String head = "'" + ahead + ":" + "0".repeat(64) + "'";
+            writeGate(
+                    "wallet_owner",
+                    "INSERT INTO recovery_gate_event (epoch, phase, authorization_digest, control_head)"
+                            + " SELECT epoch, phase, authorization_digest, " + head + " FROM recovery_gate",
+                    "UPDATE recovery_gate SET control_head = " + head);
+            String gateBefore = gate("wallet");
+            Racer racer = racer("wallet");
+            assertThat(racer.monitor().lease()).isPresent();
+
+            racer.coordinator().tick();
+
+            assertThat(racer.monitor().lease()).as("the lease is removed").isEmpty();
+            assertThat(gate("wallet")).isEqualTo(gateBefore);
+            assertThat(Databases.value("wallet", "SELECT split_part(control_head, ':', 1) FROM recovery_gate"))
+                    .isEqualTo(Long.toString(ahead));
+
+            // Once the control plane is at that head again, the same state is followed.
+            control.headSequenceAtLeast(ahead);
+            racer.coordinator().tick();
+            assertThat(racer.monitor().lease()).isPresent();
+        } finally {
+            control.headSequenceAtLeast(ahead);
+            running.start();
         }
     }
 }

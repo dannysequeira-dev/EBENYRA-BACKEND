@@ -67,6 +67,7 @@ final class TestControlPlane {
     private final Map<String, Report> reports = new ConcurrentHashMap<>();
 
     private volatile long epoch;
+    private volatile long headSequence;
     private volatile String phase = "OPEN";
     private volatile boolean intake = true;
     private volatile String incident = UUID.randomUUID().toString();
@@ -93,7 +94,9 @@ final class TestControlPlane {
 
     private TestControlPlane() {
         // Never below a gate that an earlier test class left behind.
-        this.epoch = Math.max(1, highestGateEpoch());
+        this.epoch = Math.max(1, highestGate("epoch"));
+        // Never below the head that a gate left behind by an earlier test class has followed.
+        this.headSequence = Math.max(9, highestGate("split_part(control_head, ':', 1)::bigint"));
         reopen();
         try {
             server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -129,12 +132,12 @@ final class TestControlPlane {
         }
     }
 
-    private static long highestGateEpoch() {
+    private static long highestGate(String column) {
         long highest = 0;
         for (String service : List.of("wallet", "ledger", "transactions", "reconciliation")) {
             try (Connection connection = Kernel.connect(service, service + "_owner");
                     Statement statement = connection.createStatement();
-                    ResultSet rows = statement.executeQuery("SELECT epoch FROM recovery_gate")) {
+                    ResultSet rows = statement.executeQuery("SELECT " + column + " FROM recovery_gate")) {
                 if (rows.next()) {
                     highest = Math.max(highest, rows.getLong(1));
                 }
@@ -171,6 +174,16 @@ final class TestControlPlane {
         return epoch;
     }
 
+    /** The sequence of the control log entry that leases state. Every change of state moves it on. */
+    long headSequence() {
+        return headSequence;
+    }
+
+    /** Moves the head forward, as the control log of a deployment does; it never goes back. */
+    synchronized void headSequenceAtLeast(long sequence) {
+        headSequence = Math.max(headSequence, sequence);
+    }
+
     String phase() {
         return phase;
     }
@@ -178,6 +191,7 @@ final class TestControlPlane {
     /** Starts an incident: a new epoch, fenced. Intake closes with it. */
     synchronized void incident() {
         epoch++;
+        headSequence++;
         incident = UUID.randomUUID().toString();
         phase = "FENCING";
         intake = false;
@@ -185,6 +199,7 @@ final class TestControlPlane {
 
     synchronized void advance(String next) {
         phase = next;
+        headSequence++;
     }
 
     /** The two authorities approve and the epoch opens: the owners first, intake still closed. */
@@ -194,6 +209,7 @@ final class TestControlPlane {
             return;
         }
         opening = openingFor(epoch, incident);
+        headSequence++;
         openedEpoch = epoch;
         phase = "OPEN";
         intake = false;
@@ -375,7 +391,7 @@ final class TestControlPlane {
                 intake,
                 incident,
                 0,
-                "9:" + "c".repeat(64),
+                headSequence + ":" + "c".repeat(64),
                 1,
                 open ? current.authorization() : "-",
                 open ? second(current.at()) : "-",

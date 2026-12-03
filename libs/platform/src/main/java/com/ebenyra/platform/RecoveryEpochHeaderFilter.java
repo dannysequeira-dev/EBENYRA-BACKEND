@@ -11,14 +11,21 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import org.slf4j.MDC;
 import org.springframework.http.HttpMethod;
-import org.springframework.util.AntPathMatcher;
+import org.springframework.http.server.RequestPath;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.ServletRequestPathUtils;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * An owner effect command carries the recovery epoch that its sender holds. A command without it is
  * refused, and so is one with another epoch than this service holds, before any use case runs. It
  * adds nothing to the guarantee of admission: it stops a sender that is in another epoch from
  * getting as far as a write.
+ *
+ * <p>The path is matched the way Spring routes it: parsed as a request path, with each segment decoded
+ * and its path parameters ({@code ;x=1}) dropped. A matching on the raw URI would let a variant that
+ * still reaches the handler skip this filter.
  */
 public final class RecoveryEpochHeaderFilter extends OncePerRequestFilter {
 
@@ -27,20 +34,24 @@ public final class RecoveryEpochHeaderFilter extends OncePerRequestFilter {
     private static final Pattern EPOCH = Pattern.compile("0|[1-9][0-9]{0,17}");
 
     private final FenceMonitor monitor;
-    private final List<String> patterns;
-    private final AntPathMatcher matcher = new AntPathMatcher();
+    private final List<PathPattern> patterns;
 
     /**
-     * @param patterns Ant patterns of the paths whose POST requests are effect commands
+     * @param patterns patterns of the paths whose POST requests are effect commands, in the syntax
+     *     that Spring MVC routes with
      */
     public RecoveryEpochHeaderFilter(FenceMonitor monitor, List<String> patterns) {
         this.monitor = monitor;
-        this.patterns = List.copyOf(patterns);
+        PathPatternParser parser = new PathPatternParser();
+        this.patterns = patterns.stream().map(parser::parse).toList();
     }
 
     private boolean isEffect(HttpServletRequest request) {
-        return HttpMethod.POST.matches(request.getMethod())
-                && patterns.stream().anyMatch(pattern -> matcher.match(pattern, request.getRequestURI()));
+        if (!HttpMethod.POST.matches(request.getMethod())) {
+            return false;
+        }
+        RequestPath path = ServletRequestPathUtils.parse(request);
+        return patterns.stream().anyMatch(pattern -> pattern.matches(path.pathWithinApplication()));
     }
 
     @Override

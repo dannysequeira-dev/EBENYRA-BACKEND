@@ -128,7 +128,7 @@ class FenceRaceIT {
     }
 
     @Test
-    void incidentWithInFlightOperationsLeavesNoHalfEffect() throws Exception {
+    void incidentWithInFlightOperationsAdmitsNothingNewAfterAcknowledgement() throws Exception {
         List<UUID> wallets = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
             wallets.add(funded("1000.00"));
@@ -187,7 +187,8 @@ class FenceRaceIT {
         assertThat(unexpected).as("no other answer than accepted or refused").isEmpty();
         assertThat(accepted).as("some work was in flight").isNotEmpty();
 
-        // Reopening lets the workers finish what was accepted: each operation exactly once.
+        // Reopening lets the workers finish what was accepted. In this run each accepted operation ends with
+        // one journal and one movement; that is what was observed, not a proof of exactly-once effects.
         control.reopen();
         awaitGates(control.epoch(), "OPEN");
         for (Accepted operation : accepted) {

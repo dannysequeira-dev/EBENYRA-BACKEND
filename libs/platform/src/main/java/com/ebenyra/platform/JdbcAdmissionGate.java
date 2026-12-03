@@ -10,16 +10,20 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Admission inside the transaction of the effect. It runs first and does three things:
+ * Admission inside the transaction of the effect. It does three things, in this order:
  *
  * <ol>
- *   <li>It asks the monitor whether the verified lease allows the mode, which refuses without a valid
- *       lease or in a phase that does not allow it.
- *   <li>It reads the gate row {@code FOR SHARE}. A change of the gate takes the row exclusively, so it
- *       waits for every transaction that was admitted under the earlier state, and a transaction that
- *       starts after it sees the new one. The epoch of the row must equal that of the lease, an
- *       opening mode needs an open gate, and an open gate must carry the digest of the very approvals
- *       that the lease names.
+ *   <li>It reads the gate row {@code FOR SHARE}. This is the first statement of the transaction, so
+ *       the server transaction, and with it {@code transaction_timeout}, starts here and not later. A
+ *       change of the gate takes the row exclusively, so it waits for every transaction that holds
+ *       this lock, and a transaction that starts after it sees the new state.
+ *   <li>It asks the monitor whether the verified lease is still valid and allows the mode. Because
+ *       this comes after the read, a lease that ran out while the read waited is refused, and a
+ *       transaction that was admitted has started no earlier than the time at which the lease was
+ *       valid. The control plane waits for the lease time plus the transaction timeout before it
+ *       declares the services fenced, which therefore also covers the time before the first
+ *       statement. The epoch of the row must equal that of the lease, an opening mode needs an open
+ *       gate, and an open gate must carry the digest of the very approvals that the lease names.
  *   <li>It sets the admission of the transaction, which the triggers of every table check again, so
  *       that a path that skipped this step fails in the database. The value is
  *       {@code <epoch>:<mode>:<lease phase>}: the database admits a reassertion only when the lease
@@ -28,13 +32,48 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 public final class JdbcAdmissionGate implements AdmissionGate {
 
-    private record Gate(long epoch, String phase, String authorizationDigest) {}
+    record Gate(long epoch, String phase, String authorizationDigest) {}
 
-    private final JdbcClient jdbc;
+    /** The reads and writes of admission, which a test replaces to control their order and timing. */
+    interface Database {
+
+        /** The first statement of the transaction: the gate row, locked {@code FOR SHARE}. */
+        Gate readGateForShare();
+
+        /** Sets the admission value that the triggers check, for this transaction only. */
+        void setAdmission(String value);
+    }
+
+    private final Database database;
     private final FenceMonitor monitor;
 
     public JdbcAdmissionGate(JdbcClient jdbc, FenceMonitor monitor) {
-        this.jdbc = jdbc;
+        this(
+                new Database() {
+                    @Override
+                    public Gate readGateForShare() {
+                        return jdbc.sql("SELECT epoch, phase, authorization_digest FROM recovery_gate"
+                                        + " WHERE singleton FOR SHARE")
+                                .query((row, n) -> new Gate(
+                                        row.getLong("epoch"),
+                                        row.getString("phase"),
+                                        row.getString("authorization_digest")))
+                                .single();
+                    }
+
+                    @Override
+                    public void setAdmission(String value) {
+                        jdbc.sql("SELECT set_config('ebenyra.admission', :value, true)")
+                                .param("value", value)
+                                .query(String.class)
+                                .single();
+                    }
+                },
+                monitor);
+    }
+
+    JdbcAdmissionGate(Database database, FenceMonitor monitor) {
+        this.database = database;
         this.monitor = monitor;
     }
 
@@ -43,12 +82,8 @@ public final class JdbcAdmissionGate implements AdmissionGate {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Admission happens inside the transaction of the effect");
         }
+        Gate gate = database.readGateForShare();
         FenceLease lease = monitor.admit(mode);
-        Gate gate = jdbc.sql(
-                        "SELECT epoch, phase, authorization_digest FROM recovery_gate WHERE singleton" + " FOR SHARE")
-                .query((row, n) ->
-                        new Gate(row.getLong("epoch"), row.getString("phase"), row.getString("authorization_digest")))
-                .single();
         if (gate.epoch() != lease.epoch()) {
             throw unavailable("RECOVERY_EPOCH_MISMATCH", "The gate of this service is of another epoch");
         }
@@ -64,13 +99,7 @@ public final class JdbcAdmissionGate implements AdmissionGate {
                 throw unavailable("RECOVERY_IN_PROGRESS", "The open gate does not carry the authorization");
             }
         }
-        jdbc.sql("SELECT set_config('ebenyra.admission', :value, true)")
-                .param(
-                        "value",
-                        lease.epoch() + ":" + mode.name() + ":"
-                                + lease.statement().phase())
-                .query(String.class)
-                .single();
+        database.setAdmission(lease.epoch() + ":" + mode.name() + ":" + phase);
     }
 
     @Override

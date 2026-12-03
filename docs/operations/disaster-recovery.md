@@ -48,6 +48,14 @@ keys; that rests on the custody of the keys, which is not decided.
   be verified by anything. They are never rewritten or sent again. They are escalated, quarantined as `LEGACY`, and
   appear in the evidence that the authorities sign.
 
+- **Freezes while a database is restored.** A wallet freeze is admitted in every phase, `RESTORING` included, because it
+  only protects and must never wait for a recovery. A freeze that lands in a database just before the restore replaces
+  it is lost with the replaced data. The recovery run finds that (`FREEZE_REGRESSION`) and applies the freeze again. This
+  is a known limit.
+- **Owner role.** The owner role of each database runs migrations. The guards of the fence (admission triggers,
+  refusal of truncation, the gate triggers) stop mistakes and statements that were not meant; the owner can still drop or
+  disable a trigger. That is not prevented here.
+
 ## Scripts
 
 All scripts are in `scripts/dr/`. They use the synthetic credentials of the sandbox and hold no key.
@@ -96,7 +104,18 @@ bootstrap of the sandbox, and a production signer is not built.
    approvals from two principals, subjects and keys are needed.
 10. **Reopen.** `POST .../incidents/{id}/reopen` with `recovery-control:operate`. The owners open first; intake opens
     last. Each service verifies both approvals against its own roots.
-11. **Afterwards.** Take a new backup and register it. Record the real results.
+11. **Afterwards.** Take a new backup and register it. Raise the epoch floor of every service ([below](#after-the-first-reopening)). Record the real results.
+
+### After the first reopening
+
+Once the deployment has been opened in epoch 1 or later, raise `EBENYRA_RECOVERY_EPOCH_FLOOR` in the configuration of
+every financial service to the epoch that was opened, leave `EBENYRA_RECOVERY_ALLOW_LEGACY` unset (false), and restart
+the services. Do the same after each later reopening. The reason: a service forgets the leases it held when it restarts,
+and its gate row and event table live in a database that a restore can set back. A database restored to before epoch 1,
+under a control plane that is itself at epoch 0, would otherwise let a service configured for the legacy state accept it
+again. The configured floor is the one memory that a restore of a database cannot touch; with it at 1 or more a service
+refuses the legacy state whatever its database says. A service also refuses the legacy state when the event table of its
+gate shows an epoch from 1. The floor is a deployment decision made by an operator and nothing raises it automatically.
 
 ### If it is interrupted
 
@@ -145,6 +164,7 @@ The authorities judge whether the scopes covered are all the scopes that exist; 
 
 - Services and databases of one deployment share an environment and a deployment name.
 - Clocks run at comparable rates. The fence's quiet time assumes that no database transaction outlasts the configured
-  timeout. A compromised runtime role can reset it.
+  timeout. The runtime roles of the services carry it (5 seconds, set when the databases are provisioned) and the control
+  plane refuses a configured value below it. A compromised runtime role can reset it.
 - RPO and RTO are not assumed, measured or promised. The drill proves that the scripts work on synthetic data in one
   sandbox.

@@ -3,12 +3,19 @@ package com.ebenyra.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.platform.core.FenceTimeouts;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -413,5 +420,107 @@ class DatabaseGuaranteesIT {
                 .isEqualTo(kernel.count("ledger", "SELECT count(*) FROM journal WHERE tenant_id = ?", kernel.tenant));
         assertThat(kernel.count("wallet", "SELECT count(*) FROM outbox_event WHERE tenant_id = ?", kernel.tenant))
                 .isPositive();
+    }
+
+    // ---- Review of the fence: truncation, temporary tables and the transaction timeout ----
+
+    private static final List<String> FINANCIAL_SERVICES =
+            List.of("wallet", "ledger", "transactions", "reconciliation");
+
+    @Test
+    void noTableOfAFinancialServiceCanBeTruncatedByItsOwner() throws SQLException {
+        for (String service : FINANCIAL_SERVICES) {
+            List<String> tables = Databases.rows(
+                    service,
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                            + " AND tablename <> 'flyway_schema_history' ORDER BY tablename");
+            assertThat(tables).as("tables of %s", service).contains("outbox_event", "recovery_gate");
+            for (String table : tables) {
+                try (Connection connection = Kernel.connect(service, service + "_owner");
+                        Statement statement = connection.createStatement()) {
+                    assertThatThrownBy(() -> statement.execute("TRUNCATE " + table + " CASCADE"))
+                            .as("%s.%s", service, table)
+                            .isInstanceOf(SQLException.class)
+                            .hasMessageContaining("append-only");
+                }
+            }
+        }
+    }
+
+    @Test
+    void everyFunctionOfTheGateResolvesNamesInItsOwnSchemaBeforeAnyTemporaryOne() {
+        for (String service : FINANCIAL_SERVICES) {
+            List<String> functions = Databases.rows(
+                    service,
+                    "SELECT proname || '|' || coalesce(array_to_string(proconfig, ','), '') FROM pg_proc"
+                            + " WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'recovery\\_%'");
+            assertThat(functions).as("functions of %s", service).hasSizeGreaterThanOrEqualTo(5);
+            assertThat(functions)
+                    .as("functions of %s", service)
+                    .allSatisfy(function -> assertThat(function).endsWith("|search_path=public, pg_temp"));
+        }
+    }
+
+    @Test
+    void aTemporaryTableNamedLikeTheGateCannotFakeAnOpenGate() throws SQLException {
+        long epoch = Long.parseLong(Databases.value("wallet", "SELECT epoch FROM recovery_gate"));
+        assertThat(Databases.value("wallet", "SELECT phase FROM recovery_gate")).isEqualTo("OPEN");
+        // The owner can create a temporary table. A reassertion is not admitted by the real gate, which
+        // is open and not reasserting, whatever a table of the same name in the session says.
+        try (Connection owner = Kernel.connect("wallet", "wallet_owner");
+                Statement statement = owner.createStatement()) {
+            owner.setAutoCommit(false);
+            statement.execute("CREATE TEMPORARY TABLE recovery_gate (LIKE public.recovery_gate)");
+            statement.execute("INSERT INTO pg_temp.recovery_gate VALUES (true, " + epoch
+                    + ", 'REASSERTING', NULL, '9:x', now())");
+            statement.execute("SELECT set_config('ebenyra.admission', '" + epoch + ":REASSERT:REASSERTING', true)");
+            assertThatThrownBy(() -> statement.execute(
+                            "INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency)"
+                                    + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+                                    + " gen_random_uuid(), 'XTS')"))
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("RECOVERY_IN_PROGRESS");
+        }
+    }
+
+    @Test
+    void theRuntimeRolesCannotCreateTemporaryTables() {
+        for (String service : FINANCIAL_SERVICES) {
+            assertThatThrownBy(() -> {
+                        try (Connection connection = Kernel.connect(service, service + "_app");
+                                Statement statement = connection.createStatement()) {
+                            statement.execute("CREATE TEMPORARY TABLE recovery_gate (x int)");
+                        }
+                    })
+                    .as(service)
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("permission denied");
+        }
+    }
+
+    /** The control plane waits for this long; the services must enforce no more than it. */
+    @Test
+    void theRuntimeRolesAndTheConfigurationOfEveryServiceEnforceTheTimeoutTheControlPlaneRelaysOn() throws Exception {
+        Pattern option = Pattern.compile("transaction_timeout=(\\d+)");
+        for (String service : FINANCIAL_SERVICES) {
+            // The role carries it, so that a connection that states nothing is bounded too.
+            try (Connection connection = Kernel.connect(service, service + "_app");
+                    Statement statement = connection.createStatement();
+                    ResultSet rows = statement.executeQuery("SHOW transaction_timeout")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString(1)).as("role of %s", service).isEqualTo("5s");
+            }
+            // The connections state it too.
+            try (InputStream resource = Kernel.class.getResourceAsStream("/" + service + ".yml")) {
+                assertThat(resource).as("%s.yml", service).isNotNull();
+                Matcher matcher = option.matcher(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
+                assertThat(matcher.find())
+                        .as("transaction_timeout in %s.yml", service)
+                        .isTrue();
+                assertThat(Duration.ofMillis(Long.parseLong(matcher.group(1))))
+                        .as("configuration of %s", service)
+                        .isEqualTo(FenceTimeouts.SERVICE_TRANSACTION_TIMEOUT);
+            }
+        }
     }
 }

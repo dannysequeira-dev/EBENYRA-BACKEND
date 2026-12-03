@@ -105,13 +105,14 @@ class IncidentLifecycleIT {
     @Test
     void theDeadlineWorkerFencesAndTakesNoFurtherStep() throws Exception {
         control.close();
-        // The real clock and worker, with the shortest allowed times: a quiet period of four seconds.
+        // The real clock and worker, with the shortest allowed times: the lease time of one second and the
+        // transaction timeout that the services enforce give a quiet period of eight seconds.
         control = new ControlHarness(
                 "db_it_incidents_worker",
                 new ControlHarness.Options(
                         true,
                         true,
-                        List.of("--EBENYRA_RECOVERY_LEASE_TTL=1s", "--EBENYRA_RECOVERY_TRANSACTION_TIMEOUT=1s")));
+                        List.of("--EBENYRA_RECOVERY_LEASE_TTL=1s", "--EBENYRA_RECOVERY_TRANSACTION_TIMEOUT=5s")));
         control.registerTrust();
         driver = new RecoveryDriver(control);
         long started = System.nanoTime();
@@ -122,7 +123,7 @@ class IncidentLifecycleIT {
             Thread.onSpinWait();
             Thread.yield();
         }
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofSeconds(4));
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofSeconds(8));
         java.util.concurrent.TimeUnit.SECONDS.sleep(3);
         assertThat(driver.phase()).isEqualTo("FENCED");
     }

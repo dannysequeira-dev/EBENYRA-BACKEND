@@ -1,10 +1,12 @@
 package com.ebenyra.recoverycontrol.domain;
 
+import com.ebenyra.platform.core.FenceTimeouts;
 import java.time.Duration;
 
 /**
  * How long a lease may be relied on, and how long a database transaction of a service may last. The
- * second is a promise that the services must enforce.
+ * second is a promise that the services enforce: the quiet period counts on it, so a configured value
+ * below what the services enforce is refused.
  */
 public record FenceTiming(Duration leaseTtl, Duration transactionTimeout) {
 
@@ -15,6 +17,10 @@ public record FenceTiming(Duration leaseTtl, Duration transactionTimeout) {
     public FenceTiming {
         requireBounded(leaseTtl);
         requireBounded(transactionTimeout);
+        if (transactionTimeout.compareTo(FenceTimeouts.SERVICE_TRANSACTION_TIMEOUT) < 0) {
+            throw new IllegalArgumentException("The transaction timeout is at least that of the services ("
+                    + FenceTimeouts.SERVICE_TRANSACTION_TIMEOUT + "), or the quiet period would end too early");
+        }
     }
 
     private static void requireBounded(Duration value) {

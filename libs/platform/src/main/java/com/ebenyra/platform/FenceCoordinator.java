@@ -2,6 +2,7 @@ package com.ebenyra.platform;
 
 import com.ebenyra.platform.core.FenceLease;
 import com.ebenyra.platform.core.LeaseStatement;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -24,7 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>asks again, so that the control plane sees the committed gate.
  * </ol>
  *
- * A gate never goes back to an earlier epoch, and a restart does not clear it. Whatever the database
+ * A gate never goes back to an earlier epoch or to an earlier control head, and a restart does not clear
+ * it. A lease that states a head behind the gate is refused. Whatever the database
  * says, an open gate admits nothing without a lease that agrees.
  */
 public final class FenceCoordinator implements SmartLifecycle {
@@ -56,7 +58,18 @@ public final class FenceCoordinator implements SmartLifecycle {
                 return;
             }
             Desired desired = desired(lease.get().statement());
-            if (differs(desired)) {
+            Gate gate = gate();
+            if (behind(desired, gate)) {
+                // The control plane states an older state than this gate has already followed: it was
+                // set back, or the lease is stale. The gate never goes back, so nothing is admitted.
+                monitor.fence();
+                LOG.error(
+                        "The lease states control head {} behind the gate at {}; the service stays fenced",
+                        desired.controlHead(),
+                        gate.controlHead());
+                return;
+            }
+            if (differs(desired, gate)) {
                 monitor.fence();
                 apply(desired);
                 monitor.refresh();
@@ -77,15 +90,47 @@ public final class FenceCoordinator implements SmartLifecycle {
         };
     }
 
-    private boolean differs(Desired desired) {
-        return jdbc.sql("SELECT epoch < :epoch OR (epoch = :epoch AND (phase <> :phase"
-                        + " OR authorization_digest IS DISTINCT FROM CAST(:digest AS char(64)))) FROM recovery_gate"
-                        + " WHERE singleton")
-                .param("epoch", desired.epoch())
-                .param("phase", desired.phase())
-                .param("digest", desired.digest())
-                .query(Boolean.class)
+    private record Gate(long epoch, String phase, String digest, String controlHead) {}
+
+    private Gate gate() {
+        return jdbc.sql("SELECT epoch, phase, authorization_digest, control_head FROM recovery_gate WHERE singleton")
+                .query((row, n) -> new Gate(
+                        row.getLong("epoch"),
+                        row.getString("phase"),
+                        row.getString("authorization_digest"),
+                        row.getString("control_head")))
                 .single();
+    }
+
+    /** The sequence of a control head, {@code <sequence>:<digest>}, or -1 if it has not that form. */
+    static long sequence(String controlHead) {
+        int colon = controlHead == null ? -1 : controlHead.indexOf(':');
+        if (colon < 1 || colon > 18) {
+            return -1;
+        }
+        try {
+            return Long.parseLong(controlHead.substring(0, colon));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** A head that cannot be read, on either side, is never followed. */
+    private static boolean behind(Desired desired, Gate gate) {
+        long wanted = sequence(desired.controlHead());
+        long held = sequence(gate.controlHead());
+        return wanted < 0 || held < 0 || wanted < held;
+    }
+
+    private static boolean differs(Desired desired, Gate gate) {
+        return gate.epoch() < desired.epoch()
+                || (gate.epoch() == desired.epoch()
+                        && (!gate.phase().equals(desired.phase())
+                                || !Objects.equals(
+                                        gate.digest() == null
+                                                ? null
+                                                : gate.digest().strip(),
+                                        desired.digest())));
     }
 
     private void apply(Desired desired) {
@@ -95,11 +140,13 @@ public final class FenceCoordinator implements SmartLifecycle {
                                 authorization_digest = CAST(:digest AS char(64)), control_head = :head,
                                 changed_at = now()
                             WHERE singleton AND (epoch < :epoch OR (epoch = :epoch AND (phase <> :phase
-                                OR authorization_digest IS DISTINCT FROM CAST(:digest AS char(64)))))""")
+                                OR authorization_digest IS DISTINCT FROM CAST(:digest AS char(64)))))
+                                AND split_part(control_head, ':', 1)::bigint <= :sequence""")
                     .param("epoch", desired.epoch())
                     .param("phase", desired.phase())
                     .param("digest", desired.digest())
                     .param("head", desired.controlHead())
+                    .param("sequence", sequence(desired.controlHead()))
                     .update();
             if (changed == 1) {
                 jdbc.sql("""
@@ -140,7 +187,12 @@ public final class FenceCoordinator implements SmartLifecycle {
         return scheduler != null;
     }
 
-    /** Starts before the web server, so that a service is not ready before it has asked once. */
+    /**
+     * Starts after the web server, whose own phase is lower. A request that arrives before the first
+     * round holds no lease and is refused, which is the fail-closed answer. Readiness is published
+     * only after every lifecycle bean has started, so an orchestrator sends traffic after the first
+     * round has asked once.
+     */
     @Override
     public int getPhase() {
         return Integer.MAX_VALUE - 2;

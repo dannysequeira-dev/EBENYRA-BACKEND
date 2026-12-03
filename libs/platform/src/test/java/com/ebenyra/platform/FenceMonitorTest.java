@@ -9,10 +9,12 @@ import com.ebenyra.platform.core.LeaseSource;
 import com.ebenyra.platform.core.LeaseStatement;
 import com.ebenyra.platform.core.OpeningFixture;
 import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.ReopeningVerifier;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
@@ -403,5 +405,43 @@ class FenceMonitorTest {
                 null);
         assertThatThrownBy(() -> new FenceMonitor(noRoots, (c, g) -> null, () -> gate, clock::get, () -> "a"))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void theStateBeforeTheFirstEpochIsRefusedWhenTheEventTableShowsALaterEpoch() {
+        answerWith(0, "LEGACY");
+        // The row of the gate was set back to epoch 0 but its event table still records epoch 1.
+        gate = new GateView.State(0, "FENCED", 0, 1);
+
+        FenceMonitor monitor = monitor(0, true);
+
+        assertThat(monitor.refresh()).isFalse();
+        assertThat(monitor.lease()).isEmpty();
+        // An event table with nothing beyond epoch 0 does not stop a configured legacy service.
+        gate = new GateView.State(0, "FENCED", 0, 0);
+        assertThat(monitor.refresh()).isTrue();
+    }
+
+    @Test
+    void aStateThatCannotBeParsedRemovesTheLeaseAtOnce() {
+        FenceMonitor monitor = monitor();
+        answerWith(1, "FENCED");
+        assertThat(monitor.refresh()).isTrue();
+
+        // An answer without a statement, then a proof without keys: neither is a Problem of the
+        // verifier but a runtime failure of reading it, which must not leave the old lease standing.
+        answers = (challenge, reported) -> new LeaseSource.Answer(null, null, null);
+        assertThat(monitor.refresh()).isFalse();
+        assertThat(monitor.lease()).isEmpty();
+
+        answerWith(1, "FENCED");
+        assertThat(monitor.refresh()).isTrue();
+        gate = new GateView.State(1, "OPEN", 0);
+        answers = (challenge, reported) -> signed(
+                fixture.openLease(challenge),
+                new ReopeningVerifier.Proof(
+                        null, null, null, null, null, List.of(new ReopeningVerifier.Approval(null, null))));
+        assertThat(monitor.refresh()).isFalse();
+        assertThat(monitor.lease()).isEmpty();
     }
 }

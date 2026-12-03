@@ -46,7 +46,7 @@ class AbruptTerminationIT {
 
     private static final String PATIENT_DATABASE =
             "--spring.datasource.hikari.data-source-properties.options=-c lock_timeout=120000"
-                    + " -c statement_timeout=150000";
+                    + " -c statement_timeout=150000 -c transaction_timeout=150000";
 
     private Kernel kernel;
     private final ExecutorService clients = Executors.newVirtualThreadPerTaskExecutor();

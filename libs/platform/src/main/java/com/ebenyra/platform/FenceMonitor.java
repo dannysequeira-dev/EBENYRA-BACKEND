@@ -27,7 +27,7 @@ import org.slf4j.LoggerFactory;
  *       cannot be verified, removes the lease at once.
  *   <li>An answer that does not come leaves the lease to run out.
  *   <li>The state before the first recovery epoch is accepted only if configured, and never once the
- *       gate or the configured floor shows epoch 1 or more. An open epoch without a verified opening
+ *       gate, its event table or the configured floor shows epoch 1 or more. An open epoch without a verified opening
  *       is refused.
  * </ul>
  */
@@ -81,6 +81,11 @@ public final class FenceMonitor {
             LOG.warn("The state was refused and the lease is removed: {}", refused.code());
             lease = null;
             return false;
+        } catch (RuntimeException malformed) {
+            // A proof or key that cannot even be parsed is a state that cannot be verified.
+            LOG.warn("The state could not be verified and the lease is removed", malformed);
+            lease = null;
+            return false;
         }
     }
 
@@ -116,6 +121,7 @@ public final class FenceMonitor {
         if (!properties.allowLegacy()
                 || statement.epoch() != 0
                 || state.epoch() != 0
+                || state.highestEventEpoch() != 0
                 || properties.epochFloor() != 0
                 || highestEpoch != 0) {
             throw refused("The state before the first recovery epoch is not accepted");

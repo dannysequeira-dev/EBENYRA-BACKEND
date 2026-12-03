@@ -17,12 +17,14 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | D | Transactions modes, workers, intake last, `FenceRaceIT` | done: `73d437c`; image gate passed |
 | 10 | Recovery evidence of Reconciliation (recovery runs, freeze regression, evidence statement) | done: `7c9261d` |
 | 11 | Review fixes L4, M2, L5; reassertion, quarantine, escalation, legacy policy; restore tests | done in the commit that carries this line (see its message); the six restore ITs and the gate passed |
-| 12 | Scripts, drill, runbook, metrics, alerts, dashboard panel | built in the commit that carries this line; `sh scripts/check-images.sh` passed before it (see below) |
+| 12 | Scripts, drill, runbook, metrics, alerts, dashboard panel | done: `2a8e898`; `sh scripts/check-images.sh` passed before it (see below) |
+| 13 | Review of the fence, second round: M1, M3, M4, L1 to L3, L6 to L10 (L4, L5, M2 were fixed in commit 11) | done in the commit that carries this line (see its message and [the evidence](#review-of-the-fence-second-round)) |
+| 14 | The missing spec-14 tests: restores through the whole fenced procedure, and one authorized reopening through the real control plane | next |
 
-Next exact task: an independent review of commits 10 to 12, then the fence review findings M1, M3, M4, L1 to
-L3 and L6 to L10 as one separate commit. Not built yet: the watermark reaction and alert, production signing and
-key custody, off-site backup storage, a backup scheduler, point-in-time recovery, and paging of the new
-reconciliation reads.
+Next exact task: commit 14 if it is not done, then the findings of the independent review of commits 7c9261d to 2a8e898.
+
+Not built yet: the watermark reaction and alert, production signing and key custody, off-site backup storage, a
+backup scheduler, point-in-time recovery, and paging of the new reconciliation reads.
 
 ### Commit 10: evidence (2026-12-03, synthetic data)
 
@@ -33,6 +35,31 @@ reported; an unreadable owner ends the run `FAILED`; an operation that Transacti
 `UNKNOWN_OPERATION` and its wallet is frozen; the same key with another amount is `INTENT_MISMATCH`;
 a freeze lost in a Wallet restore is found as `FREEZE_REGRESSION` and applied again. The stand-in
 control plane keeps the statements: the real evidence endpoint is not called by these tests.
+
+### Review of the fence, second round (2026-12-03, synthetic data)
+
+The independent review of the fence found no Critical or High finding. Its Medium and Low findings were fixed
+as follows. L4, L5 and M2 were fixed in commit 11.
+
+| Finding | Fix | Test |
+|---|---|---|
+| M1 admission order | `JdbcAdmissionGate` reads the gate `FOR SHARE` first, which starts the server transaction and its timeout, and only then relies on the lease. A rule that also refuses a lease with less time left than the transaction timeout was **not** added: the control plane already waits for the lease time plus the transaction timeout, so the extra rule adds no safety, and with the default 10 second lease and 5 second interval it would refuse admissible work | `JdbcAdmissionGateTest` (a clock that passes lease expiry between the read and the check refuses; the read is made before the lease is consulted) |
+| M3 timeout mismatch | `FenceTiming` refuses a transaction timeout below `FenceTimeouts.SERVICE_TRANSACTION_TIMEOUT` (5 s); `init-service-dbs.sh` sets `transaction_timeout` on every runtime role (`EBENYRA_APP_TRANSACTION_TIMEOUT`, set in both Compose files); ADR-020 says "carried by the role and stated on the connections" | `FenceTimingTest`; `DatabaseGuaranteesIT.theRuntimeRolesAndTheConfigurationOfEveryService...` (role value and the four `*.yml` files agree with the constant). `IncidentLifecycleIT` now uses 5 s and expects the quiet period of 8 s, because the shortest allowed timeout is now 5 s |
+| M4 races | Two deterministic tests in `RecoveryFenceIT`: an admitted transaction holds the gate while `FenceCoordinator.tick()` runs in another thread, and the test waits (through `pg_stat_activity`) until the gate `UPDATE` is blocked on a lock, checks that nothing is committed, releases, and checks the change; a lease that is still valid does not admit on a gate of another epoch (`RECOVERY_EPOCH_MISMATCH`) | `aChangeOfTheGateWaitsForATransactionThatWasAdmittedBefore`, `aLeaseThatIsStillValidDoesNotAdmitOnAGateOfAnotherEpoch`. Run once against a deliberately broken `JdbcAdmissionGate` (`FOR SHARE` removed, epoch comparison removed), both **failed**: `The change of the gate was not waiting for the admitted transaction` after 15 s, and `expected: "RECOVERY_EPOCH_MISMATCH" but was: "RECOVERY_IN_PROGRESS"`. The file was then restored and the tests passed |
+| L1 owner role | `BEFORE TRUNCATE` refusal on every table of the four services (forward migration, generated for each table), ADR-020 and the runbook say honestly that the owner can still drop or disable a trigger | `DatabaseGuaranteesIT.noTableOfAFinancialServiceCanBeTruncatedByItsOwner` lists the tables and fails for a table without the trigger |
+| L2 search path | The `recovery_*` functions carry `SET search_path = <schema>, pg_temp`; `REVOKE TEMPORARY` from the runtime roles is explicit in provisioning. The functions are not schema-qualified in their text, because the schema is a deployment choice; the function setting has the same effect | `aTemporaryTableNamedLikeTheGateCannotFakeAnOpenGate`, `theRuntimeRolesCannotCreateTemporaryTables`, `everyFunctionOfTheGateResolvesNamesInItsOwnSchemaBeforeAnyTemporaryOne`. A later `CREATE OR REPLACE` of such a function clears the setting, and the last test catches it |
+| L3 gate backwards | The gate trigger refuses a control head whose sequence is lower or that is not `<sequence>:<digest>`; `FenceCoordinator` neither follows nor applies a lease whose head is behind the gate and fences the service | `theDatabaseRefusesAGateThatGoesBackToAnEarlierControlHead`, `aLeaseBehindTheGateIsNotFollowedAndLeavesTheServiceFenced`, `FenceCoordinatorTest`. The stand-in control plane now moves its head forward with every change of state |
+| L6 header filter | `RecoveryEpochHeaderFilter` matches the way Spring routes (parsed request path, decoded segments, path parameters dropped) | `RecoveryEpochHeaderFilterTest` with `;x=1` and encoded variants |
+| L7 legacy | The state before epoch 1 is refused when the event table of the gate shows an epoch from 1; the runbook has a section "After the first reopening" that raises `EBENYRA_RECOVERY_EPOCH_FLOOR`. A database restored to before epoch 1 under a control plane at epoch 0 is stopped only by that configured floor | `FenceMonitorTest` |
+| L8 malformed state | `FenceMonitor.refresh` also catches `RuntimeException` and removes the lease at once | `FenceMonitorTest.aStateThatCannotBeParsedRemovesTheLeaseAtOnce` |
+| L9 freeze during restore | Documented as a known limit in ADR-020 and the runbook; `FREEZE` stays admitted in every phase | none |
+| L10 documents | ADR-020, the control plane card and this file no longer say that nothing is fenced or that no service obeys a lease; "finished exactly once" no longer overclaims; the start-order comment of `FenceCoordinator` is corrected (it starts after the web server, and a request before the first round is refused for lack of a lease); the test is now `incidentWithInFlightOperationsAdmitsNothingNewAfterAcknowledgement` | none |
+
+Weaknesses that remain: the owner role can drop or disable the guards; a compromised runtime role can reset
+`transaction_timeout`, write the gate row and set the admission value; a restore within the current epoch is not
+detected; the quiet period of the control plane rests on comparable clock rates; a control head is
+compared as a number only, not against the control log; and the `recovery_*` functions need `SET search_path` again
+whenever they are replaced.
 
 ### Evidence of the recovery fence (2026-12-03, synthetic data)
 
@@ -76,7 +103,7 @@ shipped artifact until S04 and S05 exist, so the open F0 protection work cannot 
 | `services/ledger` | S28: balanced append-only journals and linked reversal. |
 | `services/transactions` | S25: persisted sagas, commit decision, leases, recovery, deny-by-default protection guard ([ADR-002](../adr/ADR-002-financial-coordination.md), [ADR-017](../adr/ADR-017-accounting.md)). |
 | `services/reconciliation` | S29: Wallet-to-Ledger drift detection, evidence, one-way wallet freeze ([card](../../services/reconciliation/README.md)). |
-| `services/recovery-control` | Recovery control plane ([ADR-020](../adr/ADR-020-recovery-control-plane.md)): trust registry, checkpoint registration, incidents, signed lease, approvals, revocation and reopening of its own state. Nothing is fenced ([card](../../services/recovery-control/README.md)). |
+| `services/recovery-control` | Recovery control plane ([ADR-020](../adr/ADR-020-recovery-control-plane.md)): trust registry, checkpoint registration, incidents, signed lease, approvals, revocation and reopening. The four financial services lease from it and are fenced by it ([card](../../services/recovery-control/README.md)). |
 | `tests/financial-e2e` | Test-only module: four services over HTTP, four databases, network fault proxy. |
 | `compose.yaml`, `scripts/` | Local gates ([local quality](../engineering/local-quality.md)). |
 | `deploy/` | Sandbox Compose, database provisioning, Prometheus, alerts, Tempo, Grafana dashboards. |

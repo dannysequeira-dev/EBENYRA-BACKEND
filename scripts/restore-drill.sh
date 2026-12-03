@@ -10,7 +10,15 @@ cd "$(git rev-parse --show-toplevel)"
 project=${1:?compose project name}
 # Git Bash on Windows would otherwise rewrite container paths such as /tmp.
 export MSYS_NO_PATHCONV=1
-compose() { docker compose -p "$project" -f deploy/compose.sandbox.yaml "$@"; }
+# The keys of this run, if the image gate generated them, so that a service started again has the
+# same configuration as before.
+compose() {
+  if [ -f .artifacts/recovery/recovery.env ]; then
+    docker compose -p "$project" --env-file .artifacts/recovery/recovery.env -f deploy/compose.sandbox.yaml "$@"
+  else
+    docker compose -p "$project" -f deploy/compose.sandbox.yaml "$@"
+  fi
+}
 fail() { echo "RESTORE FAILURE: $*" >&2; exit 1; }
 
 DATABASES="wallet ledger transactions reconciliation"

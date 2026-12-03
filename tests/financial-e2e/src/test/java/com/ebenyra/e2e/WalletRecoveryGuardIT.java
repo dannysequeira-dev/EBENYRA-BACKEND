@@ -185,6 +185,7 @@ class WalletRecoveryGuardIT {
     private static void asRuntimeRole(String... statements) throws SQLException {
         try (Connection connection = Kernel.connect("wallet", "wallet_app")) {
             connection.setAutoCommit(false);
+            Kernel.admit(connection, "REGULAR");
             try (Statement statement = connection.createStatement()) {
                 for (String sql : statements) {
                     statement.execute(sql);

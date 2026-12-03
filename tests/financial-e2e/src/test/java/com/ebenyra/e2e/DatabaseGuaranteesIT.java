@@ -34,6 +34,7 @@ class DatabaseGuaranteesIT {
     private static void execute(String database, String role, String... statements) throws SQLException {
         try (Connection connection = Kernel.connect(database, role)) {
             connection.setAutoCommit(false);
+            Kernel.admit(connection, "REGULAR");
             try (Statement statement = connection.createStatement()) {
                 for (String sql : statements) {
                     statement.execute(sql);
@@ -64,6 +65,59 @@ class DatabaseGuaranteesIT {
                 }
             }
         }
+    }
+
+    /** The same as a use case would write, without the admission that a use case gives first. */
+    private static void executeWithoutAdmission(String database, String role, String sql) throws SQLException {
+        try (Connection connection = Kernel.connect(database, role)) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(sql);
+            }
+            connection.commit();
+        }
+    }
+
+    @Test
+    void insertWithoutAdmissionRefusedByDatabase() {
+        String wallet = "INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency) VALUES"
+                + " (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'XTS')";
+        // Neither the runtime role nor the owner may change a financial table without admission.
+        for (String role : List.of("wallet_app", "wallet_owner")) {
+            assertThatThrownBy(() -> executeWithoutAdmission("wallet", role, wallet))
+                    .as(role)
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("RECOVERY_NOT_ADMITTED");
+        }
+        assertThatThrownBy(() -> executeWithoutAdmission(
+                        "transactions",
+                        "transactions_app",
+                        "UPDATE reservation SET version = version + 1 WHERE reservation_id = gen_random_uuid()"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("RECOVERY_NOT_ADMITTED");
+        // Admission in another epoch than the gate's, and a mode that the table does not allow.
+        assertThatThrownBy(() -> {
+                    try (Connection connection = Kernel.connect("wallet", "wallet_app")) {
+                        connection.setAutoCommit(false);
+                        try (Statement statement = connection.createStatement()) {
+                            statement.execute("SELECT set_config('ebenyra.admission', '999999:REGULAR', true)");
+                            statement.execute(wallet);
+                        }
+                    }
+                })
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("admitted in epoch 999999");
+        assertThatThrownBy(() -> {
+                    try (Connection connection = Kernel.connect("ledger", "ledger_app")) {
+                        connection.setAutoCommit(false);
+                        Kernel.admit(connection, "RECORD");
+                        try (Statement statement = connection.createStatement()) {
+                            statement.execute(journal(UUID.randomUUID()));
+                        }
+                    }
+                })
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("mode RECORD may not change journal");
     }
 
     @Test

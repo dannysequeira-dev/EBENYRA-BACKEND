@@ -18,15 +18,17 @@ public record FenceLease(LeaseStatement statement, long expiresNanos) {
     }
 
     /**
-     * Whether the signed phase allows a mode. An open epoch needs the intake flag for intake. A
-     * legacy state, which only a service that is explicitly configured for it accepts at all, allows
-     * regular work as before the first recovery epoch.
+     * Whether the signed phase allows a mode. Intake also needs the signed intake flag, which the
+     * control plane sets only after the owners are open. A legacy state, which only a service that
+     * is explicitly configured for it accepts at all, allows regular work as before the first
+     * recovery epoch.
      */
-    public boolean permits(AdmissionMode mode, boolean needsIntake) {
+    public boolean permits(AdmissionMode mode) {
         String phase = statement.phase();
         return switch (mode) {
             case RECORD, FREEZE, RECONCILE -> true;
-            case REGULAR -> phase.equals("LEGACY") || (phase.equals("OPEN") && (!needsIntake || statement.intake()));
+            case REGULAR -> phase.equals("LEGACY") || phase.equals("OPEN");
+            case INTAKE -> phase.equals("LEGACY") || (phase.equals("OPEN") && statement.intake());
             case REASSERT -> phase.equals("REASSERTING");
             case QUARANTINE -> phase.equals("RECONCILING");
         };

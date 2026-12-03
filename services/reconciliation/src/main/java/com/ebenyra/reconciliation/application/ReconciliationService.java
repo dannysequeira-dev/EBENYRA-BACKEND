@@ -1,6 +1,7 @@
 package com.ebenyra.reconciliation.application;
 
 import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
@@ -102,7 +103,7 @@ public class ReconciliationService {
 
     public ReconciliationRun run(Scope scope, String requestedBy) {
         UUID runId = UUID.randomUUID();
-        runs.start(runId, scope, requestedBy);
+        transaction.admittedRun(AdmissionMode.RECONCILE, () -> runs.start(runId, scope, requestedBy));
         Tally tally = new Tally();
         RunStatus status;
         try {
@@ -197,7 +198,7 @@ public class ReconciliationService {
     }
 
     private void finish(UUID runId, Scope scope, RunStatus status, RunTotals totals) {
-        transaction.run(() -> {
+        transaction.admittedRun(AdmissionMode.RECONCILE, () -> {
             runs.finish(runId, status, totals);
             events.runFinished(scope, runId, status, totals);
         });
@@ -242,13 +243,14 @@ public class ReconciliationService {
 
     /** Each finding commits with its fact; it is counted only once it is committed. */
     private void record(Scope scope, Supplier<UUID> insert, UUID walletId, Evaluator.Kind kind) {
-        transaction.run(() -> events.discrepancyOpened(scope, insert.get(), walletId, kind));
+        transaction.admittedRun(
+                AdmissionMode.RECONCILE, () -> events.discrepancyOpened(scope, insert.get(), walletId, kind));
         metrics.discrepancyRecorded(kind);
     }
 
     private void freeze(UUID runId, Scope scope, UUID walletId) {
         freezer.freeze(scope, walletId, "Reconciliation run " + runId);
-        runs.markFrozen(runId, walletId);
+        transaction.admittedRun(AdmissionMode.FREEZE, () -> runs.markFrozen(runId, walletId));
     }
 
     /**

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.reconciliation.application.port.InFlightOperations;
@@ -51,6 +52,11 @@ class ReconciliationServiceTest {
     private static final UnitOfWork INLINE = new UnitOfWork() {
         @Override
         public <T> T required(Function<Transaction, T> work) {
+            return work.apply(() -> {});
+        }
+
+        @Override
+        public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
             return work.apply(() -> {});
         }
 

@@ -1,5 +1,6 @@
 package com.ebenyra.transactions.application;
 
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.transactions.application.port.MoneyMetrics;
 import com.ebenyra.transactions.application.port.MoneyOperations;
@@ -81,7 +82,9 @@ public final class SagaEngine {
 
     private void postpone(MoneyOperation operation) {
         try {
-            operations.defer(operation, "ATTEMPT_FAILED", backoff.delay(operation.attempts()));
+            transaction.admittedRun(
+                    AdmissionMode.RECORD,
+                    () -> operations.defer(operation, "ATTEMPT_FAILED", backoff.delay(operation.attempts())));
         } catch (RuntimeException e) {
             // The lease expires on its own, so the operation is still recovered.
             LOG.warn("Could not defer operation {}", operation.id(), e);
@@ -102,14 +105,16 @@ public final class SagaEngine {
             }
             case SagaDecision.Retry retry -> {
                 LOG.warn("Operation {} step {} outcome unknown: {}", operation.id(), operation.step(), retry.reason());
-                operations.defer(operation, retry.reason(), backoff.delay(operation.attempts()));
+                transaction.admittedRun(
+                        AdmissionMode.RECORD,
+                        () -> operations.defer(operation, retry.reason(), backoff.delay(operation.attempts())));
                 yield false;
             }
         };
     }
 
     private boolean advance(MoneyOperation operation, SagaDecision.Advance advance) {
-        return transaction.call(() -> {
+        return transaction.admittedCall(AdmissionMode.RECORD, () -> {
             if (!operations.advance(operation, advance.next(), advance.journalId(), lease)) {
                 return false;
             }
@@ -122,7 +127,7 @@ public final class SagaEngine {
     }
 
     private void reject(MoneyOperation operation, String reason) {
-        transaction.run(() -> {
+        transaction.admittedRun(AdmissionMode.RECORD, () -> {
             if (operations.reject(operation, reason)) {
                 finish(operation, OperationStatus.REJECTED);
             }
@@ -130,7 +135,7 @@ public final class SagaEngine {
     }
 
     private void block(MoneyOperation operation, String reason) {
-        if (operations.block(operation, reason)) {
+        if (transaction.admittedCall(AdmissionMode.RECORD, () -> operations.block(operation, reason))) {
             LOG.error(
                     "Operation {} is blocked at step {} and needs resolution: {}",
                     operation.id(),

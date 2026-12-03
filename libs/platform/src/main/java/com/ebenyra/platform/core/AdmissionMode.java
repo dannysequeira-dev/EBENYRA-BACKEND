@@ -5,8 +5,10 @@ package com.ebenyra.platform.core;
  * plane signed, which of them its phase allows.
  */
 public enum AdmissionMode {
-    /** New work of the service: it needs an open epoch, and for intake an open intake. */
+    /** New work of the service itself, such as a worker or an owner effect: it needs an open epoch. */
     REGULAR,
+    /** New money intents and decisions from clients: it needs an open epoch and an open intake. */
+    INTAKE,
     /** An owner effect sent again by Transactions after a restore. */
     REASSERT,
     /** Recording the outcome of work that was already sent: a fact, not a new effect. */

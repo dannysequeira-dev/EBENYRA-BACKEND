@@ -1,5 +1,6 @@
 package com.ebenyra.platform;
 
+import com.ebenyra.platform.core.AdmissionGate;
 import com.ebenyra.platform.core.UnitOfWork;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,8 +50,9 @@ public class PlatformAutoConfiguration {
     }
 
     @Bean
-    UnitOfWork unitOfWork(PlatformTransactionManager transactionManager) {
-        return new SpringUnitOfWork(transactionManager);
+    UnitOfWork unitOfWork(PlatformTransactionManager transactionManager, ObjectProvider<AdmissionGate> gate) {
+        // A service that wires the fence has a gate. There is no setting that removes it.
+        return new SpringUnitOfWork(transactionManager, gate.getIfAvailable());
     }
 
     @Bean

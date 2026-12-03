@@ -12,11 +12,12 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | Commit | Content | State |
 |---|---|---|
 | A | Review findings M1, M3, L1 to L7 | done: `da8caa9` |
-| B | Platform fence client, shared reopening verifier, two ArchUnit rules | in progress |
-| C | Gate migrations, admission triggers, wiring in four services, `RecoveryFenceIT` | not started |
+| B | Platform fence client, shared reopening verifier, two ArchUnit rules | done: `851c153` |
+| C | Gate migrations, admission triggers, wiring in four services, `RecoveryFenceIT` | in progress |
 | D | Transactions modes, workers, intake last, `FenceRaceIT` | not started |
 
-Next exact task: finish commit B (run `sh scripts/format.sh`, then commit). Then commit C.
+Next exact task: finish commit C (format, commit through the hook, then `sh scripts/check-images.sh`).
+Then commit D (Transactions modes, intake last, `FenceRaceIT`).
 
 ## Where things stand
 

@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
+import com.ebenyra.platform.FenceCoordinator;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -140,6 +141,12 @@ class RestoreWithUnfinishedOperationsIT {
             kernel.walletLink.heal();
             UUID resumeRequest = requestResume(kernel, requested);
             kernel.transactions.close();
+            // Each lease request advances the counter that a restore sets back, so the fingerprint of
+            // the databases is taken while no coordinator asks. The leases are asked for again below.
+            FenceCoordinator wallet = kernel.wallet.getBean(FenceCoordinator.class);
+            FenceCoordinator ledger = kernel.ledger.getBean(FenceCoordinator.class);
+            wallet.stop();
+            ledger.stop();
 
             List<String> blockedBefore = List.of(saga(blocked), saga(requested));
             List<List<String>> before = DATABASES.stream()
@@ -165,6 +172,9 @@ class RestoreWithUnfinishedOperationsIT {
                     }
                 }
             }
+
+            wallet.start();
+            ledger.start();
 
             // Before recovery runs, unfinished work is neither drift nor success.
             kernel.startTransactions("--ebenyra.recovery.enabled=false");

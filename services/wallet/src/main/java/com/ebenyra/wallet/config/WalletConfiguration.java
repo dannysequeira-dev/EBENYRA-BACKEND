@@ -2,6 +2,9 @@ package com.ebenyra.wallet.config;
 
 import com.ebenyra.platform.CallerPolicy;
 import com.ebenyra.platform.CommandReceipts;
+import com.ebenyra.platform.FenceConfiguration;
+import com.ebenyra.platform.FenceMonitor;
+import com.ebenyra.platform.RecoveryEpochHeaderFilter;
 import com.ebenyra.platform.ServiceAuthProperties;
 import com.ebenyra.platform.core.IdempotentCommands;
 import com.ebenyra.platform.core.UnitOfWork;
@@ -14,17 +17,39 @@ import com.ebenyra.wallet.application.port.WalletEventPublisher;
 import com.ebenyra.wallet.application.port.WalletHistory;
 import com.ebenyra.wallet.application.port.WalletRepository;
 import java.time.Clock;
+import java.util.List;
 import java.util.Set;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.Ordered;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The composition root of S24. */
 @Configuration(proxyBeanMethods = false)
+@Import(FenceConfiguration.class)
 public class WalletConfiguration {
+
+    /** The effect commands that Transactions sends to the Wallet carry the epoch of the sender. */
+    @Bean
+    FilterRegistrationBean<RecoveryEpochHeaderFilter> recoveryEpochFilter(FenceMonitor monitor) {
+        FilterRegistrationBean<RecoveryEpochHeaderFilter> bean =
+                new FilterRegistrationBean<>(new RecoveryEpochHeaderFilter(
+                        monitor,
+                        List.of(
+                                "/internal/v1/wallets/*/holds",
+                                "/internal/v1/wallets/*/holds/*/capture",
+                                "/internal/v1/wallets/*/holds/*/release",
+                                "/internal/v1/wallets/*/holds/*/binding",
+                                "/internal/v1/wallets/*/credits")));
+        // After authentication, before any handler.
+        bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
+        return bean;
+    }
 
     /** Declared here, not by the platform: only a service with a receipt table may have one. */
     @Bean

@@ -11,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
+import com.ebenyra.platform.core.AdmissionMode;
+import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.Step;
@@ -270,10 +272,16 @@ class RecoveryIT {
         // The recovery worker takes new leases while the link is down.
         MoneyOperation current = Kernel.await(() -> store.require(id), o -> o.leaseEpoch() > snapshot.leaseEpoch());
 
-        assertThat(store.advance(snapshot, Step.WALLET_CREDIT, UUID.randomUUID(), Duration.ofSeconds(5)))
+        // The store is written only inside an admitted transaction, as the saga engine does.
+        UnitOfWork transaction = kernel.transactions.getBean(UnitOfWork.class);
+        assertThat(transaction.admittedCall(
+                        AdmissionMode.RECORD,
+                        () -> store.advance(snapshot, Step.WALLET_CREDIT, UUID.randomUUID(), Duration.ofSeconds(5))))
                 .isFalse();
-        assertThat(store.reject(snapshot, "STALE")).isFalse();
-        assertThat(store.block(snapshot, "STALE")).isFalse();
+        assertThat(transaction.admittedCall(AdmissionMode.RECORD, () -> store.reject(snapshot, "STALE")))
+                .isFalse();
+        assertThat(transaction.admittedCall(AdmissionMode.RECORD, () -> store.block(snapshot, "STALE")))
+                .isFalse();
         assertThat(current.step()).isEqualTo(Step.LEDGER_POST);
         kernel.ledgerLink.heal();
         kernel.awaitStatus(CASHIER, id, "SUCCEEDED");

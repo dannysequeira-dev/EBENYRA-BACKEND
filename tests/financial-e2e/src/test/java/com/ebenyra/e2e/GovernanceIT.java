@@ -65,6 +65,7 @@ class GovernanceIT {
     private static void execute(String database, String... statements) throws SQLException {
         try (Connection connection = Kernel.connect(database, database + "_app")) {
             connection.setAutoCommit(false);
+            Kernel.admit(connection, "REGULAR");
             try (Statement statement = connection.createStatement()) {
                 for (String sql : statements) {
                     statement.execute(sql);

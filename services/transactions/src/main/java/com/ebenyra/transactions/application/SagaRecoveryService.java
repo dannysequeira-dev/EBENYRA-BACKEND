@@ -1,5 +1,8 @@
 package com.ebenyra.transactions.application;
 
+import com.ebenyra.platform.core.AdmissionMode;
+import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.domain.Backlog;
 import com.ebenyra.transactions.domain.MoneyOperation;
@@ -15,19 +18,32 @@ public class SagaRecoveryService {
 
     private final MoneyOperations operations;
     private final SagaEngine engine;
+    private final UnitOfWork transaction;
     private final Duration lease;
     private final int batchSize;
 
-    public SagaRecoveryService(MoneyOperations operations, SagaEngine engine, Duration lease, int batchSize) {
+    public SagaRecoveryService(
+            MoneyOperations operations, SagaEngine engine, UnitOfWork transaction, Duration lease, int batchSize) {
         this.operations = operations;
         this.engine = engine;
+        this.transaction = transaction;
         this.lease = lease;
         this.batchSize = batchSize;
     }
 
+    /**
+     * Claims due operations. A claim is new work, so it is admitted as regular work: while the service
+     * is fenced it is refused and the worker waits for the next cycle.
+     */
     public void recoverDue() {
         for (int i = 0; i < batchSize; i++) {
-            Optional<MoneyOperation> claimed = operations.claim(lease);
+            Optional<MoneyOperation> claimed;
+            try {
+                claimed = transaction.admittedCall(AdmissionMode.REGULAR, () -> operations.claim(lease));
+            } catch (Problem fenced) {
+                LOG.info("Recovery waits: {}", fenced.code());
+                return;
+            }
             if (claimed.isEmpty()) {
                 return;
             }

@@ -6,14 +6,33 @@ cd "$(git rev-parse --show-toplevel)"
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
 SERVICES="wallet ledger transactions reconciliation recovery-control"
+# The sandbox is opened with keys that are generated here, each run, and never committed. They live
+# in this directory until the run ends.
+RECOVERY=.artifacts/recovery
+MAVEN=maven@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 # maven:3.9-eclipse-temurin-25
 # A dedicated project name, so tearing down never touches a developer's running sandbox.
-compose() { docker compose -p ebenyra-smoke -f deploy/compose.sandbox.yaml "$@"; }
+compose() {
+  if [ -f "$RECOVERY/recovery.env" ]; then
+    docker compose -p ebenyra-smoke --env-file "$RECOVERY/recovery.env" -f deploy/compose.sandbox.yaml "$@"
+  else
+    docker compose -p ebenyra-smoke -f deploy/compose.sandbox.yaml "$@"
+  fi
+}
 fail() { echo "SMOKE FAILURE: $*" >&2; exit 1; }
 pass() { echo "ok - $*"; }
-
-cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || :; }
+cleanup() {
+  compose down --volumes --remove-orphans >/dev/null 2>&1 || :
+  rm -rf "$RECOVERY"
+}
 trap cleanup EXIT
 cleanup
+mkdir -p "$RECOVERY"
+bootstrap_keys() {
+  here=$(pwd -W 2>/dev/null || pwd)
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$here/scripts/recovery-bootstrap:/src:ro" \
+    -v "$here/$RECOVERY:/out" "$MAVEN" java /src/RecoveryBootstrap.java keys /out
+}
+bootstrap_keys >/dev/null || fail "the sandbox keys could not be generated"
 
 compose build
 compose up --detach --wait --wait-timeout 180 $SERVICES prometheus tempo grafana
@@ -25,6 +44,14 @@ for s in $SERVICES; do
   [ "$uid" = "10001" ] || fail "$s process runs as uid $uid"
 done
 pass "every image runs as the non-root user and reports ready"
+
+# Every service starts fenced. The real control plane opens the deployment: two roots sign the trust
+# document, two authorities approve the evidence, and each service verifies the opening itself.
+here=$(pwd -W 2>/dev/null || pwd)
+MSYS_NO_PATHCONV=1 docker run --rm --network ebenyra-smoke_lease \
+  -v "$here/scripts/recovery-bootstrap:/src:ro" -v "$here/$RECOVERY:/out:ro" "$MAVEN" \
+  java /src/RecoveryBootstrap.java open /out http://recovery-control:8080 || fail "the sandbox could not be opened"
+pass "the sandbox is opened through the control plane with keys generated for this run"
 
 # Runs an HTTP call from inside the sandbox network and prints status and body.
 call() {
@@ -80,14 +107,14 @@ out=$(call --header "Authorization: Bearer synthetic-sandbox-trust-operator-toke
 echo "$out" | grep -q ' 400' || fail "recovery control accepted a small-order root key: $out"
 pass "recovery control refuses unauthenticated callers and a small-order key"
 
-# The sandbox supplies no state key, so no lease can be given.
+# A service asks for its own lease only: another service's credential is refused.
 LEASE='{"service":"wallet","challenge":"00000000000000000000000000000000","gateEpoch":0'
 LEASE="$LEASE,\"gatePhase\":\"FENCED\",\"watermark\":0}"
-out=$(call --header "Authorization: Bearer synthetic-sandbox-recovery-wallet-token" \
+out=$(call --header "Authorization: Bearer synthetic-sandbox-recovery-ledger-token" \
   --header "Content-Type: application/json" --post-data "$LEASE" \
   http://recovery-control:8080/v1/recovery-control/leases)
-echo "$out" | grep -q ' 503' || fail "recovery control answered a lease without a state key: $out"
-pass "recovery control gives no lease without a state key"
+echo "$out" | grep -q ' 403' || fail "recovery control gave a lease to another service: $out"
+pass "recovery control gives a lease only to the service that asks for its own"
 
 # Succeeds when the first container can open a TCP connection to the database port of the second.
 reaches() { compose exec -T "$1" nc -z -w 3 "$2" 5432 >/dev/null 2>&1; }
@@ -149,10 +176,23 @@ pass "logs are structured and carry no credential"
 # Real money rows for the restore drill, written with the sandbox core credential because the
 # shipped Transactions artifact refuses new intents.
 OPERATION=00000000-0000-4000-8000-00000000000a
+EPOCH=$(call --header "Authorization: Bearer synthetic-sandbox-recovery-operator-token" \
+  http://recovery-control:8080/v1/recovery-control/state | sed -n 's/.*"epoch":\([0-9]*\).*/\1/p')
+[ -n "$EPOCH" ] || fail "the recovery epoch could not be read"
 core() {
   call --header "Authorization: Bearer synthetic-sandbox-wallet-ledger-token" \
-    --header "Content-Type: application/json" "$@"
+    --header "Ebenyra-Recovery-Epoch: $EPOCH" --header "Content-Type: application/json" "$@"
 }
+# An effect command names the epoch of its sender: without it, or with another, it is refused.
+out=$(call --header "Authorization: Bearer synthetic-sandbox-wallet-ledger-token" \
+  --header "Content-Type: application/json" --post-data "{$SCOPE}" \
+  "http://wallet:8080/internal/v1/wallets/$wallet_id/credits")
+echo "$out" | grep -q ' 400' || fail "an effect command without the recovery epoch was not refused: $out"
+out=$(call --header "Authorization: Bearer synthetic-sandbox-wallet-ledger-token" \
+  --header "Ebenyra-Recovery-Epoch: $((EPOCH + 1))" --header "Content-Type: application/json" \
+  --post-data "{$SCOPE}" "http://ledger:8080/internal/v1/journals")
+echo "$out" | grep -q ' 503' || fail "an effect command of another epoch was not refused: $out"
+pass "owner effect commands without or with another recovery epoch are refused"
 out=$(core --post-data "{$SCOPE,\"postingKey\":\"smoke-journal\",\"operationId\":\"$OPERATION\",\"currency\":\"XTS\",\"intentHash\":\"5555555555555555555555555555555555555555555555555555555555555555\",\"lines\":[{\"account\":\"SYNTHETIC_FUNDING_CLEARING\",\"accountRef\":\"\",\"side\":\"D\",\"amount\":\"12.34\"},{\"account\":\"PLAYER_CASH_LIABILITY\",\"accountRef\":\"$wallet_id\",\"side\":\"C\",\"amount\":\"12.34\"}]}" \
   http://ledger:8080/internal/v1/journals)
 journal_id=$(echo "$out" | sed -n 's/.*"journalId":"\([0-9a-f-]*\)".*/\1/p')

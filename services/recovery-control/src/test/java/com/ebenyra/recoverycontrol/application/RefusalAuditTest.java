@@ -3,6 +3,7 @@ package com.ebenyra.recoverycontrol.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
@@ -39,6 +40,11 @@ class RefusalAuditTest {
     private static final UnitOfWork DIRECT = new UnitOfWork() {
         @Override
         public <T> T required(Function<Transaction, T> work) {
+            return work.apply(() -> {});
+        }
+
+        @Override
+        public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
             return work.apply(() -> {});
         }
 

@@ -1,7 +1,10 @@
 package com.ebenyra.transactions.adapter.out.http;
 
 import com.ebenyra.platform.CorrelationFilter;
+import com.ebenyra.platform.FenceMonitor;
+import com.ebenyra.platform.RecoveryEpochHeaderFilter;
 import com.ebenyra.platform.TransportPolicy;
+import com.ebenyra.platform.core.FenceLease;
 import com.ebenyra.transactions.application.port.SagaSteps;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.StepCommand;
@@ -11,6 +14,7 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.MDC;
@@ -39,6 +43,7 @@ public final class HttpSagaSteps implements SagaSteps {
     private final RestClient wallet;
     private final RestClient ledger;
     private final JsonMapper json;
+    private final FenceMonitor fence;
 
     /** The credentials are separate values so that no object that prints them travels further. */
     public HttpSagaSteps(
@@ -50,7 +55,8 @@ public final class HttpSagaSteps implements SagaSteps {
             Duration readTimeout,
             RestClient.Builder builder,
             JsonMapper json,
-            TransportPolicy transport) {
+            TransportPolicy transport,
+            FenceMonitor fence) {
         transport.requireSecureTarget(walletUrl);
         transport.requireSecureTarget(ledgerUrl);
         HttpClient http = transport
@@ -64,6 +70,7 @@ public final class HttpSagaSteps implements SagaSteps {
         this.wallet = client(builder.clone(), factory, walletUrl, walletToken);
         this.ledger = client(builder.clone(), factory, ledgerUrl, ledgerToken);
         this.json = json;
+        this.fence = fence;
     }
 
     private static RestClient client(
@@ -254,8 +261,16 @@ public final class HttpSagaSteps implements SagaSteps {
 
     /** URI templates keep identifiers out of metric tags. */
     private Reply exchange(RestClient client, HttpMethod method, Object body, String template, Object... variables) {
+        // An effect carries the epoch that this service holds when it is sent. Without a lease nothing
+        // is sent, and the step is classified as unknown, to be sent again later.
+        Optional<FenceLease> lease = fence.lease();
+        if (method != HttpMethod.GET && lease.isEmpty()) {
+            return new Reply(0, null);
+        }
         try {
             RestClient.RequestBodySpec request = client.method(method).uri(template, variables);
+            lease.filter(held -> method != HttpMethod.GET)
+                    .ifPresent(held -> request.header(RecoveryEpochHeaderFilter.HEADER, Long.toString(held.epoch())));
             String correlationId = MDC.get(CorrelationFilter.MDC_KEY);
             if (correlationId != null) {
                 request.header(CorrelationFilter.HEADER, correlationId);

@@ -45,9 +45,14 @@ final class Databases {
     }
 
     static void execute(String service, String sql) {
-        try (Connection connection = Kernel.connect(service, service + "_owner");
-                Statement statement = connection.createStatement()) {
-            statement.execute(sql);
+        try (Connection connection = Kernel.connect(service, service + "_owner")) {
+            connection.setAutoCommit(false);
+            // An operator's repair is a change like any other: it needs an admitted transaction.
+            Kernel.admit(connection, "REGULAR");
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(sql);
+            }
+            connection.commit();
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }

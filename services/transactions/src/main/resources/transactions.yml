@@ -14,7 +14,7 @@ spring:
       maximum-pool-size: 10
       connection-timeout: 3000
       data-source-properties:
-        options: "-c lock_timeout=3000 -c statement_timeout=5000"
+        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
   flyway:
     url: ${EBENYRA_DB_URL}
     user: transactions_owner
@@ -51,6 +51,20 @@ logging:
       console: ecs
 
 ebenyra:
+  fence:
+    # Everything here comes from deployment configuration, never from a database. There is no setting
+    # that disables the fence: a service without it does not start.
+    environment: ${EBENYRA_RECOVERY_ENVIRONMENT}
+    deployment: ${EBENYRA_RECOVERY_DEPLOYMENT}
+    service: transactions
+    control-url: ${EBENYRA_RECOVERY_CONTROL_URL}
+    token: ${EBENYRA_RECOVERY_TOKEN}
+    state-key: ${EBENYRA_RECOVERY_STATE_PUBLIC_KEY}
+    epoch-floor: ${EBENYRA_RECOVERY_EPOCH_FLOOR:0}
+    technical-roots: ${EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS}
+    financial-roots: ${EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS}
+    minimum-trust-version: ${EBENYRA_RECOVERY_MIN_TRUST_VERSION:1}
+    allow-legacy: ${EBENYRA_RECOVERY_ALLOW_LEGACY:false}
   transport:
     # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
     insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}

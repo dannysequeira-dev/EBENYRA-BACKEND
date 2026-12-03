@@ -1,6 +1,7 @@
 package com.ebenyra.transactions.application;
 
 import com.ebenyra.platform.core.Actor;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
@@ -41,7 +42,7 @@ public class RecoveryService {
     }
 
     public UUID requestResume(Actor caller, Scope scope, UUID operationId, String reason) {
-        return transaction.call(() -> {
+        return transaction.admittedCall(AdmissionMode.REGULAR, () -> {
             caller.require(MoneyPermissions.RECOVERY_REQUEST);
             if (reason == null || reason.isBlank() || reason.length() > 500) {
                 throw Problem.invalid("REASON_REQUIRED", "A reason of up to 500 characters is required");
@@ -57,7 +58,7 @@ public class RecoveryService {
 
     /** The approval, the unblock and the fact commit together; the database requires it. */
     public void approveResume(Actor caller, Scope scope, UUID operationId, UUID requestId) {
-        transaction.run(() -> {
+        transaction.admittedRun(AdmissionMode.REGULAR, () -> {
             caller.require(MoneyPermissions.RECOVERY_APPROVE);
             long epoch = blockedEpoch(scope, operationId);
             ResumeRequest request = requests.pendingRequest(requestId, operationId, epoch)

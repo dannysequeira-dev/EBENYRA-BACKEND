@@ -2,9 +2,8 @@
 
 - Status: accepted for implementation (owner approval of the external recovery control plane and
   two-of-two signing). **The control plane has its trust registry, checkpoint
-  registration, incidents, signed lease, approvals, revocation and reopening**:
-  [Implementation status](#implementation-status) governs what exists. No financial service reads
-  it, so nothing is fenced, and its reopening changes only its own state.
+  registration, incidents, signed lease, approvals, revocation and reopening, and the four financial
+  services are fenced by it**: [Implementation status](#implementation-status) governs what exists.
 - Date: 2026-12-01
 - Owner: Danny Sequeira
 - Affects: new deployable `recovery-control`; later S24, S25, S28, S29, deployment configuration and
@@ -181,6 +180,61 @@ tested in `libs/platform`; no service calls it yet). `FenceMonitor` holds the re
   cannot check that the approvals were consumed, that the evidence was complete, or that two keys
   belong to two people.
 
+### The fence in the four services
+
+Wallet, Ledger, Transactions and Reconciliation each hold a **gate** in their own database
+(`recovery_gate`, one row, with an append-only `recovery_gate_event`), and every change of a financial
+table is admitted under it. The configuration of a service names the control plane, its public state
+key, the fingerprints of the two roots, the epoch floor and a minimum trust version. There is no
+setting that disables the fence: a service without that configuration does not start.
+
+- **Admission (spec 8).** Every mutating path of a use case runs in `UnitOfWork.admitted(mode, ...)`,
+  whose first action is `JdbcAdmissionGate.admit`: the verified lease must allow the mode, then the gate
+  row is read `FOR SHARE`, its epoch must equal that of the lease, an opening mode needs an open gate
+  that carries the very authorization the lease names, and the transaction states `<epoch>:<mode>`.
+  Modes: `REGULAR` (new work of the service itself), `INTAKE` (client intents and decisions; it needs
+  the signed intake flag, which opens last), `RECORD` (recording the outcome of a step that was
+  already sent, in every phase), `FREEZE` and `RECONCILE` (every phase), `REASSERT` and `QUARANTINE`
+  (their phases; no use case uses them yet).
+- **The database checks it again.** An `AFTER INSERT OR UPDATE ... FOR EACH STATEMENT` trigger on every
+  financial table and outbox reads the gate `FOR SHARE`, requires the stated epoch to equal the gate's
+  and the mode to be one that the table allows, and refuses a regular or intake write unless the gate is
+  open. A path that skipped admission, and the owner role too, fails there with `RECOVERY_NOT_ADMITTED`.
+  Statement triggers cannot tell a freeze from a balance change on the same table, so `FREEZE` may touch
+  `wallet_account`; the other guards of that table still apply.
+- **Transitions.** `FenceCoordinator` asks for a lease every few seconds and once before the service is
+  ready. When the lease wants another gate it removes the lease first, changes the gate row and writes
+  its event in one transaction (which waits for every transaction admitted before), and asks again so
+  that the control plane sees the committed gate. The gate never goes to an earlier epoch. A restart
+  clears nothing: the row is read, and nothing is admitted without a verified lease of the same epoch.
+  While the control plane restores, the gate is `REASSERTING` so that the services can acknowledge it;
+  the lease itself still allows reasserting only in its own phase.
+- **Epoch header.** An owner effect command (Wallet hold, capture, release, binding and credit; Ledger
+  post and reversal) carries `Ebenyra-Recovery-Epoch`. Without it the answer is 400
+  `RECOVERY_EPOCH_REQUIRED`, with another epoch than the lease 503 `RECOVERY_EPOCH_MISMATCH`, and
+  without a lease 503 `RECOVERY_FENCE_UNAVAILABLE`, before any use case runs. Transactions sends the
+  epoch of its lease at the moment it sends, and sends nothing without one.
+- **Workers.** The recovery worker claims only as `REGULAR` work and waits while fenced; the expiry
+  worker creates its cancellation as `REGULAR` work; recording a step is `RECORD`.
+- **No distributed transaction.** Nothing here spans databases. A remote call is never made inside a
+  transaction.
+
+**Race analysis and limits.** The guarantee is that, once the gate of a service has changed, no
+transaction admitted under the old state commits after the change, and that no new one is admitted.
+
+| Race | How it is closed, and what stays |
+|---|---|
+| Admitted, then an incident starts, then the write runs | The write holds the gate `FOR SHARE`; the change of the gate waits for it. The write either commits first, a real effect that the owner records and reassertion rolls forward, or sees the new gate and rolls back with a retryable 503 |
+| A service that never learns of the incident (crashed, partitioned) | Its lease runs out the stated time after it sent its request, and the control plane declares `FENCED` only after that time plus the transaction timeout plus two seconds. The services set `transaction_timeout` on their own role (5 seconds), but a compromised role can reset it |
+| A remote call in flight when the fence lands | No remote call runs inside a transaction. The owner commits or refuses atomically against its own gate; Transactions treats a 503 as unknown and sends the step again later in the new epoch |
+| A restored older gate row | The row's epoch is below the lease's: admission and the trigger refuse it, and the coordinator raises it from the lease. A row restored within the current epoch is not detected until the watermark comparison, which no service acts on yet |
+| A forged open gate row | Admission also needs the lease to agree and the row to carry its authorization digest. The runtime role can write the row and the admission setting itself: that stops a mistake, not a compromised runtime role |
+| An effect that was admitted and committed before the fence | It is real. Nothing here claims exactly-once: the owners deduplicate by derived identity, and a lost effect is found by reconciliation, not prevented |
+
+Not claimed: detection of an arbitrary restore, zero data loss, exactly-once effects, or any
+production readiness. An outage of the control plane fences all money movement after the lease time,
+which is the chosen fail-closed cost.
+
 ### Choices made while building it
 
 The approved design left these open or could not be built as written.
@@ -237,7 +291,7 @@ The approved design left these open or could not be built as written.
 | Signed lease and state key | Implemented, with the sandbox signer only. No service requests or obeys a lease | `LeaseIT`, `FileKeyStateSignerTest` |
 | Approvals, revocation, reopening | Implemented in the control plane. Authority and root keys exist only as keys that tests generate. No signing tool or custody is built | `ApprovalPolicyTest`, `ReopenIT` |
 | Platform fence client and shared opening verification | Implemented in `libs/platform`, not wired into any service | `ReopeningVerifierTest`, `FenceMonitorTest`, `ReopenIT`, two ArchUnit rules with controlled violations |
-| Fence in the financial services | **Not implemented**: no service reads a lease, no gate or admission trigger exists | None |
+| Fence in the financial services: gates, admission triggers, epoch header, workers | Implemented in Wallet, Ledger, Transactions and Reconciliation. Reassertion, quarantine and the `REASSERT` and `QUARANTINE` writes are not built | `RecoveryFenceIT`, `DatabaseGuaranteesIT`, the image gate |
 | Scripts, drill, runbook, recovery metrics and alerts | **Not implemented** | None |
 
 ## Consequences and risks

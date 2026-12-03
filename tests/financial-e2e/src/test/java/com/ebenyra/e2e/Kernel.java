@@ -188,6 +188,17 @@ final class Kernel implements AutoCloseable {
                 "jdbc:postgresql://" + DB_HOST + ":5432/postgres", "sandbox_admin", "sandbox-admin-synthetic");
     }
 
+    /**
+     * Gives a raw transaction the admission that the use cases of a service give theirs, in the
+     * epoch of the gate it is connected to. Without it the triggers refuse every write.
+     */
+    static void admit(Connection connection, String mode) throws SQLException {
+        try (var statement = connection.createStatement()) {
+            statement.execute("SELECT set_config('ebenyra.admission', (SELECT epoch FROM recovery_gate)::text || ':"
+                    + mode + "', true)");
+        }
+    }
+
     /** Opens a raw connection as the runtime or owner role of a service. */
     static Connection connect(String database, String role) throws SQLException {
         String[] parts = role.split("_", 2);
@@ -212,6 +223,8 @@ final class Kernel implements AutoCloseable {
                 "--EBENYRA_DB_URL=" + jdbcUrl(service),
                 "--EBENYRA_DB_APP_PASSWORD=" + service + "-app-synthetic",
                 "--EBENYRA_DB_OWNER_PASSWORD=" + service + "-owner-synthetic"));
+        // Every service leases its recovery state from the stand-in control plane and verifies it.
+        args.addAll(TestControlPlane.shared().arguments(service));
         args.addAll(Arrays.asList(extra));
         return args;
     }
@@ -287,13 +300,28 @@ final class Kernel implements AutoCloseable {
 
     // ---- HTTP helpers ----
 
+    /**
+     * A command carries the recovery epoch that its sender holds, as Transactions sends it to the
+     * owners. Tests that stand in for the sender send the epoch of the control plane.
+     */
     Response post(URI base, String token, String path, Object body) {
+        return post(
+                base,
+                token,
+                path,
+                body,
+                Map.of(
+                        "Ebenyra-Recovery-Epoch",
+                        Long.toString(TestControlPlane.shared().epoch())));
+    }
+
+    Response post(URI base, String token, String path, Object body, Map<String, String> headers) {
         String payload = body instanceof String raw ? raw : json.writeValueAsString(body);
-        return send(
-                HttpRequest.newBuilder(base.resolve(path))
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(payload)),
-                token);
+        HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(payload));
+        headers.forEach(request::header);
+        return send(request, token);
     }
 
     Response get(URI base, String token, String path) {

@@ -8,6 +8,7 @@ import com.ebenyra.platform.Outbox;
 import com.ebenyra.platform.SpringUnitOfWork;
 import com.ebenyra.platform.TransportPolicy;
 import com.ebenyra.platform.TransportProperties;
+import com.ebenyra.platform.core.GateView;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.reconciliation.adapter.out.http.HttpSources;
@@ -56,6 +57,8 @@ class TransactionBoundaryIT {
     private static final Scope SCOPE = new Scope(UUID.randomUUID(), UUID.randomUUID());
     private static final UUID WALLET = UUID.randomUUID();
     private static final List<String> REQUESTS = new CopyOnWriteArrayList<>();
+    /** The recovery epoch that each request carried, or null. */
+    private static final List<String> EPOCHS = new CopyOnWriteArrayList<>();
 
     private static HttpServer server;
     private static JdbcClient jdbc;
@@ -70,6 +73,7 @@ class TransactionBoundaryIT {
             exchange.getRequestBody().readAllBytes();
             REQUESTS.add(
                     exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath());
+            EPOCHS.add(String.valueOf(exchange.getRequestHeaders().getFirst("Ebenyra-Recovery-Epoch")));
             // One answer that every reader accepts.
             byte[] body = ("{\"status\":\"APPLIED\",\"movementId\":\"" + UUID.randomUUID() + "\",\"journalId\":\""
                             + UUID.randomUUID() + "\",\"currency\":\"XTS\",\"version\":1,\"available\":\"0.00\","
@@ -88,12 +92,25 @@ class TransactionBoundaryIT {
         DriverManagerDataSource database = new DriverManagerDataSource(
                 Kernel.jdbcUrl("transactions"), "transactions_app", "transactions-app-synthetic");
         jdbc = JdbcClient.create(database);
-        transaction = new SpringUnitOfWork(new DataSourceTransactionManager(database));
+        transaction = new SpringUnitOfWork(new DataSourceTransactionManager(database), null);
         TransportPolicy transport =
                 new TransportPolicy(new TransportProperties(true, null), new MockEnvironment(), null);
         Duration timeout = Duration.ofSeconds(5);
         JsonMapper json = JsonMapper.builder().build();
-        steps = new HttpSagaSteps(url, "token", url, "token", timeout, timeout, RestClient.builder(), json, transport);
+        steps = new HttpSagaSteps(
+                url,
+                "token",
+                url,
+                "token",
+                timeout,
+                timeout,
+                RestClient.builder(),
+                json,
+                transport,
+                FenceSupport.monitor(
+                        "transactions",
+                        () -> new GateView.State(TestControlPlane.shared().epoch(), "OPEN", 0),
+                        true));
         sources = new HttpSources(
                 url,
                 "token",
@@ -117,6 +134,7 @@ class TransactionBoundaryIT {
     @BeforeEach
     void forgetRequests() {
         REQUESTS.clear();
+        EPOCHS.clear();
     }
 
     /** An operation standing at the given step. */
@@ -206,6 +224,18 @@ class TransactionBoundaryIT {
 
         assertThat(result).isInstanceOf(StepResult.Applied.class);
         assertThat(REQUESTS).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @MethodSource("everySagaCommand")
+    void everyEffectCarriesTheEpochOfTheLeaseAndAReadCarriesNone(MoneyOperation operation) {
+        steps.execute(operation, operation.command());
+
+        boolean read = operation.step() == Step.WALLET_VERIFY;
+        assertThat(EPOCHS)
+                .singleElement()
+                .isEqualTo(
+                        read ? "null" : Long.toString(TestControlPlane.shared().epoch()));
     }
 
     @ParameterizedTest

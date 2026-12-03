@@ -27,6 +27,9 @@ Evidence, version and cutoff; corrections requested from owner, never directly e
 
 Alert or block affected operations per approved thresholds; do not hide drift.
 
+## Recovery fence
+Every change of this service's financial tables is admitted under a gate that follows the state of the external recovery control plane ([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#the-fence-in-the-four-services)). The service refuses with a retryable 503 while it is fenced, without a valid lease, or in another epoch; the database refuses a write that skipped admission. The configuration for it is required, and nothing disables it.
+
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.

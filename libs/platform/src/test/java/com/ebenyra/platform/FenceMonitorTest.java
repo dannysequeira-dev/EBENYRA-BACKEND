@@ -98,7 +98,7 @@ class FenceMonitorTest {
 
         assertThat(monitor.refresh()).isTrue();
 
-        assertThat(monitor.admit(AdmissionMode.REGULAR, true).epoch()).isEqualTo(1);
+        assertThat(monitor.admit(AdmissionMode.REGULAR).epoch()).isEqualTo(1);
     }
 
     @Test
@@ -114,7 +114,7 @@ class FenceMonitorTest {
         assertThat(monitor.lease()).isPresent();
         clock.addAndGet(SECOND + 1);
         assertThat(monitor.lease()).isEmpty();
-        assertCode(() -> monitor.admit(AdmissionMode.RECORD, false), "RECOVERY_FENCE_UNAVAILABLE");
+        assertCode(() -> monitor.admit(AdmissionMode.RECORD), "RECOVERY_FENCE_UNAVAILABLE");
     }
 
     @Test
@@ -255,7 +255,7 @@ class FenceMonitorTest {
 
         FenceMonitor allowed = monitor(0, true);
         assertThat(allowed.refresh()).isTrue();
-        assertThat(allowed.admit(AdmissionMode.REGULAR, true).epoch()).isZero();
+        assertThat(allowed.admit(AdmissionMode.INTAKE).epoch()).isZero();
     }
 
     @Test
@@ -281,22 +281,22 @@ class FenceMonitorTest {
         FenceMonitor monitor = monitor();
         answerWith(1, "FENCED");
         monitor.refresh();
-        assertCode(() -> monitor.admit(AdmissionMode.REGULAR, false), "RECOVERY_IN_PROGRESS");
-        assertCode(() -> monitor.admit(AdmissionMode.REASSERT, false), "RECOVERY_IN_PROGRESS");
-        assertCode(() -> monitor.admit(AdmissionMode.QUARANTINE, false), "RECOVERY_IN_PROGRESS");
-        assertThat(monitor.admit(AdmissionMode.RECORD, false)).isNotNull();
-        assertThat(monitor.admit(AdmissionMode.FREEZE, false)).isNotNull();
-        assertThat(monitor.admit(AdmissionMode.RECONCILE, false)).isNotNull();
+        assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_IN_PROGRESS");
+        assertCode(() -> monitor.admit(AdmissionMode.REASSERT), "RECOVERY_IN_PROGRESS");
+        assertCode(() -> monitor.admit(AdmissionMode.QUARANTINE), "RECOVERY_IN_PROGRESS");
+        assertThat(monitor.admit(AdmissionMode.RECORD)).isNotNull();
+        assertThat(monitor.admit(AdmissionMode.FREEZE)).isNotNull();
+        assertThat(monitor.admit(AdmissionMode.RECONCILE)).isNotNull();
 
         answerWith(1, "REASSERTING");
         monitor.refresh();
-        assertThat(monitor.admit(AdmissionMode.REASSERT, false)).isNotNull();
-        assertCode(() -> monitor.admit(AdmissionMode.REGULAR, false), "RECOVERY_IN_PROGRESS");
+        assertThat(monitor.admit(AdmissionMode.REASSERT)).isNotNull();
+        assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_IN_PROGRESS");
 
         answerWith(1, "RECONCILING");
         monitor.refresh();
-        assertThat(monitor.admit(AdmissionMode.QUARANTINE, false)).isNotNull();
-        assertCode(() -> monitor.admit(AdmissionMode.REASSERT, false), "RECOVERY_IN_PROGRESS");
+        assertThat(monitor.admit(AdmissionMode.QUARANTINE)).isNotNull();
+        assertCode(() -> monitor.admit(AdmissionMode.REASSERT), "RECOVERY_IN_PROGRESS");
     }
 
     @Test
@@ -329,15 +329,15 @@ class FenceMonitorTest {
         };
         assertThat(monitor.refresh()).isTrue();
 
-        assertThat(monitor.admit(AdmissionMode.REGULAR, false)).isNotNull();
-        assertCode(() -> monitor.admit(AdmissionMode.REGULAR, true), "RECOVERY_IN_PROGRESS");
+        assertThat(monitor.admit(AdmissionMode.REGULAR)).isNotNull();
+        assertCode(() -> monitor.admit(AdmissionMode.INTAKE), "RECOVERY_IN_PROGRESS");
     }
 
     @Test
     void withoutALeaseNothingIsAdmitted() {
         FenceMonitor monitor = monitor();
         for (AdmissionMode mode : AdmissionMode.values()) {
-            assertCode(() -> monitor.admit(mode, false), "RECOVERY_FENCE_UNAVAILABLE");
+            assertCode(() -> monitor.admit(mode), "RECOVERY_FENCE_UNAVAILABLE");
         }
     }
 

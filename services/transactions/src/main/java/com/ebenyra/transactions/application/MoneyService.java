@@ -3,6 +3,7 @@ package com.ebenyra.transactions.application;
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
 import com.ebenyra.platform.core.Actor;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.ErrorKind;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.RequestHash;
@@ -96,7 +97,7 @@ public class MoneyService {
                 amount.minorUnits(),
                 0,
                 0);
-        return submit(operation, null, () -> {});
+        return submit(AdmissionMode.INTAKE, operation, null, () -> {});
     }
 
     public OperationView reserve(Actor caller, Scope scope, String key, UUID walletId, Product product, Money amount) {
@@ -132,6 +133,7 @@ public class MoneyService {
                 0,
                 0);
         return submit(
+                AdmissionMode.INTAKE,
                 operation,
                 null,
                 () -> reservations.create(
@@ -199,7 +201,11 @@ public class MoneyService {
                 reservation.amountMinor(),
                 capture.minorUnits(),
                 credit.minorUnits());
-        return submit(operation, new ReservationTransition(ReservationState.RESERVED, target), () -> {});
+        return submit(
+                AdmissionMode.INTAKE,
+                operation,
+                new ReservationTransition(ReservationState.RESERVED, target),
+                () -> {});
     }
 
     /**
@@ -226,6 +232,7 @@ public class MoneyService {
                 zero,
                 zero);
         submit(
+                AdmissionMode.REGULAR,
                 operation,
                 new ReservationTransition(ReservationState.RESERVED, ReservationState.RELEASE_PENDING),
                 () -> {},
@@ -269,7 +276,11 @@ public class MoneyService {
                 original.captureMinor(),
                 original.creditMinor());
         return submit(
-                operation, new ReservationTransition(settled, ReservationState.REVERSAL_PENDING), () -> {}, reason);
+                AdmissionMode.INTAKE,
+                operation,
+                new ReservationTransition(settled, ReservationState.REVERSAL_PENDING),
+                () -> {},
+                reason);
     }
 
     public OperationView get(Actor caller, Scope scope, UUID operationId) {
@@ -307,7 +318,10 @@ public class MoneyService {
             requirePermission(guard.check(scope, walletId, type, amount));
             return Optional.empty();
         } catch (Problem denied) {
-            if (!denied.retryable() && decisions.deny(scope, caller.name(), type, key, hash, denied)) {
+            if (!denied.retryable()
+                    && transaction.admittedCall(
+                            AdmissionMode.INTAKE,
+                            () -> decisions.deny(scope, caller.name(), type, key, hash, denied))) {
                 throw denied;
             }
             Optional<MoneyOperation> accepted = replay(scope, caller.name(), type, key, hash);
@@ -362,13 +376,18 @@ public class MoneyService {
         }
     }
 
-    private OperationView submit(MoneyOperation operation, ReservationTransition decision, Runnable beforeInsert) {
-        return submit(operation, decision, beforeInsert, null);
+    private OperationView submit(
+            AdmissionMode mode, MoneyOperation operation, ReservationTransition decision, Runnable beforeInsert) {
+        return submit(mode, operation, decision, beforeInsert, null);
     }
 
     private OperationView submit(
-            MoneyOperation operation, ReservationTransition decision, Runnable beforeInsert, String reason) {
-        boolean accepted = transaction.required(status -> {
+            AdmissionMode mode,
+            MoneyOperation operation,
+            ReservationTransition decision,
+            Runnable beforeInsert,
+            String reason) {
+        boolean accepted = transaction.admitted(mode, status -> {
             if (decision != null && !reservations.move(operation.reservationId(), decision)) {
                 status.rollbackOnly();
                 return false;

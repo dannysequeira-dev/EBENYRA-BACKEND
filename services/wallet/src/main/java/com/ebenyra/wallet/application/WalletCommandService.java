@@ -2,6 +2,7 @@ package com.ebenyra.wallet.application;
 
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.IdempotentCommands;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.RequestHash;
@@ -58,7 +59,7 @@ public class WalletCommandService {
     }
 
     public WalletView open(Scope scope, UUID playerRef, CurrencyUnit currency) {
-        return transaction.call(() -> {
+        return transaction.admittedCall(AdmissionMode.REGULAR, () -> {
             UUID id = wallets.openIfAbsent(scope, playerRef, currency);
             return WalletViews.of(wallets.find(scope, id).orElseThrow(Problem::notFound), clock);
         });
@@ -161,7 +162,7 @@ public class WalletCommandService {
     /** Idempotent in effect; see {@link Wallet#freeze}. */
     public void freeze(Scope scope, UUID walletId, String statedReason) {
         Reason reason = new Reason(statedReason);
-        transaction.run(() -> {
+        transaction.admittedRun(AdmissionMode.FREEZE, () -> {
             StatusChange change = locked(scope, walletId).freeze(reason);
             wallets.save(change);
             events.publish(scope, change.after(), change.event());
@@ -180,7 +181,7 @@ public class WalletCommandService {
             String intentHash,
             Supplier<CommandResult> effect) {
         OperationClaim claim = new OperationClaim(intentHash);
-        return transaction.call(() -> {
+        return transaction.admittedCall(AdmissionMode.REGULAR, () -> {
             claim.requireSameIntent(claims.claim(scope, operationId, claim.intentHash()));
             return commands.execute(scope, commandKey, hash, CommandResult.class, effect);
         });

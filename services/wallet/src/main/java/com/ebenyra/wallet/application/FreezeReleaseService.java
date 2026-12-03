@@ -1,6 +1,7 @@
 package com.ebenyra.wallet.application;
 
 import com.ebenyra.platform.core.Actor;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
@@ -32,7 +33,7 @@ public class FreezeReleaseService {
     public UUID request(Actor actor, Scope scope, UUID walletId, String statedReason) {
         actor.require(WalletPermissions.RELEASE_REQUEST);
         Reason reason = new Reason(statedReason);
-        return transaction.call(() -> {
+        return transaction.admittedCall(AdmissionMode.REGULAR, () -> {
             Wallet wallet = locked(scope, walletId);
             ReleaseRequest request = wallet.requestRelease(UUID.randomUUID(), actor.name());
             if (!wallets.addReleaseRequest(scope, walletId, request, reason)) {
@@ -44,7 +45,7 @@ public class FreezeReleaseService {
 
     public void approve(Actor actor, Scope scope, UUID walletId, UUID requestId) {
         actor.require(WalletPermissions.RELEASE_APPROVE);
-        transaction.run(() -> {
+        transaction.admittedRun(AdmissionMode.REGULAR, () -> {
             Wallet wallet = locked(scope, walletId);
             wallet.requireFrozen();
             ReleaseRequest request = wallets.findPendingRelease(requestId, walletId, wallet.freezeSequence())

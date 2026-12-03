@@ -1,5 +1,7 @@
 package com.ebenyra.platform;
 
+import com.ebenyra.platform.core.AdmissionGate;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.UnitOfWork;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -14,7 +16,13 @@ public final class SpringUnitOfWork implements UnitOfWork {
     private final TransactionTemplate reading;
     private final TransactionTemplate snapshotting;
 
-    public SpringUnitOfWork(PlatformTransactionManager manager) {
+    private final AdmissionGate gate;
+
+    /**
+     * @param gate the admission gate of the service, or null for a service that has none
+     */
+    public SpringUnitOfWork(PlatformTransactionManager manager, AdmissionGate gate) {
+        this.gate = gate;
         this.writing = new TransactionTemplate(manager);
         this.reading = new TransactionTemplate(manager);
         this.reading.setReadOnly(true);
@@ -26,6 +34,17 @@ public final class SpringUnitOfWork implements UnitOfWork {
     @Override
     public <T> T required(Function<Transaction, T> work) {
         return writing.execute(status -> work.apply(status::setRollbackOnly));
+    }
+
+    @Override
+    public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
+        if (gate == null) {
+            throw new IllegalStateException("This service has no admission gate");
+        }
+        return writing.execute(status -> {
+            gate.admit(mode);
+            return work.apply(status::setRollbackOnly);
+        });
     }
 
     @Override

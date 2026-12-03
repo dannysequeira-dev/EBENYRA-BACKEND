@@ -207,7 +207,8 @@ final class FaultProxy implements AutoCloseable {
     private HttpResponse<byte[]> forward(HttpExchange exchange, byte[] body) throws IOException {
         HttpRequest.Builder request = HttpRequest.newBuilder(target.resolve(exchange.getRequestURI()))
                 .method(exchange.getRequestMethod(), HttpRequest.BodyPublishers.ofByteArray(body));
-        for (String header : new String[] {"Authorization", "Content-Type", "X-Correlation-Id"}) {
+        for (String header :
+                new String[] {"Authorization", "Content-Type", "X-Correlation-Id", "Ebenyra-Recovery-Epoch"}) {
             String value = exchange.getRequestHeaders().getFirst(header);
             if (value != null) {
                 request.header(header, value);

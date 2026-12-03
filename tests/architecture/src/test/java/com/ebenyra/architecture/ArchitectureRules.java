@@ -52,7 +52,9 @@ final class ArchitectureRules {
             "com.ebenyra.platform.core.GateView",
             "com.ebenyra.platform.core.LeaseSource",
             "com.ebenyra.platform.core.ReopeningVerifier",
-            "com.ebenyra.platform.FenceMonitor");
+            "com.ebenyra.platform.FenceMonitor",
+            "com.ebenyra.platform.JdbcAdmissionGate",
+            "com.ebenyra.platform.FenceCoordinator");
 
     /** The types through which a class calls another system. */
     private static final List<String> REMOTE_CLIENTS = List.of(
@@ -68,7 +70,10 @@ final class ArchitectureRules {
             "com.ebenyra.platform.CommandReceipts",
             "com.ebenyra.platform.SpringUnitOfWork",
             "com.ebenyra.platform.FenceMonitor",
-            "com.ebenyra.platform.HttpFenceLeaseClient");
+            "com.ebenyra.platform.HttpFenceLeaseClient",
+            "com.ebenyra.platform.JdbcAdmissionGate",
+            "com.ebenyra.platform.JdbcGateView",
+            "com.ebenyra.platform.FenceCoordinator");
 
     /** Libraries through which a class queries, transacts or calls a remote system. */
     private static final String[] IO_LIBRARIES = {

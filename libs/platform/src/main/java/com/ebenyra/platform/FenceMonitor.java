@@ -136,13 +136,12 @@ public final class FenceMonitor {
     /**
      * The valid lease, if it permits the mode.
      *
-     * @param needsIntake whether the work is new money intake
      * @throws Problem retryable: no valid lease, or a phase that does not allow the mode
      */
-    public FenceLease admit(AdmissionMode mode, boolean needsIntake) {
+    public FenceLease admit(AdmissionMode mode) {
         FenceLease held = lease().orElseThrow(() -> new Problem(
                 ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", "No valid recovery lease is held", true));
-        if (!held.permits(mode, needsIntake)) {
+        if (!held.permits(mode)) {
             throw new Problem(
                     ErrorKind.UNAVAILABLE, "RECOVERY_IN_PROGRESS", "A recovery is in progress for this work", true);
         }

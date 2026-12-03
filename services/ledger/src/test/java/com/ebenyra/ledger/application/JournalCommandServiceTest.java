@@ -11,6 +11,7 @@ import com.ebenyra.ledger.domain.JournalEvent;
 import com.ebenyra.ledger.domain.PostingInstruction;
 import com.ebenyra.ledger.domain.Side;
 import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.RequestHash;
 import com.ebenyra.platform.core.Scope;
@@ -71,6 +72,11 @@ class JournalCommandServiceTest {
     private final UnitOfWork inline = new UnitOfWork() {
         @Override
         public <T> T required(Function<Transaction, T> work) {
+            return work.apply(() -> {});
+        }
+
+        @Override
+        public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
             return work.apply(() -> {});
         }
 

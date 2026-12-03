@@ -1,6 +1,8 @@
 package com.ebenyra.transactions.config;
 
 import com.ebenyra.platform.CallerPolicy;
+import com.ebenyra.platform.FenceConfiguration;
+import com.ebenyra.platform.FenceMonitor;
 import com.ebenyra.platform.ServiceAuthProperties;
 import com.ebenyra.platform.TransportPolicy;
 import com.ebenyra.platform.core.UnitOfWork;
@@ -26,17 +28,23 @@ import java.util.Set;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The composition root of S25. */
 @Configuration(proxyBeanMethods = false)
+@Import(FenceConfiguration.class)
 public class TransactionsConfiguration {
 
     @Bean
     SagaSteps sagaSteps(
-            DownstreamProperties downstream, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+            DownstreamProperties downstream,
+            RestClient.Builder builder,
+            JsonMapper json,
+            TransportPolicy transport,
+            FenceMonitor fence) {
         return new HttpSagaSteps(
                 downstream.walletUrl(),
                 downstream.walletToken(),
@@ -46,7 +54,8 @@ public class TransactionsConfiguration {
                 downstream.readTimeout(),
                 builder,
                 json,
-                transport);
+                transport,
+                fence);
     }
 
     @Bean
@@ -101,8 +110,8 @@ public class TransactionsConfiguration {
 
     @Bean
     SagaRecoveryService sagaRecoveryService(
-            MoneyOperations operations, SagaEngine engine, RecoveryProperties recovery) {
-        return new SagaRecoveryService(operations, engine, recovery.lease(), recovery.batchSize());
+            MoneyOperations operations, SagaEngine engine, UnitOfWork transaction, RecoveryProperties recovery) {
+        return new SagaRecoveryService(operations, engine, transaction, recovery.lease(), recovery.batchSize());
     }
 
     @Bean

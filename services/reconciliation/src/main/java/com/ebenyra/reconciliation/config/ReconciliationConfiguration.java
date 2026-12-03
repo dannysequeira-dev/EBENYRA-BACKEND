@@ -1,5 +1,6 @@
 package com.ebenyra.reconciliation.config;
 
+import com.ebenyra.platform.FenceConfiguration;
 import com.ebenyra.platform.TransportPolicy;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.reconciliation.adapter.out.http.HttpSources;
@@ -13,10 +14,12 @@ import com.ebenyra.reconciliation.application.port.WalletFreeze;
 import com.ebenyra.reconciliation.application.port.WalletSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.web.client.RestClient;
 
 /** The composition root of S29. */
 @Configuration(proxyBeanMethods = false)
+@Import(FenceConfiguration.class)
 public class ReconciliationConfiguration {
 
     @Bean

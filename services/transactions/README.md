@@ -29,6 +29,9 @@ Unknown timeout -> status lookup and recovery; never authorize arbitrary direct 
 
 A decision that the Wallet refuses ends rejected and returns the reservation to `RESERVED`. After a restore that forgot an earlier decision, every later decision is refused the same way: the reservation stays out of expiry and rejected rows accumulate until reconciliation reports it ([ADR-019](../../docs/adr/ADR-019-recovery-architecture.md#refused-decisions-leave-transactions-out-of-step)).
 
+## Recovery fence
+Every change of this service's financial tables is admitted under a gate that follows the state of the external recovery control plane ([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#the-fence-in-the-four-services)). The service refuses with a retryable 503 while it is fenced, without a valid lease, or in another epoch; the database refuses a write that skipped admission. The configuration for it is required, and nothing disables it.
+
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.

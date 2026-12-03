@@ -10,6 +10,8 @@ import java.util.UUID;
  *
  * @param payloadHash the fingerprint of the intent that the owners store
  * @param journalId the Ledger journal that the saga recorded, absent before the journal step
+ * @param identityVersion 1 for an identifier derived from the intent; absent for a record older than that,
+ *     whose random identifier is never rewritten
  * @param completedSteps the steps that have a receipt, in the order they were recorded
  */
 public record RecordedOperation(
@@ -21,6 +23,7 @@ public record RecordedOperation(
         UUID reservationId,
         String payloadHash,
         UUID journalId,
+        Integer identityVersion,
         List<String> completedSteps) {
 
     public RecordedOperation {

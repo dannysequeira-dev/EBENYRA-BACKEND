@@ -15,10 +15,16 @@ public record RecordedOperation(
         UUID reservationId,
         String payloadHash,
         UUID journalId,
+        Integer identityVersion,
         Set<String> completedSteps) {
 
     public RecordedOperation {
         completedSteps = Set.copyOf(completedSteps);
+    }
+
+    /** Older than derived identities: its random identifier and its intent cannot be verified. */
+    boolean isLegacy() {
+        return identityVersion == null;
     }
 
     boolean isDecision() {

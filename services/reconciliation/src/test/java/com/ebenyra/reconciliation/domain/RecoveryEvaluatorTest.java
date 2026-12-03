@@ -40,7 +40,7 @@ class RecoveryEvaluatorTest {
 
         World() {
             recorded.add(new RecordedOperation(
-                    RESERVE, "RESERVE", "SUCCEEDED", false, STAKE, INTENT, null, Set.of("WALLET_HOLD")));
+                    RESERVE, "RESERVE", "SUCCEEDED", false, STAKE, INTENT, null, 1, Set.of("WALLET_HOLD")));
             recorded.add(new RecordedOperation(
                     WIN,
                     "FINALIZE_WIN",
@@ -49,6 +49,7 @@ class RecoveryEvaluatorTest {
                     STAKE,
                     INTENT,
                     JOURNAL,
+                    1,
                     Set.of("WALLET_BIND", "LEDGER_POST", "WALLET_CAPTURE")));
             effects.add(new WalletEvidence.Effects(RESERVE, INTENT, Set.of("HOLD")));
             effects.add(new WalletEvidence.Effects(WIN, INTENT, Set.of("DECISION", "CAPTURE")));
@@ -102,6 +103,7 @@ class RecoveryEvaluatorTest {
                         operation.reservationId(),
                         "b".repeat(64),
                         operation.journalId(),
+                        operation.identityVersion(),
                         operation.completedSteps()));
 
         assertThat(world.kinds()).containsExactly(Evaluator.Kind.INTENT_MISMATCH, Evaluator.Kind.INTENT_MISMATCH);
@@ -112,6 +114,26 @@ class RecoveryEvaluatorTest {
         World world = new World();
         world.effects.set(1, new WalletEvidence.Effects(WIN, null, Set.of("DECISION", "CAPTURE")));
         world.journals.set(0, new JournalFact(JOURNAL, WIN, null, STAKE, null));
+
+        assertThat(world.kinds())
+                .containsExactly(Evaluator.Kind.LEGACY_UNVERIFIABLE, Evaluator.Kind.LEGACY_UNVERIFIABLE);
+    }
+
+    @Test
+    void anOperationOlderThanDerivedIdentitiesCannotBeVerifiedEvenWithAFingerprint() {
+        World world = new World();
+        world.replaceRecorded(
+                WIN,
+                operation -> new RecordedOperation(
+                        operation.operationId(),
+                        operation.type(),
+                        operation.status(),
+                        operation.blocked(),
+                        operation.reservationId(),
+                        operation.payloadHash(),
+                        operation.journalId(),
+                        null,
+                        operation.completedSteps()));
 
         assertThat(world.kinds())
                 .containsExactly(Evaluator.Kind.LEGACY_UNVERIFIABLE, Evaluator.Kind.LEGACY_UNVERIFIABLE);
@@ -130,6 +152,7 @@ class RecoveryEvaluatorTest {
                         operation.reservationId(),
                         operation.payloadHash(),
                         operation.journalId(),
+                        operation.identityVersion(),
                         operation.completedSteps()));
 
         assertThat(world.kinds()).contains(Evaluator.Kind.EFFECT_OF_REJECTED);
@@ -163,6 +186,7 @@ class RecoveryEvaluatorTest {
                         operation.reservationId(),
                         operation.payloadHash(),
                         null,
+                        operation.identityVersion(),
                         Set.of("WALLET_BIND")));
         world.journals.clear();
         world.effects.set(1, new WalletEvidence.Effects(WIN, INTENT, Set.of("DECISION")));

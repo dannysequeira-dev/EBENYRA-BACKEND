@@ -15,12 +15,15 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | B | Platform fence client, shared reopening verifier, two ArchUnit rules | done: `851c153` |
 | C | Gate migrations, admission triggers, wiring in four services, `RecoveryFenceIT` | done: `2233622`, with the sandbox bootstrap and BusyBox fix in the commit after it; image gate passed |
 | D | Transactions modes, workers, intake last, `FenceRaceIT` | done: `73d437c`; image gate passed |
-| 10 | Recovery evidence of Reconciliation (recovery runs, freeze regression, evidence statement) | done in the working tree of the commit that carries this line; see the evidence below |
+| 10 | Recovery evidence of Reconciliation (recovery runs, freeze regression, evidence statement) | done: `7c9261d` |
+| 11 | Review fixes L4, M2, L5; reassertion, quarantine, escalation, legacy policy; restore tests | done in the commit that carries this line (see its message); the six restore ITs and the gate passed |
+| 12 | Scripts, drill, runbook, metrics, alerts, dashboard panel | not started; then `sh scripts/check-images.sh` |
 
-Next exact task: commit 11 (reassertion, quarantine, escalation, legacy policy and the restore tests),
-after the review fixes L4, M2 and L5 of the independent review of the fence. An independent review of
-commit 10 has not been done. Not built yet: reassertion, quarantine and escalation, coordinated backup
-and restore tooling, metrics and alerts for the fence, and the watermark reaction.
+Next exact task: commit 12 (scripts for coordinated backup, checkpoint registration, restore, control-plane
+init and approval helper; the disaster-recovery drill; `docs/operations/disaster-recovery.md`; `ebenyra_recovery_*`
+metrics, alerts and a Grafana panel), then `sh scripts/check-images.sh`. An independent review of commits 10
+and 11 has not been done. Not built yet: the watermark reaction, and the fence review findings M1, M3, M4,
+L1 to L3 and L6 to L10.
 
 ### Commit 10: evidence (2026-12-03, synthetic data)
 
@@ -466,3 +469,15 @@ No Critical finding is open. FH-1 is the only open High finding.
 - In Git Bash, set `MSYS_NO_PATHCONV=1` when passing container paths to `docker`.
 - `jqwik` is not used; property tests are seeded JUnit tests.
 - Refresh the graph with `pwsh -File ~/.claude/scripts/graphify-refresh.ps1` after structural changes.
+
+### Commit 11: reassertion, quarantine, legacy (2026-12-03, synthetic data)
+
+Fixed from the fence review: L4 (the database admits `REASSERT` only when the lease is in the
+reassertion phase; `WalletRestoreIT` shows a write refused while restoring), M2 (`RECORD` cannot insert an
+operation or a reservation, `FREEZE` cannot insert a wallet; `RecoveryFenceIT`), L5 (effects are sent only
+while the lease permits that kind of work). The integration tests drive the real services through an
+incident against the stand-in control plane: Wallet and Ledger restores rolled forward and passing
+the recovery run, Transactions with the Wallet or the Ledger restored to another instant (found, quarantined,
+completed once), an interrupted reassertion resumed after a restart, and legacy and mixed records
+escalated and never rewritten. The reassertion cannot tell newly applied effects from held ones, and
+reasserts only the steps that have a receipt.

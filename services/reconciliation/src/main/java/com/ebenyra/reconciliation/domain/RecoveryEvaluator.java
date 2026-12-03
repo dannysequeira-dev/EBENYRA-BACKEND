@@ -90,7 +90,7 @@ public final class RecoveryEvaluator {
                     owner + " holds an effect of operation " + operationId + " that Transactions does not know"));
             return;
         }
-        if (intentHash == null) {
+        if (operation.isLegacy() || intentHash == null) {
             findings.add(new Evaluator.Finding(
                     Evaluator.Kind.LEGACY_UNVERIFIABLE,
                     journalId,

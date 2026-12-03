@@ -265,9 +265,9 @@ class DatabaseGuaranteesIT {
     private static String deposit(UUID id, String step, String status) {
         return "INSERT INTO money_operation (id, tenant_id, book_id, caller, type, idempotency_key,"
                 + " payload_hash, wallet_id, currency, amount_minor, step, status, next_attempt_at,"
-                + " lease_expires_at) VALUES ('" + id + "', gen_random_uuid(), gen_random_uuid(), 'x', 'DEPOSIT',"
-                + " '" + id + "', repeat('0', 64), gen_random_uuid(), 'XTS', 1, '" + step + "', '" + status + "',"
-                + " now() + interval '1 day', now() + interval '1 day')";
+                + " lease_expires_at, identity_version) VALUES ('" + id + "', gen_random_uuid(), gen_random_uuid(),"
+                + " 'x', 'DEPOSIT', '" + id + "', repeat('0', 64), gen_random_uuid(), 'XTS', 1, '" + step + "', '"
+                + status + "', now() + interval '1 day', now() + interval '1 day', 1)";
     }
 
     @Test
@@ -296,9 +296,10 @@ class DatabaseGuaranteesIT {
                 "UPDATE reservation SET state = '" + waiting + "' WHERE reservation_id = '" + reservation + "'",
                 "INSERT INTO money_operation (id, tenant_id, book_id, caller, type, idempotency_key, payload_hash,"
                         + " wallet_id, reservation_id, currency, amount_minor, step, status, next_attempt_at,"
-                        + " lease_expires_at) SELECT '" + operation + "', tenant_id, book_id, 'x', '" + type + "', '"
-                        + operation + "', repeat('0', 64), wallet_id, reservation_id, 'XTS', 1, 'WALLET_BIND',"
-                        + " 'PENDING', now() + interval '1 day', now() + interval '1 day' FROM reservation"
+                        + " lease_expires_at, identity_version) SELECT '" + operation + "', tenant_id, book_id, 'x', '"
+                        + type + "', '" + operation + "', repeat('0', 64), wallet_id, reservation_id, 'XTS', 1,"
+                        + " 'WALLET_BIND', 'PENDING', now() + interval '1 day', now() + interval '1 day', 1 FROM"
+                        + " reservation"
                         + " WHERE reservation_id = '" + reservation + "'",
                 "UPDATE money_operation SET status = 'REJECTED' WHERE id = '" + operation + "'",
                 "UPDATE reservation SET state = 'RESERVED' WHERE reservation_id = '" + reservation + "'");

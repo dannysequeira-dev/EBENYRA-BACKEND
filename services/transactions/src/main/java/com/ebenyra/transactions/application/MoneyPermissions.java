@@ -12,6 +12,8 @@ public final class MoneyPermissions {
     public static final String RECOVERY_READ = "money:recovery:read";
     public static final String RECOVERY_REQUEST = "money:recovery:request";
     public static final String RECOVERY_APPROVE = "money:recovery:approve";
+    public static final String RESTORE_REASSERT = "money:restore:reassert";
+    public static final String RESTORE_QUARANTINE = "money:restore:quarantine";
 
     private MoneyPermissions() {}
 

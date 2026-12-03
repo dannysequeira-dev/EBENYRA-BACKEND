@@ -54,6 +54,8 @@ final class Kernel implements AutoCloseable {
     static final String RELEASE_CHECKER = "synthetic-release-checker-token";
     static final String RECOVERY_MAKER = "synthetic-recovery-maker-token";
     static final String RECOVERY_CHECKER = "synthetic-recovery-checker-token";
+    // May send recorded steps again and quarantine after a restore. The shipped configuration grants it to nobody.
+    static final String RESTORE_OPERATOR = "synthetic-restore-operator-token";
 
     private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
 
@@ -287,6 +289,8 @@ final class Kernel implements AutoCloseable {
                 "--ebenyra.recovery.backoff-max=300ms"));
         args.addAll(testCaller("recovery-maker", RECOVERY_MAKER, "money:recovery:read,money:recovery:request"));
         args.addAll(testCaller("recovery-checker", RECOVERY_CHECKER, "money:recovery:approve"));
+        args.addAll(
+                testCaller("restore-operator", RESTORE_OPERATOR, "money:restore:reassert,money:restore:quarantine"));
         return args.toArray(String[]::new);
     }
 

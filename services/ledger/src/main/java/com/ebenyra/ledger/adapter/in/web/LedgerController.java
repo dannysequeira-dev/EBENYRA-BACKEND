@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -55,7 +56,10 @@ public class LedgerController {
     public record Position(UUID walletId, String currency, String balance) {}
 
     @PostMapping("/journals")
-    public JournalView post(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody PostRequest request) {
+    public JournalView post(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestHeader(name = MODE_HEADER, required = false) String mode,
+            @RequestBody PostRequest request) {
         caller.require("ledger:post");
         return commands.post(
                 caller.scope(request.tenantId(), request.bookId()),
@@ -63,13 +67,15 @@ public class LedgerController {
                 required(request.operationId()),
                 CurrencyUnit.of(request.currency()),
                 request.lines(),
-                new IntentClaim(request.intentHash(), request.reservationId()));
+                new IntentClaim(request.intentHash(), request.reservationId()),
+                reassertion(mode));
     }
 
     @PostMapping("/journals/{journalId}/reversal")
     public JournalView reverse(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID journalId,
+            @RequestHeader(name = MODE_HEADER, required = false) String mode,
             @RequestBody ReversalRequest request) {
         caller.require("ledger:post");
         return commands.reverse(
@@ -77,7 +83,8 @@ public class LedgerController {
                 journalId,
                 request.postingKey(),
                 required(request.operationId()),
-                new IntentClaim(request.intentHash(), null));
+                new IntentClaim(request.intentHash(), null),
+                reassertion(mode));
     }
 
     @GetMapping("/journals/{journalId}")
@@ -165,6 +172,19 @@ public class LedgerController {
             throw Problem.invalid("INVALID_REQUEST", "The limit must be between 1 and 1000");
         }
         return limit;
+    }
+
+    /** What the sender says its command is. Only Transactions can send an effect, and only a reassertion says so. */
+    private static final String MODE_HEADER = "Ebenyra-Recovery-Mode";
+
+    private static boolean reassertion(String header) {
+        if (header == null) {
+            return false;
+        }
+        if (header.equals("REASSERT")) {
+            return true;
+        }
+        throw Problem.invalid("INVALID_REQUEST", "The recovery mode of a command is REASSERT or absent");
     }
 
     private static UUID required(UUID value) {

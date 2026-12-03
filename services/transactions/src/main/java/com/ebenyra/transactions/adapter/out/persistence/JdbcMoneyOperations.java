@@ -39,12 +39,12 @@ public class JdbcMoneyOperations implements MoneyOperations {
                                     idempotency_key, payload_hash, wallet_id, reservation_id,
                                     original_operation_id, original_journal_id, product, currency,
                                     amount_minor, capture_minor, credit_minor, audit_reason, step,
-                                    status, lease_expires_at)
+                                    status, lease_expires_at, identity_version)
                                 VALUES (:id, :tenant, :book, :caller, :type, :key, :hash, :wallet,
                                     CAST(:reservation AS uuid), CAST(:original AS uuid),
                                     CAST(:originalJournal AS uuid), :product, :currency, :amount,
                                     :capture, :credit, :reason, :step, 'PENDING',
-                                    now() + make_interval(secs => :leaseMillis / 1000.0))
+                                    now() + make_interval(secs => :leaseMillis / 1000.0), 1)
                                 ON CONFLICT (tenant_id, book_id, caller, type, idempotency_key)
                                     DO NOTHING""")
                         .param("id", op.id())
@@ -221,7 +221,7 @@ public class JdbcMoneyOperations implements MoneyOperations {
     public List<RecordedOperation> recordedOperations(Scope scope, UUID walletId) {
         return jdbc.sql("""
                         SELECT o.id, o.type, o.status, o.step, o.recovery_blocked, o.reservation_id,
-                            o.payload_hash, o.journal_id,
+                            o.payload_hash, o.journal_id, o.identity_version,
                             coalesce((SELECT array_agg(r.step ORDER BY r.recorded_at, r.step)
                                       FROM step_receipt r WHERE r.operation_id = o.id), '{}') AS steps
                         FROM money_operation o
@@ -239,6 +239,7 @@ public class JdbcMoneyOperations implements MoneyOperations {
                         row.getObject("reservation_id", UUID.class),
                         row.getString("payload_hash"),
                         row.getObject("journal_id", UUID.class),
+                        (Integer) row.getObject("identity_version"),
                         List.of((String[]) row.getArray("steps").getArray())))
                 .list();
     }

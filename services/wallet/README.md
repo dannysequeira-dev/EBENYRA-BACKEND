@@ -35,3 +35,10 @@ Every change of this service's financial tables is admitted under a gate that fo
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+### Recovery evidence and reassertion (ADR-019)
+
+`GET /internal/v1/wallets/{id}/recovery-evidence` (`wallet:audit`) states in one snapshot the freeze
+sequence, the status and every operation that has an effect on the wallet with its stored intent
+fingerprint. The effect commands accept the header `Ebenyra-Recovery-Mode: REASSERT`; the Wallet then
+admits them only in the reassertion phase and never stores a denial of them (`REASSERT_DEFERRED`).

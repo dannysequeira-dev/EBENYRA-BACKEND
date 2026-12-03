@@ -21,7 +21,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *       opening mode needs an open gate, and an open gate must carry the digest of the very approvals
  *       that the lease names.
  *   <li>It sets the admission of the transaction, which the triggers of every table check again, so
- *       that a path that skipped this step fails in the database.
+ *       that a path that skipped this step fails in the database. The value is
+ *       {@code <epoch>:<mode>:<lease phase>}: the database admits a reassertion only when the lease
+ *       itself is in the reassertion phase, not merely when the gate row is ready for it.
  * </ol>
  */
 public final class JdbcAdmissionGate implements AdmissionGate {
@@ -63,7 +65,10 @@ public final class JdbcAdmissionGate implements AdmissionGate {
             }
         }
         jdbc.sql("SELECT set_config('ebenyra.admission', :value, true)")
-                .param("value", lease.epoch() + ":" + mode.name())
+                .param(
+                        "value",
+                        lease.epoch() + ":" + mode.name() + ":"
+                                + lease.statement().phase())
                 .query(String.class)
                 .single();
     }

@@ -24,6 +24,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 class WalletRestoreIT {
 
     private Kernel kernel;
+    private RestoreScenario scenario;
 
     @BeforeEach
     void startServices() throws IOException {
@@ -32,6 +33,9 @@ class WalletRestoreIT {
 
     @AfterEach
     void stopServices() {
+        if (scenario != null) {
+            scenario.reopen();
+        }
         kernel.close();
     }
 
@@ -101,5 +105,83 @@ class WalletRestoreIT {
             assertThat(findings(reconciliation, wallet)).containsExactly("RESERVATION_STATE_MISMATCH");
         }
         assertThat(frozen(wallet)).isTrue();
+    }
+
+    /**
+     * Declared restore: the Wallet is behind. The recorded steps are sent again in the reassertion
+     * phase, the credit and the hold return, and the recovery run passes.
+     */
+    @Test
+    void aDeclaredRestoreRollsTheLostCreditAndHoldForward() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        Databases.dump("wallet");
+        succeeded(kernel.deposit(wallet, "25.00", key()));
+        kernel.reserved(wallet, "40.00");
+        scenario = new RestoreScenario(kernel);
+        scenario.incident();
+        Databases.dropAndRestore("wallet");
+        scenario.awaitWallet();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("100.00", "0.00"));
+        scenario.reasserting();
+
+        Response report = scenario.reassert();
+
+        assertThat(report.status()).as(report.body().toString()).isEqualTo(200);
+        assertThat(report.body().get("settled").asBoolean()).isTrue();
+        assertThat(report.body().get("escalations").asInt())
+                .as(Databases.rows(
+                                "transactions",
+                                "SELECT owner || ' ' || step || ' ' || reason FROM recovery_escalation WHERE incident_id = ?",
+                                scenario.incident)
+                        .toString())
+                .isZero();
+        assertThat(report.body().get("evidenceKept").asBoolean()).isTrue();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("85.00", "40.00"));
+        assertThat(kernel.ledgerPosition(wallet)).isEqualTo("125.00");
+        scenario.reconciling();
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Response run = scenario.recoveryRun(reconciliation);
+
+            assertThat(RestoreScenario.status(run)).as(run.body().toString()).isEqualTo("PASSED");
+            assertThat(run.body().get("evidenceKept").asBoolean()).isTrue();
+        }
+    }
+
+    /** A write that reasserts is refused by the database itself while the control plane is only restoring. */
+    @Test
+    void aReassertionIsRefusedByTheDatabaseWhileTheControlPlaneIsStillRestoring() throws Exception {
+        UUID wallet = kernel.fundedWallet("100.00");
+        scenario = new RestoreScenario(kernel);
+        scenario.incident();
+        TestControlPlane.shared().advance("FENCED");
+        TestControlPlane.shared().advance("RESTORING");
+        scenario.awaitGates("REASSERTING");
+        assertThat(wallet).isNotNull();
+
+        for (String leasePhase : new String[] {"RESTORING", "FENCED"}) {
+            try (var connection = Kernel.connect("wallet", "wallet_app")) {
+                connection.setAutoCommit(false);
+                try (var statement = connection.createStatement()) {
+                    statement.execute("SELECT set_config('ebenyra.admission', (SELECT epoch FROM recovery_gate)::text"
+                            + " || ':REASSERT:" + leasePhase + "', true)");
+                    org.assertj.core.api.Assertions.assertThatThrownBy(() -> statement.execute(
+                                    "INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency) VALUES"
+                                            + " (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+                                            + " gen_random_uuid(), 'XTS')"))
+                            .isInstanceOf(java.sql.SQLException.class)
+                            .hasMessageContaining("RECOVERY_IN_PROGRESS");
+                }
+            }
+        }
+        try (var connection = Kernel.connect("wallet", "wallet_app")) {
+            connection.setAutoCommit(false);
+            try (var statement = connection.createStatement()) {
+                statement.execute("SELECT set_config('ebenyra.admission', (SELECT epoch FROM recovery_gate)::text"
+                        + " || ':REASSERT:REASSERTING', true)");
+                statement.execute("INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency) VALUES"
+                        + " (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'XTS')");
+                connection.rollback();
+            }
+        }
     }
 }

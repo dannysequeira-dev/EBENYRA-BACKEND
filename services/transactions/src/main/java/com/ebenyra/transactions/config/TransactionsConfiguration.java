@@ -3,12 +3,17 @@ package com.ebenyra.transactions.config;
 import com.ebenyra.platform.CallerPolicy;
 import com.ebenyra.platform.FenceConfiguration;
 import com.ebenyra.platform.FenceMonitor;
+import com.ebenyra.platform.FenceProperties;
 import com.ebenyra.platform.ServiceAuthProperties;
 import com.ebenyra.platform.TransportPolicy;
+import com.ebenyra.platform.core.AdmissionGate;
 import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.transactions.adapter.out.http.HttpRecoveryEvidence;
 import com.ebenyra.transactions.adapter.out.http.HttpSagaSteps;
 import com.ebenyra.transactions.application.MoneyPermissions;
 import com.ebenyra.transactions.application.MoneyService;
+import com.ebenyra.transactions.application.QuarantineService;
+import com.ebenyra.transactions.application.ReassertionService;
 import com.ebenyra.transactions.application.RecoveryService;
 import com.ebenyra.transactions.application.ReservationExpiryService;
 import com.ebenyra.transactions.application.SagaEngine;
@@ -18,7 +23,10 @@ import com.ebenyra.transactions.application.port.MoneyMetrics;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.OperationEvents;
 import com.ebenyra.transactions.application.port.ProtectionGuard;
+import com.ebenyra.transactions.application.port.Quarantines;
+import com.ebenyra.transactions.application.port.RecoveryControlEvidence;
 import com.ebenyra.transactions.application.port.Reservations;
+import com.ebenyra.transactions.application.port.RestoreRecords;
 import com.ebenyra.transactions.application.port.ResumeRequests;
 import com.ebenyra.transactions.application.port.SagaSteps;
 import com.ebenyra.transactions.domain.AmountBounds;
@@ -95,7 +103,8 @@ public class TransactionsConfiguration {
             UnitOfWork transaction,
             MoneyLimits limits,
             ReservationExpiry expiry,
-            RecoveryProperties recovery) {
+            RecoveryProperties recovery,
+            Quarantines quarantines) {
         return new MoneyService(
                 operations,
                 reservations,
@@ -105,7 +114,31 @@ public class TransactionsConfiguration {
                 transaction,
                 new AmountBounds(limits.maxOperationAmount()),
                 expiry,
-                recovery.lease());
+                recovery.lease(),
+                quarantines);
+    }
+
+    @Bean
+    HttpRecoveryEvidence recoveryEvidence(
+            FenceProperties fence, RestClient.Builder builder, TransportPolicy transport) {
+        return new HttpRecoveryEvidence(fence, builder, transport);
+    }
+
+    @Bean
+    ReassertionService reassertionService(
+            RestoreRecords records,
+            MoneyOperations operations,
+            SagaSteps steps,
+            RecoveryControlEvidence evidence,
+            AdmissionGate gate,
+            UnitOfWork transaction) {
+        return new ReassertionService(records, operations, steps, evidence, gate, transaction);
+    }
+
+    @Bean
+    QuarantineService quarantineService(
+            Quarantines quarantines, RecoveryControlEvidence evidence, AdmissionGate gate, UnitOfWork transaction) {
+        return new QuarantineService(quarantines, evidence, gate, transaction);
     }
 
     @Bean

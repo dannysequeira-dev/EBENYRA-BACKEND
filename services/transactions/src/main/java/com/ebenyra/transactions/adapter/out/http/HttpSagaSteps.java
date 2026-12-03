@@ -4,6 +4,7 @@ import com.ebenyra.platform.CorrelationFilter;
 import com.ebenyra.platform.FenceMonitor;
 import com.ebenyra.platform.RecoveryEpochHeaderFilter;
 import com.ebenyra.platform.TransportPolicy;
+import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.FenceLease;
 import com.ebenyra.transactions.application.port.SagaSteps;
 import com.ebenyra.transactions.domain.MoneyOperation;
@@ -86,6 +87,16 @@ public final class HttpSagaSteps implements SagaSteps {
 
     /** A journal line as the Ledger reads it. */
     private record Line(String account, String accountRef, String side, String amount) {}
+
+    /** Whether the step that is being sent is a reassertion. Bound for the length of one send. */
+    private static final ScopedValue<Boolean> REASSERTING = ScopedValue.newInstance();
+
+    private static final String MODE_HEADER = "Ebenyra-Recovery-Mode";
+
+    @Override
+    public StepResult reassert(MoneyOperation operation, StepCommand command) {
+        return ScopedValue.where(REASSERTING, true).call(() -> execute(operation, command));
+    }
 
     @Override
     public StepResult execute(MoneyOperation operation, StepCommand command) {
@@ -263,7 +274,11 @@ public final class HttpSagaSteps implements SagaSteps {
     private Reply exchange(RestClient client, HttpMethod method, Object body, String template, Object... variables) {
         // An effect carries the epoch that this service holds when it is sent. Without a lease nothing
         // is sent, and the step is classified as unknown, to be sent again later.
-        Optional<FenceLease> lease = fence.lease();
+        boolean reasserting = REASSERTING.orElse(false);
+        AdmissionMode needed = reasserting ? AdmissionMode.REASSERT : AdmissionMode.REGULAR;
+        // An effect is sent only while the lease permits the kind of work that it is: new effects need
+        // an open epoch, and a reassertion needs the reassertion phase.
+        Optional<FenceLease> lease = fence.lease().filter(held -> method == HttpMethod.GET || held.permits(needed));
         if (method != HttpMethod.GET && lease.isEmpty()) {
             return new Reply(0, null);
         }
@@ -271,6 +286,9 @@ public final class HttpSagaSteps implements SagaSteps {
             RestClient.RequestBodySpec request = client.method(method).uri(template, variables);
             lease.filter(held -> method != HttpMethod.GET)
                     .ifPresent(held -> request.header(RecoveryEpochHeaderFilter.HEADER, Long.toString(held.epoch())));
+            if (reasserting && method != HttpMethod.GET) {
+                request.header(MODE_HEADER, AdmissionMode.REASSERT.name());
+            }
             String correlationId = MDC.get(CorrelationFilter.MDC_KEY);
             if (correlationId != null) {
                 request.header(CorrelationFilter.HEADER, correlationId);
@@ -319,7 +337,9 @@ public final class HttpSagaSteps implements SagaSteps {
                 String code = text("code");
                 return new StepResult.Blocked(code == null ? "HTTP_" + status : code);
             }
-            return new StepResult.Unknown(status == 0 ? "NO_RESPONSE" : "HTTP_" + status);
+            String code = text("code");
+            return new StepResult.Unknown(
+                    status == 0 ? "NO_RESPONSE" : "HTTP_" + status + (code == null ? "" : "_" + code));
         }
     }
 }

@@ -97,7 +97,7 @@ class JournalCommandServiceTest {
     private static final IntentClaim INTENT = new IntentClaim("a".repeat(64), null);
 
     private JournalView post(String key, UUID operation) {
-        return service.post(SCOPE, key, operation, CurrencyUnit.XTS, LINES, INTENT);
+        return service.post(SCOPE, key, operation, CurrencyUnit.XTS, LINES, INTENT, false);
     }
 
     private static void assertProblem(ThrowingCallable call, String code) {
@@ -132,7 +132,7 @@ class JournalCommandServiceTest {
         UUID original = post("key", UUID.randomUUID()).journalId();
         UUID operation = UUID.randomUUID();
 
-        service.reverse(SCOPE, original, "reversal", operation, INTENT);
+        service.reverse(SCOPE, original, "reversal", operation, INTENT, false);
 
         assertThat(postings.get("reversal").payloadHash()).isEqualTo(RequestHash.of("reverse", operation, original));
     }
@@ -140,7 +140,7 @@ class JournalCommandServiceTest {
     @Test
     void aMalformedPostingKeyIsRefusedOnlyAfterTheJournalIsValid() {
         assertProblem(
-                () -> service.post(SCOPE, "bad key", UUID.randomUUID(), CurrencyUnit.XTS, List.of(), INTENT),
+                () -> service.post(SCOPE, "bad key", UUID.randomUUID(), CurrencyUnit.XTS, List.of(), INTENT, false),
                 "INVALID_JOURNAL");
         assertProblem(() -> post("bad key", UUID.randomUUID()), "INVALID_COMMAND_KEY");
         assertProblem(() -> post(null, UUID.randomUUID()), "INVALID_COMMAND_KEY");
@@ -150,12 +150,14 @@ class JournalCommandServiceTest {
     @Test
     void aReversalReportsAMissingOrIrreversibleOriginalBeforeTheKey() {
         assertProblem(
-                () -> service.reverse(SCOPE, UUID.randomUUID(), "bad key", UUID.randomUUID(), INTENT), "NOT_FOUND");
+                () -> service.reverse(SCOPE, UUID.randomUUID(), "bad key", UUID.randomUUID(), INTENT, false),
+                "NOT_FOUND");
         UUID original = post("key", UUID.randomUUID()).journalId();
-        UUID reversal = service.reverse(SCOPE, original, "reversal", UUID.randomUUID(), INTENT)
+        UUID reversal = service.reverse(SCOPE, original, "reversal", UUID.randomUUID(), INTENT, false)
                 .journalId();
 
-        assertProblem(() -> service.reverse(SCOPE, reversal, "bad key", UUID.randomUUID(), INTENT), "NOT_REVERSIBLE");
+        assertProblem(
+                () -> service.reverse(SCOPE, reversal, "bad key", UUID.randomUUID(), INTENT, false), "NOT_REVERSIBLE");
     }
 
     @Test
@@ -182,7 +184,7 @@ class JournalCommandServiceTest {
 
         assertProblem(
                 () -> service.post(
-                        SCOPE, "key", operation, CurrencyUnit.XTS, LINES, new IntentClaim("b".repeat(64), null)),
+                        SCOPE, "key", operation, CurrencyUnit.XTS, LINES, new IntentClaim("b".repeat(64), null), false),
                 "OPERATION_CONFLICT");
         assertThat(published).hasSize(1);
     }
@@ -197,7 +199,8 @@ class JournalCommandServiceTest {
                             UUID.randomUUID(),
                             CurrencyUnit.XTS,
                             LINES,
-                            new IntentClaim(fingerprint, null)),
+                            new IntentClaim(fingerprint, null),
+                            false),
                     "INVALID_REQUEST");
         }
         assertThat(stored).isEmpty();

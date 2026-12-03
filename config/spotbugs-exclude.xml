@@ -21,6 +21,9 @@
       <Field type="com.ebenyra.ledger.application.port.JournalRepository"/>
       <Field type="com.ebenyra.transactions.application.port.MoneyOperations"/>
       <Field type="com.ebenyra.transactions.application.port.ResumeRequests"/>
+      <Field type="com.ebenyra.transactions.application.port.Quarantines"/>
+      <Field type="com.ebenyra.transactions.application.ReassertionService"/>
+      <Field type="com.ebenyra.transactions.application.QuarantineService"/>
     </Or>
   </Match>
   <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->

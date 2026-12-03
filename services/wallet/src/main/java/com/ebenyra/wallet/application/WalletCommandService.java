@@ -3,6 +3,7 @@ package com.ebenyra.wallet.application;
 import com.ebenyra.money.CurrencyUnit;
 import com.ebenyra.money.Money;
 import com.ebenyra.platform.core.AdmissionMode;
+import com.ebenyra.platform.core.ErrorKind;
 import com.ebenyra.platform.core.IdempotentCommands;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.RequestHash;
@@ -72,11 +73,12 @@ public class WalletCommandService {
             UUID operationId,
             UUID holdId,
             Money amount,
-            String intentHash) {
+            String intentHash,
+            boolean reassertion) {
         Amounts.requirePositive(amount);
         String hash = RequestHash.of(
                 "hold", walletId, operationId, holdId, amount.currency().code(), amount.minorUnits());
-        return once(scope, commandKey, hash, operationId, intentHash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, mode(reassertion), () -> {
             Wallet wallet = locked(scope, walletId, amount.currency());
             return switch (wallet.hold(holdId, amount, operationId)) {
                 case HoldDecision.Denied denied -> CommandResult.denied(wallet, denied.reason());
@@ -93,7 +95,8 @@ public class WalletCommandService {
             UUID operationId,
             UUID journalId,
             CaptureTerms terms,
-            String intentHash) {
+            String intentHash,
+            boolean reassertion) {
         String hash = RequestHash.of(
                 "capture",
                 walletId,
@@ -104,7 +107,7 @@ public class WalletCommandService {
                 terms.capture().minorUnits(),
                 terms.release().minorUnits(),
                 terms.credit().minorUnits());
-        return once(scope, commandKey, hash, operationId, intentHash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, mode(reassertion), () -> {
             Wallet wallet = locked(scope, walletId, terms.capture().currency());
             Hold hold = activeHold(scope, wallet, holdId);
             return apply(scope, wallet.capture(hold, terms, operationId, journalId));
@@ -112,9 +115,15 @@ public class WalletCommandService {
     }
 
     public CommandResult release(
-            Scope scope, UUID walletId, UUID holdId, String commandKey, UUID operationId, String intentHash) {
+            Scope scope,
+            UUID walletId,
+            UUID holdId,
+            String commandKey,
+            UUID operationId,
+            String intentHash,
+            boolean reassertion) {
         String hash = RequestHash.of("release", walletId, holdId, operationId);
-        return once(scope, commandKey, hash, operationId, intentHash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, mode(reassertion), () -> {
             Wallet wallet = locked(scope, walletId);
             Hold hold = activeHold(scope, wallet, holdId);
             return apply(scope, wallet.release(hold, operationId));
@@ -126,9 +135,15 @@ public class WalletCommandService {
      * operation can end the hold afterwards. It moves no money.
      */
     public CommandResult bind(
-            Scope scope, UUID walletId, UUID holdId, String commandKey, UUID operationId, String intentHash) {
+            Scope scope,
+            UUID walletId,
+            UUID holdId,
+            String commandKey,
+            UUID operationId,
+            String intentHash,
+            boolean reassertion) {
         String hash = RequestHash.of("bind", walletId, holdId, operationId);
-        return once(scope, commandKey, hash, operationId, intentHash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, mode(reassertion), () -> {
             Wallet wallet = locked(scope, walletId);
             Hold hold = wallets.findHold(scope, wallet, holdId).orElseThrow(Problem::notFound);
             Optional<Denial> refusal = wallet.bind(hold, operationId);
@@ -149,11 +164,12 @@ public class WalletCommandService {
             UUID operationId,
             UUID journalId,
             Money amount,
-            String intentHash) {
+            String intentHash,
+            boolean reassertion) {
         Amounts.requirePositive(amount);
         String hash = RequestHash.of(
                 "credit", walletId, operationId, journalId, amount.currency().code(), amount.minorUnits());
-        return once(scope, commandKey, hash, operationId, intentHash, () -> {
+        return once(scope, commandKey, hash, operationId, intentHash, mode(reassertion), () -> {
             Wallet wallet = locked(scope, walletId, amount.currency());
             return apply(scope, wallet.credit(amount, operationId, journalId));
         });
@@ -179,12 +195,33 @@ public class WalletCommandService {
             String hash,
             UUID operationId,
             String intentHash,
+            AdmissionMode mode,
             Supplier<CommandResult> effect) {
         OperationClaim claim = new OperationClaim(intentHash);
-        return transaction.admittedCall(AdmissionMode.REGULAR, () -> {
+        return transaction.admittedCall(mode, () -> {
             claim.requireSameIntent(claims.claim(scope, operationId, claim.intentHash()));
-            return commands.execute(scope, commandKey, hash, CommandResult.class, effect);
+            return commands.execute(scope, commandKey, hash, CommandResult.class, () -> deferred(mode, effect.get()));
         });
+    }
+
+    /**
+     * A reassertion that the Wallet would deny is not recorded: a stored denial would answer every later
+     * attempt of the same command, however much the wallet has changed since. The transaction rolls
+     * back, so that neither the claim nor the receipt remains, and the caller escalates it.
+     */
+    private static AdmissionMode mode(boolean reassertion) {
+        return reassertion ? AdmissionMode.REASSERT : AdmissionMode.REGULAR;
+    }
+
+    private static CommandResult deferred(AdmissionMode mode, CommandResult result) {
+        if (mode == AdmissionMode.REASSERT && result.status() == CommandResult.Status.DENIED) {
+            throw new Problem(
+                    ErrorKind.UNAVAILABLE,
+                    "REASSERT_DEFERRED",
+                    "The reasserted effect is denied: " + result.reason(),
+                    true);
+        }
+        return result;
     }
 
     private CommandResult apply(Scope scope, BalanceChange change) {

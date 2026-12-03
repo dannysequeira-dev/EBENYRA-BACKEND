@@ -12,6 +12,7 @@ import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.transactions.application.port.IntentDecisions;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.ProtectionGuard;
+import com.ebenyra.transactions.application.port.Quarantines;
 import com.ebenyra.transactions.application.port.Reservations;
 import com.ebenyra.transactions.domain.AmountBounds;
 import com.ebenyra.transactions.domain.IntentDenial;
@@ -21,6 +22,7 @@ import com.ebenyra.transactions.domain.OperationStatus;
 import com.ebenyra.transactions.domain.OperationType;
 import com.ebenyra.transactions.domain.PendingOperation;
 import com.ebenyra.transactions.domain.Product;
+import com.ebenyra.transactions.domain.Quarantine;
 import com.ebenyra.transactions.domain.RecordedOperation;
 import com.ebenyra.transactions.domain.Reservation;
 import com.ebenyra.transactions.domain.ReservationExpiry;
@@ -47,6 +49,7 @@ public class MoneyService {
     private final AmountBounds limits;
     private final ReservationExpiry expiry;
     private final Duration lease;
+    private final Quarantines quarantines;
 
     public MoneyService(
             MoneyOperations operations,
@@ -57,7 +60,8 @@ public class MoneyService {
             UnitOfWork transaction,
             AmountBounds limits,
             ReservationExpiry expiry,
-            Duration lease) {
+            Duration lease,
+            Quarantines quarantines) {
         this.operations = operations;
         this.reservations = reservations;
         this.decisions = decisions;
@@ -67,6 +71,7 @@ public class MoneyService {
         this.limits = limits;
         this.expiry = expiry;
         this.lease = lease;
+        this.quarantines = quarantines;
     }
 
     /** Keys the service issues for its own commands; a caller must not be able to occupy one. */
@@ -394,6 +399,10 @@ public class MoneyService {
             Runnable beforeInsert,
             String reason) {
         boolean accepted = transaction.admitted(mode, status -> {
+            // What a recovery isolated can only be completed by the intent recorded for it.
+            for (Quarantine quarantine : quarantines.concerning(operation.id(), operation.reservationId())) {
+                quarantine.requireAllows(operation);
+            }
             if (decision != null && !reservations.move(operation.reservationId(), decision)) {
                 status.rollbackOnly();
                 return false;

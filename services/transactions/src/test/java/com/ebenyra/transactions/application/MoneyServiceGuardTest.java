@@ -53,7 +53,8 @@ class MoneyServiceGuardTest {
                 transaction,
                 new AmountBounds(Map.of("XTS", "100.00")),
                 new ReservationExpiry(Map.of(), 1),
-                Duration.ofSeconds(10));
+                Duration.ofSeconds(10),
+                mock(com.ebenyra.transactions.application.port.Quarantines.class));
 
         assertThatThrownBy(() -> money.deposit(
                         ALLOWED_CALLER,

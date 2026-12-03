@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -170,6 +171,7 @@ public class WalletController {
     public CommandResult hold(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID walletId,
+            @RequestHeader(name = MODE_HEADER, required = false) String mode,
             @RequestBody HoldRequest request) {
         caller.require(WalletPermissions.WRITE);
         CurrencyUnit currency = CurrencyUnit.of(request.currency());
@@ -180,7 +182,8 @@ public class WalletController {
                 required(request.operationId()),
                 required(request.holdId()),
                 Money.parse(request.amount(), currency),
-                request.intentHash());
+                request.intentHash(),
+                reassertion(mode));
     }
 
     @PostMapping("/{walletId}/holds/{holdId}/capture")
@@ -188,6 +191,7 @@ public class WalletController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID walletId,
             @PathVariable UUID holdId,
+            @RequestHeader(name = MODE_HEADER, required = false) String mode,
             @RequestBody CaptureRequest request) {
         caller.require(WalletPermissions.WRITE);
         CurrencyUnit currency = CurrencyUnit.of(request.currency());
@@ -202,7 +206,8 @@ public class WalletController {
                         Money.parse(request.capture(), currency),
                         Money.parse(request.release(), currency),
                         Money.parse(request.credit(), currency)),
-                request.intentHash());
+                request.intentHash(),
+                reassertion(mode));
     }
 
     @PostMapping("/{walletId}/holds/{holdId}/release")
@@ -210,6 +215,7 @@ public class WalletController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID walletId,
             @PathVariable UUID holdId,
+            @RequestHeader(name = MODE_HEADER, required = false) String mode,
             @RequestBody ReleaseRequest request) {
         caller.require(WalletPermissions.WRITE);
         return commands.release(
@@ -218,7 +224,8 @@ public class WalletController {
                 holdId,
                 request.commandKey(),
                 required(request.operationId()),
-                request.intentHash());
+                request.intentHash(),
+                reassertion(mode));
     }
 
     /** Takes the decision of a hold for an operation before the operation is journaled (ADR-019). */
@@ -227,6 +234,7 @@ public class WalletController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID walletId,
             @PathVariable UUID holdId,
+            @RequestHeader(name = MODE_HEADER, required = false) String mode,
             @RequestBody BindingRequest request) {
         caller.require(WalletPermissions.WRITE);
         return commands.bind(
@@ -235,13 +243,15 @@ public class WalletController {
                 holdId,
                 request.commandKey(),
                 required(request.operationId()),
-                request.intentHash());
+                request.intentHash(),
+                reassertion(mode));
     }
 
     @PostMapping("/{walletId}/credits")
     public CommandResult credit(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID walletId,
+            @RequestHeader(name = MODE_HEADER, required = false) String mode,
             @RequestBody CreditRequest request) {
         caller.require(WalletPermissions.WRITE);
         return commands.credit(
@@ -251,7 +261,21 @@ public class WalletController {
                 required(request.operationId()),
                 required(request.journalId()),
                 Money.parse(request.amount(), CurrencyUnit.of(request.currency())),
-                request.intentHash());
+                request.intentHash(),
+                reassertion(mode));
+    }
+
+    /** What the sender says its command is. Only Transactions can send an effect, and only a reassertion says so. */
+    private static final String MODE_HEADER = "Ebenyra-Recovery-Mode";
+
+    private static boolean reassertion(String header) {
+        if (header == null) {
+            return false;
+        }
+        if (header.equals("REASSERT")) {
+            return true;
+        }
+        throw Problem.invalid("INVALID_REQUEST", "The recovery mode of a command is REASSERT or absent");
     }
 
     private static UUID required(UUID value) {

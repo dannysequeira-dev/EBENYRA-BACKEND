@@ -8,4 +8,10 @@ import com.ebenyra.transactions.domain.StepResult;
 public interface SagaSteps {
 
     StepResult execute(MoneyOperation operation, StepCommand command);
+
+    /**
+     * Sends a step that was already recorded once more, as a reassertion after a restore. The owner
+     * admits it only while it is itself reasserting, and never records a denial of it.
+     */
+    StepResult reassert(MoneyOperation operation, StepCommand command);
 }

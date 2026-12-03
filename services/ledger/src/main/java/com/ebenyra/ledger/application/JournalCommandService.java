@@ -39,8 +39,9 @@ public class JournalCommandService {
             UUID operationId,
             CurrencyUnit currency,
             List<PostingInstruction> lines,
-            IntentClaim claim) {
-        return transaction.admittedCall(AdmissionMode.REGULAR, () -> {
+            IntentClaim claim,
+            boolean reassertion) {
+        return transaction.admittedCall(mode(reassertion), () -> {
             Journal journal = Journal.post(JournalIdentity.of(scope, operationId), operationId, currency, lines);
             List<Object> fields = new ArrayList<>(List.of(
                     "post", operationId, currency.code(), journal.entries().size()));
@@ -55,12 +56,17 @@ public class JournalCommandService {
     }
 
     /** The original is read and its mirror written in one transaction. */
-    public JournalView reverse(Scope scope, UUID originalId, String postingKey, UUID operationId, IntentClaim claim) {
-        return transaction.admittedCall(AdmissionMode.REGULAR, () -> {
+    public JournalView reverse(
+            Scope scope, UUID originalId, String postingKey, UUID operationId, IntentClaim claim, boolean reassertion) {
+        return transaction.admittedCall(mode(reassertion), () -> {
             Journal original = journals.find(scope, originalId).orElseThrow(Problem::notFound);
             Journal reversal = original.reversal(JournalIdentity.of(scope, operationId), operationId);
             return record(scope, reversal, postingKey, RequestHash.of("reverse", operationId, originalId), claim);
         });
+    }
+
+    private static AdmissionMode mode(boolean reassertion) {
+        return reassertion ? AdmissionMode.REASSERT : AdmissionMode.REGULAR;
     }
 
     private JournalView record(Scope scope, Journal journal, String postingKey, String hash, IntentClaim claim) {

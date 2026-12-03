@@ -399,10 +399,32 @@ class RecoveryFenceIT {
                                 + " repeat('0', 64), gen_random_uuid(), 'XTS', repeat('0', 64))"))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("RECOVERY_NOT_ADMITTED");
+        // Review of the fence (M2): recording the outcome of a step never creates an operation or a
+        // reservation, and a freeze never creates a wallet.
+        assertThatThrownBy(() -> raw(
+                        "wallet",
+                        "wallet_app",
+                        "FREEZE",
+                        "INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency) VALUES"
+                                + " (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+                                + " 'XTS')"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("may not change");
         assertThatThrownBy(() -> raw(
                         "transactions",
                         "transactions_app",
-                        "FREEZE",
+                        "RECORD",
+                        "INSERT INTO money_operation (id, tenant_id, book_id, caller, type, idempotency_key,"
+                                + " payload_hash, wallet_id, currency, amount_minor, step, status, lease_expires_at,"
+                                + " identity_version) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+                                + " 'x', 'DEPOSIT', 'k', repeat('0', 64), gen_random_uuid(), 'XTS', 1,"
+                                + " 'WALLET_VERIFY', 'PENDING', now() + interval '1 day', 1)"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("may not change");
+        assertThatThrownBy(() -> raw(
+                        "transactions",
+                        "transactions_app",
+                        "RECORD",
                         "INSERT INTO reservation (reservation_id, tenant_id, book_id, caller, wallet_id, product, currency,"
                                 + " amount_minor, state) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
                                 + " 'x', gen_random_uuid(), 'CASINO', 'XTS', 1, 'RESERVE_PENDING')"))

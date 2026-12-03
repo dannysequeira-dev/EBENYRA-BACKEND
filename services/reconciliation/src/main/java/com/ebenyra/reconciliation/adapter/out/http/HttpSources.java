@@ -292,6 +292,10 @@ public final class HttpSources
                     optionalId(node, "reservationId"),
                     text(node, "payloadHash"),
                     optionalId(node, "journalId"),
+                    node.get("identityVersion") == null
+                                    || node.get("identityVersion").isNull()
+                            ? null
+                            : node.get("identityVersion").asInt(),
                     steps));
         });
         return operations;

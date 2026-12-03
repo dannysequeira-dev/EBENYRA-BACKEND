@@ -77,6 +77,33 @@ public record MoneyOperation(
                 1);
     }
 
+    /** The same operation positioned at another step, to send a recorded step again. Nothing is persisted. */
+    public MoneyOperation atStep(Step other) {
+        return new MoneyOperation(
+                id,
+                scope,
+                caller,
+                type,
+                idempotencyKey,
+                payloadHash,
+                walletId,
+                reservationId,
+                originalOperationId,
+                originalJournalId,
+                product,
+                currency,
+                amountMinor,
+                captureMinor,
+                creditMinor,
+                journalId,
+                other,
+                status,
+                statusReason,
+                recoveryBlocked,
+                attempts,
+                leaseEpoch);
+    }
+
     public Money amount() {
         return Money.ofMinor(currency, amountMinor);
     }

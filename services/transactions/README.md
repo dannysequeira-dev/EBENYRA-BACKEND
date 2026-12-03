@@ -37,3 +37,19 @@ Every change of this service's financial tables is admitted under a gate that fo
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+### Recovery after a restore (ADR-019 M6)
+
+`POST /v1/money/restore/reassertions` (`money:restore:reassert`) takes `incidentId` and, optionally,
+one `tenantId` and `bookId`. It sends the steps that have a receipt again to the Ledger and then the
+Wallet, as `REASSERT` commands (header `Ebenyra-Recovery-Mode`), and repeats until a pass applies
+nothing new. Each outcome (`APPLIED`, `ALREADY_APPLIED`, `ESCALATED`), each pass and each escalation is
+kept and stated to the control plane as evidence; a run that is interrupted resumes with the next pass
+number. It needs the reassertion phase, and it cannot tell an effect that it applied from one that the
+owner already held. Records without an identity version (older than derived identities) are never
+sent: they are escalated. An owner's denial or refusal is escalated and never retried as something else.
+
+`POST /v1/money/restore/quarantine` (`money:restore:quarantine`, reconciling phase) takes `incidentId`
+and findings of a recovery run, each with its category (`OPERATION`, `RESERVATION`, `LEGACY`), subject,
+expected operation and intent fingerprint. A quarantined subject can be completed only by that
+intent. No shipped credential holds either permission.

@@ -35,3 +35,9 @@ Every change of this service's financial tables is admitted under a gate that fo
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+### Recovery evidence and reassertion (ADR-019)
+
+`GET /internal/v1/positions/player-cash/{wallet}/journal-facts` (`ledger:read`) states the identity of
+every journal that moved the wallet: operation, intent fingerprint, reservation and reversal. Post and
+reversal accept the header `Ebenyra-Recovery-Mode: REASSERT`, admitted only in the reassertion phase.

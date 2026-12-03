@@ -132,6 +132,11 @@ public record RecoveryIncident(
         return moved(RecoveryPhase.RECONCILING, declaration, Optional.empty());
     }
 
+    /** An approval is taken in only while the incident waits for the two authorities. */
+    public void requireAwaitingApproval() {
+        require(RecoveryPhase.AWAITING_AUTHORIZATION, "Approvals are taken in only while authorization is awaited");
+    }
+
     /**
      * The only way to {@code OPEN}. The evidence must still be complete, and the authorization must
      * cover exactly this incident and its frozen evidence: no approval stands in for either.

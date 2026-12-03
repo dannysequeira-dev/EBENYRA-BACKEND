@@ -8,13 +8,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Records every refused authorization submission in the control log. The refused work has rolled
- * back, so the record commits in a transaction of its own. It holds a digest of what was submitted
- * and the refusal code, never the submitted bytes.
+ * Records every refused or failed authorization submission in the control log. The record commits in
+ * a transaction of its own. It holds a digest of what was submitted and the refusal code, or a
+ * generic code for an unexpected failure, never the submitted bytes. If the log itself cannot be
+ * written, nothing can be recorded.
  */
 public class RefusalAudit {
 
     private static final Logger LOG = LoggerFactory.getLogger(RefusalAudit.class);
+
+    private static final String UNEXPECTED = "UNEXPECTED_FAILURE";
 
     private final ControlLog log;
     private final UnitOfWork transaction;
@@ -34,15 +37,28 @@ public class RefusalAudit {
             return work.get();
         } catch (Problem refused) {
             LOG.warn("{} by {} for {}: {}", kind, actor, target, refused.code());
-            transaction.run(() -> log.enter(
-                    kind,
-                    LogEntries.of(
-                            "refusal",
-                            LogEntries.field("target", target),
-                            LogEntries.field("submission", submissionDigest),
-                            LogEntries.field("code", refused.code())),
-                    actor));
+            record(kind, target, submissionDigest, actor, refused.code());
             throw refused;
+        } catch (RuntimeException failed) {
+            // Only the generic code is kept. It does not say whether the work was committed.
+            LOG.error("{} by {} for {}: {}", kind, actor, target, UNEXPECTED, failed);
+            try {
+                record(kind, target, submissionDigest, actor, UNEXPECTED);
+            } catch (RuntimeException unrecorded) {
+                failed.addSuppressed(unrecorded);
+            }
+            throw failed;
         }
+    }
+
+    private void record(String kind, String target, String submissionDigest, String actor, String code) {
+        transaction.run(() -> log.enter(
+                kind,
+                LogEntries.of(
+                        "refusal",
+                        LogEntries.field("target", target),
+                        LogEntries.field("submission", submissionDigest),
+                        LogEntries.field("code", code)),
+                actor));
     }
 }

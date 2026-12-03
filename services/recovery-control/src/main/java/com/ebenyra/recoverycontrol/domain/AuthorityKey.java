@@ -1,6 +1,8 @@
 package com.ebenyra.recoverycontrol.domain;
 
+import java.text.Normalizer;
 import java.time.Instant;
+import java.util.Locale;
 
 /**
  * One version of an authority's public key, as a trust document states it.
@@ -18,6 +20,14 @@ public record AuthorityKey(
         String keyDigest,
         Instant notBefore,
         Instant notAfter) {
+
+    /**
+     * The subject as it is compared between principals: NFC and lower case. It stops two spellings of
+     * one string from standing for two subjects. It cannot show that two strings are two people.
+     */
+    public String normalisedSubject() {
+        return Normalizer.normalize(subject, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+    }
 
     public AuthorityKey {
         if (!notAfter.isAfter(notBefore)) {

@@ -62,9 +62,13 @@ final class RecoveryDriver {
 
     /** A lease verified as a service would verify it. */
     LeaseStatement leased(String service, long gateEpoch, String gatePhase) {
+        return leased(service, gateEpoch, gatePhase, 1);
+    }
+
+    LeaseStatement leased(String service, long gateEpoch, String gatePhase, long watermark) {
         String challenge = challenge();
         ControlHarness.Answer answer =
-                lease(service, challenge, gateEpoch, gatePhase, 1).ok();
+                lease(service, challenge, gateEpoch, gatePhase, watermark).ok();
         return LeaseStatement.verified(
                 answer.text("statement"),
                 answer.text("signature"),

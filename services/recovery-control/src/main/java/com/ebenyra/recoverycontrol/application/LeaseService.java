@@ -86,7 +86,9 @@ public class LeaseService {
     private State state(GateReport report) {
         ControlHead head = context.lockedHead();
         Instant now = clock.now();
-        long floor = watermarks.observe(report.service(), report.watermark(), report.gateEpoch(), now);
+        long floorEpoch = head.epoch().value();
+        watermarks.observe(report.service(), floorEpoch, LeaseDecision.watermarkEvidence(head, report), now);
+        long floor = watermarks.floor(report.service(), floorEpoch);
         if (LeaseDecision.acknowledgement(head, report).isPresent()) {
             acknowledgements.keep(head.incident().orElseThrow(Problem::notFound), report, now);
         }
@@ -111,6 +113,7 @@ public class LeaseService {
                         : ApprovalPolicy.digestOf(opened.stream()
                                 .map(approval -> approval.statement().digest())
                                 .toList()),
+                floorEpoch,
                 floor);
         return new State(statement, opened.isEmpty() ? null : proof(opened));
     }

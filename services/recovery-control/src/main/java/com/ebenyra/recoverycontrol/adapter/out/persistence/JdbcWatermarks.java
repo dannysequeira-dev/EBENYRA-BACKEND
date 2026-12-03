@@ -19,26 +19,34 @@ public class JdbcWatermarks implements Watermarks {
     }
 
     @Override
-    public long observe(Participant service, long watermark, long gateEpoch, Instant now) {
-        return jdbc.sql("""
-                        INSERT INTO service_watermark (service, max_seen, gate_epoch, last_seen)
-                        VALUES (:service, :watermark, :epoch, :now)
-                        ON CONFLICT (service) DO UPDATE
+    public void observe(Participant service, long epoch, long counted, Instant now) {
+        jdbc.sql("""
+                        INSERT INTO service_watermark (service, max_seen, floor_epoch, last_seen)
+                        VALUES (:service, :counted, :epoch, :now)
+                        ON CONFLICT (service, floor_epoch) DO UPDATE
                             SET max_seen = greatest(service_watermark.max_seen, excluded.max_seen),
-                                gate_epoch = excluded.gate_epoch, last_seen = excluded.last_seen
-                        RETURNING max_seen""")
+                                last_seen = excluded.last_seen""")
                 .param("service", service.code())
-                .param("watermark", watermark)
-                .param("epoch", gateEpoch)
+                .param("counted", counted)
+                .param("epoch", epoch)
                 .param("now", Timestamp.from(now))
+                .update();
+    }
+
+    @Override
+    public long floor(Participant service, long epoch) {
+        return jdbc.sql("SELECT max_seen FROM service_watermark WHERE service = :service AND floor_epoch = :epoch")
+                .param("service", service.code())
+                .param("epoch", epoch)
                 .query(Long.class)
-                .single();
+                .optional()
+                .orElse(0L);
     }
 
     @Override
     public Set<Participant> seenSince(Instant since) {
         return jdbc
-                .sql("SELECT service FROM service_watermark WHERE last_seen >= :since")
+                .sql("SELECT DISTINCT service FROM service_watermark WHERE last_seen >= :since")
                 .param("since", Timestamp.from(since))
                 .query(String.class)
                 .list()

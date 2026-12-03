@@ -68,7 +68,28 @@ class ControlDatabaseIT {
         return head("phase = '" + phase + "'");
     }
 
-    private static final String FENCE = head("phase = 'FENCING', epoch = epoch + 1");
+    /** A new epoch comes with its incident, as an initiation writes them. */
+    private static final String FENCE = "WITH fenced AS (INSERT INTO recovery_incident (incident_id, epoch, reason,"
+            + " initiated_by) SELECT gen_random_uuid(), epoch + 1, 'test', 'test' FROM control_head RETURNING"
+            + " incident_id) UPDATE control_head SET phase = 'FENCING', epoch = epoch + 1, incident_id = (SELECT"
+            + " incident_id FROM fenced), log_seq = " + LATEST_ENTRY;
+
+    private static String bareApproval(String role) {
+        return "INSERT INTO approval (approval_id, incident_id, role, principal_id, key_id, key_version, nonce,"
+                + " statement, signature, statement_digest, evidence_digest, expires_at, state, log_seq) SELECT"
+                + " gen_random_uuid(), incident_id, '" + role + "', 'p-" + role + "', 'k', 1,"
+                + " md5(gen_random_uuid()::text), 'x'::bytea, 'x'::bytea, repeat('0', 64), repeat('0', 64), now(),"
+                + " 'PENDING', 1 FROM control_head";
+    }
+
+    private static final String CONSUME = "UPDATE approval SET state = 'CONSUMED' WHERE state = 'PENDING'";
+
+    /** The statements that precede an opening: one consumed approval of each role. */
+    private static String[] authorized(String... then) {
+        List<String> all = new ArrayList<>(List.of(bareApproval("TECHNICAL"), bareApproval("FINANCIAL"), CONSUME));
+        Collections.addAll(all, then);
+        return all.toArray(String[]::new);
+    }
 
     private static final List<String> TO_AWAITING = List.of(
             FENCE,
@@ -248,7 +269,9 @@ class ControlDatabaseIT {
         // The whole path, with intake opening last, and a new incident from there.
         assertAccepted(APP, atAwaiting(phase("RECONCILING"), phase("AWAITING_AUTHORIZATION")));
         assertAccepted(
-                APP, atAwaiting(phase("OPEN"), head("intake = true"), FENCE.replace("SET ", "SET intake = false, ")));
+                APP,
+                atAwaiting(authorized(
+                        phase("OPEN"), head("intake = true"), FENCE.replace("SET ", "SET intake = false, "))));
 
         for (String shortcut : List.of("OPEN", "FENCED", "RECONCILING", "AWAITING_AUTHORIZATION")) {
             assertRejected(APP, "cannot move from", statements(HEAD, phase(shortcut)));
@@ -353,9 +376,9 @@ class ControlDatabaseIT {
         return statements(
                 statements(
                         HEAD,
-                        FENCE.replace("SET ", "SET incident_id = " + CURRENT + ", "),
-                        "INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by)" + " SELECT "
-                                + CURRENT + ", epoch, 'test', 'test' FROM control_head"),
+                        "INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by) SELECT " + CURRENT
+                                + ", epoch + 1, 'test', 'test' FROM control_head",
+                        head("phase = 'FENCING', epoch = epoch + 1, incident_id = " + CURRENT)),
                 then);
     }
 
@@ -375,7 +398,7 @@ class ControlDatabaseIT {
         List<String> awaiting = after(reconciling, freeze, ENTRY, phase("AWAITING_AUTHORIZATION"));
 
         assertAccepted(APP, after(awaiting, clear, ENTRY, phase("RECONCILING"), freeze));
-        assertAccepted(APP, after(awaiting, reopen, ENTRY, phase("OPEN")));
+        assertAccepted(APP, after(awaiting, authorized(reopen, ENTRY, phase("OPEN"))));
 
         assertRejected(APP, "declared once, while fenced", initiated(declare));
         assertRejected(APP, "declared once, while fenced", after(fenced, declare, declare.replace("'{}'", "NULL")));
@@ -384,10 +407,7 @@ class ControlDatabaseIT {
         assertRejected(APP, "never rewritten", after(awaiting, freeze.replace("repeat('d', 64)", "repeat('e', 64)")));
         assertRejected(APP, "only while awaiting authorization", after(reconciling, freeze, reopen));
         assertRejected(APP, "reopened incident is immutable", after(awaiting, reopen, clear));
-        assertRejected(
-                APP,
-                "only the current incident changes",
-                after(initiated(), FENCE.replace("SET ", "SET incident_id = NULL, "), declare));
+        assertRejected(APP, "only the current incident changes", after(initiated(), FENCE, declare));
         assertRejected(
                 APP, "violates check constraint", after(fenced, incidentUpdate("restored_services = '{wallet}'")));
         assertRejected(
@@ -403,8 +423,73 @@ class ControlDatabaseIT {
     }
 
     @Test
-    void aWatermarkNeverDecreases() {
+    void theHeadOpensOnlyByConsumingOneApprovalOfEachRoleForItsIncident() {
+        String open = phase("OPEN");
+        String opens = "opens only by consuming one approval of each role";
+        assertAccepted(APP, atAwaiting(authorized(open)));
+        assertRejected(APP, opens, atAwaiting(open));
+        assertRejected(APP, opens, atAwaiting(bareApproval("TECHNICAL"), CONSUME, open));
+        // Two of one role.
+        assertRejected(
+                APP, opens, atAwaiting(bareApproval("TECHNICAL"), CONSUME, bareApproval("TECHNICAL"), CONSUME, open));
+        // Voided, not consumed.
+        assertRejected(
+                APP,
+                opens,
+                atAwaiting(
+                        bareApproval("TECHNICAL"),
+                        bareApproval("FINANCIAL"),
+                        "UPDATE approval SET state = 'VOID' WHERE state = 'PENDING'",
+                        open));
+        // Consumed for another incident.
+        assertRejected(
+                APP,
+                opens,
+                atAwaiting(
+                        INCIDENT,
+                        approval("b1", "TECHNICAL", "1", "PENDING"),
+                        approval("b2", "FINANCIAL", "2", "PENDING"),
+                        CONSUME,
+                        open));
+        // The runtime role cannot write the consuming transaction: the database stamps it.
+        assertRejected(
+                APP,
+                "permission denied",
+                atAwaiting(bareApproval("TECHNICAL"), "UPDATE approval SET consumed_xact = '1'"));
+    }
+
+    @Test
+    void anEpochAdvancesOnlyTogetherWithItsIncident() {
+        String bare = head("phase = 'FENCING', epoch = epoch + 1");
+        String needed = "a new epoch needs its incident";
+        assertAccepted(APP, statements(HEAD, FENCE));
+        assertRejected(APP, needed, statements(HEAD, bare));
+        // An incident of another epoch, and a head that does not name it.
+        assertRejected(
+                APP,
+                needed,
+                statements(
+                        HEAD,
+                        "INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by) SELECT " + CURRENT
+                                + ", epoch + 2, 'test', 'test' FROM control_head",
+                        head("phase = 'FENCING', epoch = epoch + 1, incident_id = " + CURRENT)));
+        assertRejected(
+                APP,
+                needed,
+                statements(
+                        HEAD,
+                        "INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by) SELECT " + CURRENT
+                                + ", epoch + 1, 'test', 'test' FROM control_head",
+                        bare));
+    }
+
+    @Test
+    void aWatermarkNeverDecreasesAndKeepsItsEpoch() {
         List<String> seen = List.of("INSERT INTO service_watermark VALUES ('test-service', 10, 0, now())");
+        // Another epoch has a floor of its own, however low.
+        assertAccepted(APP, statements(seen, "INSERT INTO service_watermark VALUES ('test-service', 3, 1, now())"));
+        assertRejected(APP, "permission denied", statements(seen, "UPDATE service_watermark SET floor_epoch = 1"));
+        assertRejected(OWNER, "keeps its epoch", statements(seen, "UPDATE service_watermark SET floor_epoch = 1"));
         assertAccepted(APP, statements(seen, "UPDATE service_watermark SET max_seen = 11"));
         assertRejected(APP, "never decreases", statements(seen, "UPDATE service_watermark SET max_seen = 9"));
         assertRejected(APP, "permission denied", statements(seen, "DELETE FROM service_watermark"));
@@ -434,6 +519,10 @@ class ControlDatabaseIT {
                 APP,
                 "principal_subject_key",
                 statements(REGISTRY, "INSERT INTO principal VALUES ('it-carol', 'it-subject-a', 'FINANCIAL')"));
+        assertRejected(
+                APP,
+                "principal_subject_normalised",
+                statements(REGISTRY, "INSERT INTO principal VALUES ('it-dave', 'IT-Subject-A', 'FINANCIAL')"));
         assertRejected(
                 APP,
                 "principal_pkey",

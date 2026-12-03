@@ -99,7 +99,7 @@ public final class ApprovalPolicy {
 
     /**
      * Two of two: exactly one technical and one financial approval, each valid now, given by two
-     * principals who are two subjects with two keys.
+     * principals with two subject strings and two keys.
      */
     public static ReopenAuthorization authorize(List<KeptApproval> pending, ApprovalContext context) {
         if (pending.size() != 2) {
@@ -110,9 +110,9 @@ public final class ApprovalPolicy {
         AuthorityKey first = requireValid(technical, context);
         AuthorityKey second = requireValid(financial, context);
         if (first.principalId().equals(second.principalId())
-                || first.subject().equals(second.subject())
+                || first.normalisedSubject().equals(second.normalisedSubject())
                 || first.keyDigest().equals(second.keyDigest())) {
-            throw invalid("The two approvals must come from two people with two keys");
+            throw invalid("The two approvals need two principals, two subjects and two keys");
         }
         return new ReopenAuthorization(
                 context.incident().id(),

@@ -303,7 +303,7 @@ class CheckpointRegistrationIT {
         control.openBySql();
         BackupManifest pending = manifest(1, 10);
         register(pending).ok();
-        control.moveHead("phase = 'FENCING', epoch = epoch + 1, intake = false");
+        control.fenceBySql();
 
         verify(pending).refused(409, "CHECKPOINT_NOT_ELIGIBLE");
         register(manifest(2, 11)).refused(409, "CHECKPOINT_NOT_ELIGIBLE");

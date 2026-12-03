@@ -23,7 +23,7 @@ Published events: none. The control log is the record.
 Collaborators: wallet; ledger; transactions; reconciliation. None calls it yet.
 
 ## Invariants and recovery
-The log is append-only and chained by the database; the control head never decreases and each change names a log entry of its transaction; the checkpoint sequence advances only with a registered set and never the epoch; approvals are never rewritten; a trust document needs both roots; one person or key cannot stand for both authorities.
+The log is append-only and chained by the database; the control head never decreases and each change names a log entry of its transaction; the checkpoint sequence advances only with a registered set and never the epoch; approvals are never rewritten; a trust document needs both roots; one principal string, subject string or key cannot stand for both authorities. The subject is compared after NFC and lower casing. The system cannot prove that two different people hold the two keys: personal separation rests on the two root holders, who sign the trust document, and on the custody of the keys. No authority key may be a root key. An epoch's watermark floor belongs to that epoch and is raised only by an open gate of it.
 
 When it cannot decide, it refuses.
 
@@ -88,6 +88,14 @@ the control log ([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#appr
 | `EBENYRA_RECOVERY_STATE_KEY_FILE` | Sandbox only: a PKCS#8 Ed25519 file created when the environment starts. Empty: no lease |
 | `EBENYRA_RECOVERY_LEASE_TTL`, `EBENYRA_RECOVERY_TRANSACTION_TIMEOUT` | 10s and 5s by default, between 1s and 1m. Not approved service levels |
 | `EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED` | On by default |
+
+Known limits of the revocation and audit design: a revocation applies to one key version. A
+`PERSONNEL` revocation of a person therefore also needs a new trust document that drops the other
+key identifiers and versions of that principal; until then they stay valid. An unexpected failure
+of an audited use case is recorded with the generic code `UNEXPECTED_FAILURE` and says nothing
+about whether the work committed. The database refuses an opening without one consumed approval of
+each role for its incident, and an epoch without its incident; a runtime role that writes consistent
+rows of its own still satisfies both, so a service must verify the approvals itself.
 
 No financial service reads this service, so **nothing is fenced**, and a reopening changes only the
 state of this service. There is no signing tool: keys are held and used outside the system.

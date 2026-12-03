@@ -64,6 +64,7 @@ public class ApprovalService {
         if (approvals.nonceUsed(submitted.statement().nonce())) {
             throw Problem.conflict("APPROVAL_REPLAYED", "The nonce of this approval was used before");
         }
+        incident.requireAwaitingApproval();
         ApprovalContext current = authorities.context(head, incident);
         ApprovalPolicy.requireValid(submitted, current);
         makeWayFor(submitted, current, actor);

@@ -27,6 +27,8 @@ Idempotency key and request hash; traceable monotonic transitions; explicit acco
 
 Unknown timeout -> status lookup and recovery; never authorize arbitrary direct wallet credit.
 
+A decision that the Wallet refuses ends rejected and returns the reservation to `RESERVED`. After a restore that forgot an earlier decision, every later decision is refused the same way: the reservation stays out of expiry and rejected rows accumulate until reconciliation reports it ([ADR-019](../../docs/adr/ADR-019-recovery-architecture.md#refused-decisions-leave-transactions-out-of-step)).
+
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.

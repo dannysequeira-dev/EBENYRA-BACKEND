@@ -232,6 +232,52 @@ class DatabaseGuaranteesIT {
                         + " 'x', gen_random_uuid(), 'CASINO', 'XTS', 1, 'RESERVED')");
     }
 
+    /** A reservation that waits for a decision, and that decision refused, all in one transaction. */
+    private static List<String> refusedDecision(UUID reservation, String waiting, String type, UUID operation) {
+        return List.of(
+                "INSERT INTO reservation (reservation_id, tenant_id, book_id, caller, wallet_id, product, currency,"
+                        + " amount_minor, state) VALUES ('" + reservation + "', gen_random_uuid(), gen_random_uuid(),"
+                        + " 'x', gen_random_uuid(), 'CASINO', 'XTS', 1, 'RESERVE_PENDING')",
+                "UPDATE reservation SET state = 'RESERVED' WHERE reservation_id = '" + reservation + "'",
+                "UPDATE reservation SET state = '" + waiting + "' WHERE reservation_id = '" + reservation + "'",
+                "INSERT INTO money_operation (id, tenant_id, book_id, caller, type, idempotency_key, payload_hash,"
+                        + " wallet_id, reservation_id, currency, amount_minor, step, status, next_attempt_at,"
+                        + " lease_expires_at) SELECT '" + operation + "', tenant_id, book_id, 'x', '" + type + "', '"
+                        + operation + "', repeat('0', 64), wallet_id, reservation_id, 'XTS', 1, 'WALLET_BIND',"
+                        + " 'PENDING', now() + interval '1 day', now() + interval '1 day' FROM reservation"
+                        + " WHERE reservation_id = '" + reservation + "'",
+                "UPDATE money_operation SET status = 'REJECTED' WHERE id = '" + operation + "'",
+                "UPDATE reservation SET state = 'RESERVED' WHERE reservation_id = '" + reservation + "'");
+    }
+
+    @Test
+    void aReservationReturnsToReservedOnlyWithTheRejectionOfItsOwnKindOfDecision() throws SQLException {
+        String mismatch = "returns to reserved only with a rejected decision of its own kind";
+        // A finalization is returned by a rejected finalization and a release by a rejected cancellation.
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                mismatch,
+                refusedDecision(UUID.randomUUID(), "RELEASE_PENDING", "FINALIZE_LOSS", UUID.randomUUID())
+                        .toArray(String[]::new));
+        assertRejected(
+                "transactions",
+                "transactions_app",
+                mismatch,
+                refusedDecision(UUID.randomUUID(), "FINALIZE_PENDING", "CANCEL", UUID.randomUUID())
+                        .toArray(String[]::new));
+        execute(
+                "transactions",
+                "transactions_app",
+                refusedDecision(UUID.randomUUID(), "RELEASE_PENDING", "CANCEL", UUID.randomUUID())
+                        .toArray(String[]::new));
+        execute(
+                "transactions",
+                "transactions_app",
+                refusedDecision(UUID.randomUUID(), "FINALIZE_PENDING", "FINALIZE_WIN", UUID.randomUUID())
+                        .toArray(String[]::new));
+    }
+
     private static String credit(UUID wallet, long amount) {
         return "INSERT INTO wallet_movement (id, tenant_id, book_id, wallet_id, kind, amount_minor, operation_id,"
                 + " journal_id, available_after, held_after) SELECT gen_random_uuid(), tenant_id, book_id, id,"

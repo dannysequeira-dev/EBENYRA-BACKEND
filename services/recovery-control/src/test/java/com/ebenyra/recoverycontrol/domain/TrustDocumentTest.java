@@ -94,6 +94,69 @@ class TrustDocumentTest {
     }
 
     @Test
+    void subjectsThatDifferOnlyInCaseAreOneSubject() {
+        assertInvalid(ALICE, block("bob", "Subject-A", FINANCIAL, "key-b", 1, FINANCIAL_KEY));
+    }
+
+    @Test
+    void subjectsAreComparedAfterNormalisation() {
+        AuthorityKey composed = key("caf\u00e9");
+        AuthorityKey decomposed = key("Cafe\u0301");
+
+        assertThat(decomposed.normalisedSubject()).isEqualTo(composed.normalisedSubject());
+        assertThat(key("subject-a").normalisedSubject())
+                .isNotEqualTo(key("subject-b").normalisedSubject());
+    }
+
+    private static AuthorityKey key(String subject) {
+        return new AuthorityKey(
+                "p",
+                subject,
+                TECHNICAL,
+                "k",
+                1,
+                TECHNICAL_KEY.publicKey(),
+                TECHNICAL_KEY.fingerprint(),
+                java.time.Instant.parse("2026-01-01T00:00:00Z"),
+                java.time.Instant.parse("2027-01-01T00:00:00Z"));
+    }
+
+    @Test
+    void aRootKeyCannotBeAnAuthorityKey() {
+        // A configured root, whichever authority it is for.
+        assertInvalid(ALICE, block("bob", "subject-b", FINANCIAL, "key-b", 1, FINANCIAL_ROOT));
+        assertInvalid(block("alice", "subject-a", TECHNICAL, "key-a", 1, TECHNICAL_ROOT), BOB);
+        assertInvalid(block("alice", "subject-a", TECHNICAL, "key-a", 1, FINANCIAL_ROOT), BOB);
+        // A root that the document itself announces.
+        Signer nextTechnical = signer();
+        Block announced = block("carol", "subject-c", TECHNICAL, "key-c", 1, nextTechnical);
+        byte[] announcing = document(
+                DEPLOYMENT,
+                1,
+                TrustDocument.NO_PREVIOUS,
+                List.of(ALICE, BOB, announced),
+                Optional.of(new TrustRoots(nextTechnical.fingerprint(), signer().fingerprint())));
+        assertRefused("INVALID_TRUST_DOCUMENT", () -> verified(announcing));
+    }
+
+    @Test
+    void aRegisteredAuthorityKeyCannotLaterBeAnnouncedAsARoot() {
+        VerifiedTrustDocument one = first();
+        // The later document omits alice, but announces her key as the next technical root.
+        byte[] two = document(
+                DEPLOYMENT,
+                2,
+                one.document().digest(),
+                List.of(BOB),
+                Optional.of(new TrustRoots(TECHNICAL_KEY.fingerprint(), signer().fingerprint())));
+
+        assertRefused(
+                "INVALID_TRUST_DOCUMENT",
+                () -> verified(two)
+                        .succeed(Optional.of(current(one)), one.document().keys()));
+    }
+
+    @Test
     void samePublicKeyUnderTwoIdsRefused() {
         assertInvalid(ALICE, block("alice", "subject-a", TECHNICAL, "key-b", 1, TECHNICAL_KEY));
     }

@@ -18,6 +18,9 @@ import java.util.regex.Pattern;
  * @param checkpointSequence the checkpoint that the incident restores, or 0
  * @param controlHead the newest control log entry as {@code <sequence>:<digest>}
  * @param authorization digest of the approvals that opened the epoch, or {@code -}
+ * @param watermarkEpoch the epoch to which the watermark floor belongs, always the signed epoch
+ * @param watermarkFloor the highest watermark that an open gate of this service reported in that
+ *     epoch, or 0; it says nothing about earlier epochs
  */
 public record LeaseStatement(
         String environment,
@@ -34,6 +37,7 @@ public record LeaseStatement(
         String controlHead,
         long trustVersion,
         String authorization,
+        long watermarkEpoch,
         long watermarkFloor) {
 
     public static final String TYPE = "ebenyra-recovery-state/1";
@@ -53,6 +57,7 @@ public record LeaseStatement(
             "control-head",
             "trust-version",
             "authorization",
+            "watermark-epoch",
             "watermark-floor");
 
     private static final Pattern NUMBER = Pattern.compile("0|[1-9][0-9]{0,17}");
@@ -89,6 +94,7 @@ public record LeaseStatement(
                 controlHead,
                 Long.toString(trustVersion),
                 authorization,
+                Long.toString(watermarkEpoch),
                 Long.toString(watermarkFloor));
         List<CanonicalStatement.Field> fields = new ArrayList<>();
         for (int i = 0; i < NAMES.size(); i++) {
@@ -112,6 +118,9 @@ public record LeaseStatement(
                 || !lease.service.equals(expected.service())
                 || !lease.challenge.equals(expected.challenge())) {
             throw unavailable("The state statement answers another request");
+        }
+        if (lease.watermarkEpoch != lease.epoch) {
+            throw unavailable("The watermark floor belongs to another epoch");
         }
         if (lease.epoch < Math.max(expected.epochFloor(), expected.gateEpoch())) {
             throw new Problem(
@@ -153,6 +162,7 @@ public record LeaseStatement(
                 statement.value("control-head"),
                 number(statement, "trust-version"),
                 statement.value("authorization"),
+                number(statement, "watermark-epoch"),
                 number(statement, "watermark-floor"));
     }
 

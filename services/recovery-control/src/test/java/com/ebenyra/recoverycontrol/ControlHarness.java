@@ -69,6 +69,7 @@ final class ControlHarness implements AutoCloseable {
     private Options options;
     private final Path stateKeyFile;
     private final String statePublicKey;
+    private final KeyPair stateKeys;
     private final HttpClient http =
             HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private ConfigurableApplicationContext service;
@@ -82,6 +83,7 @@ final class ControlHarness implements AutoCloseable {
         this.options = options;
         try {
             KeyPair state = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+            this.stateKeys = state;
             this.statePublicKey =
                     Base64.getEncoder().encodeToString(state.getPublic().getEncoded());
             // Created for this run and deleted with it, as a sandbox supplies its state key.
@@ -139,6 +141,18 @@ final class ControlHarness implements AutoCloseable {
 
     String statePublicKey() {
         return statePublicKey;
+    }
+
+    /** What the state key would sign, for a test that needs a statement only it could have signed. */
+    String stateKey(byte[] bytes) {
+        try {
+            java.security.Signature signer = java.security.Signature.getInstance("Ed25519");
+            signer.initSign(stateKeys.getPrivate());
+            signer.update(bytes);
+            return Base64.getEncoder().encodeToString(signer.sign());
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override
@@ -269,15 +283,42 @@ final class ControlHarness implements AutoCloseable {
                 "UPDATE control_head SET " + assignments + ", log_seq = (SELECT max(seq) FROM control_log)");
     }
 
+    /** A new incident and its epoch, as an initiation writes them. */
+    void fenceBySql() {
+        execute(
+                "control_app",
+                "INSERT INTO control_log (kind, body, actor) VALUES ('TEST', 'x'::bytea, 'test')",
+                "WITH fenced AS (INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by)"
+                        + " SELECT gen_random_uuid(), epoch + 1, 'test', 'test' FROM control_head"
+                        + " RETURNING incident_id) UPDATE control_head SET phase = 'FENCING', epoch = epoch + 1,"
+                        + " intake = false, incident_id = (SELECT incident_id FROM fenced),"
+                        + " log_seq = (SELECT max(seq) FROM control_log)");
+    }
+
     /**
      * Writes the head through one whole recovery along the phase graph. It stands for a completed and
      * authorized recovery where a test only needs an open environment.
      */
     void openBySql() {
-        moveHead("phase = 'FENCING', epoch = epoch + 1, intake = false");
-        for (String phase :
-                List.of("FENCED", "RESTORING", "REASSERTING", "RECONCILING", "AWAITING_AUTHORIZATION", "OPEN")) {
+        fenceBySql();
+        for (String phase : List.of("FENCED", "RESTORING", "REASSERTING", "RECONCILING", "AWAITING_AUTHORIZATION")) {
             moveHead("phase = '" + phase + "'");
         }
+        // The database opens only by consuming one approval of each role, which here are bare rows.
+        execute(
+                "control_app",
+                "INSERT INTO control_log (kind, body, actor) VALUES ('TEST', 'x'::bytea, 'test')",
+                bareApproval("TECHNICAL"),
+                bareApproval("FINANCIAL"),
+                "UPDATE approval SET state = 'CONSUMED' WHERE state = 'PENDING'",
+                "UPDATE control_head SET phase = 'OPEN', log_seq = (SELECT max(seq) FROM control_log)");
+    }
+
+    private static String bareApproval(String role) {
+        return "INSERT INTO approval (approval_id, incident_id, role, principal_id, key_id, key_version, nonce,"
+                + " statement, signature, statement_digest, evidence_digest, expires_at, state, log_seq)"
+                + " SELECT gen_random_uuid(), incident_id, '" + role + "', 'bare-" + role + "', 'k', 1,"
+                + " md5(gen_random_uuid()::text), 'x'::bytea, 'x'::bytea, repeat('0', 64), repeat('0', 64), now(),"
+                + " 'PENDING', 1 FROM control_head";
     }
 }

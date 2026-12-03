@@ -5,6 +5,7 @@ import static com.ebenyra.recoverycontrol.AuthorizationFixtures.second;
 import static com.ebenyra.recoverycontrol.TrustFixtures.block;
 import static com.ebenyra.recoverycontrol.TrustFixtures.signer;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.platform.core.LeaseStatement;
@@ -169,6 +170,32 @@ class ReopenIT {
         next.reopen().ok();
         assertThat(control.value("SELECT concat(phase, ' ', epoch, ' ', latest_checkpoint_seq) FROM control_head"))
                 .isEqualTo("OPEN 2 1");
+    }
+
+    @Test
+    void approvalsAreTakenInOnlyWhileAuthorizationIsAwaited() {
+        driver.toAwaiting();
+        Draft late = driver.approval(control.alice);
+        driver.approveBoth();
+        driver.reopen().ok();
+
+        driver.approve(late.signedBy(control.technicalKey)).refused(409, "RECOVERY_PHASE_BLOCKED");
+
+        assertThat(approvals()).containsExactly("alice CONSUMED", "bob CONSUMED");
+        assertThat(control.value("SELECT count(*) FROM control_log WHERE kind = 'APPROVAL_REFUSED'"
+                        + " AND convert_from(body, 'UTF8') LIKE '%code=RECOVERY_PHASE_BLOCKED%'"))
+                .isEqualTo("1");
+    }
+
+    @Test
+    void theHeadDoesNotOpenOnApprovalsConsumedByAnotherTransaction() {
+        driver.toAwaiting();
+        driver.approveBoth();
+        control.execute("control_app", "UPDATE approval SET state = 'CONSUMED' WHERE state = 'PENDING'");
+
+        assertThatThrownBy(() -> control.moveHead("phase = 'OPEN'"))
+                .hasMessageContaining("opens only by consuming one approval of each role");
+        assertStillAwaiting();
     }
 
     @Test

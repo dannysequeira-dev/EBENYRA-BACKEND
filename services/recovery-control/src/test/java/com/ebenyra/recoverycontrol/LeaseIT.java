@@ -78,18 +78,63 @@ class LeaseIT {
         assertThat(lease.intake()).isFalse();
         assertThat(lease.epoch()).isZero();
         assertThat(lease.trustVersion()).isEqualTo(1);
-        assertThat(lease.watermarkFloor()).isEqualTo(7);
+        // A closed gate counts for no floor, and the floor says which epoch it belongs to.
+        assertThat(lease.watermarkFloor()).isZero();
+        assertThat(lease.watermarkEpoch()).isEqualTo(lease.epoch());
         assertThat(lease.controlHead())
                 .isEqualTo(control.value(
                         "SELECT concat(seq, ':', entry_digest) FROM control_log" + " ORDER BY seq DESC LIMIT 1"));
 
         Issued second = issued(driver, 0, "FENCED", 3);
         LeaseStatement later = second.verify(control.statePublicKey(), second.challenge(), 0, 0);
-        // The highest watermark ever seen, whatever is reported now.
-        assertThat(later.watermarkFloor()).isEqualTo(7);
+        assertThat(later.watermarkFloor()).isZero();
         // An earlier answer is no answer to a later challenge.
         assertRefusedByClient(
                 "RECOVERY_FENCE_UNAVAILABLE", () -> first.verify(control.statePublicKey(), second.challenge(), 0, 0));
+    }
+
+    @Test
+    void aRestoredServiceStartsAFloorOfItsOwnInTheNewEpoch() {
+        control.registerTrust();
+        RecoveryDriver first = new RecoveryDriver(control);
+        first.toOpen();
+        assertThat(first.leased("wallet", 1, "OPEN", 100).watermarkFloor()).isEqualTo(100);
+        // Never lower within the epoch.
+        LeaseStatement same = first.leased("wallet", 1, "OPEN", 60);
+        assertThat(same.watermarkFloor()).isEqualTo(100);
+        assertThat(same.watermarkEpoch()).isEqualTo(1);
+
+        RecoveryDriver second = new RecoveryDriver(control);
+        second.toOpen();
+        // A report of the earlier epoch, however high, raises nothing in the new one.
+        LeaseStatement stale = second.leased("wallet", 1, "OPEN", 900);
+        assertThat(stale.epoch()).isEqualTo(2);
+        assertThat(stale.watermarkEpoch()).isEqualTo(2);
+        assertThat(stale.watermarkFloor()).isZero();
+        // The restored counter is below the earlier floor and starts its own.
+        assertThat(second.leased("wallet", 2, "OPEN", 40).watermarkFloor()).isEqualTo(40);
+        assertThat(second.leased("wallet", 1, "OPEN", 900).watermarkFloor()).isEqualTo(40);
+        assertThat(second.leased("wallet", 2, "OPEN", 39).watermarkFloor()).isEqualTo(40);
+        assertThat(control.rows("SELECT concat(floor_epoch, ' ', max_seen) FROM service_watermark"
+                        + " WHERE service = 'wallet' ORDER BY floor_epoch"))
+                .containsExactly("1 100", "2 40");
+    }
+
+    @Test
+    void aWatermarkFromAnEpochOtherThanTheSignedOneIsRefusedByTheClient() {
+        control.registerTrust();
+        RecoveryDriver driver = new RecoveryDriver(control);
+        Issued lease = issued(driver, 0, "FENCED", 1);
+        String forged = Base64.getEncoder()
+                .encodeToString(ControlHarness.utf8(lease.statement())
+                        .replace("watermark-epoch=0", "watermark-epoch=7")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        // Signed by the state key, so only the epoch check can refuse it.
+        String signature = control.stateKey(Base64.getDecoder().decode(forged));
+        assertRefusedByClient(
+                "RECOVERY_FENCE_UNAVAILABLE",
+                () -> new Issued(lease.challenge(), forged, signature)
+                        .verify(control.statePublicKey(), lease.challenge(), 0, 0));
     }
 
     @Test

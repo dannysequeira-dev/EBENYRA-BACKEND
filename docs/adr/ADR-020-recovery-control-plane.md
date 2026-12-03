@@ -137,7 +137,7 @@ verifies a set is built.
   current document that configuration accepts, and takes effect when recorded. `COMPROMISED` also
   voids the other pending approval of the same incident, and starts a new incident if the key took
   part in the reopening of the open epoch. Consumed approvals are never rewritten.
-- Every refused approval, reopening and revocation that reaches a use case is entered in the control
+- Every refused or unexpectedly failed approval, reopening and revocation that reaches a use case is entered in the control
   log, in a transaction of its own, with the refusal code and a digest of the submission. A request
   refused for authentication, permission or shape before that is not entered. Refused trust
   documents are still not entered.
@@ -172,7 +172,14 @@ The approved design left these open or could not be built as written.
 | Revocations per key | One per key version and reason, by a forward migration, so that a rotated key can later be reported compromised |
 | Trust change | Voids pending approvals, because each names the trust version under which it was made |
 | Proposed values | The design proposed the lease times, the 24 hour validity, the 120 second skew and the new incident after a compromise. They are built as proposed; no separate owner decision on them is recorded |
-| Reopening guard | The database allows `OPEN` only along the phase graph. It does not itself require two consumed approvals |
+| Reopening guard | The database allows `OPEN` only along the phase graph and, from `V5`, only in the transaction that consumes one approval of each role for the incident of the head. It checks no signature, so it stops a mistake, not a runtime role that writes consistent rows |
+| Epoch guard | From `V5` a new epoch needs the incident row of that epoch, named by the head |
+| Subject separation | Subjects are compared after NFC and lower casing, in the domain and in a unique index. The system enforces distinct principal strings, subject strings and key material. It cannot prove that two people hold the two keys; that rests on the two root holders |
+| Roots and authority keys | No authority key may be a configured root, a signing root or an announced next root, at registration and at every use |
+| Approvals after reopening | Accepted only while the incident awaits authorization; others are refused and audited |
+| Watermark floor | Kept per service and epoch, and signed with the epoch it belongs to (`watermark-epoch`). Only an open gate of the open epoch raises it, so a declared restore starts a floor of its own and a report of an earlier epoch raises nothing in the new one |
+| Unexpected failures | A use case that audits refusals also records an unexpected runtime failure with the code `UNEXPECTED_FAILURE`. It does not say whether the work committed |
+| Revocation scope | One key version. Revoking a person for `PERSONNEL` also needs a trust document that drops the other keys of that principal |
 
 ### Fail-closed limits
 

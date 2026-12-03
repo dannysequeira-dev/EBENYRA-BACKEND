@@ -117,6 +117,16 @@ derived keys; obligations carry no currency; reversal holds are not checked for 
 reconciliation reads are unpaged; the binding publishes no fact; a blocked operation's freeze also
 needs a governed unfreeze; derived identities change if a caller is renamed.
 
+## Refused decisions leave Transactions out of step
+
+A decision that Transactions forgot in a restore still decides the Wallet hold. Every later decision
+is refused, ends `REJECTED` and returns the reservation to `RESERVED` and publishes `Rejected`, while
+the Wallet and the Ledger show the original decision. No money moves twice, but the reservation is
+excluded from expiry for good, each new decision adds a rejected row without a limit, and only a
+reconciliation run (a `RESERVED` reservation whose hold is decided) shows it. A recovery runbook
+entry and a cap on rejected decisions per reservation are not built. A reservation returns to
+`RESERVED` only with a rejection of the kind that it waited for (database migration `V5`).
+
 ## Amendment of 2026-12-01: where the recovery state is held
 
 [ADR-020](ADR-020-recovery-control-plane.md) changes M5. The authoritative epoch, checkpoint and

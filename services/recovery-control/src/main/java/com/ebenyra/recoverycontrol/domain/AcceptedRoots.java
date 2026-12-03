@@ -3,6 +3,7 @@ package com.ebenyra.recoverycontrol.domain;
 import com.ebenyra.platform.core.SignedStatements;
 import java.util.Collections;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The root fingerprints that deployment configuration accepts. No document can change them. With none
@@ -27,6 +28,10 @@ public record AcceptedRoots(Set<String> technical, Set<String> financial) {
 
     public boolean acceptsFinancial(String rootKey) {
         return financial.contains(SignedStatements.keyDigest(rootKey));
+    }
+
+    Stream<String> digests() {
+        return Stream.concat(technical.stream(), financial.stream());
     }
 
     boolean accepts(TrustRoots roots) {

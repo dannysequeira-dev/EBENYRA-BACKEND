@@ -5,6 +5,19 @@ below is from local runs with synthetic data. It is not a production or regulato
 
 Last updated: 2026-11-30. Branch: `feat/backend-foundation`.
 
+## Resume checklist: recovery fence (ADR-019, ADR-020)
+
+Commits in order, each through the pre-commit hook. Update this list in the same commit.
+
+| Commit | Content | State |
+|---|---|---|
+| A | Review findings M1, M3, L1 to L7 | in progress |
+| B | Platform fence client, shared reopening verifier, two ArchUnit rules | not started |
+| C | Gate migrations, admission triggers, wiring in four services, `RecoveryFenceIT` | not started |
+| D | Transactions modes, workers, intake last, `FenceRaceIT` | not started |
+
+Next exact task: finish commit A (run `sh scripts/format.sh`, then commit).
+
 ## Where things stand
 
 | Phase | State |

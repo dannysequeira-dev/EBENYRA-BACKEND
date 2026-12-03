@@ -3,6 +3,9 @@ package com.ebenyra.recoverycontrol.domain;
 import com.ebenyra.platform.core.Problem;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** A trust document that both of its roots signed. Whether it may follow the current one is open. */
 public record VerifiedTrustDocument(SignedTrustDocument signed, TrustDocument document, TrustRoots signers) {
@@ -24,6 +27,19 @@ public record VerifiedTrustDocument(SignedTrustDocument signed, TrustDocument do
         if (!rootsContinue) {
             throw TrustRules.refused("The current trust document did not announce these roots");
         }
-        return TrustRules.additions(registered, document.keys());
+        List<AuthorityKey> added = TrustRules.additions(registered, document.keys());
+        // Also a key registered earlier may not turn out to be a current or an announced root.
+        Set<String> roots = Stream.of(
+                        signers.digests(),
+                        document.nextRoots().stream().flatMap(TrustRoots::digests),
+                        current.stream().flatMap(trust -> trust.signers().digests()),
+                        current.stream()
+                                .flatMap(trust -> trust.nextRoots().stream())
+                                .flatMap(TrustRoots::digests))
+                .flatMap(digests -> digests)
+                .collect(Collectors.toSet());
+        TrustRules.requireNoRootKey(registered, roots);
+        TrustRules.requireNoRootKey(added, roots);
+        return added;
     }
 }

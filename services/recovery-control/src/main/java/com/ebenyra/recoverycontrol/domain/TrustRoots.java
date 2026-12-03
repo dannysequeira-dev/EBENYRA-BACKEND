@@ -1,6 +1,7 @@
 package com.ebenyra.recoverycontrol.domain;
 
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** The key digests of one pair of roots. Two roots are two keys, or one signature would count twice. */
 public record TrustRoots(String technical, String financial) {
@@ -13,6 +14,10 @@ public record TrustRoots(String technical, String financial) {
         if (technical.equals(financial)) {
             throw TrustRules.refused("The two roots must be different keys");
         }
+    }
+
+    Stream<String> digests() {
+        return Stream.of(technical, financial);
     }
 
     static void requireFingerprint(String value) {

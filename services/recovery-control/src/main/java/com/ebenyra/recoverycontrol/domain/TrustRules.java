@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Who may hold which key. The rules cover one document and the whole registered history. */
 final class TrustRules {
@@ -33,7 +34,7 @@ final class TrustRules {
             if (known != null && !known.subject().equals(key.subject())) {
                 throw refused("A principal is one subject");
             }
-            if (differs(subjects.putIfAbsent(key.subject(), key.principalId()), key.principalId())) {
+            if (differs(subjects.putIfAbsent(key.normalisedSubject(), key.principalId()), key.principalId())) {
                 throw refused("A subject is one principal");
             }
             if (differs(keyIds.putIfAbsent(key.keyId(), key.principalId()), key.principalId())) {
@@ -42,6 +43,18 @@ final class TrustRules {
             if (digests.putIfAbsent(key.keyDigest(), key) != null) {
                 throw refused("A public key is registered only once");
             }
+        }
+    }
+
+    /**
+     * No authority key may be a root key. Otherwise whoever holds one root would also hold an approval
+     * key, or the other way round.
+     *
+     * @param rootDigests of every root that is configured, signs or is announced
+     */
+    static void requireNoRootKey(List<AuthorityKey> keys, Set<String> rootDigests) {
+        if (keys.stream().anyMatch(key -> rootDigests.contains(key.keyDigest()))) {
+            throw refused("A root key cannot be an authority key");
         }
     }
 

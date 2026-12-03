@@ -4,6 +4,7 @@ import com.ebenyra.platform.core.ErrorKind;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.SignedStatements;
 import java.util.Base64;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -52,6 +53,15 @@ public record SignedTrustDocument(
                     "Both configured roots must sign the trust document",
                     false);
         }
-        return new VerifiedTrustDocument(this, TrustDocument.parse(bytes), signers);
+        TrustDocument parsed = TrustDocument.parse(bytes);
+        TrustRules.requireNoRootKey(
+                parsed.keys(),
+                Stream.of(
+                                accepted.digests(),
+                                signers.digests(),
+                                parsed.nextRoots().stream().flatMap(TrustRoots::digests))
+                        .flatMap(digests -> digests)
+                        .collect(Collectors.toSet()));
+        return new VerifiedTrustDocument(this, parsed, signers);
     }
 }

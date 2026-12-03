@@ -30,6 +30,19 @@ public final class LeaseDecision {
         return Optional.ofNullable(awaited).filter(phase -> phase == report.gatePhase());
     }
 
+    /**
+     * The watermark of a report as far as it counts for the floor of the current epoch: only while
+     * the epoch is open, and only from an open gate of that epoch. Anything reported while a recovery
+     * runs, before or after a restore, or from a gate of another epoch, raises nothing, so a restored
+     * service starts a floor of its own.
+     */
+    public static long watermarkEvidence(ControlHead head, GateReport report) {
+        boolean counts = head.phase() == RecoveryPhase.OPEN
+                && report.gatePhase() == GateReport.GatePhase.OPEN
+                && report.gateEpoch() == head.epoch().value();
+        return counts ? report.watermark() : 0;
+    }
+
     public static boolean opensIntake(ControlHead head, Set<Participant> openGates) {
         return head.phase() == RecoveryPhase.OPEN && !head.intake() && openGates.containsAll(BEFORE_INTAKE);
     }

@@ -73,8 +73,15 @@ class EvidenceSetTest {
         assertIncomplete("DISCREPANCIES", () -> set(DONE, discrepant).requireEligible());
         assertIncomplete(
                 "DISCREPANCIES",
-                () -> set(DONE, discrepant, STATE.quarantine("finding-1")).requireEligible());
-        assertThatCode(() -> set(DONE, discrepant, STATE.quarantine("finding-1"), STATE.quarantine("finding-2"))
+                () -> set(DONE, discrepant, STATE.quarantine("finding-1"), STATE.applied("finding-1"))
+                        .requireEligible());
+        assertThatCode(() -> set(
+                                DONE,
+                                discrepant,
+                                STATE.quarantine("finding-1"),
+                                STATE.quarantine("finding-2"),
+                                STATE.applied("finding-1"),
+                                STATE.applied("finding-2"))
                         .requireEligible())
                 .doesNotThrowAnyException();
         for (String status : List.of("INCONCLUSIVE", "FAILED")) {
@@ -108,7 +115,12 @@ class EvidenceSetTest {
                         "subject-finding-1",
                         "operation-finding-1",
                         digestOf("finding-1")))) {
-            assertIncomplete("proposal", () -> set(DONE, discrepant, wrong).requireEligible());
+            String stated =
+                    ((EvidenceItem.Quarantine) SubmittedEvidence.parse(wrong).item()).proposal();
+            assertIncomplete(
+                    "proposal",
+                    () -> set(DONE, discrepant, wrong, STATE.applied("finding-1", stated))
+                            .requireEligible());
             assertThatThrownBy(() -> set(DONE, discrepant)
                             .requireQuarantinable(SubmittedEvidence.parse(wrong).item()))
                     .isInstanceOfSatisfying(
@@ -130,7 +142,8 @@ class EvidenceSetTest {
 
         assertIncomplete(
                 "finding-1",
-                () -> set(DONE, lost, STATE.quarantine("finding-1")).requireEligible());
+                () -> set(DONE, lost, STATE.quarantine("finding-1"), STATE.applied("finding-1"))
+                        .requireEligible());
         assertThatThrownBy(() -> set(DONE, lost)
                         .requireQuarantinable(SubmittedEvidence.parse(STATE.quarantine("finding-1"))
                                 .item()))
@@ -149,6 +162,142 @@ class EvidenceSetTest {
                                 .item()))
                 .isInstanceOfSatisfying(
                         Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_WITHOUT_FINDING"));
+    }
+
+    @Test
+    void aKeptQuarantineThatTransactionsDidNotStateAsAppliedBlocksEligibility() {
+        byte[] discrepant = STATE.run("scope-a", "run-2", 1, "DISCREPANCIES", "finding-1");
+
+        assertIncomplete(
+                "did not state that it applied",
+                () -> set(DONE, discrepant, STATE.quarantine("finding-1")).requireEligible());
+        // An applied statement for another proposal does not count either.
+        assertIncomplete(
+                "did not state that it applied",
+                () -> set(DONE, discrepant, STATE.quarantine("finding-1"), STATE.applied("finding-1", digestOf("x")))
+                        .requireEligible());
+        // A kept quarantine of a run that a later run superseded still has to be applied.
+        assertIncomplete(
+                "did not state that it applied",
+                () -> set(DONE, discrepant, STATE.quarantine("finding-1"), STATE.run("scope-a", "run-3", 1, "PASSED"))
+                        .requireEligible());
+        assertThatCode(() -> set(DONE, discrepant, STATE.quarantine("finding-1"), STATE.applied("finding-1"))
+                        .requireEligible())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void anAppliedStatementNamesAQuarantineThatIsKeptAndEqualsIt() {
+        byte[] discrepant = STATE.run("scope-a", "run-2", 1, "DISCREPANCIES", "finding-1");
+
+        assertThatThrownBy(() -> set(DONE, discrepant)
+                        .requireQuarantinable(SubmittedEvidence.parse(STATE.applied("finding-1"))
+                                .item()))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_NOT_KEPT"));
+        assertThatThrownBy(() -> set(DONE, discrepant, STATE.quarantine("finding-1"))
+                        .requireQuarantinable(SubmittedEvidence.parse(STATE.applied("finding-1", digestOf("x")))
+                                .item()))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_NOT_KEPT"));
+        assertThatCode(() -> set(DONE, discrepant, STATE.quarantine("finding-1"))
+                        .requireQuarantinable(SubmittedEvidence.parse(STATE.applied("finding-1"))
+                                .item()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void aQuarantineIsAcceptedOnlyWhileReconcilingAndItsAppliedStatementAlsoWhileAwaiting() {
+        EvidenceItem quarantine =
+                SubmittedEvidence.parse(STATE.quarantine("finding-1")).item();
+        EvidenceItem applied =
+                SubmittedEvidence.parse(STATE.applied("finding-1")).item();
+        for (RecoveryPhase phase : RecoveryPhase.values()) {
+            assertThat(quarantine.acceptedIn(phase))
+                    .as("quarantine in " + phase)
+                    .isEqualTo(phase == RecoveryPhase.RECONCILING);
+            assertThat(applied.acceptedIn(phase))
+                    .as("applied in " + phase)
+                    .isEqualTo(phase == RecoveryPhase.RECONCILING || phase == RecoveryPhase.AWAITING_AUTHORIZATION);
+        }
+    }
+
+    @Test
+    void onlyAFindingOfTheNewestRunOfItsScopeWithDiscrepanciesCanBeQuarantined() {
+        EvidenceItem item =
+                SubmittedEvidence.parse(STATE.quarantine("finding-1")).item();
+        byte[] old = STATE.run("scope-a", "run-1", 1, "DISCREPANCIES", "finding-1");
+
+        // A later run of the scope supersedes the earlier one, passed or not.
+        for (byte[] later : List.of(
+                STATE.run("scope-a", "run-2", 1, "PASSED"),
+                STATE.run("scope-a", "run-2", 1, "FAILED"),
+                STATE.run("scope-a", "run-2", 1, "INCONCLUSIVE"),
+                STATE.run("scope-a", "run-2", 1, "DISCREPANCIES", "finding-2"))) {
+            assertThatThrownBy(() -> set(DONE, old, later).requireQuarantinable(item))
+                    .isInstanceOfSatisfying(
+                            Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_NOT_CURRENT"));
+        }
+        // Another scope does not supersede it, and the finding of a run that failed is no finding to resolve.
+        assertThatCode(() -> set(DONE, old, STATE.run("scope-b", "run-2", 1, "PASSED"))
+                        .requireQuarantinable(item))
+                .doesNotThrowAnyException();
+        for (String status : List.of("FAILED", "INCONCLUSIVE")) {
+            assertThatThrownBy(() -> set(DONE, STATE.run("scope-a", "run-1", 1, status, "finding-1"))
+                            .requireQuarantinable(item))
+                    .isInstanceOfSatisfying(
+                            Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_NOT_CURRENT"));
+        }
+    }
+
+    @Test
+    void aQuarantineThatStatesAnotherScopeThanTheRunIsRefusedAndNeverResolvesTheFinding() {
+        byte[] discrepant = STATE.run("scope-a", "run-1", 1, "DISCREPANCIES", "finding-1");
+        byte[] elsewhere = STATE.quarantine(
+                "finding-1", "OPERATION", "subject-finding-1", "operation-finding-1", digestOf("finding-1"), "scope-b");
+
+        assertThatThrownBy(() -> set(DONE, discrepant)
+                        .requireQuarantinable(SubmittedEvidence.parse(elsewhere).item()))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_MISMATCH"));
+        assertIncomplete(
+                "proposal",
+                () -> set(DONE, discrepant, elsewhere, STATE.applied("finding-1"))
+                        .requireEligible());
+    }
+
+    @Test
+    void aSubjectWithAKeptQuarantineIsNotQuarantinedAgainWithAnotherOperationOrIntent() {
+        byte[] discrepant = STATE.run("scope-a", "run-1", 1, "DISCREPANCIES", "finding-1", "finding-2@finding-1");
+        EvidenceItem other = SubmittedEvidence.parse(STATE.quarantine(
+                        "finding-2", "OPERATION", "subject-finding-1", "operation-finding-2", digestOf("finding-2")))
+                .item();
+
+        assertThatThrownBy(() ->
+                        set(DONE, discrepant, STATE.quarantine("finding-1")).requireQuarantinable(other))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_CONFLICT"));
+        assertThatCode(() -> set(DONE, discrepant).requireQuarantinable(other)).doesNotThrowAnyException();
+    }
+
+    /**
+     * One discrepant wallet with a finding that is quarantined and applied, and one wallet that could not be
+     * examined: Reconciliation states such a run INCONCLUSIVE, and it is never eligible, however completely its
+     * findings are quarantined.
+     */
+    @Test
+    void aRunThatLeftAWalletUnexaminedIsNeverEligibleEvenWhenItsFindingsAreQuarantined() {
+        byte[] mixed = STATE.run("scope-a", "run-1", 1, "INCONCLUSIVE", "finding-1");
+
+        assertIncomplete(
+                "INCONCLUSIVE",
+                () -> set(DONE, mixed, STATE.quarantine("finding-1"), STATE.applied("finding-1"))
+                        .requireEligible());
+        assertThatThrownBy(() -> set(DONE, mixed)
+                        .requireQuarantinable(SubmittedEvidence.parse(STATE.quarantine("finding-1"))
+                                .item()))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_NOT_CURRENT"));
     }
 
     @Test

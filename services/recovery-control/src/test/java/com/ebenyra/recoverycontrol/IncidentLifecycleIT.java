@@ -231,9 +231,106 @@ class IncidentLifecycleIT {
                 .ok();
         driver.transactions(driver.evidence().quarantine("finding-1")).ok();
         driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
+        driver.transactions(driver.evidence().applied("finding-1")).ok();
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
         driver.reconciliation(driver.evidence().run("scope-b", "run-3", 0, "PASSED"))
                 .ok();
         driver.advance("AWAITING_AUTHORIZATION").ok();
+    }
+
+    /** A quarantine that the control plane kept and that Transactions never applied isolates nothing. */
+    @Test
+    void aKeptQuarantineThatIsNotStatedAsAppliedBlocksTheFreezeUntilItIs() {
+        driver.toReconciling(0);
+        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1"))
+                .ok();
+        driver.transactions(driver.evidence().quarantine("finding-1")).ok();
+
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
+        // Transactions cannot state that it applied what the control plane never kept.
+        driver.transactions(driver.evidence().applied("finding-1", Digests.sha256Hex("other")))
+                .refused(409, "QUARANTINE_NOT_KEPT");
+        driver.transactions(driver.evidence().applied("finding-1")).ok();
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+    }
+
+    /**
+     * Transactions applies a quarantine only while it reconciles, so the control plane keeps none in any other
+     * phase: the incident that awaits authorization neither takes one nor loses its freeze to one.
+     */
+    @Test
+    void aQuarantineStatedWhileTheIncidentAwaitsAuthorizationIsRefusedAndChangesNothing() {
+        driver.toReconciling(0);
+        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1"))
+                .ok();
+        driver.reconciliation(driver.evidence().run("scope-a", "run-2", 0, "PASSED"))
+                .ok();
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+        String frozen = driver.binding().ok().text("evidenceDigest");
+        String kept = control.value("SELECT count(*) FROM incident_evidence");
+
+        driver.transactions(driver.evidence().quarantine("finding-1")).refused(409, "RECOVERY_PHASE_BLOCKED");
+
+        assertThat(control.value("SELECT count(*) FROM incident_evidence")).isEqualTo(kept);
+        assertThat(driver.phase()).isEqualTo("AWAITING_AUTHORIZATION");
+        assertThat(driver.binding().ok().text("evidenceDigest")).isEqualTo(frozen);
+        driver.approveBoth();
+        driver.reopen().ok();
+    }
+
+    @Test
+    void aQuarantineOfAFindingOfAnOlderRunOrOfAnotherScopeIsRefusedAtTheEndpoint() {
+        driver.toReconciling(0);
+        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1"))
+                .ok();
+        driver.reconciliation(driver.evidence().run("scope-a", "run-2", 0, "INCONCLUSIVE", "finding-2"))
+                .ok();
+
+        // The newest run of the scope could not conclude, and the older one is superseded.
+        driver.transactions(driver.evidence().quarantine("finding-1")).refused(409, "QUARANTINE_NOT_CURRENT");
+        driver.transactions(driver.evidence().quarantine("finding-2")).refused(409, "QUARANTINE_NOT_CURRENT");
+
+        driver.reconciliation(driver.evidence().run("scope-a", "run-3", 0, "DISCREPANCIES", "finding-3"))
+                .ok();
+        String hash = Digests.sha256Hex("finding-3");
+        driver.transactions(driver.evidence()
+                        .quarantine(
+                                "finding-3", "OPERATION", "subject-finding-3", "operation-finding-3", hash, "scope-b"))
+                .refused(409, "QUARANTINE_MISMATCH");
+        driver.transactions(driver.evidence().quarantine("finding-3")).ok();
+    }
+
+    @Test
+    void aSecondQuarantineOfAKeptSubjectWithAnotherOperationIsRefusedAtTheEndpoint() {
+        driver.toReconciling(0);
+        driver.reconciliation(driver.evidence()
+                        .run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1", "finding-2@finding-1"))
+                .ok();
+        driver.transactions(driver.evidence().quarantine("finding-1")).ok();
+
+        driver.transactions(driver.evidence()
+                        .quarantine(
+                                "finding-2",
+                                "OPERATION",
+                                "subject-finding-1",
+                                "operation-finding-2",
+                                Digests.sha256Hex("finding-2")))
+                .refused(409, "QUARANTINE_CONFLICT");
+    }
+
+    /**
+     * One wallet is discrepant and its finding is quarantined and applied, and one wallet could not be examined:
+     * the run is stated INCONCLUSIVE, and no completeness of the quarantines makes the incident eligible.
+     */
+    @Test
+    void aRunThatLeftAWalletUnexaminedKeepsTheIncidentFromAwaitingEvenWithEveryFindingQuarantined() {
+        driver.toReconciling(0);
+        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "INCONCLUSIVE", "finding-1"))
+                .ok();
+
+        driver.transactions(driver.evidence().quarantine("finding-1")).refused(409, "QUARANTINE_NOT_CURRENT");
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
+        driver.binding().refused(409, "EVIDENCE_INCOMPLETE");
     }
 
     @Test

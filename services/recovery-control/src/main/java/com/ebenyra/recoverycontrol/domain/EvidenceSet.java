@@ -100,6 +100,18 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
         Map<String, EvidenceItem.Quarantine> quarantined = items(EvidenceItem.Quarantine.class)
                 .collect(Collectors.toMap(
                         EvidenceItem.Quarantine::findingId, Function.identity(), (first, second) -> first));
+        // A quarantine that Transactions never applied isolates nothing, whichever run it was kept for.
+        Map<String, String> applied = items(EvidenceItem.QuarantineApplied.class)
+                .collect(Collectors.toMap(
+                        EvidenceItem.QuarantineApplied::findingId,
+                        EvidenceItem.QuarantineApplied::proposal,
+                        (first, second) -> first));
+        for (EvidenceItem.Quarantine kept : quarantined.values()) {
+            if (!kept.proposal().equals(applied.get(kept.findingId()))) {
+                throw incomplete("The quarantine of finding " + kept.findingId()
+                        + " was kept and Transactions did not state that it applied it");
+            }
+        }
         for (EvidenceItem.Run run : newestOfScope.values()) {
             if (run.status() == EvidenceItem.RunStatus.PASSED) {
                 continue;
@@ -108,7 +120,7 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
                 throw incomplete("A newest run is " + run.status() + " with something unresolved");
             }
             for (EvidenceItem.Run.Finding finding : run.findings()) {
-                if (!resolvedByQuarantine(finding, quarantined.get(finding.id()))) {
+                if (!resolvedByQuarantine(run, finding, quarantined.get(finding.id()))) {
                     throw incomplete("A newest run is DISCREPANCIES and finding " + finding.id() + " (" + finding.kind()
                             + ") is not resolved by a quarantine that equals its proposal");
                 }
@@ -117,32 +129,76 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
     }
 
     /** A quarantine resolves a finding only when it is exactly the one that Reconciliation proposed for it. */
-    private static boolean resolvedByQuarantine(EvidenceItem.Run.Finding finding, EvidenceItem.Quarantine quarantine) {
+    private static boolean resolvedByQuarantine(
+            EvidenceItem.Run run, EvidenceItem.Run.Finding finding, EvidenceItem.Quarantine quarantine) {
         return !finding.proposal().equals(EvidenceItem.Run.NO_PROPOSAL)
                 && quarantine != null
+                && quarantine.scope().equals(run.scope())
                 && quarantine.proposal().equals(finding.proposal());
     }
 
     /**
-     * A quarantine names a finding that a kept run states, and equals the proposal of that run for it. A finding
-     * with no proposal (a lost effect of an operation that succeeded, a duplicate settlement, a money mismatch)
-     * cannot be quarantined at all. Nothing is quarantined for an identifier that no run names.
+     * A quarantine names a finding of the newest run of its scope, and that run has discrepancies: a finding of an
+     * older run, or of a run that failed or could not conclude, resolves nothing. It equals the proposal of that run
+     * for the finding and states the scope of that run. A finding with no proposal (a lost effect of an operation
+     * that succeeded, a duplicate settlement, a money mismatch) cannot be quarantined at all. Nothing is quarantined
+     * for an identifier that no run names, and no subject has two different quarantines.
+     *
+     * <p>A statement that Transactions applied a quarantine names a quarantine that is kept and equals it.
      */
     public void requireQuarantinable(EvidenceItem item) {
+        if (item instanceof EvidenceItem.QuarantineApplied applied) {
+            boolean kept = items(EvidenceItem.Quarantine.class)
+                    .anyMatch(quarantine -> quarantine.findingId().equals(applied.findingId())
+                            && quarantine.proposal().equals(applied.proposal()));
+            if (!kept) {
+                throw Problem.conflict(
+                        "QUARANTINE_NOT_KEPT", "No kept quarantine equals the one that Transactions says it applied");
+            }
+            return;
+        }
         if (!(item instanceof EvidenceItem.Quarantine quarantine)) {
             return;
         }
-        EvidenceItem.Run.Finding finding = items(EvidenceItem.Run.class)
-                .flatMap(run -> run.findings().stream())
+        List<EvidenceItem.Run> naming = items(EvidenceItem.Run.class)
+                .filter(run -> run.findings().stream()
+                        .anyMatch(candidate -> candidate.id().equals(quarantine.findingId())))
+                .toList();
+        if (naming.isEmpty()) {
+            throw Problem.conflict("QUARANTINE_WITHOUT_FINDING", "No kept run names this finding");
+        }
+        Map<String, EvidenceItem.Run> newestOfScope = items(EvidenceItem.Run.class)
+                .collect(Collectors.toMap(
+                        EvidenceItem.Run::scope, Function.identity(), (earlier, later) -> later, TreeMap::new));
+        EvidenceItem.Run run = naming.stream()
+                .filter(candidate -> candidate.equals(newestOfScope.get(candidate.scope()))
+                        && candidate.status() == EvidenceItem.RunStatus.DISCREPANCIES)
+                .findFirst()
+                .orElseThrow(() -> Problem.conflict(
+                        "QUARANTINE_NOT_CURRENT",
+                        "Only a finding of the newest run of its scope, with discrepancies, can be quarantined"));
+        EvidenceItem.Run.Finding finding = run.findings().stream()
                 .filter(candidate -> candidate.id().equals(quarantine.findingId()))
                 .findFirst()
-                .orElseThrow(() -> Problem.conflict("QUARANTINE_WITHOUT_FINDING", "No kept run names this finding"));
+                .orElseThrow();
         if (finding.proposal().equals(EvidenceItem.Run.NO_PROPOSAL)) {
             throw Problem.conflict("QUARANTINE_NOT_ALLOWED", "No quarantine can resolve a finding of this kind");
+        }
+        if (!run.scope().equals(quarantine.scope())) {
+            throw Problem.conflict("QUARANTINE_MISMATCH", "The quarantine states another scope than the run");
         }
         if (!finding.proposal().equals(quarantine.proposal())) {
             throw Problem.conflict(
                     "QUARANTINE_MISMATCH", "The quarantine is not the one that the run proposed for the finding");
+        }
+        boolean contradicts = items(EvidenceItem.Quarantine.class)
+                .anyMatch(kept -> !kept.findingId().equals(quarantine.findingId())
+                        && kept.subject().equals(quarantine.subject())
+                        && !kept.proposal().equals(quarantine.proposal()));
+        if (contradicts) {
+            throw Problem.conflict(
+                    "QUARANTINE_CONFLICT",
+                    "This subject is already quarantined with another expected operation or intent");
         }
     }
 

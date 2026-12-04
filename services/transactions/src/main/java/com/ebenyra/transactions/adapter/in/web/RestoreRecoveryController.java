@@ -33,7 +33,8 @@ public class RestoreRecoveryController {
     /** Without a scope, every scope of the deployment is reasserted. */
     public record ReassertionRequest(UUID incidentId, UUID tenantId, UUID bookId) {}
 
-    public record QuarantineRequest(UUID incidentId, List<Item> findings) {
+    /** The findings are those of one scope, which the credential of the caller must cover. */
+    public record QuarantineRequest(UUID incidentId, UUID tenantId, UUID bookId, List<Item> findings) {
 
         public QuarantineRequest {
             findings = findings == null ? List.of() : List.copyOf(findings);
@@ -86,7 +87,11 @@ public class RestoreRecoveryController {
                             item.intentHash());
                 })
                 .toList();
-        return quarantine.quarantine(incident(request.incidentId()), entries);
+        if (request.tenantId() == null || request.bookId() == null) {
+            throw Problem.invalid("INVALID_REQUEST", "A quarantine names the tenant and the book of its findings");
+        }
+        return quarantine.quarantine(
+                incident(request.incidentId()), caller.scope(request.tenantId(), request.bookId()), entries);
     }
 
     private static UUID incident(UUID incidentId) {

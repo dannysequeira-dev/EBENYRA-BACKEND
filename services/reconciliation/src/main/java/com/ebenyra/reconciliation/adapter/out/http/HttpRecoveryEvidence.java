@@ -54,7 +54,12 @@ public final class HttpRecoveryEvidence implements RecoveryControlEvidence {
                     .toBodilessEntity();
             return new Receipt(true, "KEPT");
         } catch (RestClientResponseException e) {
-            return new Receipt(false, "REFUSED_" + e.getStatusCode().value());
+            // An error of the control plane itself is an outage, which can be tried again; only its answer to the
+            // statement is a refusal.
+            return new Receipt(
+                    false,
+                    (e.getStatusCode().is5xxServerError() ? "UNAVAILABLE_" : "REFUSED_")
+                            + e.getStatusCode().value());
         } catch (RestClientException e) {
             return new Receipt(false, "UNREACHABLE");
         }

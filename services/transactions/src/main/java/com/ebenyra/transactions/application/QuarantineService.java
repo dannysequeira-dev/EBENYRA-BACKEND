@@ -4,6 +4,7 @@ import com.ebenyra.platform.core.AdmissionGate;
 import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.ErrorKind;
 import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.transactions.application.port.Quarantines;
 import com.ebenyra.transactions.application.port.RecoveryControlEvidence;
@@ -42,13 +43,20 @@ public class QuarantineService {
 
     /**
      * Each quarantine is first stated to the control plane, which keeps it only if it equals the proposal that
-     * a recovery run stated for its finding. Only a quarantine that the control plane kept is applied here, so
-     * a caller cannot isolate a stake or an operation with values that no run derived. Nothing is applied for a
-     * quarantine that was not kept, and an interruption between the two steps is repaired by calling again.
+     * a recovery run stated for its finding, in the scope of that run. Only a quarantine that the control plane kept
+     * is applied here, so a caller cannot isolate a stake or an operation with values that no run derived. Nothing is
+     * applied for a quarantine that was not kept. Once it is applied (or was already), this service states that to the
+     * control plane, which does not count a kept quarantine as resolving anything without that statement.
+     *
+     * <p>An interruption between the steps is repaired only by calling again with the same entries: nothing forces
+     * the call and nothing detects that it was not made, except that the incident then never becomes eligible.
+     *
+     * @param scope the scope of the findings, which the caller's credential must cover
      */
-    public Report quarantine(UUID incidentId, List<Entry> entries) {
+    public Report quarantine(UUID incidentId, Scope scope, List<Entry> entries) {
         RecoveryIncidents.require(gate, incidentId);
         long epoch = gate.currentEpoch();
+        String scopeText = scope.tenantId() + "." + scope.bookId();
         int added = 0;
         for (Entry entry : entries) {
             Quarantine quarantine = new Quarantine(
@@ -59,19 +67,29 @@ public class QuarantineService {
                     entry.subject(),
                     entry.expectedOperation(),
                     entry.intentHash());
-            RecoveryControlEvidence.Receipt receipt =
-                    evidence.submit(incidentId, RecoveryStatements.quarantine(quarantine));
-            if (!receipt.kept()) {
-                String reason = "The control plane did not keep the quarantine of " + entry.findingId() + " ("
-                        + receipt.detail() + "); nothing was applied for it";
-                throw receipt.detail().startsWith("REFUSED")
-                        ? Problem.conflict("QUARANTINE_NOT_KEPT", reason)
-                        : new Problem(ErrorKind.UNAVAILABLE, "QUARANTINE_NOT_KEPT", reason, true);
-            }
+            require(
+                    evidence.submit(incidentId, RecoveryStatements.quarantine(quarantine, scopeText)),
+                    "The control plane did not keep the quarantine of " + entry.findingId(),
+                    "nothing was applied for it");
             if (transaction.admittedCall(AdmissionMode.QUARANTINE, () -> quarantines.add(quarantine))) {
                 added++;
             }
+            require(
+                    evidence.submit(incidentId, RecoveryStatements.quarantineApplied(quarantine)),
+                    "The control plane did not keep that the quarantine of " + entry.findingId() + " was applied",
+                    "state it again by calling again");
         }
         return new Report(added, true);
+    }
+
+    private static void require(RecoveryControlEvidence.Receipt receipt, String what, String consequence) {
+        if (receipt.kept()) {
+            return;
+        }
+        String reason = what + " (" + receipt.detail() + "); " + consequence;
+        // Only an answer of the control plane is a refusal; an outage or an error of its own is retryable.
+        throw receipt.detail().startsWith("REFUSED")
+                ? Problem.conflict("QUARANTINE_NOT_KEPT", reason)
+                : new Problem(ErrorKind.UNAVAILABLE, "QUARANTINE_NOT_KEPT", reason, true);
     }
 }

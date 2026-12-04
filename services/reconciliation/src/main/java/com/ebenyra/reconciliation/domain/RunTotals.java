@@ -22,6 +22,16 @@ public record RunTotals(int consistent, int inFlight, int inconclusive, int disc
         return inconclusive + inFlight + uncertain > 0 ? RunStatus.INCONCLUSIVE : RunStatus.PASSED;
     }
 
+    /**
+     * The verdict of a recovery run. A wallet that was not shown to agree, or to disagree, makes the whole run
+     * inconclusive even when other wallets are discrepant: the control plane lets findings be resolved one by one,
+     * and a run that left a wallet unexamined must never read as resolved once they are. Findings that such a run
+     * recorded stay recorded and their wallets stay frozen; a later run that examines every wallet states them again.
+     */
+    public RunStatus recoveryStatus() {
+        return inconclusive + inFlight + uncertain > 0 ? RunStatus.INCONCLUSIVE : status();
+    }
+
     /** Orphan accounts are not wallets. */
     public int walletsChecked() {
         return consistent + inFlight + inconclusive + discrepant + uncertain;

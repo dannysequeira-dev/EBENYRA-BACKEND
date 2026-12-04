@@ -48,17 +48,26 @@ public record SubmittedEvidence(
         String type = lines.getFirst();
         return switch (type) {
             case PREFIX + "run/1" -> run(bytes, lines);
-            case PREFIX + "quarantine/1" ->
+            // Version 2 added the scope; the earlier field set is no longer read.
+            case PREFIX + "quarantine/2" ->
                 read(
                         bytes,
                         type,
-                        List.of("category", "subject", "expected-operation", "intent-hash", "finding-id"),
+                        List.of("category", "subject", "expected-operation", "intent-hash", "finding-id", "scope"),
                         fields -> new EvidenceItem.Quarantine(
                                 name(fields, "category"),
                                 name(fields, "subject"),
                                 name(fields, "expected-operation"),
                                 digest(fields, "intent-hash"),
-                                name(fields, "finding-id")));
+                                name(fields, "finding-id"),
+                                scope(fields)));
+            case PREFIX + "quarantine-applied/1" ->
+                read(
+                        bytes,
+                        type,
+                        List.of("finding-id", "proposal"),
+                        fields -> new EvidenceItem.QuarantineApplied(
+                                name(fields, "finding-id"), digest(fields, "proposal")));
             case PREFIX + "reassertion/1" ->
                 read(
                         bytes,
@@ -209,6 +218,14 @@ public record SubmittedEvidence(
         String value = statement.value(name);
         if (!NAME.matcher(value).matches()) {
             throw EvidenceItem.invalid("A name is up to 64 letters, digits and . _ + -");
+        }
+        return value;
+    }
+
+    private static String scope(CanonicalStatement statement) {
+        String value = statement.value("scope");
+        if (!SCOPE.matcher(value).matches()) {
+            throw EvidenceItem.invalid("A scope is up to 80 letters, digits and . _ + -");
         }
         return value;
     }

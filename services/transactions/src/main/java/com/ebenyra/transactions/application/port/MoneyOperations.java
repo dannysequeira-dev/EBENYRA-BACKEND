@@ -45,7 +45,9 @@ public interface MoneyOperations {
     List<RecordedOperation> recordedOperations(Scope scope, UUID walletId);
 
     /**
-     * The wallets that have at least one recorded operation, by identifier, after the one given. A recovery
+     * The wallets that have at least one operation that reached an owner (a step receipt) or that was not rejected,
+     * by identifier, after the one given. An operation rejected before any owner saw it, for a wallet that may never
+     * have existed, says nothing about any owner and is no wallet to examine. A recovery
      * run needs them so that a wallet that another owner forgot is still examined.
      */
     List<UUID> walletsWithOperations(Scope scope, UUID after, int limit);

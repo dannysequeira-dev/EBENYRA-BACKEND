@@ -99,8 +99,19 @@ public sealed interface EvidenceItem {
         FAILED
     }
 
-    /** A lost or ambiguous operation that only its original intent may complete. */
-    record Quarantine(String category, String subject, String expectedOperation, String intentHash, String findingId)
+    /**
+     * A lost or ambiguous operation that only its original intent may complete.
+     *
+     * @param scope {@code tenant.book}, which must be the scope of the run that named the finding: a statement of
+     *     one scope can never resolve a finding of another
+     */
+    record Quarantine(
+            String category,
+            String subject,
+            String expectedOperation,
+            String intentHash,
+            String findingId,
+            String scope)
             implements EvidenceItem {
 
         /** In the form of the proposal of a finding, which it must equal: the digest of its four values. */
@@ -124,6 +135,41 @@ public sealed interface EvidenceItem {
             return Submitter.TRANSACTIONS;
         }
 
+        /**
+         * Only while the incident reconciles: Transactions applies a quarantine only in that phase, so a quarantine
+         * kept in any other phase could never have been applied.
+         */
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return phase == RecoveryPhase.RECONCILING;
+        }
+    }
+
+    /**
+     * That Transactions applied a quarantine that the control plane kept, in its own database. An incident is not
+     * eligible while a kept quarantine has no such statement, because a quarantine that was never applied isolates
+     * nothing.
+     *
+     * @param proposal the proposal of the applied quarantine, which must equal that of the one that was kept
+     */
+    record QuarantineApplied(String findingId, String proposal) implements EvidenceItem {
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.QUARANTINE;
+        }
+
+        @Override
+        public String key() {
+            return findingId + "/applied";
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.TRANSACTIONS;
+        }
+
+        /** A fact that already happened, so it is also stated while the incident awaits and then unfreezes it. */
         @Override
         public boolean acceptedIn(RecoveryPhase phase) {
             return reconciling(phase);

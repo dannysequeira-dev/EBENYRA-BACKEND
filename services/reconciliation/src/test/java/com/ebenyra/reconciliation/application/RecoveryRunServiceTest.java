@@ -218,6 +218,30 @@ class RecoveryRunServiceTest {
         verify(wallets, never()).read(SCOPE, forgotten);
     }
 
+    /**
+     * One discrepant wallet and one that is not yet examined: the findings are stated, but the run is inconclusive,
+     * because the control plane resolves findings one by one and must never see this run as resolved.
+     */
+    @Test
+    void aDiscrepantWalletBesideAnUnexaminedOneMakesTheRunInconclusiveNotDiscrepancies() {
+        UUID forgotten = UUID.randomUUID();
+        when(sources.recordedWallets(SCOPE)).thenReturn(List.of(forgotten));
+        when(operations.open(SCOPE, WALLET)).thenReturn(new OpenOperations(Set.of(UUID.randomUUID()), Set.of()));
+
+        var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        ArgumentCaptor<RunTotals> totals = ArgumentCaptor.forClass(RunTotals.class);
+        verify(runs).finishRecovery(any(), eq(RunStatus.INCONCLUSIVE), totals.capture(), eq(1), any());
+        assertThat(totals.getValue()).isEqualTo(new RunTotals(0, 1, 0, 1, 0, 0));
+        assertThat(result.findings()).isEqualTo(1);
+        assertThat(result.run()).isNotNull();
+        ArgumentCaptor<byte[]> statement = ArgumentCaptor.forClass(byte[].class);
+        verify(control).submit(eq(INCIDENT), statement.capture());
+        assertThat(new String(statement.getValue(), StandardCharsets.UTF_8))
+                .contains("status=INCONCLUSIVE\n")
+                .contains("finding=");
+    }
+
     @Test
     void zeroListedWalletsWithoutAnyRecordIsNotAFinding() {
         when(wallets.walletIds(SCOPE)).thenReturn(List.of());

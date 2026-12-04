@@ -200,6 +200,37 @@ class RecoveryEvidenceIT {
     }
 
     /**
+     * An operation that was rejected before it reached an owner, for a wallet that never existed, is recorded by
+     * Transactions and says nothing about any owner. A run that treated its wallet as one that the Wallet forgot would
+     * report a finding that no restore can resolve, and the incident could never be reopened.
+     */
+    @Test
+    void aDepositRejectedBeforeItReachedAnOwnerIsNoWalletThatTheWalletForgot() {
+        UUID neverExisted = UUID.randomUUID();
+        Response rejected = kernel.deposit(neverExisted, "10.00", key());
+        assertThat(rejected.text("status")).as(rejected.body().toString()).isEqualTo("REJECTED");
+        assertThat(kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM money_operation WHERE wallet_id = ? AND status = 'REJECTED'",
+                        neverExisted))
+                .isOne();
+        assertThat(kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM step_receipt r JOIN money_operation o ON o.id = r.operation_id"
+                                + " WHERE o.wallet_id = ?",
+                        neverExisted))
+                .isZero();
+
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Response run = recoveryRun(reconciliation);
+
+            assertThat(run.body().get("run").get("status").asString()).isEqualTo("PASSED");
+            assertThat(run.body().get("run").get("discrepant").asInt()).isZero();
+            assertThat(kinds(reconciliation, neverExisted)).isEmpty();
+        }
+    }
+
+    /**
      * A recovery run that still has unfinished, uncertain or unanswered wallets, or a finding, cannot be stored
      * as passed. The check is the one that the first migration of the table put on every run; this makes it a
      * shown guarantee of recovery runs.

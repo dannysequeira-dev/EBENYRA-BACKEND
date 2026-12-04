@@ -85,7 +85,7 @@ final class RestoreScenario {
                 kernel.transactionsUri(),
                 Kernel.RESTORE_OPERATOR,
                 "/v1/money/restore/quarantine",
-                java.util.Map.of("incidentId", incident, "findings", findings));
+                kernel.body("incidentId", incident, "findings", findings));
     }
 
     Response recoveryRun(ConfigurableApplicationContext reconciliation) {

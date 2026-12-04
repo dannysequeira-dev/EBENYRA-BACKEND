@@ -252,7 +252,7 @@ public class ReconciliationService {
             for (Orphan orphan : Orphans.find(accounts, currencies)) {
                 report(runId, scope, orphan, tally);
             }
-            status = tally.totals().status();
+            status = binding == null ? tally.totals().status() : tally.totals().recoveryStatus();
         } catch (RuntimeException e) {
             // Whatever was already found stays recorded; the run itself proves nothing.
             LOG.error("Reconciliation run {} failed", runId, e);

@@ -12,13 +12,17 @@ import java.util.UUID;
 public record EvidenceFixtures(UUID incident, long epoch) {
 
     private byte[] statement(String type, String... namesAndValues) {
+        return statement(type, 1, namesAndValues);
+    }
+
+    private byte[] statement(String type, int version, String... namesAndValues) {
         List<CanonicalStatement.Field> fields = new ArrayList<>();
         fields.add(new CanonicalStatement.Field("incident", incident.toString()));
         fields.add(new CanonicalStatement.Field("epoch", Long.toString(epoch)));
         for (int i = 0; i < namesAndValues.length; i += 2) {
             fields.add(new CanonicalStatement.Field(namesAndValues[i], namesAndValues[i + 1]));
         }
-        return new CanonicalStatement("ebenyra-recovery-" + type + "/1", fields).bytes();
+        return new CanonicalStatement("ebenyra-recovery-" + type + "/" + version, fields).bytes();
     }
 
     public byte[] run(String scope, String runId, long checkpoint, String status, String... findings) {
@@ -39,22 +43,29 @@ public record EvidenceFixtures(UUID incident, long epoch) {
         // an operation that succeeded, which no quarantine can resolve.
         Arrays.stream(findings).forEach(finding -> {
             boolean unresolvable = finding.endsWith("!");
-            String id = unresolvable ? finding.substring(0, finding.length() - 1) : finding;
+            String named = unresolvable ? finding.substring(0, finding.length() - 1) : finding;
+            // "id@other" is a finding about the subject of the finding "other", with its own operation and intent.
+            String id = named.contains("@") ? named.substring(0, named.indexOf('@')) : named;
+            String subject = named.contains("@") ? named.substring(named.indexOf('@') + 1) : named;
             values.addAll(List.of(
                     "finding",
                     id,
                     "finding-kind",
                     unresolvable ? "MISSING_EFFECT" : "UNKNOWN_OPERATION",
                     "finding-proposal",
-                    unresolvable ? "-" : proposalOf(id)));
+                    unresolvable ? "-" : proposalOf(id, subject)));
         });
         return statement("run", values.toArray(String[]::new));
     }
 
     /** The proposal that a run states for a finding, and that quarantine(id) repeats. */
     public static String proposalOf(String findingId) {
+        return proposalOf(findingId, findingId);
+    }
+
+    private static String proposalOf(String findingId, String subject) {
         return Digests.sha256Hex(
-                "OPERATION:subject-" + findingId + ":operation-" + findingId + ":" + Digests.sha256Hex(findingId));
+                "OPERATION:subject-" + subject + ":operation-" + findingId + ":" + Digests.sha256Hex(findingId));
     }
 
     public byte[] quarantine(String findingId) {
@@ -62,10 +73,24 @@ public record EvidenceFixtures(UUID incident, long epoch) {
                 findingId, "OPERATION", "subject-" + findingId, "operation-" + findingId, Digests.sha256Hex(findingId));
     }
 
+    /** The scope of the runs of these fixtures unless a test says otherwise. */
+    public static final String SCOPE = "scope-a";
+
     public byte[] quarantine(
             String findingId, String category, String subject, String expectedOperation, String intentHash) {
+        return quarantine(findingId, category, subject, expectedOperation, intentHash, SCOPE);
+    }
+
+    public byte[] quarantine(
+            String findingId,
+            String category,
+            String subject,
+            String expectedOperation,
+            String intentHash,
+            String scope) {
         return statement(
                 "quarantine",
+                2,
                 "category",
                 category,
                 "subject",
@@ -75,7 +100,18 @@ public record EvidenceFixtures(UUID incident, long epoch) {
                 "intent-hash",
                 intentHash,
                 "finding-id",
-                findingId);
+                findingId,
+                "scope",
+                scope);
+    }
+
+    /** That Transactions applied the quarantine that quarantine(id) states. */
+    public byte[] applied(String findingId) {
+        return applied(findingId, proposalOf(findingId));
+    }
+
+    public byte[] applied(String findingId, String proposal) {
+        return statement("quarantine-applied", 1, "finding-id", findingId, "proposal", proposal);
     }
 
     public byte[] step(String owner, String operation, String outcome) {

@@ -1,6 +1,7 @@
 package com.ebenyra.transactions.application;
 
 import com.ebenyra.platform.core.CanonicalStatement;
+import com.ebenyra.platform.core.Digests;
 import com.ebenyra.transactions.domain.Escalation;
 import com.ebenyra.transactions.domain.Quarantine;
 import java.util.ArrayList;
@@ -75,13 +76,30 @@ final class RecoveryStatements {
         return new CanonicalStatement("ebenyra-recovery-escalation-resolution/1", fields).bytes();
     }
 
-    static byte[] quarantine(Quarantine quarantine) {
+    /** @param scope {@code tenant.book} of the run that named the finding */
+    static byte[] quarantine(Quarantine quarantine, String scope) {
         List<CanonicalStatement.Field> fields = binding(quarantine.incidentId(), quarantine.epoch());
         fields.add(field("category", quarantine.category().name()));
         fields.add(field("subject", quarantine.subject().toString()));
         fields.add(field("expected-operation", quarantine.expectedOperation().toString()));
         fields.add(field("intent-hash", quarantine.intentHash()));
         fields.add(field("finding-id", quarantine.findingId()));
-        return new CanonicalStatement("ebenyra-recovery-quarantine/1", fields).bytes();
+        fields.add(field("scope", scope));
+        return new CanonicalStatement("ebenyra-recovery-quarantine/2", fields).bytes();
+    }
+
+    /** That this service holds the quarantine in its own database; the proposal is the digest of its four values. */
+    static byte[] quarantineApplied(Quarantine quarantine) {
+        List<CanonicalStatement.Field> fields = binding(quarantine.incidentId(), quarantine.epoch());
+        fields.add(field("finding-id", quarantine.findingId()));
+        fields.add(field(
+                "proposal",
+                Digests.sha256Hex(String.join(
+                        ":",
+                        quarantine.category().name(),
+                        quarantine.subject().toString(),
+                        quarantine.expectedOperation().toString(),
+                        quarantine.intentHash()))));
+        return new CanonicalStatement("ebenyra-recovery-quarantine-applied/1", fields).bytes();
     }
 }

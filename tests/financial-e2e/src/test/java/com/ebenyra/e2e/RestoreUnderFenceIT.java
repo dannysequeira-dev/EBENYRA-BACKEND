@@ -256,7 +256,7 @@ class RestoreUnderFenceIT {
                 kernel.transactionsUri(),
                 Kernel.RESTORE_OPERATOR,
                 "/v1/money/restore/quarantine",
-                Map.of(
+                kernel.body(
                         "incidentId",
                         elsewhere,
                         "findings",
@@ -273,6 +273,47 @@ class RestoreUnderFenceIT {
                                 "a".repeat(64)))));
         assertThat(quarantine.status()).as(quarantine.body().toString()).isEqualTo(409);
         assertThat(quarantine.text("code")).isEqualTo("INCIDENT_MISMATCH");
+        assertThat(kernel.count(
+                        "transactions", "SELECT count(*) FROM recovery_quarantine WHERE finding_id = ?", finding))
+                .isZero();
+    }
+
+    /** The findings of a quarantine are of one scope, which the credential of the caller must cover. */
+    @Test
+    void aQuarantineOfAScopeThatTheCredentialDoesNotCoverIsRefusedBeforeAnythingIsSentOrWritten() {
+        kernel.fundedWallet("10.00");
+        scenario.incident();
+        scenario.reasserting();
+        assertThat(scenario.reassert().status()).isEqualTo(200);
+        scenario.reconciling();
+        String finding = "f-" + UUID.randomUUID();
+        List<Map<String, Object>> findings = List.of(Map.<String, Object>of(
+                "findingId",
+                finding,
+                "category",
+                "OPERATION",
+                "subject",
+                UUID.randomUUID(),
+                "expectedOperation",
+                UUID.randomUUID(),
+                "intentHash",
+                "a".repeat(64)));
+        int before = TestControlPlane.shared().evidenceStatements().size();
+
+        Response elsewhere = kernel.post(
+                kernel.transactionsUri(),
+                Kernel.RESTORE_OPERATOR,
+                "/v1/money/restore/quarantine",
+                kernel.body("incidentId", scenario.incident, "tenantId", UUID.randomUUID(), "findings", findings));
+        assertThat(elsewhere.status()).as(elsewhere.body().toString()).isEqualTo(403);
+        Response unnamed = kernel.post(
+                kernel.transactionsUri(),
+                Kernel.RESTORE_OPERATOR,
+                "/v1/money/restore/quarantine",
+                Map.of("incidentId", scenario.incident, "findings", findings));
+        assertThat(unnamed.status()).as(unnamed.body().toString()).isEqualTo(400);
+
+        assertThat(TestControlPlane.shared().evidenceStatements()).hasSize(before);
         assertThat(kernel.count(
                         "transactions", "SELECT count(*) FROM recovery_quarantine WHERE finding_id = ?", finding))
                 .isZero();

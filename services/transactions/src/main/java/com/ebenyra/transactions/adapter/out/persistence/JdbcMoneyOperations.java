@@ -247,10 +247,12 @@ public class JdbcMoneyOperations implements MoneyOperations {
     @Override
     public List<UUID> walletsWithOperations(Scope scope, UUID after, int limit) {
         return jdbc.sql("""
-                        SELECT DISTINCT wallet_id FROM money_operation
-                        WHERE tenant_id = :tenant AND book_id = :book
-                            AND (CAST(:after AS uuid) IS NULL OR wallet_id > CAST(:after AS uuid))
-                        ORDER BY wallet_id LIMIT :limit""")
+                        SELECT DISTINCT o.wallet_id FROM money_operation o
+                        WHERE o.tenant_id = :tenant AND o.book_id = :book
+                            AND (CAST(:after AS uuid) IS NULL OR o.wallet_id > CAST(:after AS uuid))
+                            AND (o.status <> 'REJECTED'
+                                OR EXISTS (SELECT 1 FROM step_receipt r WHERE r.operation_id = o.id))
+                        ORDER BY o.wallet_id LIMIT :limit""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("after", after)

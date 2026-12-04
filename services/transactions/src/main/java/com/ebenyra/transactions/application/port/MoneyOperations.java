@@ -44,6 +44,12 @@ public interface MoneyOperations {
     /** Every operation of a wallet with its recorded steps, in identifier order. */
     List<RecordedOperation> recordedOperations(Scope scope, UUID walletId);
 
+    /**
+     * The wallets that have at least one recorded operation, by identifier, after the one given. A recovery
+     * run needs them so that a wallet that another owner forgot is still examined.
+     */
+    List<UUID> walletsWithOperations(Scope scope, UUID after, int limit);
+
     /** The reversals of a wallet, whatever their outcome. */
     List<UUID> reversalIds(Scope scope, UUID walletId);
 

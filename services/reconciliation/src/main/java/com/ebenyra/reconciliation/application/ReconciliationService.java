@@ -35,9 +35,11 @@ import com.ebenyra.reconciliation.domain.WalletReading;
 import com.ebenyra.reconciliation.domain.WalletSnapshot;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -227,11 +229,19 @@ public class ReconciliationService {
         Tally tally = new Tally();
         RunStatus status;
         try {
-            // Order matters: a wallet exists before its first journal, so every reference listed now
-            // belongs to a wallet that the later wallet listing contains, unless it is an orphan.
+            // Order matters: a wallet exists before its first operation and before its first journal, so
+            // every wallet that Transactions records, and every reference that the Ledger lists, now
+            // belongs to a wallet that the later wallet listing contains, unless it is lost or an orphan.
+            List<UUID> recorded = binding == null ? List.of() : recovery.recordedWallets(scope);
             List<PlayerCashAccount> accounts = ledger.accounts(scope);
             List<UUID> walletIds = wallets.walletIds(scope);
             Map<UUID, CurrencyUnit> currencies = checkAll(runId, scope, walletIds, tally, binding != null);
+            Set<UUID> listed = new HashSet<>(walletIds);
+            for (UUID unknown : recorded) {
+                if (!listed.contains(unknown)) {
+                    reportUnknownWallet(runId, scope, unknown, tally);
+                }
+            }
             for (Orphan orphan : Orphans.find(accounts, currencies)) {
                 report(runId, scope, orphan, tally);
             }
@@ -331,6 +341,20 @@ public class ReconciliationService {
         if (orphan.walletId() != null) {
             freeze(runId, scope, orphan.walletId());
         }
+    }
+
+    /**
+     * Transactions depends on a wallet that the Wallet does not list: a restored Wallet forgot it. Nothing can be
+     * compared and nothing can be frozen, so it is a finding that no run passes over.
+     */
+    private void reportUnknownWallet(UUID runId, Scope scope, UUID walletId, Tally tally) {
+        Evaluator.Finding finding = new Evaluator.Finding(
+                Evaluator.Kind.MISSING_EFFECT,
+                null,
+                "Transactions records operations for wallet " + walletId + ", which the Wallet does not know");
+        record(scope, () -> runs.recordFinding(runId, scope, walletId, finding), walletId, finding.kind(), tally);
+        tally.discrepant.incrementAndGet();
+        LOG.error("Wallet {} is recorded by Transactions and unknown to the Wallet in run {}", walletId, runId);
     }
 
     private void finish(UUID runId, Scope scope, RunStatus status, Tally tally, Binding binding) {

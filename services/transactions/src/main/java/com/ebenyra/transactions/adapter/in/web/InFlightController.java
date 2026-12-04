@@ -1,6 +1,7 @@
 package com.ebenyra.transactions.adapter.in.web;
 
 import com.ebenyra.platform.Caller;
+import com.ebenyra.platform.core.Problem;
 import com.ebenyra.transactions.application.MoneyPermissions;
 import com.ebenyra.transactions.application.MoneyService;
 import com.ebenyra.transactions.application.WalletObligations;
@@ -22,6 +23,27 @@ public class InFlightController {
 
     public InFlightController(MoneyService money) {
         this.money = money;
+    }
+
+    public record Wallets(List<UUID> walletIds) {
+        public Wallets {
+            walletIds = List.copyOf(walletIds);
+        }
+    }
+
+    /** Every wallet that Transactions records an operation for, so that a recovery run cannot overlook one. */
+    @GetMapping("/v1/money/reconciliation/wallets")
+    public Wallets wallets(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam(required = false) UUID after,
+            @RequestParam(defaultValue = "100") int limit) {
+        caller.require(MoneyPermissions.RECONCILE);
+        if (limit < 1 || limit > 500) {
+            throw Problem.invalid("INVALID_REQUEST", "The limit must be between 1 and 500");
+        }
+        return new Wallets(money.walletsWithOperations(caller.scope(tenantId, bookId), after, limit));
     }
 
     /** {@code blockedOperationIds} is the subset of {@code operationIds} that does not advance. */

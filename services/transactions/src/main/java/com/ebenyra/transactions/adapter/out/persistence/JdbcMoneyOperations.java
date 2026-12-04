@@ -245,6 +245,21 @@ public class JdbcMoneyOperations implements MoneyOperations {
     }
 
     @Override
+    public List<UUID> walletsWithOperations(Scope scope, UUID after, int limit) {
+        return jdbc.sql("""
+                        SELECT DISTINCT wallet_id FROM money_operation
+                        WHERE tenant_id = :tenant AND book_id = :book
+                            AND (CAST(:after AS uuid) IS NULL OR wallet_id > CAST(:after AS uuid))
+                        ORDER BY wallet_id LIMIT :limit""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("after", after)
+                .param("limit", limit)
+                .query(UUID.class)
+                .list();
+    }
+
+    @Override
     public List<UUID> reversalIds(Scope scope, UUID walletId) {
         return jdbc.sql("""
                         SELECT id FROM money_operation WHERE tenant_id = :tenant AND book_id = :book

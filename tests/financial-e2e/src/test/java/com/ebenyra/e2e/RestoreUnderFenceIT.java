@@ -137,12 +137,15 @@ class RestoreUnderFenceIT {
             assertThat(answer.status()).as(answer.body().toString()).isIn(200, 202, 409);
             if (answer.status() != 409 && "REJECTED".equals(answer.text("status"))) {
                 assertThat(answer.text("reason")).isEqualTo("HOLD_DECIDED");
-            } else if (answer.status() == 200
+            } else if ((answer.status() == 200 || answer.status() == 202)
                     && forgotten.operation().toString().equals(answer.text("operationId"))) {
+                // 202 when another thread or the recovery worker already holds the saga lease: the answer is
+                // then the pending state of the same operation, and the outcome is asserted below.
                 settled++;
             }
         }
-        // Only the quarantined intent can settle the stake, and it does so once however often it is sent.
+        // Only the quarantined intent is recognised as the forgotten operation, and the stake is settled once
+        // however often it is sent. The assertions below are on the outcome and do not depend on timing.
         assertThat(settled).isPositive();
         succeeded(kernel.win(CASINO, forgotten.reservation(), "90.00", forgotten.key()));
         assertThat(kernel.journalsFor(forgotten.operation())).isOne();

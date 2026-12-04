@@ -201,6 +201,61 @@ class RecoveryRunServiceTest {
     }
 
     @Test
+    void aWalletThatOnlyTransactionsRecordsIsAFindingAndNeverPassedOver() {
+        UUID forgotten = UUID.randomUUID();
+        when(wallets.walletIds(SCOPE)).thenReturn(List.of());
+        when(sources.recordedWallets(SCOPE)).thenReturn(List.of(forgotten));
+
+        var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        ArgumentCaptor<RunTotals> totals = ArgumentCaptor.forClass(RunTotals.class);
+        verify(runs).finishRecovery(any(), eq(RunStatus.DISCREPANCIES), totals.capture(), eq(1), any());
+        assertThat(totals.getValue()).isEqualTo(new RunTotals(0, 0, 0, 1, 0, 0));
+        assertThat(result.findings()).isEqualTo(1);
+        verify(runs).recordFinding(any(), eq(SCOPE), eq(forgotten), any());
+        // Nothing can be frozen or read for a wallet that the Wallet does not know.
+        verify(freezer, never()).freeze(any(), any(), any());
+        verify(wallets, never()).read(SCOPE, forgotten);
+    }
+
+    @Test
+    void zeroListedWalletsWithoutAnyRecordIsNotAFinding() {
+        when(wallets.walletIds(SCOPE)).thenReturn(List.of());
+        when(sources.recordedWallets(SCOPE)).thenReturn(List.of());
+
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), any());
+    }
+
+    @Test
+    void theWalletsThatTransactionsRecordsAreListedBeforeTheWalletsThatTheWalletLists() {
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        var order = org.mockito.Mockito.inOrder(sources, wallets);
+        order.verify(sources).recordedWallets(SCOPE);
+        order.verify(wallets).walletIds(SCOPE);
+    }
+
+    @Test
+    void aSourceThatCannotListTheRecordedWalletsFailsTheRun() {
+        when(sources.recordedWallets(SCOPE)).thenThrow(new IllegalStateException("unreachable"));
+
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), any());
+    }
+
+    @Test
+    void aWalletThatIsListedByBothIsNotReportedAsUnknown() {
+        when(sources.recordedWallets(SCOPE)).thenReturn(List.of(WALLET));
+
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), any());
+    }
+
+    @Test
     void aRunWhoseEpochChangedIsNoEvidenceOfThatEpoch() {
         when(epochs.currentEpoch()).thenReturn(EPOCH, EPOCH + 1);
 

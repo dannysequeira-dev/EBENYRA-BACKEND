@@ -20,8 +20,9 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 12 | Scripts, drill, runbook, metrics, alerts, dashboard panel | done: `2a8e898`; `sh scripts/check-images.sh` passed before it (see below) |
 | 13 | Review of the fence, second round: M1, M3, M4, L1 to L3, L6 to L10 (L4, L5, M2 were fixed in commit 11) | done: `fb44101`, gate passed ([evidence](#review-of-the-fence-second-round)) |
 | 14 | The missing spec-14 tests: restores through the whole fenced procedure, and one authorized reopening through the real control plane | done in the commit that carries this line ([evidence](#commit-14-the-spec-14-tests-2026-12-03-synthetic-data)) |
+| 15 | Third review, High H1: a recovery run examines every wallet that Transactions records | done in the commit that carries this line ([evidence](#review-of-commits-7c9261d-to-2a8e898-third-round)) |
 
-Next exact task: the findings of the independent review of commits 7c9261d to 2a8e898.
+Next exact task: commit 16, High H2 of the third review (quarantine proposals per finding, equality check in the control plane, MISSING_EFFECT of a SUCCEEDED operation never resolved by quarantine alone, quarantine applied only after the control plane kept it), then commits 17 to 19 as listed in the section of the third review.
 
 Not built yet: the watermark reaction and alert, production signing and key custody, off-site backup storage, a
 backup scheduler, point-in-time recovery, and paging of the new reconciliation reads.
@@ -53,6 +54,25 @@ either covered by a test that already existed, and then no new test was written,
 What `RealControlPlaneIT` does not prove: the two authorities and the evidence statements of Transactions and
 Reconciliation are played by the bootstrap program, as in the sandbox, and not by the services' own reassertion and
 recovery runs; there is no signing tool and no custody of keys; the incident restores nothing.
+
+### Review of commits 7c9261d to 2a8e898, third round (2026-12-03, synthetic data)
+
+An independent static review found no Critical, two High, six Medium and seven Low findings, document overstatements
+and missing tests. The plan is five commits, ordered by risk: 15 (H1), 16 (H2), 17 (M1, M2, M4, M6, L1, L7 in code),
+18 (M3, M5, L5 in the scripts and the drill), 19 (L2, L3, L4, L6, the documents and the missing tests). This table
+records only what each commit really did.
+
+| Finding | Fix | Test |
+|---|---|---|
+| H1 a run only checked the wallets that the Wallet lists | Transactions lists the wallets that it records operations for (`GET /v1/money/reconciliation/wallets`, paged). A recovery run lists them first, then the Ledger accounts, then the Wallet's wallets, and a wallet that Transactions records and the Wallet does not list is a `MISSING_EFFECT` finding (it cannot be read or frozen). The Ledger accounts without a wallet were already `ORPHAN_LEDGER_ACCOUNT` findings. The database check that a run with in-flight or inconclusive wallets is not `PASSED` already existed in the first migration of the table (`CHECK` of `V1`); it was not added again, and a test now shows it for recovery runs | `RecoveryRunServiceTest` (zero listed wallets with a Transactions record is `DISCREPANCIES` and nothing is frozen; the listing order; an unreadable listing fails the run), `RecoveryEvidenceIT.aWalletThatOnlyTransactionsStillRecordsIsNeverPassedOver` (Wallet and Ledger restored to before the wallet existed, Transactions still holding its deposit and reservation: `DISCREPANCIES`, one `MISSING_EFFECT`), `RecoveryEvidenceIT.aRecoveryRunThatIsNotCleanCannotBeStoredAsPassed`. Run once against a deliberately broken `ReconciliationService` (the recorded wallets replaced by an empty list): three unit tests failed and the integration test failed with the run `PASSED` instead of `DISCREPANCIES`; the file was restored and `cmp` showed it identical to the copy taken before |
+
+A flaky assertion was found by the gate of commit 15. `RestoreUnderFenceIT.competingDecisionsSentTogether...` failed
+once in the full gate (`settled` was 0) and passed when run alone (3 of 3 tests). It counted only answers with status 200
+as the settled forgotten operation. Its probable cause, not proven, is that another thread or the recovery worker already
+held the lease of the saga, so every answer for that key was the pending state (202) of the same operation. The assertion
+now counts 200 and 202 answers that name the forgotten operation; the assertions on the outcome (one journal for the
+operation, one settlement journal for the reservation, the balance, reconciliation) are unchanged and do not depend on
+timing.
 
 ### Review of the fence, second round (2026-12-03, synthetic data)
 

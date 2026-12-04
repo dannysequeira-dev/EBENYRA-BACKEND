@@ -273,6 +273,25 @@ public final class HttpSources
     }
 
     @Override
+    public List<UUID> recordedWallets(Scope scope) {
+        String template = "/v1/money/reconciliation/wallets" + SCOPE_QUERY + "&limit=" + pageSize;
+        List<UUID> all = new ArrayList<>();
+        UUID after = null;
+        while (true) {
+            JsonNode body = after == null
+                    ? get(transactions, template, scope.tenantId(), scope.bookId())
+                    : get(transactions, template + "&after={after}", scope.tenantId(), scope.bookId(), after);
+            List<UUID> page = new ArrayList<>();
+            required(body, "walletIds").forEach(node -> page.add(UUID.fromString(node.asString())));
+            all.addAll(page);
+            if (page.size() < pageSize) {
+                return all;
+            }
+            after = page.getLast();
+        }
+    }
+
+    @Override
     public List<RecordedOperation> recordedOperations(Scope scope, UUID walletId) {
         JsonNode body = get(
                 transactions,

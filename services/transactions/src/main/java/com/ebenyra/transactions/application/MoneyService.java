@@ -304,6 +304,11 @@ public class MoneyService {
         return operations.recordedOperations(scope, walletId);
     }
 
+    /** The wallets that this service holds operations for, for the recovery evidence of reconciliation. */
+    public List<UUID> walletsWithOperations(Scope scope, UUID after, int limit) {
+        return operations.walletsWithOperations(scope, after, limit);
+    }
+
     /** What reconciliation compares the Wallet holds with. */
     public WalletObligations obligations(Scope scope, UUID walletId) {
         return new WalletObligations(

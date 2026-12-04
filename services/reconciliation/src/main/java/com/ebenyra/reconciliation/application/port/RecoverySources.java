@@ -11,6 +11,13 @@ import java.util.UUID;
 /** What only a recovery run reads from the three owners. Missing evidence is a failure, never an answer. */
 public interface RecoverySources {
 
+    /**
+     * Transactions: every wallet that it records an operation for. A recovery run must examine them all, even
+     * those that the Wallet no longer lists, because a restored Wallet may have forgotten a wallet that others
+     * still depend on.
+     */
+    List<UUID> recordedWallets(Scope scope);
+
     /** Transactions: every operation of the wallet with its fingerprint and recorded steps. */
     List<RecordedOperation> recordedOperations(Scope scope, UUID walletId);
 

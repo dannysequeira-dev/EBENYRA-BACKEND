@@ -169,6 +169,65 @@ class RecoveryEvidenceIT {
         assertThat(frozen(wallet)).isTrue();
     }
 
+    /**
+     * The Wallet and the Ledger are restored to before wallet W existed, while Transactions still records its
+     * deposit and its reservation. Neither owner lists W, so a run that only examined what the Wallet lists would
+     * examine nothing and pass. It must find that Transactions depends on a wallet that the Wallet does not know.
+     */
+    @Test
+    void aWalletThatOnlyTransactionsStillRecordsIsNeverPassedOver() {
+        RestoreScenario scenario = new RestoreScenario(kernel);
+        Databases.dump("wallet");
+        Databases.dump("ledger");
+        UUID wallet = kernel.fundedWallet("100.00");
+        kernel.reserved(wallet, "40.00");
+        Databases.dropAndRestore("wallet");
+        Databases.dropAndRestore("ledger");
+        scenario.awaitWallet();
+        scenario.awaitLedger();
+        assertThat(Databases.value("wallet", "SELECT count(*) FROM wallet_account WHERE id = ?", wallet))
+                .isEqualTo("0");
+
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Response run = recoveryRun(reconciliation);
+
+            assertThat(run.body().get("run").get("status").asString()).isEqualTo("DISCREPANCIES");
+            assertThat(kinds(reconciliation, wallet)).containsExactly("MISSING_EFFECT");
+            assertThat(run.body().get("run").get("discrepant").asInt()).isEqualTo(1);
+        }
+        assertThat(new String(TestControlPlane.shared().evidenceStatements().getFirst(), StandardCharsets.UTF_8))
+                .contains("status=DISCREPANCIES\n");
+    }
+
+    /**
+     * A recovery run that still has unfinished, uncertain or unanswered wallets, or a finding, cannot be stored
+     * as passed. The check is the one that the first migration of the table put on every run; this makes it a
+     * shown guarantee of recovery runs.
+     */
+    @Test
+    void aRecoveryRunThatIsNotCleanCannotBeStoredAsPassed() throws Exception {
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            assertThat(reconciliation.isRunning()).isTrue();
+        }
+        for (String column : List.of("in_flight", "inconclusive", "uncertain", "findings")) {
+            try (var connection = Kernel.connect("reconciliation", "reconciliation_app")) {
+                connection.setAutoCommit(false);
+                Kernel.admit(connection, "RECONCILE");
+                try (var statement = connection.createStatement()) {
+                    org.assertj.core.api.Assertions.assertThatThrownBy(() -> statement.execute(
+                                    "INSERT INTO reconciliation_run (id, tenant_id, book_id, requested_by, status,"
+                                            + " mode, recovery_epoch, incident_id, checkpoint_sequence, " + column
+                                            + ", evidence_digest) VALUES (gen_random_uuid(), gen_random_uuid(),"
+                                            + " gen_random_uuid(), 'x', 'PASSED', 'RECOVERY', 1, gen_random_uuid(),"
+                                            + " 0, 1, repeat('a', 64))"))
+                            .as(column)
+                            .isInstanceOf(java.sql.SQLException.class)
+                            .hasMessageContaining("violates check constraint");
+                }
+            }
+        }
+    }
+
     @Test
     void aFreezeLostInAWalletRestoreIsFoundAndAppliedAgainWithoutAnyoneAsking() {
         UUID wallet = kernel.fundedWallet("100.00");

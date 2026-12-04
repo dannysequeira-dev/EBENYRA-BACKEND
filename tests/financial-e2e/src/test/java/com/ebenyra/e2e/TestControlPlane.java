@@ -374,10 +374,16 @@ final class TestControlPlane {
         try (exchange) {
             JsonNode request = JSON.readTree(exchange.getRequestBody().readAllBytes());
             int status = evidenceStatus;
+            String body = "{}";
             if (status == 200) {
-                evidence.add(Base64.getDecoder().decode(request.get("statement").asString()));
+                byte[] statement =
+                        Base64.getDecoder().decode(request.get("statement").asString());
+                evidence.add(statement);
+                // The receipt of the real endpoint: the digest of exactly the statement that was kept.
+                body = "{\"kind\":\"STATEMENT\",\"key\":\"-\",\"digest\":\"" + Digests.sha256Hex(statement)
+                        + "\",\"phase\":\"" + phase + "\"}";
             }
-            respond(exchange, status, "{}");
+            respond(exchange, status, body);
         }
     }
 

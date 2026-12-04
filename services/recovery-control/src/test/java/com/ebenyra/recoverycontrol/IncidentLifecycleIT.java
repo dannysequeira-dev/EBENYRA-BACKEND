@@ -260,6 +260,11 @@ class IncidentLifecycleIT {
     @Test
     void aReassertionOfOneScopeOrWithStepsToRetryNeverLetsTheIncidentLeaveReassertion() {
         driver.toReasserting(0);
+        // The incident can be read, with the checkpoint that it declared to restore ("-" when it restores nothing).
+        ControlHarness.Answer view = control.get(ControlCluster.RECOVERY_OPERATOR, "/incidents/" + driver.incident)
+                .ok();
+        assertThat(view.text("phase")).isEqualTo("REASSERTING");
+        assertThat(view.text("checkpointDigest")).isEqualTo("-");
         driver.transactions(driver.evidence().pass(1, "tenant.book", 0, 0)).ok();
         driver.advance("RECONCILING").refused(409, "EVIDENCE_INCOMPLETE");
         driver.transactions(driver.evidence().pass(2, "ALL", 0, 3)).ok();

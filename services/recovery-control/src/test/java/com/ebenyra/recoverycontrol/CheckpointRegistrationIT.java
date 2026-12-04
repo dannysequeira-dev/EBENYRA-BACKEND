@@ -98,6 +98,13 @@ class CheckpointRegistrationIT {
         assertThat(state()).isEqualTo(afterVerification);
         verify(ControlCluster.BACKUP_VERIFIER, set, set.verificationReportDigest(), "FAILED")
                 .refused(409, "CHECKPOINT_DECIDED");
+        // A restore tool reads the registered set at a sequence and compares its own manifest with it.
+        ControlHarness.Answer read = control.get(
+                        ControlCluster.RECOVERY_OPERATOR, "/checkpoints/registrations/by-sequence/1")
+                .ok();
+        assertThat(read.text("manifestDigest")).isEqualTo(set.digest());
+        control.get(ControlCluster.RECOVERY_OPERATOR, "/checkpoints/registrations/by-sequence/9")
+                .refused(404, "NOT_FOUND");
 
         // The same files under other evidence are another set, with a number of its own.
         BackupManifest other = changing(set, "wallet", database -> with(database, "3", 1, "OPEN", 11));

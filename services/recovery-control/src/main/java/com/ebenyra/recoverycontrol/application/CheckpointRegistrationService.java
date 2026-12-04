@@ -62,6 +62,14 @@ public class CheckpointRegistrationService {
         });
     }
 
+    /** The registered set at a sequence, so that a restore tool can compare its manifest with the registered one. */
+    public CheckpointRegistration registeredAt(long sequence) {
+        return transaction.call(() -> checkpoints
+                .registeredAt(new CheckpointSequence(sequence))
+                .map(CheckpointRegistration::of)
+                .orElseThrow(Problem::notFound));
+    }
+
     /**
      * Decides a pending registration. A verified set is checked again, because the head may have
      * moved, and gets the next sequence. The log entry, the registration and the head commit

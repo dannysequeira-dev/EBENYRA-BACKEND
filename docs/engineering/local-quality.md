@@ -13,4 +13,4 @@ Git has no native pre-pull hook. Use `sh scripts/pull-checked.sh`: clean tree, p
 
 Not yet automated: published-contract (OpenAPI) compatibility checks, SQL lint, and Maven dependency signature verification. Future self-hosted pipeline reuses these commands; no Actions or real-money approval.
 
-The disaster-recovery drill is `sh scripts/dr/dr-drill.sh <compose project>` against an open sandbox; `scripts/check-images.sh` runs it after the restore drill. It backs up the four databases in the fixed order, registers the set with the real control plane and restores one database ([runbook](../operations/disaster-recovery.md)). It runs no recovery and holds no key.
+The disaster-recovery drill is `sh scripts/dr/dr-drill.sh <compose project>` against an open sandbox; `scripts/check-images.sh` runs it after the restore drill. It backs up the four databases in the fixed order, registers the set with the real control plane, verifies it by restoring and recomputing with the other credential, checks the refusals by code, and restores one database ([runbook](../operations/disaster-recovery.md)). It runs no recovery and holds no key.

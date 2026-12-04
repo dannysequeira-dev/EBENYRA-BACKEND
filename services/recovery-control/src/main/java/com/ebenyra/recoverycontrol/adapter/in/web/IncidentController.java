@@ -65,6 +65,13 @@ public class IncidentController {
         return incidents.initiate(request.incidentId(), request.reason(), caller.name());
     }
 
+    /** What a restore tool checks before it replaces a database: the phase and the declared checkpoint. */
+    @GetMapping("/incidents/{id}")
+    public IncidentView incident(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id) {
+        caller.require(RecoveryPermissions.READ);
+        return incidents.incident(id);
+    }
+
     @PostMapping("/incidents/{id}/restore-declaration")
     public IncidentView declareRestore(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Restore request) {

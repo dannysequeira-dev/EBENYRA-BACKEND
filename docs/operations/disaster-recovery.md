@@ -10,8 +10,8 @@ stay open.
 
 | Exists | Does not exist |
 |---|---|
-| Coordinated logical backup in a fixed order, verified in scratch databases, with an `ebenyra-backup/2` manifest ([scripts](#scripts)) | Point-in-time recovery, continuous archiving, a backup scheduler, off-site or write-once storage |
-| Registration and verification of a backup set by two credentials at the control plane | A production signer or custody of the keys (KMS or HSM): **production signing is not built** |
+| Coordinated logical backup in a fixed order, restored into scratch databases to read its facts, with an `ebenyra-backup/2` manifest ([scripts](#scripts)) | Point-in-time recovery, continuous archiving, a backup scheduler, off-site or write-once storage |
+| Registration of a backup set by one credential, and its verification by another that restores the dumps in scratch databases of its own, recomputes the report and attests the digest of its own report. The independence is that of procedure; both credentials are synthetic and held by the same sandbox, and nothing here is custody | A production signer or custody of the keys (KMS or HSM): **production signing is not built** |
 | An incident, a declared restore, fencing of the four financial services, reassertion, quarantine, reconciliation evidence and a reopening that needs two approvals | A tool that holds or uses an authority key. Approvals are signed outside the system |
 | Metrics, alerts and a dashboard panel for the fence | An alert on a watermark regression, and any reaction of the services to the watermark |
 | A drill of the scripts in the sandbox, run by the image gate | Any drill with real approvals, real keys or production data |
@@ -66,10 +66,11 @@ All scripts are in `scripts/dr/`. They use the synthetic credentials of the sand
 
 | Script | What it does |
 |---|---|
-| `backup-coordinated.sh <project> <dir>` | Dumps Ledger, Wallet, Transactions and Reconciliation in that order, restores each dump into a scratch database, reads every fact of the manifest from the copy, compares operation identifiers as files, and writes `manifest.json` (the one canonical encoding) and its digest. It refuses a deployment whose gate is not open and a set whose owner operations are not in the Transactions dump |
-| `register-checkpoint.sh <project> <dir>` | Registers the manifest with `backup-registrar` and verifies it with `backup-verifier`. One credential cannot do both |
-| `restore-coordinated.sh <project> <dir> <databases>` | Checks the digests, refuses unless the control plane is fenced or restoring (or the caller sets `EBENYRA_DR_ALLOW_OPEN=yes` for a drill), stops the services, replaces the databases and their privileges, starts the services |
-| `dr-drill.sh <project>` | Runs the above against an open sandbox and checks the refusals. Run by `scripts/check-images.sh` right after the sandbox is opened, because the smoke checks that follow write to the owners without Transactions, which a coordinated backup refuses. The shipped Transactions artifact accepts no intent, so the drill proves the procedure on a set without operations, not the content of a busy one |
+| `backup-coordinated.sh <project> <dir>` | Dumps Ledger, Wallet, Transactions and Reconciliation in that order, restores each dump into a scratch database, reads every fact of the manifest from the copy (migration, gate, watermark, and a fingerprint of the rows of every table, the definition of every function and trigger, the privileges and the sequence positions), compares operation identifiers as files, and writes `manifest.json` (the one canonical encoding) and its digest. It refuses a deployment whose gate is not open, gates of different epochs, a name that would need escaping, and a set whose owner operations are not in the Transactions dump. On any failure it removes the dumps of the run, which are not encrypted |
+| `register-checkpoint.sh <project> <dir>` | Registers the manifest with `backup-registrar`. It does not verify |
+| `verify-backup.sh <project> <dir>` | With `backup-verifier` only: checks the manifest and every dump against it, restores every dump into scratch databases of its own, compares each restored fact with the manifest, recomputes the verification report and attests the digest of its report. The control plane keeps the attestation only if that digest equals the one in the manifest (`VERIFICATION_MISMATCH`), and the registrar cannot attest (403: it lacks the permission, and the rule `SEPARATION_REQUIRED` would refuse it too) |
+| `restore-coordinated.sh <project> <dir> <checkpoint sequence> <databases>` | Refuses unless the manifest is the set that the control plane registered at that sequence, the control plane is `FENCED` or `RESTORING` and its incident declared that very checkpoint (sequence and digest), and every dump matches the manifest. It restores each database into a temporary one, checks the restored facts against the manifest, and only then replaces the database (rename). After the services start it waits until no gate is `OPEN`. `EBENYRA_DR_ALLOW_OPEN=yes` (a drill of an open sandbox) is accepted only when the script and the control plane both say `sandbox` and `local-sandbox`, and skips the declaration check only |
+| `dr-drill.sh <project>` | Runs the above against an open sandbox and checks the refusals, each by its status and code: a manifest that is not canonical (`MALFORMED_MANIFEST`), the registrar verifying (403, which has no body), an attestation of another report (`VERIFICATION_MISMATCH`), a set with a changed dump (not verified), a restore while open, of an unregistered checkpoint, of a set that is not the registered one, and the drill switch outside the sandbox. It then restores the Transactions database; the restore script reports that it compared the restored copy (data, function and trigger definitions, privileges, sequence positions) with the manifest before replacing the database. The drill does not compare the live database afterwards: the services write to their gate when they start, so it is no longer identical. Run by `scripts/check-images.sh` right after the sandbox is opened, because the smoke checks that follow write to the owners without Transactions, which a coordinated backup refuses. The shipped Transactions artifact accepts no intent, so the drill proves the procedure on a set without operations, not the content of a busy one. It proves nothing about what the fingerprint does not cover |
 
 Control-plane initialization of the sandbox (trust document, first epoch, opening) is `scripts/recovery-bootstrap`,
 which generates its keys at run time. The approval statements that the authorities sign are rendered and verified by
@@ -80,7 +81,7 @@ bootstrap of the sandbox, and a production signer is not built.
 ## Procedure
 
 1. **Back up.** `sh scripts/dr/backup-coordinated.sh <project> <dir>`, then
-   `sh scripts/dr/register-checkpoint.sh <project> <dir>`. A backup never changes the epoch. Keep the directory
+   `sh scripts/dr/register-checkpoint.sh <project> <dir>` and `sh scripts/dr/verify-backup.sh <project> <dir>`. A backup never changes the epoch. Keep the directory
    outside the failure domain; no such storage is selected.
 2. **Decide to recover.** A person with `recovery-control:initiate` opens an incident
    (`POST /v1/recovery-control/incidents`). That advances the epoch and fences every service. Fencing is the safe
@@ -90,7 +91,7 @@ bootstrap of the sandbox, and a production signer is not built.
    `ebenyra_recovery_phase` and the alert `RecoveryFenced`.
 4. **Declare the restore.** `POST .../incidents/{id}/restore-declaration` with the registered checkpoint sequence and the
    restored services (or sequence 0 and none). A restore that is not declared is not a recovery.
-5. **Restore the data.** `sh scripts/dr/restore-coordinated.sh <project> <dir> <databases>`. Restore the control plane
+5. **Restore the data.** `sh scripts/dr/restore-coordinated.sh <project> <dir> <checkpoint sequence> <databases>`. Restore the control plane
    never together with a financial database.
 6. **Reassert.** The control plane moves to `RESTORING` and then `REASSERTING` once every gate is ready.
    `POST /v1/money/restore/reassertions` (permission `money:restore:reassert`, held by no shipped credential) sends the

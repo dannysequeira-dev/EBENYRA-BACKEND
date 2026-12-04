@@ -79,8 +79,11 @@ database counter or schema version behind the newest registered set of the same 
 head is `OPEN`. The same checks run again at verification. The manifest holds no time.
 
 The control plane compares what the manifest states. It reads no dump: that the files exist, match
-their digests and are consistent is the attestation of the verifier. No tool that produces or
-verifies a set is built.
+their digests and are consistent is the attestation of the verifier. The sandbox scripts of `scripts/dr/`
+produce a set, and a separate script with the verifier credential restores it and attests the digest of the report
+it recomputes; a restore script compares the manifest with the registered checkpoint
+(`GET .../checkpoints/registrations/by-sequence/{sequence}`) and with the declaration of the incident
+(`GET .../incidents/{id}`, which shows the declared checkpoint digest). No production tool and no custody exist.
 
 ### Incidents, evidence and the signed lease
 

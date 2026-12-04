@@ -195,6 +195,11 @@ public class IncidentService {
         });
     }
 
+    /** The current incident as it stands, with the checkpoint that it declared to restore. */
+    public IncidentView incident(UUID id) {
+        return transaction.call(() -> IncidentView.of(context.current(context.lockedHead(), id)));
+    }
+
     /** The head, for an operator. */
     public ControlState state() {
         return transaction.call(() -> ControlState.of(context.lockedHead(), log.latest()));

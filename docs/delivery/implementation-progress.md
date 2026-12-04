@@ -22,9 +22,10 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 14 | The missing spec-14 tests: restores through the whole fenced procedure, and one authorized reopening through the real control plane | done in the commit that carries this line ([evidence](#commit-14-the-spec-14-tests-2026-12-03-synthetic-data)) |
 | 15 | Third review, High H1: a recovery run examines every wallet that Transactions records | done: `9ee8938` ([evidence](#review-of-commits-7c9261d-to-2a8e898-third-round)) |
 | 16 | Third review, High H2: quarantine proposals per finding, equality check in the control plane, quarantine applied only after the control plane kept it | done: `d92da52` (same section) |
-| 17 | Third review, Medium and Low in code: M1, M2, M4, M6, L1, L7 | done in the commit that carries this line (same section) |
+| 17 | Third review, Medium and Low in code: M1, M2, M4, M6, L1, L7 | done: `236745f` (same section) |
+| 18 | Third review, scripts: M3, M5, L5, and the drill extended | done in the commit that carries this line (same section) |
 
-Next exact task: commit 18 of the third review (M3, M5, L5 in the scripts and the drill, extended as the review describes), then 19 (L2, L3, L4, L6, the documents and the missing tests), as listed in the section of the third review.
+Next exact task: commit 19 of the third review (L2, L3, L4, L6, the remaining document overstatements and the missing tests), then `sh scripts/check-images.sh`.
 
 Not built yet: the watermark reaction and alert, production signing and key custody, off-site backup storage, a
 backup scheduler, point-in-time recovery, and paging of the new reconciliation reads.
@@ -77,6 +78,18 @@ records only what each commit really did.
 | M6 tenant isolation and incident binding | A reassertion without a scope needs `money:restore:reassert:all`; reassertion and quarantine refuse an incident that is not the one in the verified lease (`INCIDENT_MISMATCH`) before anything is written (`AdmissionGate.currentIncident`); a finding identifier kept under another incident is `QUARANTINE_CONFLICT` | `RestoreUnderFenceIT.aCallerOfOneScopeCannotReassertEveryScopeAndAnotherIncidentIsRefused...`, `ReassertionServiceTest`, `QuarantineServiceTest`. The stand-in control plane names an incident in every lease; the real one names `-` while no incident exists, and then no recovery command is accepted |
 | L1 freeze regression after a governed release | A freeze applied again after a regression is recorded as a baseline (`wallet_freeze_record.baseline`); the wallet is judged by the sequences recorded since the latest baseline | `RecoveryEvidenceIT.aGovernedReleaseAfterARegressionIsNotARegression` (sequences 1 to 3 recorded, restore to 0, frozen again at 1, released by two people, no regression) |
 | L7 concurrent reassertion | A PostgreSQL session advisory lock on the incident, held for the length of a call (`IncidentLock`) | `RestoreUnderFenceIT.twoConcurrentReassertionsOfOneIncidentNumberTheirPassesOnceEach` |
+
+| M3 the restore did not tie the set to the declared checkpoint | `restore-coordinated.sh` takes the checkpoint sequence; the manifest must equal the one registered at that sequence and the incident's declaration (new reads: `GET /checkpoints/registrations/by-sequence/{sequence}`, `GET /incidents/{id}` with `checkpointDigest`); `FENCED` or `RESTORING` with that declaration only; `ALLOW_OPEN` only for `sandbox` and `local-sandbox`; each database is restored into a temporary one, its facts (migration, gate, watermark, fingerprint) are compared with the manifest, and it replaces the old one by rename only then; after the start every gate must stop being `OPEN` | `CheckpointRegistrationIT` (read by sequence), `IncidentLifecycleIT` (read of the incident), the drill (restore of an unregistered checkpoint, of a set that is not the registered one, and the switch outside the sandbox, each refused). A restore through a real incident with a declaration is not exercised by any test: the drill uses the open-sandbox switch. The wait for fenced gates runs only outside the drill and is not exercised |
+| M5 two-credential verification verified nothing | `verify-backup.sh` (verifier credential only) restores the dumps in scratch databases of its own, compares every fact with the manifest, recomputes the report and attests its own digest; `register-checkpoint.sh` no longer holds the second credential | the drill: attestation of another report is refused `VERIFICATION_MISMATCH` (409), the registrar verifying (403; the answer carries no code, so the code is not shown there, and the rule `SEPARATION_REQUIRED` is tested by `CheckpointRegistrationIT`), a set with a changed dump is not verified, a manifest that is not canonical `MALFORMED_MANIFEST` (400) |
+| L5 scripts | The credential travels on the standard input of the call (`nc` in the container) and is no argument of any command; names in the manifest are checked against `[A-Za-z0-9._-]`; the four gate epochs must be equal; the fingerprint covers functions, triggers, privileges and sequences too; the dumps of a failed backup, and of the drill, are removed | the drill (a creator name with a quote is refused; the restored fingerprint equals the manifest's). Not shown: that the removal on failure works for a failure in the middle of a backup |
+
+Assertions changed in commit 17 because they encoded the behavior that the findings change: `InterruptedRecoveryIT` (an owner
+that does not answer: it asserted two escalations that stay on record; it now asserts none, a positive `retrying`, a call
+that is not settled, and `RETRY` steps on record, and the second call still settles), `WalletRestoreIT.aReassertionIsRefused...`
+and `DatabaseGuaranteesIT.aTemporaryTableNamedLikeTheGate...` (they used the insert of a wallet by a reassertion, which M4
+removed; they now use an update of wallets for the same phase checks), and the pass statements of `EvidenceFixtures` and
+of the sandbox bootstrap (two new fields). The spotbugs gate flagged a stored `DataSource`; `JdbcIncidentLock` now takes an
+`ObjectProvider<DataSource>` and no exclusion was added.
 
 A timing dependent assertion was found by the gates of commits 15 and 16.
 `RestoreUnderFenceIT.competingDecisionsSentTogether...` failed in three full or targeted runs of four (`settled` was 0

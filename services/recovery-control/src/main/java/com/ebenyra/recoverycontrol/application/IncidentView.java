@@ -16,6 +16,7 @@ public record IncidentView(
         long epoch,
         String phase,
         Long checkpointSequence,
+        String checkpointDigest,
         String evidenceDigest,
         String controlHead) {
 
@@ -28,6 +29,9 @@ public record IncidentView(
                 phase,
                 incident.declaration()
                         .map(declared -> declared.checkpoint().value())
+                        .orElse(null),
+                incident.declaration()
+                        .map(declared -> declared.checkpointDigest())
                         .orElse(null),
                 incident.freeze().map(EvidenceFreeze::digest).orElse(null),
                 incident.freeze().map(EvidenceFreeze::controlHead).orElse(null));

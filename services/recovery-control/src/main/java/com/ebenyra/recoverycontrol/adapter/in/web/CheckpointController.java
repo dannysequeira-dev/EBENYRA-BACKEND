@@ -4,6 +4,7 @@ import com.ebenyra.platform.Caller;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.recoverycontrol.application.CheckpointRegistration;
 import com.ebenyra.recoverycontrol.application.CheckpointRegistrationService;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -33,6 +34,14 @@ public class CheckpointController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody Registration request) {
         caller.require("recovery-control:backup-register");
         return service.register(Requests.bytes(request.manifest()), caller.name());
+    }
+
+    /** The registered set at a sequence. A tool that restores compares its manifest digest with this one. */
+    @GetMapping("/by-sequence/{sequence}")
+    public CheckpointRegistration registeredAt(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable long sequence) {
+        caller.require("recovery-control:read");
+        return service.registeredAt(sequence);
     }
 
     @PostMapping("/{digest}/verification")

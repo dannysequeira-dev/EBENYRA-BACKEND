@@ -125,8 +125,9 @@ bootstrap of the sandbox, and a production signer is not built.
    checkpoint. Which scopes are run is the operator's choice, and nothing checks that every scope that exists was run
    (known limit N3 below). Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
    others freeze their wallet. A lost freeze is applied again by the run itself. A run is never `PASSED` with a finding,
-   unfinished or blocked work, an unreadable source, a wallet that Transactions records (with an operation that reached
-   an owner or was not rejected) and the Wallet does not list, or a changed epoch. A run that left any wallet
+   unfinished or blocked work, an unreadable source, a wallet that Transactions records (with an operation that has a step
+   receipt or was not rejected; a wallet is passed over only if the Wallet forgot it, the Ledger has no account for it and
+   every operation for it was rejected without a receipt) and the Wallet does not list, or a changed epoch. A run that left any wallet
    unexamined (inconclusive, in flight or blocked) is `INCONCLUSIVE` even when other wallets have findings: its
    findings stay recorded and their wallets frozen, but they cannot be quarantined, and only a later run that
    examines every wallet can lead to authorization. If `evidenceKept` is false the control plane did not keep the statement: run again. That is a new run
@@ -220,7 +221,7 @@ done), and the disposition of an escalation review.
 | N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
 | Lift | There is no governed lift of a quarantine: a quarantine is never removed | Medium for a draft pull request. A High release blocker before any real funds |
 | Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
-| Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |
+| Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. Only status 200 with a receipt of the same statement means that it was kept; any other answer is not kept (`UNEXPECTED_<status>`, `UNEXPECTED_RECEIPT`). A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |
 
 ## Assumptions
 

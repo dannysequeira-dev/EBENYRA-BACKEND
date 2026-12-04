@@ -2,13 +2,16 @@ package com.ebenyra.reconciliation.adapter.out.http;
 
 import com.ebenyra.platform.FenceProperties;
 import com.ebenyra.platform.TransportPolicy;
+import com.ebenyra.platform.core.Digests;
 import com.ebenyra.reconciliation.application.port.RecoveryControlEvidence;
 import java.net.http.HttpClient;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
@@ -46,13 +49,13 @@ public final class HttpRecoveryEvidence implements RecoveryControlEvidence {
             throw new IllegalStateException("The control plane must not be called inside a database transaction");
         }
         try {
-            control.post()
+            ResponseEntity<Map<String, Object>> answer = control.post()
                     .uri("/v1/recovery-control/incidents/{incident}/evidence", incidentId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("statement", Base64.getEncoder().encodeToString(statement)))
                     .retrieve()
-                    .toBodilessEntity();
-            return new Receipt(true, "KEPT");
+                    .toEntity(new ParameterizedTypeReference<Map<String, Object>>() {});
+            return judge(answer.getStatusCode().value(), answer.getBody(), Digests.sha256Hex(statement));
         } catch (RestClientResponseException e) {
             // An error of the control plane itself is an outage, which can be tried again; only its answer to the
             // statement is a refusal.
@@ -63,5 +66,19 @@ public final class HttpRecoveryEvidence implements RecoveryControlEvidence {
         } catch (RestClientException e) {
             return new Receipt(false, "UNREACHABLE");
         }
+    }
+
+    /**
+     * Only the receipt of the control plane for exactly this statement means that it was kept. An empty
+     * answer, a redirect or a receipt of other bytes, as a proxy or a maintenance page may give, is not.
+     */
+    static Receipt judge(int status, Map<String, Object> body, String expectedDigest) {
+        if (status != 200) {
+            return new Receipt(false, "UNEXPECTED_" + status);
+        }
+        if (body == null || !expectedDigest.equals(body.get("digest"))) {
+            return new Receipt(false, "UNEXPECTED_RECEIPT");
+        }
+        return new Receipt(true, "KEPT");
     }
 }

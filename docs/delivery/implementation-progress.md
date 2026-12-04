@@ -638,3 +638,17 @@ Gate of commit 20 (`fc0c9e3`, observed): unit tests money 18, platform 81, walle
 reconciliation 73, recovery-control 57, architecture 120; integration tests recovery-control 85 and financial-e2e 309;
 no failure. The gate of commit 21 adds `RealQuarantineEvidenceIT` and is reported with the image gate in the hand-off,
 because recording it here would need a further gate.
+
+### Last independent review of `fc0c9e3` and `94de4b0` (static, read only, not a financial approval)
+
+No Critical or High finding in what was read. Closed in the next commit: M1, the evidence adapters of Transactions and
+Reconciliation read any answer that was not a 4xx or 5xx as kept; they now require status 200 and a receipt whose digest is
+the SHA-256 of the statement that was sent (`HttpRecoveryEvidenceTest`). Open, none blocking a draft pull request:
+
+| Finding | Severity | State |
+|---|---|---|
+| M2 in the sandbox the bootstrap holds the evidence credentials of Transactions and Reconciliation and both authority keys, so the "quarantine applied" statement is an assertion of Transactions that the control plane cannot verify | Medium for a release, Low for a draft | Open. Production custody must give only the Transactions workload its token; optionally sign the statement with a workload key |
+| L1 the control plane cannot check N2 itself: the counters are only inside the run digest and there is no database check for a recovery run that is `DISCREPANCIES` beside unexamined wallets; `run/1` kept its version | Low | Open. A `run/2` statement that carries the counters and a database check |
+| L2 the N1 wording overclaims: a first-step refusal by an owner also leaves a rejected operation without a receipt, so a wallet is hidden only if the Wallet forgot it, the Ledger has no account for it and every operation for it is rejected without a receipt | Low | Open. Wording corrected in the runbook; optionally list every operation that dispatched a step |
+| L3 "newest" run means newest by arrival and recovery runs of one scope are not serialized | Low | Open. Serialize per scope and incident, or refuse a run that started before the newest kept run |
+| L4 a finding id in the newest runs of two scopes may refuse a valid quarantine; a transient 4xx from a proxy (408, 429, 401) is a non-retryable refusal | Low | Open, fails closed |

@@ -53,12 +53,17 @@ public final class RecoveryEvaluator {
                         Evaluator.Kind.JOURNAL_ID_MISMATCH,
                         journal.journalId(),
                         "Operation " + journal.operationId() + " recorded journal " + operation.journalId()
-                                + " and the Ledger holds " + journal.journalId()));
+                                + " and the Ledger holds " + journal.journalId(),
+                        QuarantineProposal.ofOrNull(
+                                "OPERATION",
+                                operation.operationId(),
+                                operation.operationId(),
+                                operation.payloadHash())));
             }
         }
         missingEffects(findings, reading, effects, journalsOfOperation);
         settlements(findings, reading);
-        holdDecisions(findings, reading, recorded);
+        holdDecisions(findings, reading, recorded, effects);
         if (reading.wallet().status().equals("ACTIVE")
                 && reading.wallet().freezeSequence() < reading.recordedFreezeSequence()) {
             findings.add(new Evaluator.Finding(
@@ -84,28 +89,34 @@ public final class RecoveryEvaluator {
             Map<UUID, RecordedOperation> recorded) {
         RecordedOperation operation = recorded.get(operationId);
         if (operation == null) {
+            // The owner's own fingerprint is the only intent there is: nothing is recorded to compare it with.
             findings.add(new Evaluator.Finding(
                     Evaluator.Kind.UNKNOWN_OPERATION,
                     journalId,
-                    owner + " holds an effect of operation " + operationId + " that Transactions does not know"));
+                    owner + " holds an effect of operation " + operationId + " that Transactions does not know",
+                    QuarantineProposal.ofOrNull("OPERATION", operationId, operationId, intentHash)));
             return;
         }
+        // Whatever stands for the operation is the intent that Transactions recorded, never the owner's.
         if (operation.isLegacy() || intentHash == null) {
             findings.add(new Evaluator.Finding(
                     Evaluator.Kind.LEGACY_UNVERIFIABLE,
                     journalId,
-                    owner + " holds an effect of operation " + operationId + " without an intent fingerprint"));
+                    owner + " holds an effect of operation " + operationId + " without an intent fingerprint",
+                    QuarantineProposal.ofOrNull("LEGACY", operationId, operationId, operation.payloadHash())));
         } else if (!intentHash.equals(operation.payloadHash())) {
             findings.add(new Evaluator.Finding(
                     Evaluator.Kind.INTENT_MISMATCH,
                     journalId,
-                    owner + " holds operation " + operationId + " under another intent than Transactions recorded"));
+                    owner + " holds operation " + operationId + " under another intent than Transactions recorded",
+                    QuarantineProposal.ofOrNull("OPERATION", operationId, operationId, operation.payloadHash())));
         }
         if (operation.isRejected()) {
             findings.add(new Evaluator.Finding(
                     Evaluator.Kind.EFFECT_OF_REJECTED,
                     journalId,
-                    owner + " holds an effect of operation " + operationId + ", which Transactions rejected"));
+                    owner + " holds an effect of operation " + operationId + ", which Transactions rejected",
+                    QuarantineProposal.ofOrNull("OPERATION", operationId, operationId, operation.payloadHash())));
         }
     }
 
@@ -117,16 +128,25 @@ public final class RecoveryEvaluator {
             Map<UUID, List<JournalFact>> journalsOfOperation) {
         Map<UUID, RecordedOperation> later = byId(reading.recordedAfter());
         for (RecordedOperation operation : reading.recordedBefore()) {
+            RecordedOperation current = later.getOrDefault(operation.operationId(), operation);
+            // A lost effect of an operation that Transactions reports as done is not completed by anyone:
+            // nothing sends it again outside reassertion, and nothing may adopt it without a governed
+            // decision, which does not exist. Only an operation that is still going can be quarantined, and
+            // then only its recorded intent can complete it.
+            QuarantineProposal proposal = current.status().equals("SUCCEEDED")
+                    ? null
+                    : QuarantineProposal.ofOrNull(
+                            "OPERATION", current.operationId(), current.operationId(), current.payloadHash());
             for (String step : operation.completedSteps().stream().sorted().toList()) {
                 if (step.equals("LEDGER_POST") || step.equals("LEDGER_REVERSE")) {
                     boolean present = journalsOfOperation.containsKey(operation.operationId());
                     if (!present) {
                         findings.add(new Evaluator.Finding(
                                 Evaluator.Kind.MISSING_EFFECT,
-                                later.getOrDefault(operation.operationId(), operation)
-                                        .journalId(),
+                                current.journalId(),
                                 "Operation " + operation.operationId() + " recorded " + step
-                                        + " and the Ledger has no journal for it"));
+                                        + " and the Ledger has no journal for it",
+                                proposal));
                     }
                 } else if (WALLET_STEPS.containsKey(step)) {
                     WalletEvidence.Effects done = effects.get(operation.operationId());
@@ -135,7 +155,8 @@ public final class RecoveryEvaluator {
                                 Evaluator.Kind.MISSING_EFFECT,
                                 null,
                                 "Operation " + operation.operationId() + " recorded " + step
-                                        + " and the Wallet has no such effect"));
+                                        + " and the Wallet has no such effect",
+                                proposal));
                     }
                 }
             }
@@ -166,11 +187,22 @@ public final class RecoveryEvaluator {
                     ? count >= 1
                     : !UNSETTLED.contains(reservation.state()) || count == 0;
             if (!consistent) {
+                // A reservation that Transactions still holds unsettled while the Ledger settled it once: only
+                // the operation that the Ledger journaled, with its own intent, may complete it.
+                List<JournalFact> journals = settlements.getOrDefault(reservation.reservationId(), List.of());
+                QuarantineProposal proposal = UNSETTLED.contains(reservation.state()) && journals.size() == 1
+                        ? QuarantineProposal.ofOrNull(
+                                "RESERVATION",
+                                reservation.reservationId(),
+                                journals.getFirst().operationId(),
+                                journals.getFirst().intentHash())
+                        : null;
                 findings.add(new Evaluator.Finding(
                         Evaluator.Kind.SETTLEMENT_MISMATCH,
                         null,
                         "Reservation " + reservation.reservationId() + " is " + reservation.state() + " and has "
-                                + count + " settlement journals"));
+                                + count + " settlement journals",
+                        proposal));
             }
         }
         settlements.forEach((reservation, journals) -> {
@@ -186,7 +218,10 @@ public final class RecoveryEvaluator {
 
     /** The operation that holds the decision of a hold must be the one that Transactions recorded. */
     private static void holdDecisions(
-            List<Evaluator.Finding> findings, RecoveryReading reading, Map<UUID, RecordedOperation> recorded) {
+            List<Evaluator.Finding> findings,
+            RecoveryReading reading,
+            Map<UUID, RecordedOperation> recorded,
+            Map<UUID, WalletEvidence.Effects> effects) {
         Map<UUID, WalletHolds.Held> holds = reading.holds().holds().stream()
                 .collect(Collectors.toMap(WalletHolds.Held::holdId, Function.identity()));
         for (Obligations.Reserved reservation : reading.obligations().reservations()) {
@@ -208,6 +243,13 @@ public final class RecoveryEvaluator {
                 agrees = decidedBy == null || decisions.isEmpty() || decisions.contains(decidedBy);
             }
             if (!agrees) {
+                // Only the decision that the Wallet holds may complete the reservation, with the intent that the
+                // Wallet stored for it. When nobody decided, there is nothing to hold the stake to.
+                WalletEvidence.Effects decision = decidedBy == null ? null : effects.get(decidedBy);
+                QuarantineProposal proposal = decision == null
+                        ? null
+                        : QuarantineProposal.ofOrNull(
+                                "RESERVATION", reservation.reservationId(), decidedBy, decision.intentHash());
                 findings.add(new Evaluator.Finding(
                         Evaluator.Kind.HOLD_DECISION_MISMATCH,
                         null,
@@ -215,7 +257,8 @@ public final class RecoveryEvaluator {
                                 + (decidedBy == null ? "nobody" : "operation " + decidedBy)
                                 + " and Transactions records " + decisions.size() + " decision"
                                 + (decisions.size() == 1 ? "" : "s") + " for reservation "
-                                + reservation.reservationId()));
+                                + reservation.reservationId(),
+                        proposal));
             }
         }
     }

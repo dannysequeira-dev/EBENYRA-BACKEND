@@ -60,6 +60,11 @@ class MismatchedCheckpointsIT {
                         "intentHash", intent))
                 .toList();
         assertThat(findings).isNotEmpty();
+        // The quarantine is the one that Reconciliation proposed for each finding, not one made up by the caller.
+        scenario.findings(reconciliation, wallet).stream()
+                .filter(node -> node.get("kind").asString().equals("UNKNOWN_OPERATION"))
+                .forEach(node -> assertThat(node.get("quarantineProposal").asString())
+                        .isEqualTo("OPERATION:" + operation + ":" + operation + ":" + intent));
         Response quarantined = scenario.quarantine(findings);
         assertThat(quarantined.status()).as(quarantined.body().toString()).isEqualTo(200);
         assertThat(quarantined.body().get("evidenceKept").asBoolean()).isTrue();
@@ -68,6 +73,7 @@ class MismatchedCheckpointsIT {
     private void finish(UUID wallet, UUID operation, String key) {
         Response conflicting = kernel.deposit(wallet, "30.00", key);
         assertThat(conflicting.status()).as(conflicting.body().toString()).isEqualTo(409);
+        assertThat(conflicting.text("code")).isEqualTo("IDEMPOTENCY_CONFLICT");
         Response completed = succeeded(kernel.deposit(wallet, "25.00", key));
         assertThat(completed.id("operationId")).isEqualTo(operation);
         assertThat(kernel.journalsFor(operation)).isOne();

@@ -37,7 +37,7 @@ public sealed interface EvidenceItem {
      * One reconciliation run of one scope.
      *
      * @param checkpoint the declared checkpoint that the run checked
-     * @param findings the identifiers of what it found
+     * @param findings what it found, each with the one quarantine that may stand for it
      */
     record Run(
             String scope,
@@ -45,14 +45,28 @@ public sealed interface EvidenceItem {
             CheckpointSequence checkpoint,
             RunStatus status,
             String runDigest,
-            List<String> findings)
+            List<Finding> findings)
             implements EvidenceItem {
+
+        /**
+         * One finding of a run.
+         *
+         * @param kind what kind of disagreement it is
+         * @param proposal the SHA-256 of {@code category:subject:expected-operation:intent-hash}, the only
+         *     quarantine that may stand for the finding as Reconciliation derived it from the owners and from
+         *     Transactions; or {@link #NO_PROPOSAL}, when no quarantine can resolve it
+         */
+        public record Finding(String id, String kind, String proposal) {}
+
+        /** A finding that quarantine cannot resolve: it needs a later run that no longer finds it. */
+        public static final String NO_PROPOSAL = "-";
 
         public Run {
             findings = List.copyOf(findings);
+            Set<String> identifiers = findings.stream().map(Finding::id).collect(java.util.stream.Collectors.toSet());
             if ((status == RunStatus.PASSED && !findings.isEmpty())
                     || (status == RunStatus.DISCREPANCIES && findings.isEmpty())
-                    || Set.copyOf(findings).size() != findings.size()) {
+                    || identifiers.size() != findings.size()) {
                 throw invalid("A passed run has no finding, and a run with discrepancies names each once");
             }
         }
@@ -88,6 +102,12 @@ public sealed interface EvidenceItem {
     /** A lost or ambiguous operation that only its original intent may complete. */
     record Quarantine(String category, String subject, String expectedOperation, String intentHash, String findingId)
             implements EvidenceItem {
+
+        /** In the form of the proposal of a finding, which it must equal: the digest of its four values. */
+        public String proposal() {
+            return com.ebenyra.platform.core.Digests.sha256Hex(
+                    String.join(":", category, subject, expectedOperation, intentHash));
+        }
 
         @Override
         public EvidenceKind kind() {

@@ -27,6 +27,12 @@ public record SubmittedEvidence(
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9._+-]{1,64}");
     private static final List<String> BINDING = List.of("incident", "epoch");
     private static final String FINDING = "finding";
+    private static final String FINDING_KIND = "finding-kind";
+    private static final String FINDING_PROPOSAL = "finding-proposal";
+    private static final Pattern KIND = Pattern.compile("[A-Z_]{1,40}");
+    /** The digest of the proposal, or a dash when no quarantine can stand for the finding. */
+    private static final Pattern PROPOSAL = Pattern.compile("-|[0-9a-f]{64}");
+
     private static final List<String> OWNERS = List.of("wallet", "ledger");
     private static final String RUN_MODE = "RECOVERY";
 
@@ -95,10 +101,16 @@ public record SubmittedEvidence(
     private static SubmittedEvidence run(byte[] bytes, List<String> lines) {
         List<String> names =
                 new ArrayList<>(List.of("scope", "run-id", "mode", "checkpoint-sequence", "status", "run-digest"));
-        // The type line, the binding and the fixed fields come first; every further line is a finding.
-        int findings = lines.size() - 1 - BINDING.size() - names.size();
-        for (int i = 0; i < findings; i++) {
+        // The type line, the binding and the fixed fields come first; every further line belongs to a finding,
+        // which is three lines: its identifier, its kind and its quarantine proposal.
+        int rest = lines.size() - 1 - BINDING.size() - names.size();
+        if (rest < 0 || rest % 3 != 0) {
+            throw EvidenceItem.invalid("A finding states its identifier, its kind and its quarantine proposal");
+        }
+        for (int i = 0; i < rest / 3; i++) {
             names.add(FINDING);
+            names.add(FINDING_KIND);
+            names.add(FINDING_PROPOSAL);
         }
         return read(bytes, lines.getFirst(), names, fields -> {
             if (!RUN_MODE.equals(fields.value("mode"))) {
@@ -114,11 +126,29 @@ public record SubmittedEvidence(
                     new CheckpointSequence(number(fields, "checkpoint-sequence")),
                     choice(fields, "status", EvidenceItem.RunStatus.values()),
                     digest(fields, "run-digest"),
-                    fields.fields().stream()
-                            .filter(field -> FINDING.equals(field.name()))
-                            .map(CanonicalStatement.Field::value)
-                            .toList());
+                    findings(fields));
         });
+    }
+
+    private static List<EvidenceItem.Run.Finding> findings(CanonicalStatement statement) {
+        List<CanonicalStatement.Field> fields = statement.fields();
+        List<EvidenceItem.Run.Finding> findings = new ArrayList<>();
+        for (int i = 0; i < fields.size(); i++) {
+            if (!FINDING.equals(fields.get(i).name())) {
+                continue;
+            }
+            String id = fields.get(i).value();
+            String kind = fields.get(i + 1).value();
+            String proposal = fields.get(i + 2).value();
+            if (!NAME.matcher(id).matches()) {
+                throw EvidenceItem.invalid("A name is up to 64 letters, digits and . _ + -");
+            }
+            if (!KIND.matcher(kind).matches() || !PROPOSAL.matcher(proposal).matches()) {
+                throw EvidenceItem.invalid("A finding has a kind and a proposal in the one canonical form");
+            }
+            findings.add(new EvidenceItem.Run.Finding(id, kind, proposal));
+        }
+        return findings;
     }
 
     private interface Reader {

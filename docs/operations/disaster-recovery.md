@@ -26,7 +26,11 @@ keys; that rests on the custody of the keys, which is not decided.
   recorded again through the normal idempotent commands. Nothing edits a balance or a journal.
 - **Never automatic.** Nothing creates, releases, reverses or compensates a financial obligation on its own. What an
   owner refuses, and what is older than derived identities, becomes an escalation for a person. What is lost or
-  ambiguous is quarantined: only its recorded intent can complete it.
+  ambiguous may be quarantined, and only if the quarantine equals the one that the reconciliation run derived for that
+  finding; the control plane refuses any other. A quarantined operation or reservation then refuses a decision that is
+  not the recorded one. The quarantine is applied only after the control plane kept it. A lost effect of an operation
+  that Transactions reports as done cannot be quarantined at all, and nothing completes it by itself: it needs reassertion
+  to succeed, or a person. **There is no governed lift of a quarantine**: once kept, it stands.
 - **Not exactly once.** An effect that was admitted and committed before the fence is real. Owners deduplicate by
   derived identity. Effects that nobody retries and that no record explains are found by reconciliation, not
   prevented.
@@ -97,7 +101,7 @@ bootstrap of the sandbox, and a production signer is not built.
    checkpoint. Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
    others freeze their wallet. A lost freeze is applied again by the run itself. A run is never `PASSED` with a finding,
    unfinished or blocked work, an unreadable source or a changed epoch.
-8. **Quarantine and review.** For each finding that is to stand, `POST /v1/money/restore/quarantine`. An operator reviews
+8. **Quarantine and review.** For each finding that is to stand and that shows a `quarantineProposal`, `POST /v1/money/restore/quarantine` with exactly that proposal (category, subject, expected operation, intent fingerprint). A finding without a proposal cannot be quarantined: reassert again and run again. An operator reviews
    each escalation (an `escalation-review` statement). New evidence voids pending approvals.
 9. **Authorize.** When the evidence is complete the incident is `AWAITING_AUTHORIZATION` and its digest is frozen. Each
    authority recomputes the digest from the binding, signs an approval outside the system and submits it. Two

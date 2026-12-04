@@ -101,7 +101,9 @@ verifies a set is built.
   escalation. `RECONCILING` needs a last pass without progress that lists the escalations that stand.
 - The freeze needs: such a last pass, every refused step escalated or later applied, every
   escalation reviewed, at least one run, and for every scope a newest run that passed or has every
-  finding quarantined. A newest `INCONCLUSIVE` or `FAILED` run blocks. New evidence clears the frozen
+  finding quarantined by a quarantine that equals the proposal of the run for that finding (a lost effect of a
+  succeeded operation has none and is never resolved this way). A quarantine is kept only if a kept run names its
+  finding and its digest equals that proposal. No governed lift of a quarantine is built. A newest `INCONCLUSIVE` or `FAILED` run blocks. New evidence clears the frozen
   digest.
 - The frozen digest is the SHA-256 of an `ebenyra-recovery-evidence/1` document. The binding endpoint
   returns the document and every item, so that an authority can compute it again.

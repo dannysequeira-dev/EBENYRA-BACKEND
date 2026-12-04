@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.platform.core.Digests;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.recoverycontrol.EvidenceFixtures;
 import java.nio.charset.StandardCharsets;
@@ -89,6 +90,65 @@ class EvidenceSetTest {
         assertThatCode(() -> set(DONE, STATE.run("scope-a", "run-3", 1, "FAILED"), PASSED)
                         .requireEligible())
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void aQuarantineResolvesAFindingOnlyWhenItEqualsTheProposalOfTheRun() {
+        byte[] discrepant = STATE.run("scope-a", "run-2", 1, "DISCREPANCIES", "finding-1");
+        String other = Digests.sha256Hex("other");
+        for (byte[] wrong : List.of(
+                STATE.quarantine(
+                        "finding-1", "OPERATION", "somebody-else", "operation-finding-1", digestOf("finding-1")),
+                STATE.quarantine(
+                        "finding-1", "OPERATION", "subject-finding-1", "a-random-operation", digestOf("finding-1")),
+                STATE.quarantine("finding-1", "OPERATION", "subject-finding-1", "operation-finding-1", other),
+                STATE.quarantine(
+                        "finding-1",
+                        "RESERVATION",
+                        "subject-finding-1",
+                        "operation-finding-1",
+                        digestOf("finding-1")))) {
+            assertIncomplete("proposal", () -> set(DONE, discrepant, wrong).requireEligible());
+            assertThatThrownBy(() -> set(DONE, discrepant)
+                            .requireQuarantinable(SubmittedEvidence.parse(wrong).item()))
+                    .isInstanceOfSatisfying(
+                            Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_MISMATCH"));
+        }
+        assertThatCode(() -> set(DONE, discrepant)
+                        .requireQuarantinable(SubmittedEvidence.parse(STATE.quarantine("finding-1"))
+                                .item()))
+                .doesNotThrowAnyException();
+    }
+
+    private static String digestOf(String text) {
+        return Digests.sha256Hex(text);
+    }
+
+    @Test
+    void aLostEffectOfASucceededOperationCannotBecomeEligibleThroughQuarantineAlone() {
+        byte[] lost = STATE.run("scope-a", "run-2", 1, "DISCREPANCIES", "finding-1!");
+
+        assertIncomplete(
+                "finding-1",
+                () -> set(DONE, lost, STATE.quarantine("finding-1")).requireEligible());
+        assertThatThrownBy(() -> set(DONE, lost)
+                        .requireQuarantinable(SubmittedEvidence.parse(STATE.quarantine("finding-1"))
+                                .item()))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_NOT_ALLOWED"));
+        // Only a later run that no longer finds it replaces the run.
+        assertThatCode(() -> set(DONE, lost, PASSED, STATE.run("scope-a", "run-3", 1, "PASSED"))
+                        .requireEligible())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void aQuarantineForAFindingNoRunNamesIsRefused() {
+        assertThatThrownBy(() -> set(DONE, PASSED)
+                        .requireQuarantinable(SubmittedEvidence.parse(STATE.quarantine("finding-9"))
+                                .item()))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_WITHOUT_FINDING"));
     }
 
     @Test

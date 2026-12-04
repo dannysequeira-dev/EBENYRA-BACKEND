@@ -20,9 +20,10 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 12 | Scripts, drill, runbook, metrics, alerts, dashboard panel | done: `2a8e898`; `sh scripts/check-images.sh` passed before it (see below) |
 | 13 | Review of the fence, second round: M1, M3, M4, L1 to L3, L6 to L10 (L4, L5, M2 were fixed in commit 11) | done: `fb44101`, gate passed ([evidence](#review-of-the-fence-second-round)) |
 | 14 | The missing spec-14 tests: restores through the whole fenced procedure, and one authorized reopening through the real control plane | done in the commit that carries this line ([evidence](#commit-14-the-spec-14-tests-2026-12-03-synthetic-data)) |
-| 15 | Third review, High H1: a recovery run examines every wallet that Transactions records | done in the commit that carries this line ([evidence](#review-of-commits-7c9261d-to-2a8e898-third-round)) |
+| 15 | Third review, High H1: a recovery run examines every wallet that Transactions records | done: `9ee8938` ([evidence](#review-of-commits-7c9261d-to-2a8e898-third-round)) |
+| 16 | Third review, High H2: quarantine proposals per finding, equality check in the control plane, quarantine applied only after the control plane kept it | done in the commit that carries this line (same section) |
 
-Next exact task: commit 16, High H2 of the third review (quarantine proposals per finding, equality check in the control plane, MISSING_EFFECT of a SUCCEEDED operation never resolved by quarantine alone, quarantine applied only after the control plane kept it), then commits 17 to 19 as listed in the section of the third review.
+Next exact task: commit 17 of the third review (M1, M2, M4, M6, L1, L7 in code), then 18 (M3, M5, L5 in the scripts and the drill) and 19 (L2, L3, L4, L6, the documents and the missing tests), as listed in the section of the third review.
 
 Not built yet: the watermark reaction and alert, production signing and key custody, off-site backup storage, a
 backup scheduler, point-in-time recovery, and paging of the new reconciliation reads.
@@ -66,13 +67,19 @@ records only what each commit really did.
 |---|---|---|
 | H1 a run only checked the wallets that the Wallet lists | Transactions lists the wallets that it records operations for (`GET /v1/money/reconciliation/wallets`, paged). A recovery run lists them first, then the Ledger accounts, then the Wallet's wallets, and a wallet that Transactions records and the Wallet does not list is a `MISSING_EFFECT` finding (it cannot be read or frozen). The Ledger accounts without a wallet were already `ORPHAN_LEDGER_ACCOUNT` findings. The database check that a run with in-flight or inconclusive wallets is not `PASSED` already existed in the first migration of the table (`CHECK` of `V1`); it was not added again, and a test now shows it for recovery runs | `RecoveryRunServiceTest` (zero listed wallets with a Transactions record is `DISCREPANCIES` and nothing is frozen; the listing order; an unreadable listing fails the run), `RecoveryEvidenceIT.aWalletThatOnlyTransactionsStillRecordsIsNeverPassedOver` (Wallet and Ledger restored to before the wallet existed, Transactions still holding its deposit and reservation: `DISCREPANCIES`, one `MISSING_EFFECT`), `RecoveryEvidenceIT.aRecoveryRunThatIsNotCleanCannotBeStoredAsPassed`. Run once against a deliberately broken `ReconciliationService` (the recorded wallets replaced by an empty list): three unit tests failed and the integration test failed with the run `PASSED` instead of `DISCREPANCIES`; the file was restored and `cmp` showed it identical to the copy taken before |
 
-A flaky assertion was found by the gate of commit 15. `RestoreUnderFenceIT.competingDecisionsSentTogether...` failed
-once in the full gate (`settled` was 0) and passed when run alone (3 of 3 tests). It counted only answers with status 200
-as the settled forgotten operation. Its probable cause, not proven, is that another thread or the recovery worker already
-held the lease of the saga, so every answer for that key was the pending state (202) of the same operation. The assertion
-now counts 200 and 202 answers that name the forgotten operation; the assertions on the outcome (one journal for the
-operation, one settlement journal for the reservation, the balance, reconciliation) are unchanged and do not depend on
-timing.
+| H2 quarantine content was never checked, could not be lifted, and the control plane matched only the finding id | Reconciliation derives per finding the quarantine that may stand for it (`QuarantineProposal`: category, subject, the one operation that may complete it, the intent fingerprint), stores its text with the finding (`discrepancy.quarantine_proposal`, shown by `GET /v1/reconciliation/discrepancies`) and states its SHA-256 in the run statement (`finding`, `finding-kind`, `finding-proposal`; the digest because a statement value is at most 128 characters). The control plane keeps a quarantine only if a kept run names its finding and the quarantine's digest equals the proposal (`QUARANTINE_WITHOUT_FINDING`, `QUARANTINE_MISMATCH`), and a run counts as resolved only when every finding has an equal quarantine. A lost effect of an operation that Transactions reports `SUCCEEDED` has the proposal `-` (`QUARANTINE_NOT_ALLOWED`): it cannot become eligible by quarantine, only by a later run that no longer finds it. So do findings of the kinds without a derivable quarantine (duplicate settlement, money mismatches, freeze regression, a hold decided by nobody). Transactions states a quarantine to the control plane first and applies it only after the control plane kept it (`QUARANTINE_NOT_KEPT` otherwise). **A governed lift with two approvals is not built**: a quarantine that was kept stands for ever, and only a forward change of the data or a new migration can end it. This is a remaining High-impact limit: a wrong but proposal-conforming quarantine cannot be undone by an operator | `EvidenceSetTest` (mismatched subject, expected operation, intent and category refused; a lost effect of a succeeded operation never eligible through quarantine; a quarantine without a finding refused), `IncidentLifecycleIT.aQuarantineThatIsNotTheProposalOfItsFindingIsRefusedAtTheEndpoint` (real endpoint), `RecoveryEvaluatorTest` (the proposals), `RecoveryRunEvidenceTest`, `QuarantineServiceTest` (nothing applied when not kept), `QuarantineTest` (`RESERVATION_UNDER_RECOVERY`, `IDEMPOTENCY_CONFLICT`), `RestoreUnderFenceIT.aReservationUnderRecoveryRefusesACompetingDecisionAtTheApi`, `MismatchedCheckpointsIT` (the proposal equals the values quarantined; `IDEMPOTENCY_CONFLICT` code) |
+
+A timing dependent assertion was found by the gates of commits 15 and 16.
+`RestoreUnderFenceIT.competingDecisionsSentTogether...` failed in three full or targeted runs of four (`settled` was 0
+in each) and passed when run alone. Commit 15 first loosened it from status 200 to 200 or 202, which was not the cause.
+The failing run of commit 16, with the answers printed, showed it: eight answers were 409 `RESERVATION_STATE` (the
+reservation was `FINALIZE_PENDING`) and the ninth was the rejected loss that held it. Three concurrent wins can all
+meet the window in which a loss or a cancellation holds the reservation, which is correct behavior (one decision at a
+time, the loser is rejected `HOLD_DECIDED` and the reservation returns to `RESERVED`). The positive count of accepted
+wins was therefore removed, and the checks around it were tightened: every 409 must be `RESERVATION_STATE`, every
+rejection must be `HOLD_DECIDED`, and the forgotten operation itself is never the rejected one. The assertions on the
+outcome are unchanged: the forgotten win sent again completes, one journal for it, one settlement journal for the
+reservation, the balance and reconciliation.
 
 ### Review of the fence, second round (2026-12-03, synthetic data)
 

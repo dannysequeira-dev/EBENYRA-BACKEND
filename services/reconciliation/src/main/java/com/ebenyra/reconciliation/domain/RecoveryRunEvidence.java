@@ -29,11 +29,15 @@ public record RecoveryRunEvidence(
     private static final String STATEMENT_TYPE = "ebenyra-recovery-run/1";
 
     /**
-     * @param findings one {@code KIND:discrepancyId} per finding
+     * @param findings one {@code KIND:discrepancyId:proposal} per finding, where the proposal is the text of
+     *     the {@link QuarantineProposal} that may stand for it, or {@link QuarantineProposal#NONE}
      */
     public RecoveryRunEvidence {
         if (status == RunStatus.RUNNING) {
             throw new IllegalArgumentException("A run that has not finished is no evidence");
+        }
+        if (findings.stream().anyMatch(finding -> finding.split(":", 3).length != 3)) {
+            throw new IllegalArgumentException("A finding states its kind, its identifier and its proposal");
         }
         findings = List.copyOf(findings.stream().sorted().toList());
     }
@@ -73,8 +77,14 @@ public record RecoveryRunEvidence(
         fields.add(new CanonicalStatement.Field("checkpoint-sequence", Long.toString(checkpointSequence)));
         fields.add(new CanonicalStatement.Field("status", status.name()));
         fields.add(new CanonicalStatement.Field("run-digest", digest()));
-        findings.forEach(finding ->
-                fields.add(new CanonicalStatement.Field("finding", finding.substring(finding.indexOf(':') + 1))));
+        // Each finding is three fields in this order: its identifier, its kind and the quarantine proposal. The
+        // control plane compares a quarantine with the proposal and nothing else.
+        findings.forEach(finding -> {
+            String[] parts = finding.split(":", 3);
+            fields.add(new CanonicalStatement.Field("finding", parts[1]));
+            fields.add(new CanonicalStatement.Field("finding-kind", parts[0]));
+            fields.add(new CanonicalStatement.Field("finding-proposal", parts[2]));
+        });
         return new CanonicalStatement(STATEMENT_TYPE, fields).bytes();
     }
 

@@ -71,6 +71,7 @@ public class EvidenceService {
             }
             incident.requireAccepts(submitted);
             kept.requireReviewable(submitted.item());
+            kept.requireQuarantinable(submitted.item());
             long sequence = log.enter("EVIDENCE_KEPT", statement, actor.name());
             evidence.keep(submitted, sequence);
             if (incident.phase() != RecoveryPhase.AWAITING_AUTHORIZATION) {

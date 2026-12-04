@@ -237,6 +237,27 @@ class IncidentLifecycleIT {
     }
 
     @Test
+    void aQuarantineThatIsNotTheProposalOfItsFindingIsRefusedAtTheEndpoint() {
+        driver.toReasserting(0);
+        driver.transactions(driver.evidence().pass(1, 0)).ok();
+        driver.advance("RECONCILING").ok();
+        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1", "finding-2!"))
+                .ok();
+
+        String hash = Digests.sha256Hex("finding-1");
+        driver.transactions(
+                        driver.evidence().quarantine("finding-1", "OPERATION", "another", "operation-finding-1", hash))
+                .refused(409, "QUARANTINE_MISMATCH");
+        driver.transactions(driver.evidence().quarantine("finding-1", "OPERATION", "subject-finding-1", "random", hash))
+                .refused(409, "QUARANTINE_MISMATCH");
+        // A lost effect of an operation that succeeded cannot be quarantined at all.
+        driver.transactions(driver.evidence().quarantine("finding-2")).refused(409, "QUARANTINE_NOT_ALLOWED");
+        driver.transactions(driver.evidence().quarantine("finding-9")).refused(409, "QUARANTINE_WITHOUT_FINDING");
+        driver.transactions(driver.evidence().quarantine("finding-1")).ok();
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
+    }
+
+    @Test
     void anAuthorityCanComputeTheFrozenDigestItself() {
         driver.toAwaiting();
         JsonNode binding = driver.binding().ok().body();

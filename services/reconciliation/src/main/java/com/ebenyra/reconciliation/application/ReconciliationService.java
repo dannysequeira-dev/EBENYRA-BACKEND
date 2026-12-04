@@ -22,6 +22,7 @@ import com.ebenyra.reconciliation.domain.JournalFact;
 import com.ebenyra.reconciliation.domain.Orphan;
 import com.ebenyra.reconciliation.domain.Orphans;
 import com.ebenyra.reconciliation.domain.PlayerCashAccount;
+import com.ebenyra.reconciliation.domain.QuarantineProposal;
 import com.ebenyra.reconciliation.domain.ReconciliationRun;
 import com.ebenyra.reconciliation.domain.RecordedOperation;
 import com.ebenyra.reconciliation.domain.RecoveryEvaluator;
@@ -335,6 +336,7 @@ public class ReconciliationService {
                 () -> runs.recordOrphan(runId, scope, orphan),
                 orphan.walletId(),
                 Evaluator.Kind.ORPHAN_LEDGER_ACCOUNT,
+                QuarantineProposal.NONE,
                 tally);
         tally.orphans.incrementAndGet();
         LOG.error("Orphan player cash account {} {} in run {}", orphan.accountRef(), orphan.currency(), runId);
@@ -352,7 +354,13 @@ public class ReconciliationService {
                 Evaluator.Kind.MISSING_EFFECT,
                 null,
                 "Transactions records operations for wallet " + walletId + ", which the Wallet does not know");
-        record(scope, () -> runs.recordFinding(runId, scope, walletId, finding), walletId, finding.kind(), tally);
+        record(
+                scope,
+                () -> runs.recordFinding(runId, scope, walletId, finding),
+                walletId,
+                finding.kind(),
+                QuarantineProposal.digestOf(finding.proposal()),
+                tally);
         tally.discrepant.incrementAndGet();
         LOG.error("Wallet {} is recorded by Transactions and unknown to the Wallet in run {}", walletId, runId);
     }
@@ -422,20 +430,27 @@ public class ReconciliationService {
     /** Evidence is committed before the freeze, so that a failed freeze cannot lose it. */
     private void report(UUID runId, Scope scope, UUID walletId, List<Evaluator.Finding> findings, Tally tally) {
         for (Evaluator.Finding finding : findings) {
-            record(scope, () -> runs.recordFinding(runId, scope, walletId, finding), walletId, finding.kind(), tally);
+            record(
+                    scope,
+                    () -> runs.recordFinding(runId, scope, walletId, finding),
+                    walletId,
+                    finding.kind(),
+                    QuarantineProposal.digestOf(finding.proposal()),
+                    tally);
         }
         LOG.error("Wallet {} disagrees with the Ledger in run {}; freezing it", walletId, runId);
         freeze(runId, scope, walletId);
     }
 
     /** Each finding commits with its fact; it is counted only once it is committed. */
-    private void record(Scope scope, Supplier<UUID> insert, UUID walletId, Evaluator.Kind kind, Tally tally) {
+    private void record(
+            Scope scope, Supplier<UUID> insert, UUID walletId, Evaluator.Kind kind, String proposal, Tally tally) {
         UUID recorded = transaction.admittedCall(AdmissionMode.RECONCILE, () -> {
             UUID id = insert.get();
             events.discrepancyOpened(scope, id, walletId, kind);
             return id;
         });
-        tally.found.add(kind.name() + ":" + recorded);
+        tally.found.add(kind.name() + ":" + recorded + ":" + proposal);
         metrics.discrepancyRecorded(kind);
     }
 

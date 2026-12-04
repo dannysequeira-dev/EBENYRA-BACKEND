@@ -35,21 +35,45 @@ public record EvidenceFixtures(UUID incident, long epoch) {
                 status,
                 "run-digest",
                 Digests.sha256Hex(runId)));
-        Arrays.stream(findings).forEach(finding -> values.addAll(List.of("finding", finding)));
+        // A finding "id" can be resolved by the quarantine that quarantine(id) states; "id!" is a lost effect of
+        // an operation that succeeded, which no quarantine can resolve.
+        Arrays.stream(findings).forEach(finding -> {
+            boolean unresolvable = finding.endsWith("!");
+            String id = unresolvable ? finding.substring(0, finding.length() - 1) : finding;
+            values.addAll(List.of(
+                    "finding",
+                    id,
+                    "finding-kind",
+                    unresolvable ? "MISSING_EFFECT" : "UNKNOWN_OPERATION",
+                    "finding-proposal",
+                    unresolvable ? "-" : proposalOf(id)));
+        });
         return statement("run", values.toArray(String[]::new));
     }
 
+    /** The proposal that a run states for a finding, and that quarantine(id) repeats. */
+    public static String proposalOf(String findingId) {
+        return Digests.sha256Hex(
+                "OPERATION:subject-" + findingId + ":operation-" + findingId + ":" + Digests.sha256Hex(findingId));
+    }
+
     public byte[] quarantine(String findingId) {
+        return quarantine(
+                findingId, "OPERATION", "subject-" + findingId, "operation-" + findingId, Digests.sha256Hex(findingId));
+    }
+
+    public byte[] quarantine(
+            String findingId, String category, String subject, String expectedOperation, String intentHash) {
         return statement(
                 "quarantine",
                 "category",
-                "LOST",
+                category,
                 "subject",
-                "subject-" + findingId,
+                subject,
                 "expected-operation",
-                "operation-" + findingId,
+                expectedOperation,
                 "intent-hash",
-                Digests.sha256Hex(findingId),
+                intentHash,
                 "finding-id",
                 findingId);
     }

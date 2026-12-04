@@ -41,16 +41,48 @@ class RecoveryRunEvidenceTest {
 
     @Test
     void aFindingIsNamedByItsIdentifierInTheStatementAndByItsKindInTheDigest() {
-        RecoveryRunEvidence found =
-                evidence(RunStatus.DISCREPANCIES, new RunTotals(0, 0, 0, 1, 0), List.of("INTENT_MISMATCH:" + FINDING));
+        RecoveryRunEvidence found = evidence(
+                RunStatus.DISCREPANCIES, new RunTotals(0, 0, 0, 1, 0), List.of("INTENT_MISMATCH:" + FINDING + ":-"));
 
         assertThat(new String(found.statement(), StandardCharsets.UTF_8)).contains("finding=" + FINDING + "\n");
         assertThat(found.digest())
                 .isNotEqualTo(evidence(
                                 RunStatus.DISCREPANCIES,
                                 new RunTotals(0, 0, 0, 1, 0),
-                                List.of("UNKNOWN_OPERATION:" + FINDING))
+                                List.of("UNKNOWN_OPERATION:" + FINDING + ":-"))
                         .digest());
+    }
+
+    private static final String PROPOSAL =
+            QuarantineProposal.ofOrNull("OPERATION", RUN, RUN, "a".repeat(64)).digest();
+
+    @Test
+    void aFindingStatesItsKindAndItsProposalNextToItsIdentifier() {
+        RecoveryRunEvidence found = evidence(
+                RunStatus.DISCREPANCIES,
+                new RunTotals(0, 0, 0, 1, 0),
+                List.of("UNKNOWN_OPERATION:" + FINDING + ":" + PROPOSAL));
+
+        assertThat(new String(found.statement(), StandardCharsets.UTF_8))
+                .contains(
+                        "finding=" + FINDING + "\nfinding-kind=UNKNOWN_OPERATION\nfinding-proposal=" + PROPOSAL + "\n");
+    }
+
+    @Test
+    void theProposalOfAFindingChangesTheDigest() {
+        RunTotals totals = new RunTotals(0, 0, 0, 1, 0);
+
+        assertThat(evidence(RunStatus.DISCREPANCIES, totals, List.of("UNKNOWN_OPERATION:" + FINDING + ":" + PROPOSAL))
+                        .digest())
+                .isNotEqualTo(evidence(RunStatus.DISCREPANCIES, totals, List.of("UNKNOWN_OPERATION:" + FINDING + ":-"))
+                        .digest());
+    }
+
+    @Test
+    void aFindingWithoutItsProposalIsRefused() {
+        assertThatThrownBy(() -> evidence(
+                        RunStatus.DISCREPANCIES, new RunTotals(0, 0, 0, 1, 0), List.of("UNKNOWN_OPERATION:" + FINDING)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -79,7 +111,7 @@ class RecoveryRunEvidenceTest {
     @Test
     void theOrderOfTheFindingsDoesNotChangeTheDigest() {
         RunTotals totals = new RunTotals(0, 0, 0, 2, 0);
-        List<String> forward = List.of("A_KIND:" + FINDING, "B_KIND:" + RUN);
+        List<String> forward = List.of("A_KIND:" + FINDING + ":-", "B_KIND:" + RUN + ":-");
 
         assertThat(evidence(RunStatus.DISCREPANCIES, totals, forward).digest())
                 .isEqualTo(evidence(RunStatus.DISCREPANCIES, totals, List.of(forward.get(1), forward.get(0)))

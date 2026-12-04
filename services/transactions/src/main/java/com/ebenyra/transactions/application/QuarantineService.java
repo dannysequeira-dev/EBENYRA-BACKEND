@@ -2,6 +2,8 @@ package com.ebenyra.transactions.application;
 
 import com.ebenyra.platform.core.AdmissionGate;
 import com.ebenyra.platform.core.AdmissionMode;
+import com.ebenyra.platform.core.ErrorKind;
+import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.transactions.application.port.Quarantines;
 import com.ebenyra.transactions.application.port.RecoveryControlEvidence;
@@ -38,32 +40,37 @@ public class QuarantineService {
      */
     public record Report(int quarantined, boolean evidenceKept) {}
 
+    /**
+     * Each quarantine is first stated to the control plane, which keeps it only if it equals the proposal that
+     * a recovery run stated for its finding. Only a quarantine that the control plane kept is applied here, so
+     * a caller cannot isolate a stake or an operation with values that no run derived. Nothing is applied for a
+     * quarantine that was not kept, and an interruption between the two steps is repaired by calling again.
+     */
     public Report quarantine(UUID incidentId, List<Entry> entries) {
         long epoch = gate.currentEpoch();
-        List<Quarantine> subjects = entries.stream()
-                .map(entry -> new Quarantine(
-                        entry.findingId(),
-                        incidentId,
-                        epoch,
-                        entry.category(),
-                        entry.subject(),
-                        entry.expectedOperation(),
-                        entry.intentHash()))
-                .toList();
-        int added = transaction.admittedCall(AdmissionMode.QUARANTINE, () -> {
-            int count = 0;
-            for (Quarantine quarantine : subjects) {
-                if (quarantines.add(quarantine)) {
-                    count++;
-                }
+        int added = 0;
+        for (Entry entry : entries) {
+            Quarantine quarantine = new Quarantine(
+                    entry.findingId(),
+                    incidentId,
+                    epoch,
+                    entry.category(),
+                    entry.subject(),
+                    entry.expectedOperation(),
+                    entry.intentHash());
+            RecoveryControlEvidence.Receipt receipt =
+                    evidence.submit(incidentId, RecoveryStatements.quarantine(quarantine));
+            if (!receipt.kept()) {
+                String reason = "The control plane did not keep the quarantine of " + entry.findingId() + " ("
+                        + receipt.detail() + "); nothing was applied for it";
+                throw receipt.detail().startsWith("REFUSED")
+                        ? Problem.conflict("QUARANTINE_NOT_KEPT", reason)
+                        : new Problem(ErrorKind.UNAVAILABLE, "QUARANTINE_NOT_KEPT", reason, true);
             }
-            return count;
-        });
-        boolean kept = true;
-        for (Quarantine quarantine : subjects) {
-            kept &= evidence.submit(incidentId, RecoveryStatements.quarantine(quarantine))
-                    .kept();
+            if (transaction.admittedCall(AdmissionMode.QUARANTINE, () -> quarantines.add(quarantine))) {
+                added++;
+            }
         }
-        return new Report(added, kept);
+        return new Report(added, true);
     }
 }

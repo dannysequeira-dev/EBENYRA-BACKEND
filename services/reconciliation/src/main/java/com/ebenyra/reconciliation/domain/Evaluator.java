@@ -61,7 +61,15 @@ public final class Evaluator {
 
     public record Journal(UUID journalId, UUID operationId, Money debit, Money credit) {}
 
-    public record Finding(Kind kind, UUID journalId, String detail) {}
+    /**
+     * @param proposal the one quarantine that may stand for this finding, or null when no quarantine can
+     */
+    public record Finding(Kind kind, UUID journalId, String detail, QuarantineProposal proposal) {
+
+        public Finding(Kind kind, UUID journalId, String detail) {
+            this(kind, journalId, detail, null);
+        }
+    }
 
     /** {@code inFlight} marks journals whose Wallet step is still pending. */
     public record Result(List<Finding> findings, boolean inFlight) {

@@ -77,6 +77,10 @@ class RestoreUnderFenceIT {
             Response run = scenario.recoveryRun(reconciliation);
             assertThat(RestoreScenario.status(run)).isEqualTo("DISCREPANCIES");
             assertThat(scenario.kinds(reconciliation, wallet)).contains("UNKNOWN_OPERATION");
+            scenario.findings(reconciliation, wallet).stream()
+                    .filter(node -> node.get("kind").asString().equals("UNKNOWN_OPERATION"))
+                    .forEach(node -> assertThat(node.get("quarantineProposal").asString())
+                            .isEqualTo("OPERATION:" + win + ":" + win + ":" + intent));
             List<Map<String, Object>> findings = scenario.findings(reconciliation, wallet).stream()
                     .filter(node -> node.get("kind").asString().equals("UNKNOWN_OPERATION"))
                     .map(node -> Map.<String, Object>of(
@@ -131,22 +135,24 @@ class RestoreUnderFenceIT {
             }
         }
 
-        int settled = 0;
         for (Future<Response> future : answers) {
             Response answer = future.get();
             assertThat(answer.status()).as(answer.body().toString()).isIn(200, 202, 409);
-            if (answer.status() != 409 && "REJECTED".equals(answer.text("status"))) {
+            if (answer.status() == 409) {
+                // Another decision of the reservation was being handled at that moment.
+                assertThat(answer.text("code")).as(answer.body().toString()).isEqualTo("RESERVATION_STATE");
+            } else if ("REJECTED".equals(answer.text("status"))) {
                 assertThat(answer.text("reason")).isEqualTo("HOLD_DECIDED");
-            } else if ((answer.status() == 200 || answer.status() == 202)
-                    && forgotten.operation().toString().equals(answer.text("operationId"))) {
-                // 202 when another thread or the recovery worker already holds the saga lease: the answer is
-                // then the pending state of the same operation, and the outcome is asserted below.
-                settled++;
+                // The forgotten operation itself is never the one that is refused.
+                assertThat(answer.text("operationId"))
+                        .isNotEqualTo(forgotten.operation().toString());
             }
         }
-        // Only the quarantined intent is recognised as the forgotten operation, and the stake is settled once
-        // however often it is sent. The assertions below are on the outcome and do not depend on timing.
-        assertThat(settled).isPositive();
+        // Whether a concurrent win was answered 200, 202 (another thread or the worker held the saga) or 409
+        // (a loss or a cancellation held the reservation at that moment; observed in a gate, where all eight
+        // other answers were 409 RESERVATION_STATE and the ninth a rejected loss) depends on timing. What does
+        // not depend on timing is asserted next: the quarantined intent, sent again, is the operation that
+        // completes, and the stake is settled once.
         succeeded(kernel.win(CASINO, forgotten.reservation(), "90.00", forgotten.key()));
         assertThat(kernel.journalsFor(forgotten.operation())).isOne();
         assertThat(kernel.count(
@@ -154,6 +160,38 @@ class RestoreUnderFenceIT {
                 .isOne();
         assertThat(kernel.balance(forgotten.wallet())).isEqualTo(new Balance("150.00", "0.00"));
         kernel.assertReconciled(forgotten.wallet());
+    }
+
+    /** A quarantined reservation refuses every decision except the recorded one, through the real endpoints. */
+    @Test
+    void aReservationUnderRecoveryRefusesACompetingDecisionAtTheApi() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        UUID reservation = kernel.reserved(wallet, "40.00");
+        UUID recorded = UUID.randomUUID();
+        scenario.incident();
+        scenario.reasserting();
+        assertThat(scenario.reassert().status()).isEqualTo(200);
+        scenario.reconciling();
+        Response quarantined = scenario.quarantine(List.of(Map.<String, Object>of(
+                "findingId",
+                "f-" + UUID.randomUUID(),
+                "category",
+                "RESERVATION",
+                "subject",
+                reservation,
+                "expectedOperation",
+                recorded,
+                "intentHash",
+                "a".repeat(64))));
+        assertThat(quarantined.status()).as(quarantined.body().toString()).isEqualTo(200);
+        scenario.reopen();
+
+        Response win = kernel.win(CASINO, reservation, "90.00", key());
+        assertThat(win.status()).as(win.body().toString()).isEqualTo(409);
+        assertThat(win.text("code")).isEqualTo("RESERVATION_UNDER_RECOVERY");
+        Response cancel = kernel.cancel(CASINO, reservation, key());
+        assertThat(cancel.text("code")).isEqualTo("RESERVATION_UNDER_RECOVERY");
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));
     }
 
     /** The Wallet is behind. A second reassertion finds nothing left to send, and nothing is applied twice. */

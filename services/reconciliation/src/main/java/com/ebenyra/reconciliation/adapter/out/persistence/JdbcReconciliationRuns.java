@@ -125,9 +125,9 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
         UUID id = UUID.randomUUID();
         jdbc.sql("""
                         INSERT INTO discrepancy (id, run_id, tenant_id, book_id, wallet_id, kind,
-                            journal_id, detail)
+                            journal_id, detail, quarantine_proposal)
                         VALUES (:id, :run, :tenant, :book, :wallet, :kind, CAST(:journal AS uuid),
-                            :detail)""")
+                            :detail, CAST(:proposal AS text))""")
                 .param("id", id)
                 .param("run", runId)
                 .param("tenant", scope.tenantId())
@@ -136,6 +136,9 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
                 .param("kind", finding.kind().name())
                 .param("journal", finding.journalId())
                 .param("detail", finding.detail())
+                .param(
+                        "proposal",
+                        finding.proposal() == null ? null : finding.proposal().text())
                 .update();
         return id;
     }
@@ -198,7 +201,8 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
                         row.getBoolean("wallet_frozen"),
                         row.getTimestamp("detected_at").toInstant(),
                         row.getString("account_ref"),
-                        row.getString("currency")))
+                        row.getString("currency"),
+                        row.getString("quarantine_proposal")))
                 .list();
     }
 

@@ -122,13 +122,22 @@ bootstrap of the sandbox, and a production signer is not built.
    that applies nothing new" counts a step as applied the first time that an owner acknowledges it in this incident,
    whether the owner newly applied it or already held it.
 7. **Reconcile.** In `RECONCILING`, `POST /v1/reconciliation/recovery-runs` for every scope with the incident and the
-   checkpoint. Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
+   checkpoint. Which scopes are run is the operator's choice, and nothing checks that every scope that exists was run
+   (known limit N3 below). Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
    others freeze their wallet. A lost freeze is applied again by the run itself. A run is never `PASSED` with a finding,
-   unfinished or blocked work, an unreadable source, a wallet that Transactions records and the Wallet does not list, or a
-   changed epoch. If `evidenceKept` is false the control plane did not keep the statement: run again. That is a new run
+   unfinished or blocked work, an unreadable source, a wallet that Transactions records (with an operation that reached
+   an owner or was not rejected) and the Wallet does not list, or a changed epoch. A run that left any wallet
+   unexamined (inconclusive, in flight or blocked) is `INCONCLUSIVE` even when other wallets have findings: its
+   findings stay recorded and their wallets frozen, but they cannot be quarantined, and only a later run that
+   examines every wallet can lead to authorization. If `evidenceKept` is false the control plane did not keep the statement: run again. That is a new run
    with its own statement; the earlier one stays in the database of Reconciliation only.
-8. **Quarantine and review.** For each finding that is to stand and that shows a `quarantineProposal`, `POST /v1/money/restore/quarantine` with exactly that proposal (category, subject, expected operation, intent fingerprint). A finding without a proposal cannot be quarantined: reassert again and run again. An operator reviews
-   each escalation (an `escalation-review` statement). New evidence voids pending approvals.
+8. **Quarantine and review.** For each finding of the newest run of a scope (a run with discrepancies) that shows a
+   `quarantineProposal`, `POST /v1/money/restore/quarantine` with the tenant and book of the scope and exactly that
+   proposal (category, subject, expected operation, intent fingerprint). Only while the incident reconciles. A finding
+   of an older, failed or inconclusive run, a subject that already has another kept quarantine, and a finding without
+   a proposal cannot be quarantined: reassert again and run again. A quarantine counts only once Transactions has
+   stated that it applied it. An operator reviews each escalation (an `escalation-review` statement; its disposition
+   is free text of the operator and nothing checks it). New evidence voids pending approvals.
 9. **Authorize.** When the evidence is complete the incident is `AWAITING_AUTHORIZATION` and its digest is frozen. Each
    authority recomputes the digest from the binding, signs an approval outside the system and submits it. Two
    approvals from two principals, subjects and keys are needed.
@@ -152,9 +161,10 @@ gate shows an epoch from 1. The floor is a deployment decision made by an operat
 Phases persist. A control plane that restarts resumes at its phase. A service that restarts keeps its gate and gets no
 lease until it verifies one. Reassertion resumes from its kept passes. What a reassertion states (steps, escalations,
 supersessions and passes) is stated again by its next call; the statement of a recovery run is not, because the next
-call is a new run. A quarantine is applied only after the control plane kept it, so calling again repairs an
-interruption between the two. A reopening that fails is refused and
-entered in the control log; nothing opens by itself.
+call is a new run. A quarantine is applied only after the control plane kept it and is then stated as applied, so
+calling the quarantine command again with the same findings completes an interruption between the steps. Nothing
+forces that second call and nothing detects that it was not made, except that the incident then cannot be frozen
+for authorization. A reopening that fails is refused and entered in the control log; nothing opens by itself.
 
 ### If the control plane fails
 
@@ -186,11 +196,31 @@ A deployment is reopened only when all of these hold, each shown by evidence in 
 
 - a checkpoint is registered and its restore declared;
 - the last reassertion pass applied nothing new and lists every escalation that stands, and each is reviewed;
-- for every scope, the newest recovery run passed, or every finding of it is quarantined;
+- for every scope that has a recovery run in the incident, the newest run passed, or it has discrepancies and every
+  one of its findings is quarantined by exactly the quarantine that the run proposed, and Transactions stated that
+  each kept quarantine was applied; a newest run that is inconclusive or failed never counts;
 - both approvals bind the incident, the epoch, the checkpoint, the evidence digest and the control head, and verify against
   the roots in the configuration of each service.
 
 The authorities judge whether the scopes covered are all the scopes that exist; the control plane cannot know them.
+"Every scope" above means every scope that has a run: a scope that nobody ran is not seen.
+
+### Choices that nothing checks
+
+The operator supplies these, and the control plane and the scripts accept them as stated: which scopes are run,
+which databases the restore script replaces (the declaration of the restored services is not compared with what was
+done), and the disposition of an escalation review.
+
+### Known limits
+
+| Id | Limit | Severity |
+|---|---|---|
+| N3 | Scope coverage is not enforced: nothing compares the scopes that have a run with the scopes that exist. Recommended: a declared scope list in the restore declaration | Medium. The authorities are told to judge it |
+| N4 | Evidence submission parses again every kept statement of the incident, up to 1 MiB each, so many runs of 5,000 findings can exhaust the heap of the control plane (denial of service, fail closed). Recommended: a cap on the run statements per scope per incident | Medium |
+| N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
+| Lift | There is no governed lift of a quarantine: a quarantine is never removed | Medium for a draft pull request. A High release blocker before any real funds |
+| Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
+| Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |
 
 ## Assumptions
 

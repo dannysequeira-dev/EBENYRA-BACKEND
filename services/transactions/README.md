@@ -49,8 +49,21 @@ number. It needs the reassertion phase, and it cannot tell an effect that it app
 owner already held. Records without an identity version (older than derived identities) are never
 sent: they are escalated. A step with no answer is retried, a refusal is retried while the pass progressed and escalated by a pass without progress, and an escalation that a later pass made unnecessary is superseded by a resolution. The incident must be the one of the lease, and a call without a scope needs `money:restore:reassert:all`.
 
-`POST /v1/money/restore/quarantine` (`money:restore:quarantine`, reconciling phase) takes `incidentId`
-and findings of a recovery run, each with its category (`OPERATION`, `RESERVATION`, `LEGACY`), subject,
-expected operation and intent fingerprint, which must equal the proposal that a reconciliation run derived for the
-finding. It is applied only after the control plane kept it. A quarantined subject can be completed only by that
-intent. No shipped credential holds either permission.
+`POST /v1/money/restore/quarantine` (`money:restore:quarantine`, reconciling phase) takes `incidentId`, the `tenantId`
+and `bookId` of the findings (the credential must cover that scope, otherwise 403, and the control plane requires it to
+be the scope of the run that named the finding) and findings of a recovery run, each with its category (`OPERATION`,
+`RESERVATION`, `LEGACY`), subject, expected operation and intent fingerprint, which must equal the proposal that a
+reconciliation run derived for the finding. The control plane keeps a quarantine only while the incident reconciles and
+only for a finding of the newest run of its scope that has discrepancies. This service applies it only after the control
+plane kept it, and then states to the control plane that it applied it (`quarantine-applied`): an incident is not
+eligible while a kept quarantine has no such statement. If the call is interrupted between the steps, calling it again
+with the same findings completes them; nothing forces that call and nothing detects that it was not made, except that
+the incident then never becomes eligible. A control plane that answers 5xx or does not answer is reported as
+retryable (`UNAVAILABLE`), and only its own refusal is a conflict (`QUARANTINE_NOT_KEPT`).
+
+What a quarantine enforces differs by category. An `OPERATION` or `LEGACY` quarantine refuses the same operation
+identity with another payload than the recorded intent (`IDEMPOTENCY_CONFLICT`). A `RESERVATION` quarantine is completed
+only by the recorded operation identifier: another decision about the stake is refused
+(`RESERVATION_UNDER_RECOVERY`), but the quarantine itself does not compare the intent of that operation. The intent is
+enforced by the idempotency check of the operation, which refuses the same key with another payload. No shipped
+credential holds either permission.

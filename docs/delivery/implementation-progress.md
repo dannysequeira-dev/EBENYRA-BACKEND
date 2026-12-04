@@ -25,6 +25,8 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 17 | Third review, Medium and Low in code: M1, M2, M4, M6, L1, L7 | done: `236745f` (same section) |
 | 18 | Third review, scripts: M3, M5, L5, and the drill extended | done: `f81c546` (same section) |
 | 19 | Third review, L2 to L4, L6, document overstatements, missing tests; then the image gate | done in the commit that carries this line (same section) |
+| 20 | Fourth review, code: N2, H2-a, N1, H2-b, H2-c, M6 gap, outage as retryable | done in the commit that carries this line ([evidence](#fourth-review-of-commits-9ee8938-to-5f588d2-2026-12-04-synthetic-data)) |
+| 21 | Fourth review: T1 against the real control plane, documents and known limits; then the image gate | done in the commit that carries this line (same section) |
 
 Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
@@ -602,3 +604,37 @@ mistakes of the drill itself (it ran after smoke checks that write to the owners
 backup rightly refuses, and a "tampered" manifest in the canonical encoding is simply another set). The drill
 backs up a deployment with no operations, because the shipped Transactions artifact accepts no intent: it proves
 the procedure, not the content of a busy set. No recovery with approvals was run by a script; no tool signs.
+
+### Fourth review of commits 9ee8938 to 5f588d2 (2026-12-04, synthetic data)
+
+A final independent review found no Critical and no High finding remaining, and the items below. They were fixed in
+two commits ordered by risk: 20 (N2, H2-a, N1, H2-b, H2-c, M6 gap, with their tests) and 21 (T1, the documents).
+
+| Finding | Fix | Test |
+|---|---|---|
+| N2 a run with a discrepant wallet and an unexamined one was `DISCREPANCIES` and could read as resolved | `RunTotals.recoveryStatus()`: a recovery run with any inconclusive, in-flight or uncertain wallet is `INCONCLUSIVE`, whatever else it found. A routine run keeps `status()`, which still reports the discrepancy beside unfinished work. The findings of an inconclusive run stay recorded and their wallets frozen, but cannot be quarantined | `RunTotalsTest`, `RecoveryRunServiceTest.aDiscrepantWalletBesideAnUnexaminedOne...`, `EvidenceSetTest.aRunThatLeftAWalletUnexamined...`, `IncidentLifecycleIT.aRunThatLeftAWalletUnexamined...` |
+| H2-a the control plane kept a quarantine in `AWAITING_AUTHORIZATION` that Transactions never applied | A quarantine is accepted only in `RECONCILING`. Transactions states `quarantine-applied/1` (finding, proposal) after it applied (or already held) the quarantine, and `requireEligible` needs it for every kept quarantine, whichever run it belongs to | `EvidenceSetTest` (kept but not applied blocks; phases), `IncidentLifecycleIT.aKeptQuarantineThatIsNotStatedAsApplied...`, `...aQuarantineStatedWhileTheIncidentAwaitsAuthorizationIsRefused...`, `QuarantineServiceTest` |
+| N1 a rejected operation for a wallet that never existed made the incident unreopenable | `walletsWithOperations` lists a wallet only with an operation that is not `REJECTED` or that has a step receipt | `RecoveryEvidenceIT.aDepositRejectedBeforeItReachedAnOwner...`; `aWalletThatOnlyTransactionsStillRecordsIsNeverPassedOver` still reports |
+| H2-b a quarantine could name a finding of an old, failed or inconclusive run | Only a finding of the newest run of its scope with discrepancies (`QUARANTINE_NOT_CURRENT`) | `EvidenceSetTest`, `IncidentLifecycleIT` |
+| H2-c two kept quarantines for one subject with different expected operation or intent | `QUARANTINE_CONFLICT` | `EvidenceSetTest`, `IncidentLifecycleIT` |
+| M6 gap the quarantine endpoint did no tenant or book check | The request names `tenantId` and `bookId`; the credential must cover them (403), and the statement (now `quarantine/2`) carries the scope, which must be that of the run that named the finding | `RestoreUnderFenceIT.aQuarantineOfAScopeThatTheCredentialDoesNotCover...`, `EvidenceSetTest` |
+| Outage reported as refusal | A 5xx answer of the control plane is `UNAVAILABLE_<code>` (retryable) in Transactions and Reconciliation; only its own refusal is a conflict | `QuarantineServiceTest` |
+| T1 H2 was shown only against the stand-in | `RealQuarantineEvidenceIT` wires the real control plane (keys generated at run time) with the real Transactions and Reconciliation: a forgotten deposit, a recovery run with findings, a mismatched quarantine refused (`QUARANTINE_MISMATCH`, also for another scope, and `QUARANTINE_NOT_KEPT` at Transactions), the proposal kept, applied and stated as applied, and the incident frozen for authorization. It declares that nothing was restored although Transactions was restored, which the control plane does not check; it proves nothing about restores. Earlier statements about H2 rested on `EvidenceSetTest` and `IncidentLifecycleIT` (real control plane, simulated services) and on stand-in ITs, which are not evidence against the real control plane | `RealQuarantineEvidenceIT` |
+
+Proof that the new defences can fail: `RunTotals.recoveryStatus()` returning `status()`, `Quarantine.acceptedIn` accepting
+`AWAITING_AUTHORIZATION`, and the applied check disabled were run once with the new tests. `RunTotalsTest`,
+`RecoveryRunServiceTest.aDiscrepantWalletBesideAnUnexaminedOne...`, two `EvidenceSetTest` tests and two
+`IncidentLifecycleIT` tests failed. The files were restored and `diff` showed them identical to the working copy before.
+
+Known limits (severity in [the runbook](../operations/disaster-recovery.md#known-limits)): N3 scope coverage is not enforced
+(Medium); N4 evidence submission parses every kept statement again, so many large runs can exhaust the heap of the control
+plane (Medium, fails closed); N5 earlier `/1` statements changed their fields without a bump (Low, sandbox only); no governed
+quarantine lift (Medium for a draft pull request, High and a release blocker before real funds); the advisory lock caveats.
+The operator supplies unchecked choices: which scopes are run, which databases the restore script replaces, the free
+disposition of an escalation review. Repair of an interrupted quarantine is by calling again: nothing forces or detects an
+uncalled repetition.
+
+Gate of commit 20 (`fc0c9e3`, observed): unit tests money 18, platform 81, wallet 15, ledger 19, transactions 32,
+reconciliation 73, recovery-control 57, architecture 120; integration tests recovery-control 85 and financial-e2e 309;
+no failure. The gate of commit 21 adds `RealQuarantineEvidenceIT` and is reported with the image gate in the hand-off,
+because recording it here would need a further gate.

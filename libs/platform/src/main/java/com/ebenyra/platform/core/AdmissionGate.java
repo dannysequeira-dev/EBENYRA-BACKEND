@@ -12,4 +12,10 @@ public interface AdmissionGate {
 
     /** The epoch of the verified lease that admission is judged under. */
     long currentEpoch();
+
+    /**
+     * The incident that the verified lease names, as the control plane signed it, or {@code -} when there is
+     * none. A command of a recovery that names another incident is not for this epoch.
+     */
+    String currentIncident();
 }

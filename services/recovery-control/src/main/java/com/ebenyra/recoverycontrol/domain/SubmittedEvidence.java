@@ -70,12 +70,21 @@ public record SubmittedEvidence(
                 read(
                         bytes,
                         type,
-                        List.of("pass", "progressed", "escalations", "escalations-digest"),
+                        List.of("pass", "scope", "progressed", "retrying", "escalations", "escalations-digest"),
                         fields -> new EvidenceItem.ReassertionPass(
                                 Math.toIntExact(number(fields, "pass")),
+                                passScope(fields),
                                 number(fields, "progressed"),
+                                number(fields, "retrying"),
                                 number(fields, "escalations"),
                                 digest(fields, "escalations-digest")));
+            case PREFIX + "escalation-resolution/1" ->
+                read(
+                        bytes,
+                        type,
+                        List.of("escalation-id", "pass"),
+                        fields -> new EvidenceItem.EscalationResolution(
+                                name(fields, "escalation-id"), Math.toIntExact(number(fields, "pass"))));
             case PREFIX + "escalation/1" ->
                 read(
                         bytes,
@@ -197,6 +206,16 @@ public record SubmittedEvidence(
         String value = statement.value(name);
         if (!NAME.matcher(value).matches()) {
             throw EvidenceItem.invalid("A name is up to 64 letters, digits and . _ + -");
+        }
+        return value;
+    }
+
+    /** {@code ALL} or one scope. */
+    private static String passScope(CanonicalStatement statement) {
+        String value = statement.value("scope");
+        if (!value.equals(EvidenceItem.ReassertionPass.ALL)
+                && !SCOPE.matcher(value).matches()) {
+            throw EvidenceItem.invalid("A pass covers ALL or one scope");
         }
         return value;
     }

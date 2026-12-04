@@ -48,7 +48,11 @@ class InterruptedRecoveryIT {
         Response first = scenario.reassert();
 
         assertThat(first.status()).as(first.body().toString()).isEqualTo(200);
-        assertThat(first.body().get("escalations").asInt()).isEqualTo(2);
+        // An owner that does not answer is retried, never escalated (third review, M2): the first call ends
+        // with the credit still to be retried, and nothing is on record as refused.
+        assertThat(first.body().get("escalations").asInt()).isZero();
+        assertThat(first.body().get("retrying").asLong()).isPositive();
+        assertThat(first.body().get("settled").asBoolean()).isFalse();
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));
         kernel.walletLink.heal();
         kernel.transactions.close();
@@ -68,12 +72,17 @@ class InterruptedRecoveryIT {
         assertThat(kernel.count(
                         "transactions", "SELECT max(pass) FROM restore_pass WHERE incident_id = ?", scenario.incident))
                 .isEqualTo(passes);
-        // What was escalated stays on record, even though a later pass applied it.
+        // The failure of the owner to answer raised no escalation, so there is nothing to supersede.
         assertThat(kernel.count(
                         "transactions",
                         "SELECT count(*) FROM recovery_escalation WHERE incident_id = ?",
                         scenario.incident))
-                .isEqualTo(2);
+                .isZero();
+        assertThat(kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM restore_step WHERE incident_id = ? AND outcome = 'RETRY'",
+                        scenario.incident))
+                .isPositive();
     }
 
     @Test

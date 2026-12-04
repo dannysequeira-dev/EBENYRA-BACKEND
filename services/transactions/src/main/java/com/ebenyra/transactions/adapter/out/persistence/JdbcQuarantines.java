@@ -67,6 +67,7 @@ public class JdbcQuarantines implements Quarantines {
                 .query(JdbcQuarantines::map)
                 .optional();
         boolean same = kept.filter(existing -> existing.findingId().equals(quarantine.findingId())
+                        && existing.incidentId().equals(quarantine.incidentId())
                         && existing.expectedOperation().equals(quarantine.expectedOperation())
                         && existing.intentHash().equals(quarantine.intentHash())
                         && existing.category() == quarantine.category()

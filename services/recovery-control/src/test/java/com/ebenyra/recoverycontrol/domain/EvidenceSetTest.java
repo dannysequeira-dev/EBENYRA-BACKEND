@@ -152,6 +152,54 @@ class EvidenceSetTest {
     }
 
     @Test
+    void aPassOverOneScopeNeverEndsReassertionForTheWholeDeployment() {
+        assertIncomplete(
+                "covered only",
+                () -> set(STATE.pass(1, "tenant.book", 0, 0), PASSED).requireEligible());
+        assertIncomplete(
+                "covered only",
+                () -> set(STATE.pass(1, 0), STATE.pass(2, "tenant.book", 0, 0), PASSED)
+                        .requireEligible());
+        assertThatCode(() -> set(STATE.pass(1, "tenant.book", 0, 0), STATE.pass(2, 0), PASSED)
+                        .requireEligible())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void aPassThatStillHasStepsToRetryEndsNothing() {
+        assertIncomplete("retry", () -> set(STATE.pass(1, "ALL", 0, 2), PASSED).requireEligible());
+        assertIncomplete(
+                "retry", () -> set(DONE, STATE.pass(2, "ALL", 0, 1), PASSED).requireEligible());
+        assertThatCode(() -> set(STATE.pass(1, "ALL", 0, 2), STATE.pass(2, "ALL", 1, 0), STATE.pass(3, 0), PASSED)
+                        .requireEligible())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void anEscalationThatALaterPassSupersededNoLongerStandsAndNeedsNoReview() {
+        byte[] escalation = STATE.escalation("e-1", "ledger", "op-1");
+        byte[] resolved = STATE.resolution("e-1", 2);
+
+        assertThatCode(() -> set(escalation, resolved, STATE.pass(2, 0), PASSED).requireEligible())
+                .doesNotThrowAnyException();
+        // The last pass lists the escalations that stand: none, once it is superseded.
+        assertThatCode(() -> set(escalation, resolved, STATE.pass(2, 0)).requireReassertionFinished())
+                .doesNotThrowAnyException();
+        assertIncomplete(
+                "does not list",
+                () -> set(escalation, resolved, STATE.pass(2, 0, "e-1")).requireReassertionFinished());
+        // Without the resolution it stands and is not reviewed.
+        assertIncomplete(
+                "not reviewed", () -> set(escalation, STATE.pass(2, 0), PASSED).requireEligible());
+        // A resolution names an escalation that exists, and the escalation itself stays in the evidence.
+        assertThatThrownBy(() -> set(DONE)
+                        .requireReviewable(SubmittedEvidence.parse(resolved).item()))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("INVALID_EVIDENCE"));
+        assertThat(set(escalation, resolved).entries()).hasSize(2);
+    }
+
+    @Test
     void aPassListsExactlyTheEscalationsThatStand() {
         byte[] escalation = STATE.escalation("e-1", "ledger", "op-1");
         assertThatCode(() -> set(escalation, STATE.pass(1, 0, "e-1")).requireReassertionFinished())

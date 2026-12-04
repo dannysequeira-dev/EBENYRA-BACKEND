@@ -18,7 +18,8 @@ final class RestoreScenario {
 
     private final Kernel kernel;
     private final TestControlPlane control = TestControlPlane.shared();
-    final UUID incident = UUID.randomUUID();
+    /** The incident that the leases name; a command of a recovery that names another one is refused. */
+    UUID incident = control.incidentId();
 
     RestoreScenario(Kernel kernel) {
         this.kernel = kernel;
@@ -37,6 +38,7 @@ final class RestoreScenario {
     /** A formal incident: a new epoch, and every gate fenced. */
     void incident() {
         control.incident();
+        incident = control.incidentId();
         awaitGates("FENCED");
     }
 

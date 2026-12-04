@@ -84,12 +84,20 @@ public record EvidenceFixtures(UUID incident, long epoch) {
 
     /** @param escalations the identifiers that stand when the pass ends */
     public byte[] pass(int pass, long progressed, String... escalations) {
+        return pass(pass, "ALL", progressed, 0, escalations);
+    }
+
+    public byte[] pass(int pass, String scope, long progressed, long retrying, String... escalations) {
         return statement(
                 "reassertion-pass",
                 "pass",
                 Integer.toString(pass),
+                "scope",
+                scope,
                 "progressed",
                 Long.toString(progressed),
+                "retrying",
+                Long.toString(retrying),
                 "escalations",
                 Integer.toString(escalations.length),
                 "escalations-digest",
@@ -109,6 +117,10 @@ public record EvidenceFixtures(UUID incident, long epoch) {
                 "step-1",
                 "reason",
                 "REFUSED");
+    }
+
+    public byte[] resolution(String id, int pass) {
+        return statement("escalation-resolution", "escalation-id", id, "pass", Integer.toString(pass));
     }
 
     public byte[] review(String id) {

@@ -94,9 +94,18 @@ bootstrap of the sandbox, and a production signer is not built.
    never together with a financial database.
 6. **Reassert.** The control plane moves to `RESTORING` and then `REASSERTING` once every gate is ready.
    `POST /v1/money/restore/reassertions` (permission `money:restore:reassert`, held by no shipped credential) sends the
-   recorded steps again, Ledger first, until a pass applies nothing new. Read its report: `escalations` must be
-   reviewed by a person; `evidenceKept` must be true. If it is interrupted, call it again: it resumes with the next
-   pass.
+   recorded steps again, Ledger first, until a pass applies nothing new and has nothing left to retry. The incident must be
+   the one of the current epoch (`INCIDENT_MISMATCH` otherwise, before anything is written). Without a tenant and a book it
+   reasserts the whole deployment and needs the further permission `money:restore:reassert:all`; the control plane lets the
+   incident leave reassertion only after a final pass over `ALL` scopes, so a pass over one scope never counts. A step
+   that got no answer (no response, a server error) is retried and is never an escalation. A refusal is retried while
+   the pass still progressed, because an effect that one step restored may be the precondition of the next, and is
+   escalated only by a pass that made no progress. An escalation that a later pass made unnecessary is superseded by an
+   appended resolution (nothing is deleted). The report says `retrying`: while it is above zero, call again. Read its
+   report: `escalations` (those that stand) must be reviewed by a person; `evidenceKept` must be true. If it is
+   interrupted, call it again: it resumes with the next pass. Two calls for one incident run one after the other. "A pass
+   that applies nothing new" counts a step as applied the first time that an owner acknowledges it in this incident,
+   whether the owner newly applied it or already held it.
 7. **Reconcile.** In `RECONCILING`, `POST /v1/reconciliation/recovery-runs` for every scope with the incident and the
    checkpoint. Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
    others freeze their wallet. A lost freeze is applied again by the run itself. A run is never `PASSED` with a finding,

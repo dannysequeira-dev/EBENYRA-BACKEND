@@ -35,7 +35,7 @@ public interface ReconciliationRuns {
     long recordedFreezeSequence(Scope scope, UUID walletId);
 
     /** Remembers a confirmed freeze. A lower sequence than the one known changes nothing. */
-    void recordFreeze(Scope scope, UUID walletId, UUID runId, long freezeSequence);
+    void recordFreeze(Scope scope, UUID walletId, UUID runId, long freezeSequence, boolean baseline);
 
     Optional<ReconciliationRun> find(Scope scope, UUID runId);
 

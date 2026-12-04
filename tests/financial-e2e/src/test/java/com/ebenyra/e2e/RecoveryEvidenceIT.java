@@ -268,4 +268,56 @@ class RecoveryEvidenceIT {
         }
         assertThat(frozen(wallet)).isTrue();
     }
+
+    /**
+     * A freeze that the run applied again after a regression is the new baseline. Sequences 1 to 3 were recorded,
+     * the Wallet is restored to sequence 0, frozen again at 1, released by two people, and the next run finds no
+     * regression: 1 is the baseline now, and the 3 before the restore no longer counts.
+     */
+    @Test
+    void aGovernedReleaseAfterARegressionIsNotARegression() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        Databases.dump("wallet");
+        kernel.reserved(wallet, "40.00");
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            Databases.restoreKeepingTheDump("wallet");
+            new RestoreScenario(kernel).awaitWallet();
+            for (int i = 0; i < 3; i++) {
+                recoveryRun(reconciliation);
+            }
+            assertThat(kernel.count("reconciliation", "SELECT max(freeze_sequence) FROM wallet_freeze_record"))
+                    .isEqualTo(3);
+
+            Databases.dropAndRestore("wallet");
+            new RestoreScenario(kernel).awaitWallet();
+            Response regressed = recoveryRun(reconciliation);
+            assertThat(kinds(reconciliation, wallet)).contains("FREEZE_REGRESSION");
+            assertThat(frozen(wallet)).isTrue();
+
+            Response request = kernel.post(
+                    Kernel.url(kernel.wallet),
+                    Kernel.RELEASE_MAKER,
+                    "/internal/v1/wallets/" + wallet + "/unfreeze-requests",
+                    kernel.body("reason", "reviewed after the restore"));
+            assertThat(request.status()).as(request.body().toString()).isEqualTo(200);
+            Response approval = kernel.post(
+                    Kernel.url(kernel.wallet),
+                    Kernel.RELEASE_CHECKER,
+                    "/internal/v1/wallets/" + wallet + "/unfreeze-approvals",
+                    kernel.body("requestId", request.id("requestId")));
+            assertThat(approval.status()).as(approval.body().toString()).isEqualTo(200);
+            assertThat(frozen(wallet)).isFalse();
+
+            Response afterRelease = recoveryRun(reconciliation);
+
+            UUID runId =
+                    UUID.fromString(afterRelease.body().get("run").get("runId").asString());
+            assertThat(regressed.body().get("run").get("runId").asString()).isNotEqualTo(runId.toString());
+            assertThat(kernel.count(
+                            "reconciliation",
+                            "SELECT count(*) FROM discrepancy WHERE run_id = ? AND kind = 'FREEZE_REGRESSION'",
+                            runId))
+                    .isZero();
+        }
+    }
 }

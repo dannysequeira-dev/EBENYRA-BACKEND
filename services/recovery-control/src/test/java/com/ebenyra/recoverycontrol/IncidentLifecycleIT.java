@@ -258,6 +258,17 @@ class IncidentLifecycleIT {
     }
 
     @Test
+    void aReassertionOfOneScopeOrWithStepsToRetryNeverLetsTheIncidentLeaveReassertion() {
+        driver.toReasserting(0);
+        driver.transactions(driver.evidence().pass(1, "tenant.book", 0, 0)).ok();
+        driver.advance("RECONCILING").refused(409, "EVIDENCE_INCOMPLETE");
+        driver.transactions(driver.evidence().pass(2, "ALL", 0, 3)).ok();
+        driver.advance("RECONCILING").refused(409, "EVIDENCE_INCOMPLETE");
+        driver.transactions(driver.evidence().pass(3, "ALL", 0, 0)).ok();
+        driver.advance("RECONCILING").ok();
+    }
+
+    @Test
     void anAuthorityCanComputeTheFrozenDigestItself() {
         driver.toAwaiting();
         JsonNode binding = driver.binding().ok().body();

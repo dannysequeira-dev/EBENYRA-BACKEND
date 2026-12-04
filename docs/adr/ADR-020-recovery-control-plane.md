@@ -98,7 +98,9 @@ verifies a set is built.
 - `REASSERTING` needs all four services to report a gate ready for it.
 - Evidence is canonical statements bound to the incident and epoch, kept once. Reconciliation states
   runs; Transactions states quarantine, reassertion and escalations; only an operator reviews an
-  escalation. `RECONCILING` needs a last pass without progress that lists the escalations that stand.
+  escalation. `RECONCILING` needs a last pass without progress and without steps to retry, over `ALL` scopes (a pass over one scope is no
+  evidence for the others), that lists the escalations that stand: those raised and not superseded by an appended
+  resolution.
 - The freeze needs: such a last pass, every refused step escalated or later applied, every
   escalation reviewed, at least one run, and for every scope a newest run that passed or has every
   finding quarantined by a quarantine that equals the proposal of the run for that finding (a lost effect of a
@@ -218,8 +220,11 @@ setting that disables the fence: a service without that configuration does not s
   a function, so these guards stop a mistake and a statement that should not have been written, not a
   malicious or compromised owner. Statement logging and separate custody of the owner credential are the
   controls that remain, and neither is built.
-  Statement triggers cannot tell a freeze from a balance change on the same table, so `FREEZE` may touch
-  `wallet_account`; the other guards of that table still apply.
+  The statement trigger cannot tell a freeze from a balance change, so a row trigger of the Wallet (it runs
+  before the others) lets a `FREEZE` change only the status, its reason, its sequence and the version
+  (`RECOVERY_NOT_ADMITTED`). The database is no wider than the application: `REASSERT` cannot insert an operation,
+  a reservation, a wallet or a release request, and `QUARANTINE` is admitted only while the lease phase is
+  `RECONCILING` (third review, M4; `RecoveryFenceIT`).
 - **Transitions.** `FenceCoordinator` asks for a lease every few seconds and once before the service is
   ready. When the lease wants another gate it removes the lease first, changes the gate row and writes
   its event in one transaction (which waits for every transaction admitted before), and asks again so

@@ -43,13 +43,14 @@ Every change of this service's financial tables is admitted under a gate that fo
 `POST /v1/money/restore/reassertions` (`money:restore:reassert`) takes `incidentId` and, optionally,
 one `tenantId` and `bookId`. It sends the steps that have a receipt again to the Ledger and then the
 Wallet, as `REASSERT` commands (header `Ebenyra-Recovery-Mode`), and repeats until a pass applies
-nothing new. Each outcome (`APPLIED`, `ALREADY_APPLIED`, `ESCALATED`), each pass and each escalation is
+nothing new and has nothing left to retry. Each outcome (`APPLIED`, `ALREADY_APPLIED`, `RETRY`, `ESCALATED`), each pass (with its scope) and each escalation is
 kept and stated to the control plane as evidence; a run that is interrupted resumes with the next pass
 number. It needs the reassertion phase, and it cannot tell an effect that it applied from one that the
 owner already held. Records without an identity version (older than derived identities) are never
-sent: they are escalated. An owner's denial or refusal is escalated and never retried as something else.
+sent: they are escalated. A step with no answer is retried, a refusal is retried while the pass progressed and escalated by a pass without progress, and an escalation that a later pass made unnecessary is superseded by a resolution. The incident must be the one of the lease, and a call without a scope needs `money:restore:reassert:all`.
 
 `POST /v1/money/restore/quarantine` (`money:restore:quarantine`, reconciling phase) takes `incidentId`
 and findings of a recovery run, each with its category (`OPERATION`, `RESERVATION`, `LEGACY`), subject,
-expected operation and intent fingerprint. A quarantined subject can be completed only by that
+expected operation and intent fingerprint, which must equal the proposal that a reconciliation run derived for the
+finding. It is applied only after the control plane kept it. A quarantined subject can be completed only by that
 intent. No shipped credential holds either permission.

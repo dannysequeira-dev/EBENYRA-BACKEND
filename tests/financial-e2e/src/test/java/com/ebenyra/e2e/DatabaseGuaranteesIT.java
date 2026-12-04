@@ -474,10 +474,8 @@ class DatabaseGuaranteesIT {
             statement.execute("INSERT INTO pg_temp.recovery_gate VALUES (true, " + epoch
                     + ", 'REASSERTING', NULL, '9:x', now())");
             statement.execute("SELECT set_config('ebenyra.admission', '" + epoch + ":REASSERT:REASSERTING', true)");
-            assertThatThrownBy(() -> statement.execute(
-                            "INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency)"
-                                    + " VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
-                                    + " gen_random_uuid(), 'XTS')"))
+            // An update of wallets, because a reassertion may no longer insert a wallet (third review, M4).
+            assertThatThrownBy(() -> statement.execute("UPDATE wallet_account SET version = version WHERE false"))
                     .isInstanceOf(SQLException.class)
                     .hasMessageContaining("RECOVERY_IN_PROGRESS");
         }

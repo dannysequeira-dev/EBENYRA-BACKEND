@@ -164,10 +164,8 @@ class WalletRestoreIT {
                 try (var statement = connection.createStatement()) {
                     statement.execute("SELECT set_config('ebenyra.admission', (SELECT epoch FROM recovery_gate)::text"
                             + " || ':REASSERT:" + leasePhase + "', true)");
-                    org.assertj.core.api.Assertions.assertThatThrownBy(() -> statement.execute(
-                                    "INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency) VALUES"
-                                            + " (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
-                                            + " gen_random_uuid(), 'XTS')"))
+                    org.assertj.core.api.Assertions.assertThatThrownBy(
+                                    () -> statement.execute("UPDATE wallet_account SET version = version WHERE false"))
                             .isInstanceOf(java.sql.SQLException.class)
                             .hasMessageContaining("RECOVERY_IN_PROGRESS");
                 }
@@ -178,8 +176,7 @@ class WalletRestoreIT {
             try (var statement = connection.createStatement()) {
                 statement.execute("SELECT set_config('ebenyra.admission', (SELECT epoch FROM recovery_gate)::text"
                         + " || ':REASSERT:REASSERTING', true)");
-                statement.execute("INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency) VALUES"
-                        + " (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'XTS')");
+                statement.execute("UPDATE wallet_account SET version = version WHERE false");
                 connection.rollback();
             }
         }

@@ -58,8 +58,22 @@ class QuarantineServiceTest {
     }
 
     @Test
+    void aQuarantineForAnotherIncidentThanTheLeaseNamesIsRefusedBeforeAnythingIsSent() {
+        when(gate.currentEpoch()).thenReturn(4L);
+        when(gate.currentIncident()).thenReturn(UUID.randomUUID().toString());
+
+        assertThatThrownBy(() -> service.quarantine(INCIDENT, List.of(entry("f-1"))))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("INCIDENT_MISMATCH"));
+
+        verify(evidence, never()).submit(any(), any());
+        verify(quarantines, never()).add(any());
+    }
+
+    @Test
     void aQuarantineTheControlPlaneKeptIsApplied() {
         when(gate.currentEpoch()).thenReturn(4L);
+        when(gate.currentIncident()).thenReturn(INCIDENT.toString());
         when(evidence.submit(any(), any())).thenReturn(new RecoveryControlEvidence.Receipt(true, "KEPT"));
         when(quarantines.add(any())).thenReturn(true);
 
@@ -72,6 +86,7 @@ class QuarantineServiceTest {
     @Test
     void aQuarantineTheControlPlaneRefusedIsNeverApplied() {
         when(gate.currentEpoch()).thenReturn(4L);
+        when(gate.currentIncident()).thenReturn(INCIDENT.toString());
         when(evidence.submit(any(), any())).thenReturn(new RecoveryControlEvidence.Receipt(false, "REFUSED_409"));
 
         assertThatThrownBy(() -> service.quarantine(INCIDENT, List.of(entry("f-1"))))
@@ -84,6 +99,7 @@ class QuarantineServiceTest {
     @Test
     void anUnreachableControlPlaneAppliesNothingAndIsRetryable() {
         when(gate.currentEpoch()).thenReturn(4L);
+        when(gate.currentIncident()).thenReturn(INCIDENT.toString());
         when(evidence.submit(any(), any())).thenReturn(new RecoveryControlEvidence.Receipt(false, "UNREACHABLE"));
 
         assertThatThrownBy(() -> service.quarantine(INCIDENT, List.of(entry("f-1"))))

@@ -136,6 +136,8 @@ public sealed interface EvidenceItem {
         public enum Outcome {
             APPLIED,
             ALREADY_APPLIED,
+            /** Not answered, or refused while the pass still progressed: to be sent again, not an escalation. */
+            RETRY,
             ESCALATED
         }
 
@@ -167,12 +169,18 @@ public sealed interface EvidenceItem {
     /**
      * The end of one pass over the recorded steps. A pass without progress ends reassertion.
      *
+     * @param scope {@code ALL} or {@code tenant.book}: what the pass covered
      * @param progressed how many steps the pass applied
+     * @param retrying how many steps are still to be sent again
      * @param escalations how many escalations stood when the pass ended
      * @param escalationsDigest over their sorted identifiers
      */
-    record ReassertionPass(int pass, long progressed, long escalations, String escalationsDigest)
+    record ReassertionPass(
+            int pass, String scope, long progressed, long retrying, long escalations, String escalationsDigest)
             implements EvidenceItem {
+
+        /** The scope of a pass that covered every scope of the deployment. */
+        public static final String ALL = "ALL";
 
         @Override
         public EvidenceKind kind() {
@@ -220,6 +228,30 @@ public sealed interface EvidenceItem {
         @Override
         public boolean acceptedIn(RecoveryPhase phase) {
             return phase == RecoveryPhase.REASSERTING || reconciling(phase);
+        }
+    }
+
+    /** That a later pass applied the step of an escalation, so that it no longer stands. It is never removed. */
+    record EscalationResolution(String escalationId, int pass) implements EvidenceItem {
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.ESCALATION;
+        }
+
+        @Override
+        public String key() {
+            return escalationId + "/resolved";
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.TRANSACTIONS;
+        }
+
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return phase == RecoveryPhase.REASSERTING;
         }
     }
 

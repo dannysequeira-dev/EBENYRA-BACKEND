@@ -2,6 +2,7 @@ package com.ebenyra.transactions.application.port;
 
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.transactions.domain.Escalation;
+import com.ebenyra.transactions.domain.EscalationResolution;
 import com.ebenyra.transactions.domain.RecordedStep;
 import java.util.List;
 import java.util.Set;
@@ -28,8 +29,26 @@ public interface RestoreRecords {
     /** @return whether it is new: an escalation that already stands keeps its first reason */
     boolean raise(Escalation escalation);
 
-    /** Every escalation of the incident, by identifier. */
+    /**
+     * Records that a later pass applied the step of an escalation. The escalation is not deleted.
+     *
+     * @return whether it is new
+     */
+    boolean resolve(UUID incidentId, long epoch, int pass, String escalationId);
+
+    /** The escalations of the incident that still stand, by identifier: those no pass has superseded. */
     List<Escalation> escalations(UUID incidentId);
 
-    void recordPass(UUID incidentId, long epoch, int pass, long progressed, long escalations, String digest);
+    /** Every supersession of the incident, so that a statement that was lost can be stated again. */
+    List<EscalationResolution> resolutions(UUID incidentId);
+
+    void recordPass(
+            UUID incidentId,
+            long epoch,
+            int pass,
+            String scope,
+            long progressed,
+            long retrying,
+            long escalations,
+            String digest);
 }

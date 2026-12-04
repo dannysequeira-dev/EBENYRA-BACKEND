@@ -341,7 +341,7 @@ public class ReconciliationService {
         tally.orphans.incrementAndGet();
         LOG.error("Orphan player cash account {} {} in run {}", orphan.accountRef(), orphan.currency(), runId);
         if (orphan.walletId() != null) {
-            freeze(runId, scope, orphan.walletId());
+            freeze(runId, scope, orphan.walletId(), false);
         }
     }
 
@@ -439,7 +439,13 @@ public class ReconciliationService {
                     tally);
         }
         LOG.error("Wallet {} disagrees with the Ledger in run {}; freezing it", walletId, runId);
-        freeze(runId, scope, walletId);
+        // A freeze that a regression made necessary starts the sequence that the wallet is judged by from now on:
+        // a governed release of it later is not a regression.
+        freeze(
+                runId,
+                scope,
+                walletId,
+                findings.stream().anyMatch(finding -> finding.kind() == Evaluator.Kind.FREEZE_REGRESSION));
     }
 
     /** Each finding commits with its fact; it is counted only once it is committed. */
@@ -459,14 +465,14 @@ public class ReconciliationService {
      * the sequence that the Wallet confirms is remembered, so that a freeze lost in a restore of the
      * Wallet can be found later.
      */
-    private void freeze(UUID runId, Scope scope, UUID walletId) {
+    private void freeze(UUID runId, Scope scope, UUID walletId, boolean baseline) {
         freezer.freeze(scope, walletId, "Reconciliation run " + runId);
         long sequence =
                 recovery == null ? 0 : recovery.walletEvidence(scope, walletId).freezeSequence();
         transaction.admittedRun(AdmissionMode.FREEZE, () -> {
             runs.markFrozen(runId, walletId);
             if (sequence > 0) {
-                runs.recordFreeze(scope, walletId, runId, sequence);
+                runs.recordFreeze(scope, walletId, runId, sequence, baseline);
             }
         });
     }

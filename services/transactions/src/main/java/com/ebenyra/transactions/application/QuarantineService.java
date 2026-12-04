@@ -47,6 +47,7 @@ public class QuarantineService {
      * quarantine that was not kept, and an interruption between the two steps is repaired by calling again.
      */
     public Report quarantine(UUID incidentId, List<Entry> entries) {
+        RecoveryIncidents.require(gate, incidentId);
         long epoch = gate.currentEpoch();
         int added = 0;
         for (Entry entry : entries) {

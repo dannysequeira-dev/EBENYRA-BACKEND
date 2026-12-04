@@ -224,4 +224,88 @@ class RestoreUnderFenceIT {
                 .isOne();
         assertThat(kernel.ledgerPosition(wallet)).isEqualTo("125.00");
     }
+
+    /** The whole deployment is reasserted only by a caller that holds the permission for every scope. */
+    @Test
+    void aCallerOfOneScopeCannotReassertEveryScopeAndAnotherIncidentIsRefusedBeforeAnythingIsWritten() {
+        kernel.fundedWallet("10.00");
+        scenario.incident();
+        scenario.reasserting();
+        UUID elsewhere = UUID.randomUUID();
+        String path = "/v1/money/restore/reassertions";
+
+        Response whole = kernel.post(
+                kernel.transactionsUri(), Kernel.RESTORE_OPERATOR, path, Map.of("incidentId", scenario.incident));
+        assertThat(whole.status()).as(whole.body().toString()).isEqualTo(403);
+        // The permission for every scope passes that check and meets the next one: the incident.
+        Response wrong = kernel.post(
+                kernel.transactionsUri(), Kernel.RESTORE_ALL_OPERATOR, path, Map.of("incidentId", elsewhere));
+        assertThat(wrong.status()).as(wrong.body().toString()).isEqualTo(409);
+        assertThat(wrong.text("code")).isEqualTo("INCIDENT_MISMATCH");
+        Response scopedWrong = kernel.post(
+                kernel.transactionsUri(), Kernel.RESTORE_OPERATOR, path, kernel.body("incidentId", elsewhere));
+        assertThat(scopedWrong.text("code")).isEqualTo("INCIDENT_MISMATCH");
+        assertThat(kernel.count("transactions", "SELECT count(*) FROM restore_pass WHERE incident_id = ?", elsewhere))
+                .isZero();
+        assertThat(kernel.count("transactions", "SELECT count(*) FROM restore_step WHERE incident_id = ?", elsewhere))
+                .isZero();
+
+        scenario.reconciling();
+        String finding = "f-" + UUID.randomUUID();
+        Response quarantine = kernel.post(
+                kernel.transactionsUri(),
+                Kernel.RESTORE_OPERATOR,
+                "/v1/money/restore/quarantine",
+                Map.of(
+                        "incidentId",
+                        elsewhere,
+                        "findings",
+                        List.of(Map.<String, Object>of(
+                                "findingId",
+                                finding,
+                                "category",
+                                "OPERATION",
+                                "subject",
+                                UUID.randomUUID(),
+                                "expectedOperation",
+                                UUID.randomUUID(),
+                                "intentHash",
+                                "a".repeat(64)))));
+        assertThat(quarantine.status()).as(quarantine.body().toString()).isEqualTo(409);
+        assertThat(quarantine.text("code")).isEqualTo("INCIDENT_MISMATCH");
+        assertThat(kernel.count(
+                        "transactions", "SELECT count(*) FROM recovery_quarantine WHERE finding_id = ?", finding))
+                .isZero();
+    }
+
+    /** Two calls for one incident are serialized: each number its passes once and both are kept. */
+    @Test
+    void twoConcurrentReassertionsOfOneIncidentNumberTheirPassesOnceEach() throws Exception {
+        UUID wallet = kernel.fundedWallet("100.00");
+        Databases.dump("wallet");
+        kernel.reserved(wallet, "40.00");
+        scenario.incident();
+        Databases.dropAndRestore("wallet");
+        scenario.awaitWallet();
+        scenario.reasserting();
+
+        List<Future<Response>> calls = new ArrayList<>();
+        try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            calls.add(threads.submit(scenario::reassert));
+            calls.add(threads.submit(scenario::reassert));
+        }
+        for (Future<Response> call : calls) {
+            Response answer = call.get();
+            assertThat(answer.status()).as(answer.body().toString()).isEqualTo(200);
+            assertThat(answer.body().get("evidenceKept").asBoolean()).isTrue();
+        }
+        long passes = kernel.count(
+                "transactions", "SELECT count(*) FROM restore_pass WHERE incident_id = ?", scenario.incident);
+        long distinct = kernel.count(
+                "transactions",
+                "SELECT count(DISTINCT pass) FROM restore_pass WHERE incident_id = ?",
+                scenario.incident);
+        assertThat(passes).isEqualTo(distinct).isGreaterThanOrEqualTo(2);
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));
+    }
 }

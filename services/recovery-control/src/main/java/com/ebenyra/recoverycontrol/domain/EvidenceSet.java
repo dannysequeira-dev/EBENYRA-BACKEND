@@ -35,13 +35,26 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
                 .findFirst();
     }
 
-    /** A review names an escalation that exists. */
+    /** A review or a resolution names an escalation that exists. */
     public void requireReviewable(EvidenceItem item) {
-        if (item instanceof EvidenceItem.EscalationReview review
+        String named = item instanceof EvidenceItem.EscalationReview review
+                ? review.escalationId()
+                : item instanceof EvidenceItem.EscalationResolution resolution ? resolution.escalationId() : null;
+        if (named != null
                 && items(EvidenceItem.Escalation.class)
-                        .noneMatch(escalation -> escalation.id().equals(review.escalationId()))) {
-            throw EvidenceItem.invalid("There is no such escalation to review");
+                        .noneMatch(escalation -> escalation.id().equals(named))) {
+            throw EvidenceItem.invalid("There is no such escalation");
         }
+    }
+
+    /** The escalations that were raised and that no later pass superseded. */
+    private List<EvidenceItem.Escalation> standing() {
+        Set<String> resolved = items(EvidenceItem.EscalationResolution.class)
+                .map(EvidenceItem.EscalationResolution::escalationId)
+                .collect(Collectors.toSet());
+        return items(EvidenceItem.Escalation.class)
+                .filter(escalation -> !resolved.contains(escalation.id()))
+                .toList();
     }
 
     private <T extends EvidenceItem> Stream<T> items(Class<T> type) {
@@ -56,10 +69,8 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
      */
     public void requireReassertionFinished() {
         EvidenceItem.ReassertionPass last = lastPass();
-        List<String> raised = items(EvidenceItem.Escalation.class)
-                .map(EvidenceItem.Escalation::id)
-                .sorted()
-                .toList();
+        List<String> raised =
+                standing().stream().map(EvidenceItem.Escalation::id).sorted().toList();
         if (last.escalations() != raised.size() || !last.escalationsDigest().equals(digestOfLines(raised.stream()))) {
             throw incomplete("The last pass does not list the escalations that were raised");
         }
@@ -77,7 +88,7 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
         Set<String> reviewed = items(EvidenceItem.EscalationReview.class)
                 .map(EvidenceItem.EscalationReview::escalationId)
                 .collect(Collectors.toSet());
-        if (!items(EvidenceItem.Escalation.class).allMatch(escalation -> reviewed.contains(escalation.id()))) {
+        if (!standing().stream().allMatch(escalation -> reviewed.contains(escalation.id()))) {
             throw incomplete("An escalation is not reviewed");
         }
         Map<String, EvidenceItem.Run> newestOfScope = items(EvidenceItem.Run.class)
@@ -141,6 +152,14 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
                 .orElseThrow(() -> incomplete("Reassertion has reported no pass"));
         if (last.progressed() != 0) {
             throw incomplete("The last pass of reassertion still made progress");
+        }
+        if (last.retrying() != 0) {
+            throw incomplete("The last pass of reassertion still has steps to retry");
+        }
+        // A pass over one scope says nothing of the others: only a pass that covered the whole deployment ends
+        // reassertion.
+        if (!last.scope().equals(EvidenceItem.ReassertionPass.ALL)) {
+            throw incomplete("The last pass of reassertion covered only the scope " + last.scope());
         }
         return last;
     }
@@ -210,6 +229,12 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
                 .sorted()
                 .toList();
         line(text, "escalations", escalations.size() + ":" + digestOfLines(escalations.stream()));
+        line(
+                text,
+                "resolved-escalations",
+                digestOfLines(items(EvidenceItem.EscalationResolution.class)
+                        .map(EvidenceItem.EscalationResolution::escalationId)
+                        .sorted()));
         line(
                 text,
                 "items",

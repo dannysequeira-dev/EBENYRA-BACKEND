@@ -14,6 +14,8 @@ public final class MoneyPermissions {
     public static final String RECOVERY_APPROVE = "money:recovery:approve";
     public static final String RESTORE_REASSERT = "money:restore:reassert";
     public static final String RESTORE_QUARANTINE = "money:restore:quarantine";
+    /** Reassertion of every tenant and book at once, which a caller of one scope may not do. */
+    public static final String RESTORE_REASSERT_ALL = "money:restore:reassert:all";
 
     private MoneyPermissions() {}
 

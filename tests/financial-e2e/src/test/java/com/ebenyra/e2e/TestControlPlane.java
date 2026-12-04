@@ -174,6 +174,11 @@ final class TestControlPlane {
         return epoch;
     }
 
+    /** The incident that the leases name: the one of the current epoch. */
+    UUID incidentId() {
+        return UUID.fromString(incident);
+    }
+
     /** The sequence of the control log entry that leases state. Every change of state moves it on. */
     long headSequence() {
         return headSequence;

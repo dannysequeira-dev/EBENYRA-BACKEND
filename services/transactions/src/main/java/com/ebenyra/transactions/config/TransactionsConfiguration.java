@@ -18,6 +18,7 @@ import com.ebenyra.transactions.application.RecoveryService;
 import com.ebenyra.transactions.application.ReservationExpiryService;
 import com.ebenyra.transactions.application.SagaEngine;
 import com.ebenyra.transactions.application.SagaRecoveryService;
+import com.ebenyra.transactions.application.port.IncidentLock;
 import com.ebenyra.transactions.application.port.IntentDecisions;
 import com.ebenyra.transactions.application.port.MoneyMetrics;
 import com.ebenyra.transactions.application.port.MoneyOperations;
@@ -131,8 +132,9 @@ public class TransactionsConfiguration {
             SagaSteps steps,
             RecoveryControlEvidence evidence,
             AdmissionGate gate,
-            UnitOfWork transaction) {
-        return new ReassertionService(records, operations, steps, evidence, gate, transaction);
+            UnitOfWork transaction,
+            IncidentLock lock) {
+        return new ReassertionService(records, operations, steps, evidence, gate, transaction, lock);
     }
 
     @Bean

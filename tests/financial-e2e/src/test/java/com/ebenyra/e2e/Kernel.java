@@ -58,6 +58,8 @@ final class Kernel implements AutoCloseable {
     static final String RECOVERY_CHECKER = "synthetic-recovery-checker-token";
     // May send recorded steps again and quarantine after a restore. The shipped configuration grants it to nobody.
     static final String RESTORE_OPERATOR = "synthetic-restore-operator-token";
+    // The same, and also across every tenant and book: reassertion of the whole deployment needs its own permission.
+    static final String RESTORE_ALL_OPERATOR = "synthetic-restore-all-operator-token";
 
     private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
 
@@ -302,6 +304,10 @@ final class Kernel implements AutoCloseable {
         args.addAll(testCaller("recovery-checker", RECOVERY_CHECKER, "money:recovery:approve"));
         args.addAll(
                 testCaller("restore-operator", RESTORE_OPERATOR, "money:restore:reassert,money:restore:quarantine"));
+        args.addAll(testCaller(
+                "restore-all-operator",
+                RESTORE_ALL_OPERATOR,
+                "money:restore:reassert,money:restore:reassert:all,money:restore:quarantine"));
         return args.toArray(String[]::new);
     }
 

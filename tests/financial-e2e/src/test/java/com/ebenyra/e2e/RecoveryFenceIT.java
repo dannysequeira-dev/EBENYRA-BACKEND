@@ -462,6 +462,87 @@ class RecoveryFenceIT {
         }
     }
 
+    // ---- The database gate is no wider than the application gate (third review, M4) ----
+
+    @Test
+    void aReassertionCannotCreateAnOperationAReservationAWalletOrAReleaseRequest() {
+        UUID wallet = funded("20.00");
+        String operation = "INSERT INTO money_operation (id, tenant_id, book_id, caller, type, idempotency_key,"
+                + " payload_hash, wallet_id, currency, amount_minor, step, status, lease_expires_at,"
+                + " identity_version) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+                + " 'x', 'DEPOSIT', 'k', repeat('0', 64), gen_random_uuid(), 'XTS', 1,"
+                + " 'WALLET_VERIFY', 'PENDING', now() + interval '1 day', 1)";
+        assertThatThrownBy(() -> raw("transactions", "transactions_app", "REASSERT:REASSERTING", operation))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("may not change");
+        assertThatThrownBy(() -> raw(
+                        "transactions",
+                        "transactions_app",
+                        "REASSERT:REASSERTING",
+                        "INSERT INTO reservation (reservation_id, tenant_id, book_id, caller, wallet_id, product,"
+                                + " currency, amount_minor, state) VALUES (gen_random_uuid(), gen_random_uuid(),"
+                                + " gen_random_uuid(), 'x', gen_random_uuid(), 'CASINO', 'XTS', 1, 'RESERVE_PENDING')"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("may not change");
+        assertThatThrownBy(() -> raw(
+                        "wallet",
+                        "wallet_app",
+                        "REASSERT:REASSERTING",
+                        "INSERT INTO wallet_account (id, tenant_id, book_id, player_ref, currency) VALUES"
+                                + " (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+                                + " 'XTS')"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("may not change");
+        assertThatThrownBy(() -> raw(
+                        "wallet",
+                        "wallet_app",
+                        "REASSERT:REASSERTING",
+                        "INSERT INTO unfreeze_request (id, tenant_id, book_id, wallet_id, freeze_sequence,"
+                                + " requested_by, reason) VALUES (gen_random_uuid(), gen_random_uuid(),"
+                                + " gen_random_uuid(), '" + wallet + "', 1, 'x', 'y')"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("may not change");
+    }
+
+    @Test
+    void aFreezeCanChangeNothingButTheFreeze() {
+        UUID wallet = funded("20.00");
+        for (String change : List.of(
+                "available_minor = available_minor + 1",
+                "held_minor = held_minor + 1",
+                "player_ref = gen_random_uuid()")) {
+            assertThatThrownBy(() -> raw(
+                            "wallet",
+                            "wallet_app",
+                            "FREEZE",
+                            "UPDATE wallet_account SET " + change + " WHERE id = '" + wallet + "'"))
+                    .as(change)
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("a freeze changes only");
+        }
+    }
+
+    @Test
+    void aQuarantineIsAdmittedByTheDatabaseOnlyWhileTheLeaseIsReconciling() throws SQLException {
+        String insert = "INSERT INTO recovery_quarantine (finding_id, incident_id, epoch, category, subject,"
+                + " expected_operation_id, intent_hash) VALUES ('f-' || gen_random_uuid(), gen_random_uuid(), 1,"
+                + " 'OPERATION', gen_random_uuid(), gen_random_uuid(), repeat('a', 64))";
+        for (String phase : List.of("OPEN", "REASSERTING", "FENCED")) {
+            assertThatThrownBy(() -> raw("transactions", "transactions_app", "QUARANTINE:" + phase, insert))
+                    .as(phase)
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("RECOVERY_IN_PROGRESS");
+        }
+        try (Connection connection = Kernel.connect("transactions", "transactions_app")) {
+            connection.setAutoCommit(false);
+            Kernel.admit(connection, "QUARANTINE:RECONCILING");
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(insert);
+            }
+            connection.rollback();
+        }
+    }
+
     // ---- The gate row cannot be trusted either ----
 
     @Test

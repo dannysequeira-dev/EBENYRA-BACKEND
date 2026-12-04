@@ -81,7 +81,9 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
     public long recordedFreezeSequence(Scope scope, UUID walletId) {
         return jdbc.sql("""
                         SELECT coalesce(max(freeze_sequence), 0) FROM wallet_freeze_record
-                        WHERE wallet_id = :wallet AND tenant_id = :tenant AND book_id = :book""")
+                        WHERE wallet_id = :wallet AND tenant_id = :tenant AND book_id = :book
+                            AND id >= coalesce((SELECT max(id) FROM wallet_freeze_record
+                                                WHERE wallet_id = :wallet AND baseline), 0)""")
                 .param("wallet", walletId)
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
@@ -90,16 +92,23 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
     }
 
     @Override
-    public void recordFreeze(Scope scope, UUID walletId, UUID runId, long freezeSequence) {
+    public void recordFreeze(Scope scope, UUID walletId, UUID runId, long freezeSequence, boolean baseline) {
         jdbc.sql("""
-                        INSERT INTO wallet_freeze_record (tenant_id, book_id, wallet_id, freeze_sequence, run_id)
-                        VALUES (:tenant, :book, :wallet, :sequence, :run)
-                        ON CONFLICT (wallet_id, freeze_sequence) DO NOTHING""")
+                        INSERT INTO wallet_freeze_record (tenant_id, book_id, wallet_id, freeze_sequence, run_id,
+                            baseline)
+                        SELECT :tenant, :book, :wallet, :sequence, :run, :baseline
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM wallet_freeze_record r
+                            WHERE r.wallet_id = :wallet AND r.freeze_sequence = :sequence
+                                AND r.baseline = :baseline
+                                AND r.id >= coalesce((SELECT max(id) FROM wallet_freeze_record
+                                                      WHERE wallet_id = :wallet AND baseline), 0))""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("wallet", walletId)
                 .param("sequence", freezeSequence)
                 .param("run", runId)
+                .param("baseline", baseline)
                 .update();
     }
 

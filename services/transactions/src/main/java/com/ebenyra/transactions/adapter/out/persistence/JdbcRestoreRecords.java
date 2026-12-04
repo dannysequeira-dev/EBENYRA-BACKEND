@@ -3,6 +3,7 @@ package com.ebenyra.transactions.adapter.out.persistence;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.transactions.application.port.RestoreRecords;
 import com.ebenyra.transactions.domain.Escalation;
+import com.ebenyra.transactions.domain.EscalationResolution;
 import com.ebenyra.transactions.domain.RecordedStep;
 import com.ebenyra.transactions.domain.Step;
 import java.util.HashSet;
@@ -96,8 +97,38 @@ public class JdbcRestoreRecords implements RestoreRecords {
     }
 
     @Override
+    public boolean resolve(UUID incidentId, long epoch, int pass, String escalationId) {
+        return jdbc.sql("""
+                        INSERT INTO recovery_escalation_resolution (escalation_id, incident_id, epoch, pass)
+                        SELECT id, incident_id, :epoch, :pass FROM recovery_escalation
+                        WHERE id = :id AND incident_id = :incident
+                        ON CONFLICT DO NOTHING""")
+                        .param("id", escalationId)
+                        .param("incident", incidentId)
+                        .param("epoch", epoch)
+                        .param("pass", pass)
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public List<EscalationResolution> resolutions(UUID incidentId) {
+        return jdbc.sql("""
+                        SELECT escalation_id, pass FROM recovery_escalation_resolution
+                        WHERE incident_id = :incident ORDER BY escalation_id""")
+                .param("incident", incidentId)
+                .query((row, n) -> new EscalationResolution(row.getString("escalation_id"), row.getInt("pass")))
+                .list();
+    }
+
+    @Override
     public List<Escalation> escalations(UUID incidentId) {
-        return jdbc.sql("SELECT * FROM recovery_escalation WHERE incident_id = :incident ORDER BY id")
+        return jdbc.sql("""
+                        SELECT * FROM recovery_escalation e
+                        WHERE incident_id = :incident
+                            AND NOT EXISTS (SELECT 1 FROM recovery_escalation_resolution r
+                                            WHERE r.escalation_id = e.id)
+                        ORDER BY id""")
                 .param("incident", incidentId)
                 .query((row, n) -> new Escalation(
                         row.getString("id"),
@@ -111,11 +142,21 @@ public class JdbcRestoreRecords implements RestoreRecords {
     }
 
     @Override
-    public void recordPass(UUID incidentId, long epoch, int pass, long progressed, long escalations, String digest) {
+    public void recordPass(
+            UUID incidentId,
+            long epoch,
+            int pass,
+            String scope,
+            long progressed,
+            long retrying,
+            long escalations,
+            String digest) {
         jdbc.sql("""
-                        INSERT INTO restore_pass (incident_id, pass, epoch, progressed, escalations,
+                        INSERT INTO restore_pass (incident_id, pass, epoch, scope, progressed, retrying, escalations,
                             escalations_digest)
-                        VALUES (:incident, :pass, :epoch, :progressed, :escalations, :digest)""")
+                        VALUES (:incident, :pass, :epoch, :scope, :progressed, :retrying, :escalations, :digest)""")
+                .param("scope", scope)
+                .param("retrying", retrying)
                 .param("incident", incidentId)
                 .param("pass", pass)
                 .param("epoch", epoch)

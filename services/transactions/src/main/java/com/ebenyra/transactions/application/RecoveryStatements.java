@@ -32,11 +32,26 @@ final class RecoveryStatements {
         return new CanonicalStatement("ebenyra-recovery-reassertion/1", fields).bytes();
     }
 
+    /**
+     * The end of one pass.
+     *
+     * @param scope {@code ALL} or {@code tenant.book}: what the pass covered
+     * @param retrying how many steps could not be answered or were refused while something still progressed
+     */
     static byte[] pass(
-            UUID incident, long epoch, int pass, long progressed, long escalations, String escalationsDigest) {
+            UUID incident,
+            long epoch,
+            int pass,
+            String scope,
+            long progressed,
+            long retrying,
+            long escalations,
+            String escalationsDigest) {
         List<CanonicalStatement.Field> fields = binding(incident, epoch);
         fields.add(field("pass", Integer.toString(pass)));
+        fields.add(field("scope", scope));
         fields.add(field("progressed", Long.toString(progressed)));
+        fields.add(field("retrying", Long.toString(retrying)));
         fields.add(field("escalations", Long.toString(escalations)));
         fields.add(field("escalations-digest", escalationsDigest));
         return new CanonicalStatement("ebenyra-recovery-reassertion-pass/1", fields).bytes();
@@ -50,6 +65,14 @@ final class RecoveryStatements {
         fields.add(field("step", escalation.step()));
         fields.add(field("reason", escalation.reason()));
         return new CanonicalStatement("ebenyra-recovery-escalation/1", fields).bytes();
+    }
+
+    /** That a later pass applied the step of an escalation. The escalation itself stays in the evidence. */
+    static byte[] resolution(UUID incident, long epoch, String escalationId, int pass) {
+        List<CanonicalStatement.Field> fields = binding(incident, epoch);
+        fields.add(field("escalation-id", escalationId));
+        fields.add(field("pass", Integer.toString(pass)));
+        return new CanonicalStatement("ebenyra-recovery-escalation-resolution/1", fields).bytes();
     }
 
     static byte[] quarantine(Quarantine quarantine) {

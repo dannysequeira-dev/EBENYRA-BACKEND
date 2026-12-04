@@ -245,7 +245,9 @@ public final class RecoveryBootstrap {
         pass.put("incident", incident.toString());
         pass.put("epoch", epoch);
         pass.put("pass", "1");
+        pass.put("scope", "ALL");
         pass.put("progressed", "0");
+        pass.put("retrying", "0");
         pass.put("escalations", "0");
         pass.put("escalations-digest", empty);
         require(

@@ -195,7 +195,7 @@ class RecoveryRunServiceTest {
         var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
         verify(freezer).freeze(eq(SCOPE), eq(WALLET), any());
-        verify(runs).recordFreeze(eq(SCOPE), eq(WALLET), any(), eq(1L));
+        verify(runs).recordFreeze(eq(SCOPE), eq(WALLET), any(), eq(1L), eq(true));
         verify(runs).finishRecovery(any(), eq(RunStatus.DISCREPANCIES), any(), eq(1), any());
         assertThat(result.findings()).isEqualTo(1);
     }

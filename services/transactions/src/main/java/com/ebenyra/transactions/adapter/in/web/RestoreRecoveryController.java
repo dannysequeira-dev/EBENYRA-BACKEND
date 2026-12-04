@@ -54,6 +54,11 @@ public class RestoreRecoveryController {
         if ((request.tenantId() == null) != (request.bookId() == null)) {
             throw Problem.invalid("INVALID_REQUEST", "A scope names its tenant and its book");
         }
+        // Without a scope every tenant and book is reasserted, which needs its own permission: the permission
+        // to reassert one scope is judged against the scopes of the credential.
+        if (request.tenantId() == null) {
+            caller.require(MoneyPermissions.RESTORE_REASSERT_ALL);
+        }
         Scope scope = request.tenantId() == null ? null : caller.scope(request.tenantId(), request.bookId());
         return reassertion.reassert(incident(request.incidentId()), scope);
     }

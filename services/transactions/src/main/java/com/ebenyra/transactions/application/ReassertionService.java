@@ -2,13 +2,16 @@ package com.ebenyra.transactions.application;
 
 import com.ebenyra.platform.core.AdmissionGate;
 import com.ebenyra.platform.core.AdmissionMode;
+import com.ebenyra.platform.core.Digests;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.transactions.application.port.IncidentLock;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.RecoveryControlEvidence;
 import com.ebenyra.transactions.application.port.RestoreRecords;
 import com.ebenyra.transactions.application.port.SagaSteps;
 import com.ebenyra.transactions.domain.Escalation;
+import com.ebenyra.transactions.domain.EscalationResolution;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.RecordedStep;
 import com.ebenyra.transactions.domain.StepResult;
@@ -24,12 +27,15 @@ import org.slf4j.LoggerFactory;
 /**
  * Sends the steps that Transactions recorded once more to an owner that may have lost them in a
  * restore, through the ordinary idempotent commands, in the reassertion phase only. It repeats until a
- * pass applies nothing new.
+ * pass applies nothing new and has nothing left to retry.
  *
- * <p>It creates, releases, reverses and compensates nothing on its own. What an owner denies or
- * refuses, and what is older than derived identities, becomes an escalation for a person. Every
- * outcome is kept before it is stated, so an interrupted run resumes with the next pass number.
- * Remote calls never happen inside a transaction.
+ * <p>It creates, releases, reverses and compensates nothing on its own. An answer that is not known (no
+ * response, a server error, a lost lease) is retried, never escalated. A refusal is retried while the pass still
+ * made progress, because an effect that one step restored may be the precondition of the next; only a pass that
+ * makes no progress turns the refusals that remain into escalations for a person, and what is older than
+ * derived identities is always escalated. An escalation that a later pass made unnecessary is superseded by an
+ * appended resolution. Every outcome is kept before it is stated, so an interrupted run resumes with the next
+ * pass number. Remote calls never happen inside a transaction. Calls for one incident run one at a time.
  */
 public class ReassertionService {
 
@@ -37,12 +43,19 @@ public class ReassertionService {
 
     private static final int MAXIMUM_PASSES = 12;
 
+    private static final String APPLIED = "APPLIED";
+    private static final String ALREADY_APPLIED = "ALREADY_APPLIED";
+    private static final String RETRY = "RETRY";
+    private static final String ESCALATED = "ESCALATED";
+    private static final String REFUSED = "REFUSED";
+
     private final RestoreRecords records;
     private final MoneyOperations operations;
     private final SagaSteps steps;
     private final RecoveryControlEvidence evidence;
     private final AdmissionGate gate;
     private final UnitOfWork transaction;
+    private final IncidentLock lock;
 
     public ReassertionService(
             RestoreRecords records,
@@ -50,21 +63,25 @@ public class ReassertionService {
             SagaSteps steps,
             RecoveryControlEvidence evidence,
             AdmissionGate gate,
-            UnitOfWork transaction) {
+            UnitOfWork transaction,
+            IncidentLock lock) {
         this.records = records;
         this.operations = operations;
         this.steps = steps;
         this.evidence = evidence;
         this.gate = gate;
         this.transaction = transaction;
+        this.lock = lock;
     }
 
     /**
      * @param passes the passes that this call made
+     * @param retrying the steps of the last pass that are still to be retried
      * @param evidenceKept every statement was kept by the control plane
-     * @param settled the last pass applied nothing new
+     * @param settled the last pass applied nothing new and has nothing to retry
      */
-    public record Report(int passes, long applied, int escalations, boolean settled, boolean evidenceKept) {}
+    public record Report(
+            int passes, long applied, long retrying, int escalations, boolean settled, boolean evidenceKept) {}
 
     private record Outcome(RecordedStep step, String outcome, String reason) {}
 
@@ -72,82 +89,105 @@ public class ReassertionService {
      * @param scope the one scope to reassert, or null for every scope of the deployment
      */
     public Report reassert(UUID incidentId, Scope scope) {
+        RecoveryIncidents.require(gate, incidentId);
+        return lock.exclusively(incidentId, () -> run(incidentId, scope));
+    }
+
+    private Report run(UUID incidentId, Scope scope) {
         long epoch = gate.currentEpoch();
+        String covered = scope == null ? "ALL" : scope.tenantId() + "." + scope.bookId();
         Set<String> applied = new HashSet<>(records.appliedCommands(incidentId));
         int pass = records.nextPass(incidentId);
         int made = 0;
         long total = 0;
+        long retrying = 0;
         boolean kept = true;
         boolean settled = false;
         while (made < MAXIMUM_PASSES && !settled) {
-            List<Outcome> outcomes = new ArrayList<>();
+            List<Outcome> sent = new ArrayList<>();
             long progressed = 0;
             for (RecordedStep step : records.recordedSteps(scope)) {
                 Outcome outcome = send(step, applied);
-                if (outcome.outcome().equals("APPLIED")) {
+                if (outcome.outcome().equals(APPLIED)) {
                     progressed++;
                 }
-                outcomes.add(outcome);
+                sent.add(outcome);
             }
-            kept &= settle(incidentId, epoch, pass, outcomes, progressed);
+            List<Outcome> outcomes = conclude(sent, progressed);
+            retrying = outcomes.stream()
+                    .filter(outcome -> outcome.outcome().equals(RETRY))
+                    .count();
+            kept &= settle(incidentId, epoch, pass, covered, outcomes, progressed, retrying);
             total += progressed;
             made++;
             pass++;
-            settled = progressed == 0;
+            settled = progressed == 0 && retrying == 0;
         }
-        List<Escalation> standing = records.escalations(incidentId);
-        return new Report(made, total, standing.size(), settled, kept);
+        return new Report(made, total, retrying, records.escalations(incidentId).size(), settled, kept);
+    }
+
+    /**
+     * A refusal is final only when the pass made no progress: an effect that another step restored in the same
+     * pass may be what the refused one was waiting for.
+     */
+    private static List<Outcome> conclude(List<Outcome> sent, long progressed) {
+        return sent.stream()
+                .map(outcome -> outcome.outcome().equals(REFUSED)
+                        ? new Outcome(outcome.step(), progressed > 0 ? RETRY : ESCALATED, outcome.reason())
+                        : outcome)
+                .toList();
     }
 
     private Outcome send(RecordedStep step, Set<String> applied) {
         if (step.legacy()) {
-            return new Outcome(step, "ESCALATED", "LEGACY_UNVERIFIABLE");
+            return new Outcome(step, ESCALATED, "LEGACY_UNVERIFIABLE");
         }
-        MoneyOperation operation = operations.require(step.operationId()).atStep(step.step());
         StepResult result;
         try {
+            MoneyOperation operation = operations.require(step.operationId()).atStep(step.step());
             result = steps.reassert(operation, operation.command());
         } catch (RuntimeException e) {
-            LOG.error("Reasserting {} failed", step.command(), e);
-            return new Outcome(step, "ESCALATED", "SEND_FAILED");
+            LOG.error("Reasserting {} failed; it is retried", step.command(), e);
+            return new Outcome(step, RETRY, "SEND_FAILED");
         }
         return switch (result) {
             case StepResult.Applied ignored ->
-                new Outcome(step, applied.add(step.command()) ? "APPLIED" : "ALREADY_APPLIED", null);
-            case StepResult.Refused refused -> new Outcome(step, "ESCALATED", refused.reason());
-            case StepResult.Blocked blocked -> new Outcome(step, "ESCALATED", blocked.reason());
-            case StepResult.Unknown unknown -> new Outcome(step, "ESCALATED", unknown.reason());
+                new Outcome(step, applied.add(step.command()) ? APPLIED : ALREADY_APPLIED, null);
+            case StepResult.Refused refused -> new Outcome(step, REFUSED, refused.reason());
+            case StepResult.Blocked blocked -> new Outcome(step, REFUSED, blocked.reason());
+            case StepResult.Unknown unknown -> new Outcome(step, RETRY, unknown.reason());
         };
     }
 
     /** Keeps the pass, then states it. A step that was applied before stays applied in the record. */
-    private boolean settle(UUID incidentId, long epoch, int pass, List<Outcome> outcomes, long progressed) {
-        List<Escalation> raised = new ArrayList<>();
+    private boolean settle(
+            UUID incidentId,
+            long epoch,
+            int pass,
+            String covered,
+            List<Outcome> outcomes,
+            long progressed,
+            long retrying) {
         List<Escalation> standing = transaction.admittedCall(AdmissionMode.REASSERT, () -> {
             for (Outcome outcome : outcomes) {
                 records.recordStep(incidentId, epoch, pass, outcome.step(), outcome.outcome());
-                if (outcome.outcome().equals("ESCALATED")) {
-                    Escalation escalation = Escalation.of(
-                            incidentId,
-                            epoch,
-                            outcome.step().owner(),
-                            outcome.step().operationId(),
-                            outcome.step().step(),
-                            outcome.reason());
-                    if (records.raise(escalation)) {
-                        raised.add(escalation);
-                    }
+                Escalation escalation = Escalation.of(
+                        incidentId,
+                        epoch,
+                        outcome.step().owner(),
+                        outcome.step().operationId(),
+                        outcome.step().step(),
+                        outcome.reason());
+                if (outcome.outcome().equals(ESCALATED)) {
+                    records.raise(escalation);
+                } else if (outcome.outcome().equals(APPLIED)
+                        || outcome.outcome().equals(ALREADY_APPLIED)) {
+                    // The escalation of this very step, if one stands, is no longer needed.
+                    records.resolve(incidentId, epoch, pass, escalation.id());
                 }
             }
             List<Escalation> all = records.escalations(incidentId);
-            records.recordPass(
-                    incidentId,
-                    epoch,
-                    pass,
-                    progressed,
-                    all.size(),
-                    com.ebenyra.platform.core.Digests.sha256Hex(
-                            all.stream().map(Escalation::id).sorted().collect(Collectors.joining("\n"))));
+            records.recordPass(incidentId, epoch, pass, covered, progressed, retrying, all.size(), digestOf(all));
             return all;
         });
         boolean kept = true;
@@ -165,11 +205,21 @@ public class ReassertionService {
         for (Escalation escalation : standing) {
             kept &= submit(incidentId, RecoveryStatements.escalation(escalation));
         }
-        String digest = com.ebenyra.platform.core.Digests.sha256Hex(
-                standing.stream().map(Escalation::id).sorted().collect(Collectors.joining("\n")));
+        for (EscalationResolution resolution : records.resolutions(incidentId)) {
+            kept &= submit(
+                    incidentId,
+                    RecoveryStatements.resolution(incidentId, epoch, resolution.escalationId(), resolution.pass()));
+        }
         kept &= submit(
-                incidentId, RecoveryStatements.pass(incidentId, epoch, pass, progressed, standing.size(), digest));
+                incidentId,
+                RecoveryStatements.pass(
+                        incidentId, epoch, pass, covered, progressed, retrying, standing.size(), digestOf(standing)));
         return kept;
+    }
+
+    private static String digestOf(List<Escalation> escalations) {
+        return Digests.sha256Hex(
+                escalations.stream().map(Escalation::id).sorted().collect(Collectors.joining("\n")));
     }
 
     private boolean submit(UUID incidentId, byte[] statement) {

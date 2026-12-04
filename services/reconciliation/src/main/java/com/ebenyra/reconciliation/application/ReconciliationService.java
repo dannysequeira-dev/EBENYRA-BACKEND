@@ -142,6 +142,12 @@ public class ReconciliationService {
     }
 
     private static final class Tally {
+        private final boolean recovering;
+
+        private Tally(boolean recovering) {
+            this.recovering = recovering;
+        }
+
         private final AtomicInteger consistent = new AtomicInteger();
         private final AtomicInteger inFlight = new AtomicInteger();
         private final AtomicInteger inconclusive = new AtomicInteger();
@@ -203,7 +209,7 @@ public class ReconciliationService {
                 executed.runId(),
                 executed.status(),
                 totals,
-                List.copyOf(executed.tally().found));
+                statedFindings(executed.status(), executed.tally()));
         RecoveryControlEvidence.Receipt receipt = evidence.submit(incidentId, stated.statement());
         return new RecoveryRunResult(
                 executed.run(),
@@ -227,7 +233,7 @@ public class ReconciliationService {
                         runId, scope, requestedBy, binding.incidentId(), binding.epoch(), binding.checkpointSequence());
             }
         });
-        Tally tally = new Tally();
+        Tally tally = new Tally(binding != null);
         RunStatus status;
         try {
             // Order matters: a wallet exists before its first operation and before its first journal, so
@@ -257,9 +263,22 @@ public class ReconciliationService {
             LOG.error("The recovery epoch changed during run {}", runId);
             status = RunStatus.FAILED;
         }
+        if (binding != null && status != RunStatus.FAILED && RecoveryRunEvidence.tooMany(tally.found.size())) {
+            // A statement of that many findings would be refused by the control plane for ever. A failed run is
+            // stated without them and blocks the incident, which is the safe way to say that nothing can be judged.
+            LOG.error("Run {} has {} findings, more than one statement can carry", runId, tally.found.size());
+            status = RunStatus.FAILED;
+        }
         finish(runId, scope, status, tally, binding);
         ReconciliationRun finished = runs.find(scope, runId).orElseThrow(Problem::notFound);
         return new Executed(runId, finished, tally, status);
+    }
+
+    /** A run that failed because it found more than a statement can carry states none of them. */
+    private static List<String> statedFindings(RunStatus status, Tally tally) {
+        return status == RunStatus.FAILED && RecoveryRunEvidence.tooMany(tally.found.size())
+                ? List.of()
+                : List.copyOf(tally.found);
     }
 
     private boolean stillInEpoch(Binding binding) {
@@ -341,7 +360,7 @@ public class ReconciliationService {
         tally.orphans.incrementAndGet();
         LOG.error("Orphan player cash account {} {} in run {}", orphan.accountRef(), orphan.currency(), runId);
         if (orphan.walletId() != null) {
-            freeze(runId, scope, orphan.walletId(), false);
+            freeze(runId, scope, orphan.walletId(), false, tally);
         }
     }
 
@@ -384,7 +403,7 @@ public class ReconciliationService {
                                         runId,
                                         status,
                                         totals,
-                                        List.copyOf(tally.found))
+                                        statedFindings(status, tally))
                                 .digest());
             }
             events.runFinished(scope, runId, status, totals);
@@ -445,7 +464,8 @@ public class ReconciliationService {
                 runId,
                 scope,
                 walletId,
-                findings.stream().anyMatch(finding -> finding.kind() == Evaluator.Kind.FREEZE_REGRESSION));
+                findings.stream().anyMatch(finding -> finding.kind() == Evaluator.Kind.FREEZE_REGRESSION),
+                tally);
     }
 
     /** Each finding commits with its fact; it is counted only once it is committed. */
@@ -465,10 +485,25 @@ public class ReconciliationService {
      * the sequence that the Wallet confirms is remembered, so that a freeze lost in a restore of the
      * Wallet can be found later.
      */
-    private void freeze(UUID runId, Scope scope, UUID walletId, boolean baseline) {
+    private void freeze(UUID runId, Scope scope, UUID walletId, boolean baseline, Tally tally) {
         freezer.freeze(scope, walletId, "Reconciliation run " + runId);
-        long sequence =
-                recovery == null ? 0 : recovery.walletEvidence(scope, walletId).freezeSequence();
+        long read = 0;
+        if (recovery != null) {
+            try {
+                read = recovery.walletEvidence(scope, walletId).freezeSequence();
+            } catch (RuntimeException unreadable) {
+                // A routine run froze the wallet already and states nothing about a recovery: a Wallet that cannot
+                // give its freeze evidence now must not fail it. A recovery run needs the evidence and fails.
+                if (tally.recovering) {
+                    throw unreadable;
+                }
+                LOG.warn(
+                        "The freeze evidence of wallet {} could not be read after a routine freeze",
+                        walletId,
+                        unreadable);
+            }
+        }
+        long sequence = read;
         transaction.admittedRun(AdmissionMode.FREEZE, () -> {
             runs.markFrozen(runId, walletId);
             if (sequence > 0) {

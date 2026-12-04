@@ -130,4 +130,22 @@ class RecoveryRunEvidenceTest {
 
         assertThat(CanonicalStatement.lines(bytes)).first().isEqualTo("ebenyra-recovery-run/1");
     }
+
+    @Test
+    void aStatementOfTheMostFindingsStaysBelowTheLimitOfTheControlPlane() {
+        // The control plane refuses a statement of more than 1,048,576 bytes (SubmittedEvidence.MAX_LENGTH).
+        List<String> findings = new java.util.ArrayList<>();
+        for (int i = 0; i < RecoveryRunEvidence.MAX_FINDINGS; i++) {
+            findings.add("UNKNOWN_OPERATION:" + UUID.randomUUID() + ":" + PROPOSAL);
+        }
+
+        RecoveryRunEvidence full = evidence(
+                RunStatus.DISCREPANCIES, new RunTotals(0, 0, 0, RecoveryRunEvidence.MAX_FINDINGS, 0), findings);
+
+        assertThat(full.statement().length).isLessThan(1_048_576);
+        assertThat(RecoveryRunEvidence.tooMany(RecoveryRunEvidence.MAX_FINDINGS))
+                .isFalse();
+        assertThat(RecoveryRunEvidence.tooMany(RecoveryRunEvidence.MAX_FINDINGS + 1))
+                .isTrue();
+    }
 }

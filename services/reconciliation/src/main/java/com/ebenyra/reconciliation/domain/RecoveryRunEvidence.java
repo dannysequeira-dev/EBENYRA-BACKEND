@@ -42,6 +42,16 @@ public record RecoveryRunEvidence(
         findings = List.copyOf(findings.stream().sorted().toList());
     }
 
+    /**
+     * The most findings that one statement carries. A statement is about 175 bytes per finding and the control plane
+     * refuses one of more than 1,048,576 bytes; with this limit a statement stays about 875,000 bytes.
+     */
+    public static final int MAX_FINDINGS = 5_000;
+
+    public static boolean tooMany(int findings) {
+        return findings > MAX_FINDINGS;
+    }
+
     public static String scopeOf(Scope scope) {
         return scope.tenantId() + "." + scope.bookId();
     }

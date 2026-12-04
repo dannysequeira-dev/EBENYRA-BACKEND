@@ -23,9 +23,10 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 15 | Third review, High H1: a recovery run examines every wallet that Transactions records | done: `9ee8938` ([evidence](#review-of-commits-7c9261d-to-2a8e898-third-round)) |
 | 16 | Third review, High H2: quarantine proposals per finding, equality check in the control plane, quarantine applied only after the control plane kept it | done: `d92da52` (same section) |
 | 17 | Third review, Medium and Low in code: M1, M2, M4, M6, L1, L7 | done: `236745f` (same section) |
-| 18 | Third review, scripts: M3, M5, L5, and the drill extended | done in the commit that carries this line (same section) |
+| 18 | Third review, scripts: M3, M5, L5, and the drill extended | done: `f81c546` (same section) |
+| 19 | Third review, L2 to L4, L6, document overstatements, missing tests; then the image gate | done in the commit that carries this line (same section) |
 
-Next exact task: commit 19 of the third review (L2, L3, L4, L6, the remaining document overstatements and the missing tests), then `sh scripts/check-images.sh`.
+Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
 Not built yet: the watermark reaction and alert, production signing and key custody, off-site backup storage, a
 backup scheduler, point-in-time recovery, and paging of the new reconciliation reads.
@@ -90,6 +91,21 @@ and `DatabaseGuaranteesIT.aTemporaryTableNamedLikeTheGate...` (they used the ins
 removed; they now use an update of wallets for the same phase checks), and the pass statements of `EvidenceFixtures` and
 of the sandbox bootstrap (two new fields). The spotbugs gate flagged a stored `DataSource`; `JdbcIncidentLock` now takes an
 `ObjectProvider<DataSource>` and no exclusion was added.
+
+| L2 legacy policy | Stated: a `LEGACY` quarantine is evidence only and blocks nothing (runbook, ADR-019). **Not built:** matching on caller, type and key, and the backfill of `identity_version = 1` for rows whose identifier is the derived one. The backfill would need the derivation of `DerivedId` in a migration, and an append-only guard refuses a rewrite of the version | none (documented; the test asked for, "a legacy row whose id is derived is classified version 1", is not written because the classification is not built) |
+| L3 Ledger-first order | Documented in the runbook: the order reverses some saga preconditions and can leave a visible divergence for a person. The order is unchanged because the specification mandates it | none |
+| L4 evidence | A run states at most 5,000 findings and the control plane accepts a statement of 1,048,576 bytes (it was 65,536, which about 250 findings of the new format would have exceeded); beyond the limit the run is `FAILED` and states none. A routine freeze no longer fails the run when the Wallet cannot give its freeze evidence afterwards. The runbook no longer says that the next call states a lost run statement again. **Not built:** the control head and the checkpoint digest in the digest of a run, the agreement of the gates that the owners report, and chunking of a statement | `RecoveryRunEvidenceTest` (a statement of 5,000 findings is below the limit, and the boundary), `RecoveryRunServiceTest.aRoutineRunSurvivesAWalletThatCannotGiveItsFreezeEvidenceAfterTheFreeze`. The wiring that turns more than 5,000 findings into a `FAILED` run is one condition and has no test of its own |
+| L6 metrics | Any number of listeners hear a refusal; the alert `RecoveryEpochSkew` ignores a service without a lease (epoch -1), which has its own alert | `FenceMonitorTest.everyListenerIsToldOfARefusal`; the alert is checked for syntax by the image gate and not exercised |
+
+**Tests asked for by the review that are not written, and why.**
+
+| Test | Why not |
+|---|---|
+| A competing release or bind during reassertion is escalated and does not overwrite | Covered in part by `RestoreUnderFenceIT.aReleaseThatCompetesWithAForgottenWinIsRefused...`; a separate test of an owner that holds another effect during reassertion needs an owner state that no existing fixture builds |
+| End-to-end duplicate settlement | The Ledger refuses a second settlement journal for a reservation with a unique index, so the state cannot be built; the check is shown by `RecoveryEvaluatorTest` on readings |
+| Stale epoch in the middle of a reassertion against the real control plane | `RealControlPlaneIT` runs one incident with the bootstrap program as the authorities; a second incident in the middle of a reassertion needs more of the program than exists. The stale-epoch refusals themselves are tested (`RecoveryFenceIT`, `RealControlPlaneIT`) |
+| Agreement of the gates that the sources report (`gateDisagreement`) | The feature is not built |
+| Restoring a set that is not the declared checkpoint through a real incident; the drill switch outside the sandbox | The drill runs them against the open sandbox through the image gate; no test runs a restore under a real declaration |
 
 A timing dependent assertion was found by the gates of commits 15 and 16.
 `RestoreUnderFenceIT.competingDecisionsSentTogether...` failed in three full or targeted runs of four (`settled` was 0

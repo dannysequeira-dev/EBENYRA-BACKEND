@@ -444,4 +444,18 @@ class FenceMonitorTest {
         assertThat(monitor.refresh()).isFalse();
         assertThat(monitor.lease()).isEmpty();
     }
+
+    @Test
+    void everyListenerIsToldOfARefusal() {
+        FenceMonitor monitor = monitor();
+        java.util.List<String> first = new java.util.ArrayList<>();
+        java.util.List<String> second = new java.util.ArrayList<>();
+        monitor.onRefusal(first::add);
+        monitor.onRefusal(second::add);
+
+        monitor.recordRefusal("RECOVERY_IN_PROGRESS");
+
+        assertThat(first).containsExactly("RECOVERY_IN_PROGRESS");
+        assertThat(second).containsExactly("RECOVERY_IN_PROGRESS");
+    }
 }

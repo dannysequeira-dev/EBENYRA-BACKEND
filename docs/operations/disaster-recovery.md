@@ -50,7 +50,21 @@ keys; that rests on the custody of the keys, which is not decided.
   the sandbox). That is the chosen fail-closed cost. It is a single instance.
 - **Legacy records.** Records from before derived identities (`identity_version` NULL, no intent fingerprint) cannot
   be verified by anything. They are never rewritten or sent again. They are escalated, quarantined as `LEGACY`, and
-  appear in the evidence that the authorities sign.
+  appear in the evidence that the authorities sign. A `LEGACY` quarantine is evidence only: its subject is a random
+  identifier that no new operation derives, so it blocks nothing. A retry of such an operation is a new operation under a
+  derived identity. Reclassifying old rows whose identifier happens to be the derived one is not built.
+- **Order of reassertion.** The steps are sent Ledger first and then Wallet, for every operation together, as the
+  specification requires, and not in the order of each saga. For some sagas that reverses a precondition: a reversal
+  journal that was recorded can be posted again and its Wallet hold then be denied. That is a visible, append-only
+  divergence that needs a person (an escalation, then the review); it is not automatic creation of money, and nothing
+  repairs it by itself.
+- **What a run binds and carries.** The digest of a run binds the run, incident, epoch, mode, checkpoint sequence, scope,
+  verdict, counters and every finding with its kind and quarantine proposal. It does not bind the control head or the
+  digest of the checkpoint; the evidence document that the authorities sign binds both for the incident. A run states at
+  most 5,000 findings; a run that finds more is `FAILED` and states none of them, which blocks the incident. Agreement of
+  the gates that the owners report is not checked. The recovery checks run only in a recovery run: a routine run does not
+  run them, so an undeclared restore within an epoch is found only when someone runs a recovery run, and none is
+  scheduled.
 
 - **Freezes while a database is restored.** A wallet freeze is admitted in every phase, `RESTORING` included, because it
   only protects and must never wait for a recovery. A freeze that lands in a database just before the restore replaces
@@ -110,7 +124,9 @@ bootstrap of the sandbox, and a production signer is not built.
 7. **Reconcile.** In `RECONCILING`, `POST /v1/reconciliation/recovery-runs` for every scope with the incident and the
    checkpoint. Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
    others freeze their wallet. A lost freeze is applied again by the run itself. A run is never `PASSED` with a finding,
-   unfinished or blocked work, an unreadable source or a changed epoch.
+   unfinished or blocked work, an unreadable source, a wallet that Transactions records and the Wallet does not list, or a
+   changed epoch. If `evidenceKept` is false the control plane did not keep the statement: run again. That is a new run
+   with its own statement; the earlier one stays in the database of Reconciliation only.
 8. **Quarantine and review.** For each finding that is to stand and that shows a `quarantineProposal`, `POST /v1/money/restore/quarantine` with exactly that proposal (category, subject, expected operation, intent fingerprint). A finding without a proposal cannot be quarantined: reassert again and run again. An operator reviews
    each escalation (an `escalation-review` statement). New evidence voids pending approvals.
 9. **Authorize.** When the evidence is complete the incident is `AWAITING_AUTHORIZATION` and its digest is frozen. Each
@@ -134,8 +150,10 @@ gate shows an epoch from 1. The floor is a deployment decision made by an operat
 ### If it is interrupted
 
 Phases persist. A control plane that restarts resumes at its phase. A service that restarts keeps its gate and gets no
-lease until it verifies one. Reassertion resumes from its kept passes. Evidence that was refused or lost stays in the
-database of the service that stated it and is stated again by the next call. A reopening that fails is refused and
+lease until it verifies one. Reassertion resumes from its kept passes. What a reassertion states (steps, escalations,
+supersessions and passes) is stated again by its next call; the statement of a recovery run is not, because the next
+call is a new run. A quarantine is applied only after the control plane kept it, so calling again repairs an
+interruption between the two. A reopening that fails is refused and
 entered in the control log; nothing opens by itself.
 
 ### If the control plane fails

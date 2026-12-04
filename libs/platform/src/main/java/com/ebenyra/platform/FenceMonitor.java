@@ -134,16 +134,16 @@ public final class FenceMonitor {
 
     private volatile long grantedNanos;
     private volatile boolean granted;
-    private volatile Consumer<String> refusals = reason -> {};
+    private final java.util.List<Consumer<String>> refusals = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    /** Tells a listener, such as the metrics, every time work is refused for the fence. */
+    /** Tells a listener, such as the metrics, every time work is refused for the fence. Any number may listen. */
     public void onRefusal(Consumer<String> listener) {
-        this.refusals = listener;
+        this.refusals.add(listener);
     }
 
     /** Counts a refusal that this service gave because of the fence. */
     public void recordRefusal(String reason) {
-        refusals.accept(reason);
+        refusals.forEach(listener -> listener.accept(reason));
     }
 
     /**

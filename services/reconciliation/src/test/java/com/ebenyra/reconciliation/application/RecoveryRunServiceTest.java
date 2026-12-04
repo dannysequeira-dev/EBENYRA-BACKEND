@@ -303,4 +303,23 @@ class RecoveryRunServiceTest {
 
         verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(1), any());
     }
+
+    /** A routine run froze the wallet already: a Wallet that cannot give its freeze evidence must not fail it. */
+    @Test
+    void aRoutineRunSurvivesAWalletThatCannotGiveItsFreezeEvidenceAfterTheFreeze() {
+        when(wallets.read(SCOPE, WALLET))
+                .thenReturn(new WalletReading.Stable(new WalletSnapshot(
+                        CurrencyUnit.XTS,
+                        Money.parse("5.00", CurrencyUnit.XTS),
+                        Money.zero(CurrencyUnit.XTS),
+                        1,
+                        List.of())));
+        when(sources.walletEvidence(SCOPE, WALLET)).thenThrow(new IllegalStateException("unreachable"));
+
+        service.run(SCOPE, "operator");
+
+        verify(freezer).freeze(eq(SCOPE), eq(WALLET), any());
+        verify(runs).finish(any(), eq(RunStatus.DISCREPANCIES), any());
+        verify(runs, never()).recordFreeze(any(), any(), any(), anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
 }

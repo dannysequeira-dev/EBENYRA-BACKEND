@@ -31,7 +31,8 @@ groups:
         labels: {severity: critical}
         annotations: {summary: "{{ $labels.service }} holds no fresh lease from the recovery control plane, so it refuses money work"}
       - alert: RecoveryEpochSkew
-        expr: max(ebenyra_recovery_epoch) != min(ebenyra_recovery_epoch)
+        # A service without a lease reports -1 and has its own alert (RecoveryLeaseStale); it is not a skew.
+        expr: max(ebenyra_recovery_epoch >= 0) != min(ebenyra_recovery_epoch >= 0)
         for: 1m
         labels: {severity: warning}
         annotations: {summary: "The services are not in the same recovery epoch"}

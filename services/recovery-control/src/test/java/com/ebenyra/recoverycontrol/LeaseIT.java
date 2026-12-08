@@ -99,8 +99,8 @@ class LeaseIT {
         RecoveryDriver first = new RecoveryDriver(control);
         first.toOpen();
         assertThat(first.leased("wallet", 1, "OPEN", 100).watermarkFloor()).isEqualTo(100);
-        // Never lower within the epoch.
-        LeaseStatement same = first.leased("wallet", 1, "OPEN", 60);
+        // Never lower within the epoch (a report below it is a regression: WatermarkRegressionIT).
+        LeaseStatement same = first.leased("wallet", 1, "OPEN", 100);
         assertThat(same.watermarkFloor()).isEqualTo(100);
         assertThat(same.watermarkEpoch()).isEqualTo(1);
 
@@ -114,7 +114,7 @@ class LeaseIT {
         // The restored counter is below the earlier floor and starts its own.
         assertThat(second.leased("wallet", 2, "OPEN", 40).watermarkFloor()).isEqualTo(40);
         assertThat(second.leased("wallet", 1, "OPEN", 900).watermarkFloor()).isEqualTo(40);
-        assertThat(second.leased("wallet", 2, "OPEN", 39).watermarkFloor()).isEqualTo(40);
+        assertThat(second.leased("wallet", 2, "OPEN", 40).watermarkFloor()).isEqualTo(40);
         assertThat(control.rows("SELECT concat(floor_epoch, ' ', max_seen) FROM service_watermark"
                         + " WHERE service = 'wallet' ORDER BY floor_epoch"))
                 .containsExactly("1 100", "2 40");

@@ -40,4 +40,10 @@ groups:
         expr: sum by (service, reason) (increase(ebenyra_recovery_refusals_total[5m])) > 0
         labels: {severity: warning}
         annotations: {summary: "{{ $labels.service }} refused work because of the recovery fence ({{ $labels.reason }})"}
-
+      # ADR-019 M5. A service whose watermark is behind the floor that was signed for it in the same epoch.
+      # Not raised for an older epoch (admission refuses that) or for an undeclared restore within one lease
+      # interval before the dump (not detectable). No incident is started: the people on call decide.
+      - alert: RecoveryWatermarkRegression
+        expr: max by (participant) (ebenyra_recovery_watermark_regression_active) == 1
+        labels: {severity: critical}
+        annotations: {summary: "The watermark of {{ $labels.participant }} is behind its floor in the same epoch: its database was probably restored without a declared recovery, and the service stays fenced. See docs/operations/disaster-recovery.md"}

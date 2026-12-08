@@ -252,10 +252,10 @@ recovery_metrics_present() {
   compose exec -T prometheus wget -q -O -     'http://127.0.0.1:9090/api/v1/query?query=ebenyra_recovery_epoch' | grep -q 'ebenyra_recovery_epoch'
 }
 recovery_alerts_loaded() {
-  compose exec -T prometheus wget -q -O - 'http://127.0.0.1:9090/api/v1/rules'     | grep -q 'RecoveryFenced' && compose exec -T prometheus wget -q -O - 'http://127.0.0.1:9090/api/v1/rules'     | grep -q 'RecoveryLeaseStale'
+  compose exec -T prometheus wget -q -O - 'http://127.0.0.1:9090/api/v1/rules'     | grep -q 'RecoveryFenced' && compose exec -T prometheus wget -q -O - 'http://127.0.0.1:9090/api/v1/rules'     | grep -q 'RecoveryLeaseStale' && compose exec -T prometheus wget -q -O - 'http://127.0.0.1:9090/api/v1/rules'     | grep -q 'RecoveryWatermarkRegression'
 }
 recovery_panel_provisioned() {
-  compose exec -T grafana sh -c     'wget -q -O - "http://admin:sandbox-grafana-synthetic@127.0.0.1:3000/api/dashboards/uid/ebenyra-global"'     | grep -q 'Recovery fence'
+  compose exec -T grafana sh -c     'wget -q -O - "http://admin:sandbox-grafana-synthetic@127.0.0.1:3000/api/dashboards/uid/ebenyra-global"'     | grep -q 'Recovery fence' && compose exec -T grafana sh -c     'wget -q -O - "http://admin:sandbox-grafana-synthetic@127.0.0.1:3000/api/dashboards/uid/ebenyra-global"'     | grep -q 'Recovery watermark regression'
 }
 wait_for "Prometheus scrapes every service" prometheus_targets_up
 wait_for "money recovery metrics are queryable" money_metrics_present

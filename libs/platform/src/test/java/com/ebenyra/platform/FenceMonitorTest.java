@@ -31,6 +31,7 @@ class FenceMonitorTest {
     private GateView.State gate = new GateView.State(0, "FENCED", 0);
     private BiFunction<String, GateView.State, LeaseSource.Answer> answers;
     private boolean unanswered;
+    private boolean regression;
     private long slowAnswer;
 
     private LeaseSource.Answer signed(
@@ -62,6 +63,13 @@ class FenceMonitorTest {
             if (unanswered) {
                 throw new Problem(
                         com.ebenyra.platform.core.ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", "down", true);
+            }
+            if (regression) {
+                throw new Problem(
+                        com.ebenyra.platform.core.ErrorKind.CONFLICT,
+                        LeaseSource.WATERMARK_REGRESSION,
+                        "behind the floor",
+                        false);
             }
             clock.addAndGet(slowAnswer);
             return answers.apply(challenge, reported);
@@ -457,5 +465,55 @@ class FenceMonitorTest {
 
         assertThat(first).containsExactly("RECOVERY_IN_PROGRESS");
         assertThat(second).containsExactly("RECOVERY_IN_PROGRESS");
+    }
+
+    @Test
+    void aRefusalForAWatermarkRegressionFencesAndStaysFencedEvenIfTheNextAnswerIsOpen() {
+        FenceMonitor monitor = monitor();
+        gate = new GateView.State(1, "OPEN", 5);
+        answerOpen();
+        assertThat(monitor.refresh()).isTrue();
+        assertThat(monitor.admit(AdmissionMode.REGULAR).epoch()).isEqualTo(1);
+
+        regression = true;
+        assertThat(monitor.refresh()).isFalse();
+
+        assertThat(monitor.lease()).isEmpty();
+        assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_FENCE_UNAVAILABLE");
+        // Whatever answers next, a valid open lease of the same epoch is not accepted again.
+        regression = false;
+        assertThat(monitor.refresh()).isFalse();
+        assertThat(monitor.refresh()).isFalse();
+        assertThat(monitor.lease()).isEmpty();
+        assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_FENCE_UNAVAILABLE");
+    }
+
+    @Test
+    void onlyALeaseOfALaterEpochIsAcceptedAfterAWatermarkRegression() {
+        FenceMonitor monitor = monitor();
+        gate = new GateView.State(1, "OPEN", 5);
+        regression = true;
+        assertThat(monitor.refresh()).isFalse();
+        regression = false;
+
+        // A new incident: the control plane states a later epoch, in which this service has a floor of its own.
+        answerWith(2, "FENCED");
+        assertThat(monitor.refresh()).isTrue();
+
+        assertThat(monitor.lease().orElseThrow().epoch()).isEqualTo(2);
+        assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_IN_PROGRESS");
+    }
+
+    @Test
+    void anAnswerThatIsNotARegressionRefusalNeverLatches() {
+        FenceMonitor monitor = monitor();
+        gate = new GateView.State(1, "OPEN", 5);
+        answerOpen();
+        unanswered = true;
+        assertThat(monitor.refresh()).isFalse();
+        unanswered = false;
+
+        assertThat(monitor.refresh()).isTrue();
+        assertThat(monitor.admit(AdmissionMode.REGULAR).epoch()).isEqualTo(1);
     }
 }

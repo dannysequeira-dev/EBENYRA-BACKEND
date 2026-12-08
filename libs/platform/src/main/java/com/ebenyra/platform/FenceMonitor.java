@@ -1,5 +1,7 @@
 package com.ebenyra.platform;
 
+import static com.ebenyra.platform.core.LeaseSource.WATERMARK_REGRESSION;
+
 import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.ErrorKind;
 import com.ebenyra.platform.core.FenceLease;
@@ -26,6 +28,10 @@ import org.slf4j.LoggerFactory;
  *   <li>A state that cannot be verified, that is behind what the service knows, or whose opening
  *       cannot be verified, removes the lease at once.
  *   <li>An answer that does not come leaves the lease to run out.
+ *   <li>A refusal for a watermark regression removes the lease and latches: no lease of that epoch or
+ *       an earlier one is accepted again, whatever answers, and the service is not retried into
+ *       acceptance. Only a lease of a later epoch, which a declared restore or a new incident brings,
+ *       can be accepted.
  *   <li>The state before the first recovery epoch is accepted only if configured, and never once the
  *       gate, its event table or the configured floor shows epoch 1 or more. An open epoch without a verified opening
  *       is refused.
@@ -46,6 +52,8 @@ public final class FenceMonitor {
 
     private volatile FenceLease lease;
     private long highestEpoch;
+    /** The highest epoch in which the control plane refused this service for a regression, or -1. */
+    private volatile long regressedEpoch = -1;
 
     public FenceMonitor(
             FenceProperties properties,
@@ -71,6 +79,15 @@ public final class FenceMonitor {
         try {
             answer = source.request(challenge, state);
         } catch (Problem unanswered) {
+            if (WATERMARK_REGRESSION.equals(unanswered.code())) {
+                regressedEpoch = Math.max(regressedEpoch, state.epoch());
+                lease = null;
+                LOG.error(
+                        "The control plane refused the lease: the watermark is behind the floor of epoch {}."
+                                + " The service stays fenced until a later epoch",
+                        state.epoch());
+                return false;
+            }
             LOG.warn("No lease answer: {}", unanswered.code());
             return false;
         }
@@ -101,6 +118,9 @@ public final class FenceMonitor {
                         properties.stateKey(),
                         Math.max(properties.epochFloor(), highestEpoch),
                         state.epoch()));
+        if (statement.epoch() <= regressedEpoch) {
+            throw refused("The service is fenced for a watermark regression in this epoch");
+        }
         switch (statement.phase()) {
             case "OPEN" -> ReopeningVerifier.verify(statement, answer.reopening(), properties.policy());
             case "LEGACY" -> requireLegacyAllowed(statement, state);

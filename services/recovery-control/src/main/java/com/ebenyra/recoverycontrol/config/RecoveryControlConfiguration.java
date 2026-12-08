@@ -27,6 +27,7 @@ import com.ebenyra.recoverycontrol.application.port.GateAcknowledgements;
 import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
 import com.ebenyra.recoverycontrol.application.port.Incidents;
 import com.ebenyra.recoverycontrol.application.port.ManifestReader;
+import com.ebenyra.recoverycontrol.application.port.RegressionMetrics;
 import com.ebenyra.recoverycontrol.application.port.Revocations;
 import com.ebenyra.recoverycontrol.application.port.RunTickets;
 import com.ebenyra.recoverycontrol.application.port.StateSigner;
@@ -162,6 +163,7 @@ public class RecoveryControlConfiguration {
             ControlLog log,
             Watermarks watermarks,
             GateAcknowledgements acknowledgements,
+            RegressionMetrics regressions,
             StateSigner signer,
             ControlClock clock,
             FenceTiming timing,
@@ -175,6 +177,7 @@ public class RecoveryControlConfiguration {
                 log,
                 watermarks,
                 acknowledgements,
+                regressions,
                 signer,
                 clock,
                 timing,

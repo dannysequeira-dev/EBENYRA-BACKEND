@@ -10,6 +10,7 @@ import com.ebenyra.recoverycontrol.application.port.ControlHeads;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import com.ebenyra.recoverycontrol.application.port.GateAcknowledgements;
 import com.ebenyra.recoverycontrol.application.port.Incidents;
+import com.ebenyra.recoverycontrol.application.port.RegressionMetrics;
 import com.ebenyra.recoverycontrol.application.port.StateSigner;
 import com.ebenyra.recoverycontrol.application.port.Watermarks;
 import com.ebenyra.recoverycontrol.domain.ApprovalPolicy;
@@ -22,10 +23,12 @@ import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
 import com.ebenyra.recoverycontrol.domain.ReopeningRecord;
 import com.ebenyra.recoverycontrol.domain.RestoreDeclaration;
 import com.ebenyra.recoverycontrol.domain.SignedApproval;
+import com.ebenyra.recoverycontrol.domain.WatermarkRegression;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -42,6 +45,7 @@ public class LeaseService {
     private final ControlLog log;
     private final Watermarks watermarks;
     private final GateAcknowledgements acknowledgements;
+    private final RegressionMetrics regressions;
     private final StateSigner signer;
     private final ControlClock clock;
     private final FenceTiming timing;
@@ -56,6 +60,7 @@ public class LeaseService {
             ControlLog log,
             Watermarks watermarks,
             GateAcknowledgements acknowledgements,
+            RegressionMetrics regressions,
             StateSigner signer,
             ControlClock clock,
             FenceTiming timing,
@@ -68,6 +73,7 @@ public class LeaseService {
         this.log = log;
         this.watermarks = watermarks;
         this.acknowledgements = acknowledgements;
+        this.regressions = regressions;
         this.signer = signer;
         this.clock = clock;
         this.timing = timing;
@@ -81,18 +87,35 @@ public class LeaseService {
                     ErrorKind.UNAVAILABLE, "RECOVERY_FENCE_UNAVAILABLE", "No state signing key is available", true);
         }
         State state = transaction.call(() -> state(report));
+        if (state.regressed()) {
+            // After the commit: the regression and its log entry are kept, the lease is not given.
+            regressions.refused(report.service());
+            throw Problem.conflict(
+                    REGRESSION,
+                    "The watermark of this service is behind the floor of the epoch; the service stays fenced");
+        }
+        regressions.cleared(report.service());
         byte[] statement = state.statement().bytes();
         return new SignedLease(
                 Base64.getEncoder().encodeToString(statement), signer.sign(statement), state.reopening());
     }
 
-    private record State(LeaseStatement statement, SignedLease.Reopening reopening) {}
+    /** The code of the refusal. A service that is given it fences itself and stays fenced. */
+    public static final String REGRESSION = "RECOVERY_WATERMARK_REGRESSION";
+
+    private record State(LeaseStatement statement, SignedLease.Reopening reopening, boolean regressed) {}
 
     private State state(GateReport report) {
         ControlHead head = context.lockedHead();
         Instant now = clock.now();
         long floorEpoch = head.epoch().value();
-        watermarks.observe(report.service(), floorEpoch, LeaseDecision.watermarkEvidence(head, report), now);
+        long counted = LeaseDecision.watermarkEvidence(head, report);
+        // Read before this report can raise it: the report is compared with what was signed earlier.
+        long floorBefore = watermarks.floor(report.service(), floorEpoch);
+        watermarks.observe(report.service(), floorEpoch, counted, now);
+        if (regressed(report, floorEpoch, counted, floorBefore, now)) {
+            return new State(null, null, true);
+        }
         long floor = watermarks.floor(report.service(), floorEpoch);
         if (LeaseDecision.acknowledgement(head, report).isPresent()) {
             acknowledgements.keep(head.incident().orElseThrow(Problem::notFound), report, now);
@@ -134,7 +157,37 @@ public class LeaseService {
                 reopening == null ? 0 : reopening.logSequence(),
                 floorEpoch,
                 floor);
-        return new State(statement, opened.isEmpty() ? null : proof(opened));
+        return new State(statement, opened.isEmpty() ? null : proof(opened), false);
+    }
+
+    /**
+     * Whether the service is behind its floor in this epoch, which is kept: a counter that was set back
+     * and then catches up with the floor stays refused until another epoch starts. No incident is started
+     * (the control plane cannot tell a restore from a fault), so the people on call decide. Only a report
+     * below the floor starts it: a restore within the last lease interval before the dump is not seen.
+     * The control log gets the first report and then one entry per {@link WatermarkRegression#LOG_INTERVAL},
+     * because a restored counter moves with every request and no two reports are the same.
+     */
+    private boolean regressed(GateReport report, long epoch, long counted, long floorBefore, Instant now) {
+        Optional<Watermarks.Regression> known = watermarks.regression(report.service(), epoch);
+        if (known.isEmpty() && !WatermarkRegression.below(counted, floorBefore)) {
+            return false;
+        }
+        boolean entered =
+                known.isEmpty() || WatermarkRegression.logDue(known.get().loggedAt(), now);
+        if (entered) {
+            log.enter(
+                    "WATERMARK_REGRESSION",
+                    LogEntries.of(
+                            "watermark-regression",
+                            LogEntries.field("service", report.service().code()),
+                            LogEntries.field("epoch", epoch),
+                            LogEntries.field("reported", report.watermark()),
+                            LogEntries.field("floor", floorBefore)),
+                    "control-plane");
+        }
+        watermarks.keepRegression(report.service(), epoch, report.watermark(), now, entered);
+        return true;
     }
 
     /** The consumed approvals of the open epoch. Without both there is no proof that it opened. */

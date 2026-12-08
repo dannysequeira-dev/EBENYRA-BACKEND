@@ -30,7 +30,7 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 
 Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
-Not built yet: the watermark reaction and alert, production signing and key custody, off-site backup storage, a
+Not built yet: detection of a restore of the control plane database and of a rollback of the whole stack (the trust anchor of ADR-023, proposed and not approved), production signing and key custody, off-site backup storage, a
 backup scheduler, point-in-time recovery, and paging of the new reconciliation reads.
 
 ### Commit 10: evidence (2026-12-03, synthetic data)
@@ -157,7 +157,7 @@ whenever they are replaced.
 one: the real one is exercised by its own tests and by the image gate, which opens the sandbox
 through it. A compromised runtime role can write a gate row and the admission setting itself.
 `transaction_timeout` is a setting of the role and a compromised role can reset it. Restores within
-the current epoch are not detected, and no service reacts to the watermark. A service that moves its
+the current epoch are detected only when the reported watermark is below the floor (S-WM, see its section); the rest are not. A service that moves its
 gate has no lease for a moment, so a request in that moment is refused and retried. `FREEZE` may touch
 only the freeze columns of `wallet_account` since commit 17. A deliberate defect was not run against `FenceRaceIT`. No reviewer has
 read commits A to D.
@@ -869,3 +869,62 @@ Not covered, and not claimed:
   the one place where that cost is wanted, and the authorities are its only readers.
 - The image gate (`scripts/check-images.sh`) and the bootstrap against the real control plane image were not run in this slice;
   `scripts/recovery-bootstrap` was not changed and does not state `scopes`.
+
+### S-WM watermark regression in the same epoch (ADR-019 M5; synthetic data)
+
+What was built. The control plane compares the watermark of a lease request with the floor that it had signed for that
+service and epoch before the request. A report below it, from an open gate of the open epoch, is refused with `409
+RECOVERY_WATERMARK_REGRESSION`; the regression is kept on the `service_watermark` row of that service and epoch (migration
+V8) and is never cleared within the epoch, so a restored counter that catches up with the old floor stays refused. The
+first refusal appends a `WATERMARK_REGRESSION` control log entry (service, epoch, reported, floor) and later ones at most
+one per 15 minutes (a restored counter moves with every request, so a de-duplication by reported value alone would not
+bound the log); the row counts every refused report. Metrics `ebenyra_recovery_watermark_regression_total{participant}` and
+`ebenyra_recovery_watermark_regression_active{participant}`; the tag is `participant` and not `service`, because the scrape
+labels the control plane's series `service="recovery-control"`. `FenceMonitor` removes its lease on that refusal and
+accepts no lease of that epoch or an earlier one afterwards (`HttpFenceLeaseClient` maps only a 409 problem document with
+that code to the refusal; anything else stays a retryable "no answer"). Alert `RecoveryWatermarkRegression`, panel
+"Recovery watermark regression" and the runbook section "Watermark regression". No incident starts by itself.
+
+Three cases are told apart in code, log and documents: (1) a gate of an older epoch is refused by admission and is no
+regression; (2) the same epoch below the floor is detected; (3) the same epoch restored within the last lease interval
+before the dump is **not detectable**, and `WatermarkRegressionIT.anUndeclaredRestoreWithinTheLastLeaseIntervalIsNotDetected`
+asserts that limit. **A restore of the control plane database and a rollback of the whole stack are not detected and need
+the trust anchor of ADR-023, which is not approved and was not built.** No claim of arbitrary rollback detection is made.
+
+Tests added: `WatermarkRegressionIT` in the control plane (8), `FenceMonitorTest` (3 more), `HttpFenceLeaseClientTest` (2),
+and `WatermarkRegressionIT` in `tests/financial-e2e` (1: the wallet database is dumped, the service runs on, the database is
+restored within the same epoch, the real control plane refuses, the wallet refuses work with `RECOVERY_FENCE_UNAVAILABLE`
+and stays refused after its counter passes the old floor). Two assertions of `LeaseIT` that reported below the floor were
+changed to report at it. The stand-in control plane of the service tests does not refuse; the real one does.
+
+| Command | Result |
+|---|---|
+| `docker compose run --rm test sh /src/scripts/container-verify.sh -pl services/recovery-control -am -Dtest=FenceMonitorTest,HttpFenceLeaseClientTest -Dit.test=WatermarkRegressionIT,LeaseIT ...` | Passed after fixing three formatting findings, a Checkstyle finding (`double` in a test) and a SpotBugs finding (`EI_EXPOSE_REP2`, one exclusion entry with the existing rationale): 24 platform and 18 control plane tests, 0 failures |
+| `... -pl tests/financial-e2e -am -Dit.test=WatermarkRegressionIT` | Passed, 1 test (48 s) |
+| `docker compose run --rm test` (full gate, after `docker compose down`) | `BUILD SUCCESS`: money 18, platform 86, wallet 15, ledger 19, transactions 36, reconciliation 83, control plane 80 unit and 124 integration, architecture 120, financial integration 313, 0 failures, 0 skipped |
+| `docker compose run --rm lint` | 0 issues in 165 files |
+| `promtool check rules` (`prom/prometheus:v3.16.0`) and a one-off `promtool test rules` of the new alert (not committed) | 9 rules found; the alert is silent at 0 and fires at 1 for the labelled participant |
+| `python -c json.load` of the dashboard | valid, panel ids 1 to 9 |
+
+Guards shown to fail when disabled one at a time, then restored (the restored files were compared with a copy):
+
+| Guard disabled | Test that failed |
+|---|---|
+| The comparison below the floor (`below` always false) | five of eight control plane tests of `WatermarkRegressionIT` and the end-to-end `WatermarkRegressionIT` |
+| The regression is sticky (only a report below the floor is refused) | `theRegressionPersistsWhenTheRestoredCounterCatchesUp...` |
+| The log interval (always enter) | `theControlLogCannotBeFlooded` |
+| The database trigger that refuses clearing a regression | `theDatabaseNeverClearsOrRewritesARegression` |
+| The client's latch of the epoch | `FenceMonitorTest.aRefusalForAWatermarkRegressionFencesAndStaysFenced...` |
+| The mapping of the refusal in `HttpFenceLeaseClient` | `HttpFenceLeaseClientTest.aConflictWithTheRegressionCodeIsTheStickyRefusal` |
+
+Not covered, and not claimed:
+
+- The image gate (`scripts/check-images.sh`) was edited to look for the new alert and panel and **was not run**; the new metric was
+  not scraped from a running Prometheus, so the label handling (`participant` against the scrape's `service`) is argued, not observed.
+- With the control plane refusal removed, the end-to-end test would still pass through the client's own latch only if the control plane
+  kept refusing; the client latch is shown by its unit test, not by the end-to-end test.
+- Case 3, a restore of the control plane database and a rollback of the whole stack are not detected (ADR-023).
+- A forged refusal can fence a service: it is unsigned. That is the fail-closed direction and is accepted. A service keeps the latch in
+  memory; after a restart it asks again and is refused again while the row stands.
+- The gauge `..._active` is in memory: it is 0 after a restart of the control plane until the service asks again.
+- Nothing lifts a regression except a later epoch. There is no governed clearing, by design.

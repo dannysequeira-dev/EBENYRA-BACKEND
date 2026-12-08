@@ -13,7 +13,7 @@ stay open.
 | Coordinated logical backup in a fixed order, restored into scratch databases to read its facts, with an `ebenyra-backup/2` manifest ([scripts](#scripts)) | Point-in-time recovery, continuous archiving, a backup scheduler, off-site or write-once storage |
 | Registration of a backup set by one credential, and its verification by another that restores the dumps in scratch databases of its own, recomputes the report and attests the digest of its own report. The independence is that of procedure; both credentials are synthetic and held by the same sandbox, and nothing here is custody | A production signer or custody of the keys (KMS or HSM): **production signing is not built** |
 | An incident, a declared restore, fencing of the four financial services, reassertion, quarantine, reconciliation evidence and a reopening that needs two approvals | A tool that holds or uses an authority key. Approvals are signed outside the system |
-| Metrics, alerts and a dashboard panel for the fence | An alert on a watermark regression, and any reaction of the services to the watermark |
+| Metrics, alerts and a dashboard panel for the fence, and a reaction to a watermark regression in the same epoch: the control plane refuses the lease, logs and counts it, and the service stays fenced ([Watermark regression](#watermark-regression)) | Detection of a restore within the last lease interval before the dump, of a restore of the control plane database, and of a rollback of the whole stack: all need the trust anchor of [ADR-023](../adr/ADR-023-watermark-trust-anchor.md), which is proposed and **not built** |
 | A drill of the scripts in the sandbox, run by the image gate | Any drill with real approvals, real keys or production data |
 
 Two keys are needed to reopen: a technical and a financial authority, under a trust document that two roots sign.
@@ -34,9 +34,12 @@ keys; that rests on the custody of the keys, which is not decided.
 - **Not exactly once.** An effect that was admitted and committed before the fence is real. Owners deduplicate by
   derived identity. Effects that nobody retries and that no record explains are found by reconciliation, not
   prevented.
-- **Within one epoch, a restore is not detected.** A restore of a dump taken in the current epoch that nobody declares
-  (a point-in-time restore, an ad-hoc dump) is found only by a reconciliation run, and no scheduler exists. Only a
-  restore to an older epoch is detected by the gate. A restore of every database together with a rollback of the
+- **Within one epoch, a restore is detected only in one case.** A restore of a dump taken in the current epoch that nobody
+  declares (a point-in-time restore, an ad-hoc dump) is detected when the watermark of that service, after the restore, is
+  below the floor that the control plane signed for it in the epoch ([Watermark regression](#watermark-regression)). A restore
+  whose dump was taken within the last lease interval before the restore, so that the restored counter is not below the
+  floor, is not detected by that, and is found only by a reconciliation run, and no scheduler exists. A restore to an older
+  epoch is detected by the gate. A restore of every database together with a rollback of the
   configuration, a restore of the control plane together with the financial databases, and loss of reconciliation
   evidence are not detected.
 - **No arbitrary rollback detection.** There is no counter that detects an undeclared restore in general.
@@ -196,12 +199,62 @@ calling the quarantine command again with the same findings completes an interru
 forces that second call and nothing detects that it was not made, except that the incident then cannot be frozen
 for authorization. A reopening that fails is refused and entered in the control log; nothing opens by itself.
 
+### Watermark regression
+
+Each service reports `nextval('recovery_watermark')` with every lease request, so its counter moves on at every request. The
+control plane keeps the highest value that an open gate of the open epoch reported, per service and epoch (the floor, signed
+in the lease). Three cases are different, and only the second is decided by the control plane:
+
+| Case | What happens | Detected |
+|---|---|---|
+| 1. A gate of an **older epoch** reports a low value | The lease states the current epoch; the service's gate and its admission refuse an older gate. The report raises no floor and is not a regression | Not a regression; refused by admission |
+| 2. **The same epoch, a reported value below the floor** of that service | The control plane refuses the lease with `409 RECOVERY_WATERMARK_REGRESSION`, keeps the regression on the watermark row of that service and epoch, appends a `WATERMARK_REGRESSION` control log entry (service, epoch, reported, floor) and counts it. The service removes its lease and keeps no lease of that epoch or an earlier one, whatever answers later | **Yes** |
+| 3. **The same epoch, an undeclared restore within the last lease interval before the dump** | The restored counter is at or above the floor, so nothing is below anything that was signed | **No.** This is a limit, not a guarantee |
+
+How it behaves:
+
+- **It persists.** The regression is a row property and is never cleared in its epoch, even after the restored counter has
+  caught up with the old floor. The next epoch has a floor of its own: a new incident, or a declared restore that reopens in
+  a new epoch, ends it. The log entry and the row stay as evidence. The service keeps no lease until a lease of a later
+  epoch arrives (a restart does not clear it, because the control plane refuses it again).
+- **No incident starts by itself.** The control plane cannot tell a restore from a fault, so a person decides. The service is
+  fenced from money work; the other services are not.
+- **The control log is not flooded.** A restored counter moves with every request, so no two reports are alike. The log gets the
+  first report and then at most one entry per 15 minutes for the same service and epoch; the row counts every refused report
+  and keeps the first and the latest. The counter below counts every refused request.
+- **What to do.** Treat it as an undeclared restore of that service. Open an incident (step 2), restore the whole set from a
+  registered checkpoint and declare it. Do not clear the row by SQL: the database refuses it.
+- **Limits.** Detection needs the control plane database to be intact: a restore of that database, a rollback of the whole
+  stack, and an undeclared restore within the last lease interval before the dump are not detected. They need the trust anchor
+  of [ADR-023](../adr/ADR-023-watermark-trust-anchor.md), which is proposed and **not built**; nothing here claims arbitrary
+  rollback detection. The stand-in control plane of the integration tests does not implement the refusal; the real one does.
+
+| Metric (control plane) | Meaning |
+|---|---|
+| `ebenyra_recovery_watermark_regression_total{participant}` | Lease requests refused for a regression |
+| `ebenyra_recovery_watermark_regression_active{participant}` | 1 from the latest refused request until a lease is issued to that service again. In memory: 0 after a restart of the control plane until the service asks again, which it does within its interval |
+
+The label is `participant`, not `service`, because the scrape already labels every series of the control plane
+`service="recovery-control"` and a second `service` label would be renamed `exported_service`.
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `RecoveryFenced` | a service has not been open for a minute | critical |
+| `RecoveryLeaseStale` | a lease is older than 30 seconds or absent | critical |
+| `RecoveryEpochSkew` | the services are in different epochs | warning |
+| `RecoveryRefusals` | a service refused work because of the fence | warning |
+| `RecoveryWatermarkRegression` | `ebenyra_recovery_watermark_regression_active == 1` for a participant | critical |
+
+The Grafana panel "Recovery watermark regression" shows both series.
+
 ### If the control plane fails
 
 Every service refuses money work after the lease time (alert `RecoveryLeaseStale`). Restore the control plane from its
-own backup, never with a financial database. It does not detect that its own database was restored to an earlier point.
-A control plane restored behind a reopening leaves the services fenced until a new incident reopens them. There is no
-tool to re-anchor a lost control plane.
+own backup, never with a financial database. It does not detect that its own database was restored to an earlier point,
+and a control plane restored to an earlier point also forgets the floors and the regressions that it had kept, so a
+regression that it had found is not found again until the services report above the lower floors. Detecting that needs the
+trust anchor of ADR-023, which is not built. A control plane restored behind a reopening leaves the services fenced until a
+new incident reopens them. There is no tool to re-anchor a lost control plane.
 
 ## Keys, rotation and revocation
 

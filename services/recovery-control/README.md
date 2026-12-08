@@ -64,7 +64,7 @@ Refusals: `MALFORMED_MANIFEST` and `CHECKPOINT_OUT_OF_SCOPE` (400), `SEPARATION_
 | `POST /incidents/{id}/restore-declaration` with `checkpointSequence`, `restoredServices` and optionally `scopes` (the operator's own list of `tenant.book` scopes; it does not close N3); `POST /incidents/{id}/phase` with `phase` | `recovery-control:operate` |
 | `POST /incidents/{id}/evidence` with `statement`, Base64 | `recovery-control:evidence` as `reconciliation` or `transactions`; `recovery-control:operate` for a review |
 | `POST /incidents/{id}/runs` with `tenantId` and `bookId`: a ticket for a run of that scope, answered `{incidentId, scope, runSequence}`; only while the incident reconciles or awaits | `recovery-control:evidence` as `reconciliation` |
-| `POST /leases` with `service`, `challenge`, `gateEpoch`, `gatePhase` and `watermark` | `recovery-control:lease`, by the credential named like the service |
+| `POST /leases` with `service`, `challenge`, `gateEpoch`, `gatePhase` and `watermark` | `recovery-control:lease`, by the credential named like the service. A `watermark` below the floor of the same epoch is answered `409 RECOVERY_WATERMARK_REGRESSION` (kept, logged, counted; see [the runbook](../../docs/operations/disaster-recovery.md#watermark-regression)) |
 | `POST /incidents/{id}/approvals` with `statement` and `signature`, Base64 | `recovery-control:approval-submit` |
 | `POST /incidents/{id}/reopen` | `recovery-control:operate` |
 | `POST /revocations` with `statement` and `signature`, Base64 | `recovery-control:revoke` |
@@ -97,6 +97,8 @@ of an audited use case is recorded with the generic code `UNEXPECTED_FAILURE` an
 about whether the work committed. The database refuses an opening without one consumed approval of
 each role for its incident, and an epoch without its incident; a runtime role that writes consistent
 rows of its own still satisfies both, so a service must verify the approvals itself.
+
+A watermark regression is kept per service and epoch and is not cleared within the epoch. It starts no incident. Detecting a restore of this service's own database, or a rollback of the whole stack, needs the trust anchor of ADR-023, which is not built.
 
 The lease also carries `reopened-at`, `reopened-log-seq` and `watermark-epoch`. Every service
 verifies an opening with `platform.core.ReopeningVerifier`

@@ -1,5 +1,7 @@
 package com.ebenyra.platform;
 
+import static com.ebenyra.platform.core.LeaseSource.WATERMARK_REGRESSION;
+
 import com.ebenyra.platform.core.ErrorKind;
 import com.ebenyra.platform.core.GateView;
 import com.ebenyra.platform.core.LeaseSource;
@@ -59,16 +61,35 @@ public final class HttpFenceLeaseClient implements LeaseSource {
                 .build();
         try {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 409 && refusesForRegression(response.body())) {
+                throw new Problem(
+                        ErrorKind.CONFLICT,
+                        WATERMARK_REGRESSION,
+                        "The control plane refused the lease: the watermark is behind the floor of the epoch",
+                        false);
+            }
             if (response.statusCode() != 200) {
                 throw unavailable();
             }
             return answer(JSON.readTree(response.body()));
+        } catch (Problem refused) {
+            throw refused;
         } catch (IOException | RuntimeException e) {
             // Also an answer that is not what the control plane sends: it is no state.
             throw unavailable();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw unavailable();
+        }
+    }
+
+    /** Only a problem document that carries exactly this code is the refusal; any other body is no answer. */
+    private static boolean refusesForRegression(String body) {
+        try {
+            JsonNode code = JSON.readTree(body).get("code");
+            return code != null && WATERMARK_REGRESSION.equals(code.asString());
+        } catch (RuntimeException unreadable) {
+            return false;
         }
     }
 

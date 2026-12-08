@@ -1,6 +1,7 @@
 # ADR-023 — Watermark regression and an independent trust anchor
 
-- Status: **proposed, not approved.** The first part is implemented under ADR-019 M5; the second needs approval.
+- Status: **proposed; part 1 (same-epoch regression) is implemented, the trust anchor is not approved.** The first part
+  is implemented under ADR-019 M5; the second needs approval. This status is a decision pending owner confirmation.
 - Date: 2026-12-07
 - Owner: Danny Sequeira
 

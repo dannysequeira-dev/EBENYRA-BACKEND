@@ -1,7 +1,9 @@
 # ADR-022 — Recovery scope coverage (closes N3)
 
-- Status: **proposed, not approved. Not implemented.** Amends the ADR-020 choice that the control plane cannot know
-  which scopes exist.
+- Status: **proposed; option 1 (declared scopes) is implemented in V7 under the delivered scope, option 2 is not
+  approved or built; the evidence document gained a `scopes=` line, absent when no list is declared.** Amends the
+  ADR-020 choice that the control plane cannot know which scopes exist. This status is a decision pending owner
+  confirmation: the owner has not approved this ADR.
 - Date: 2026-12-07
 - Owner: Danny Sequeira
 - Affects: S28 recovery control plane, backup manifest, `scripts/dr`, S29 reconciliation

@@ -161,6 +161,9 @@ public class EvidenceService {
     /**
      * Orders the runs of one scope. The ticket is issued before the run reads anything, so that a run that began
      * later holds a higher ticket, whatever order the statements arrive in. Each request takes a new sequence.
+     *
+     * <p>A ticket issued while the evidence is frozen unfreezes it and voids the pending approvals, as new evidence
+     * does, and the incident is not eligible again until the run that holds the ticket is kept.
      */
     public RunTicket issueRunTicket(UUID incidentId, UUID tenantId, UUID bookId, Actor actor) {
         if (!actor.has(RecoveryPermissions.EVIDENCE) || !"reconciliation".equals(actor.name())) {
@@ -187,6 +190,11 @@ public class EvidenceService {
                             LogEntries.field("run-sequence", Long.toString(sequence))),
                     actor.name());
             tickets.issue(incidentId, scope, sequence, logged);
+            // A ticket is a run that has begun and is not kept: until it is, the incident is not eligible, so what the
+            // authorities were shown no longer covers what there is. Like new evidence it unfreezes and voids.
+            if (incident.phase() == RecoveryPhase.AWAITING_AUTHORIZATION) {
+                unfreeze(incident, logged, actor.name());
+            }
             return new RunTicket(incidentId, scope, sequence);
         });
     }

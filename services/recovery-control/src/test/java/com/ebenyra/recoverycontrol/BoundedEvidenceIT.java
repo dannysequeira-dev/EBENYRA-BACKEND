@@ -193,6 +193,25 @@ class BoundedEvidenceIT {
     }
 
     @Test
+    void aFindingCanNotBeAddedToARunThatIsAlreadyCommitted() {
+        start("db_it_bounded_late_finding");
+        driver.toReconciling(0);
+        driver.run(A, "run-1", 0, "DISCREPANCIES", "finding-1").ok();
+        String runKey = control.value("SELECT item_key FROM incident_evidence WHERE kind = 'RUN'");
+        // The runtime role writes one more finding for the committed run, in a transaction of its own: the count that
+        // the run states is no longer the count that is recorded, and the database refuses it.
+        assertThatThrownBy(() -> control.execute(
+                        "control_app",
+                        "INSERT INTO run_finding (incident_id, run_key, finding_id, finding_kind, proposal) VALUES ('"
+                                + driver.incident + "', '" + runKey + "', 'finding-late', 'KIND', '-')"))
+                .hasStackTraceContaining(
+                        "a finding is written with its run: the run " + runKey + " is already committed");
+        assertThat(count("run_finding")).isEqualTo("1");
+        driver.run(A, "run-2", 0, "PASSED").ok();
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+    }
+
+    @Test
     void theBytesOfAnIncidentAreBounded() {
         start("db_it_bounded_bytes", "--EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT=" + 1_048_576);
         driver.toReconciling(0);
@@ -361,7 +380,10 @@ class BoundedEvidenceIT {
         // The 20th run is the last that the scope keeps, and the 21st is refused and ends the incident.
         driver.run(A, "run-21", 0, "PASSED").refused(409, "EVIDENCE_LIMIT");
         assertThat(count("incident_evidence WHERE kind = 'RUN'")).isEqualTo("20");
-        driver.reopen().refused(409, "EVIDENCE_LIMIT");
+        // The ticket of the refused run was issued while the evidence was frozen, which unfroze it, and it stays
+        // ineligible for good.
+        assertThat(driver.phase()).isEqualTo("RECONCILING");
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_LIMIT");
     }
 
     /** What a submission reads of what is already kept: whether it is, what it is compared with, and the limits. */

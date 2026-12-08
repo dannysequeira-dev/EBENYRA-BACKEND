@@ -105,9 +105,13 @@ listed=$(compose exec -T recovery-control sh -c 'ls -A /run/recovery' | tr -d '\
 [ "$listed" = "state.der " ] || fail "the control plane mount holds more than the state key: $listed"
 for denied in /run/recovery/../roots /run/recovery/../authorities /run/recovery/roots/technical/key.der \
   /run/recovery/authorities/financial/key.der /out /artifacts; do
-  if compose exec -T recovery-control sh -c "cat '$denied/key.der' '$denied' >/dev/null 2>&1"; then
-    fail "the control plane container can read $denied"
-  fi
+  # test -r is true for any path that exists and can be read, and false for one that is absent or denied: the
+  # directory and the key file under it are each asserted not readable by the user of the container.
+  for target in "$denied" "$denied/key.der"; do
+    if compose exec -T recovery-control sh -c "test -r '$target'"; then
+      fail "the control plane container can read $target"
+    fi
+  done
 done
 mounts=$(docker inspect --format '{{range .Mounts}}{{.Destination}} {{end}}' "$(compose ps --quiet recovery-control)")
 case "$mounts" in

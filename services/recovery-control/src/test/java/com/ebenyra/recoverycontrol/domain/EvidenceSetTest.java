@@ -585,6 +585,34 @@ class EvidenceSetTest {
     }
 
     @Test
+    void aTicketAboveTheNewestKeptRunOfItsScopeIsARunStillOutstandingAndNeverEligible() {
+        EvidenceSet kept = set(DONE, PASSED);
+        String scopeA = EvidenceFixtures.SCOPE_A;
+        // The newest kept run holds the highest ticket: eligible.
+        assertThatCode(() -> new EvidenceSet(kept.entries(), null, 0, java.util.Map.of(scopeA, 1L)).requireEligible())
+                .doesNotThrowAnyException();
+        // A later ticket was issued and its run is not kept.
+        assertIncomplete(
+                "still outstanding for scope " + scopeA,
+                () -> new EvidenceSet(kept.entries(), null, 0, java.util.Map.of(scopeA, 2L)).requireEligible());
+        // A ticket of a scope that has no run at all.
+        assertIncomplete(
+                "still outstanding for scope " + EvidenceFixtures.SCOPE_B,
+                () -> new EvidenceSet(
+                                kept.entries(), null, 0, java.util.Map.of(scopeA, 1L, EvidenceFixtures.SCOPE_B, 1L))
+                        .requireEligible());
+        // A run that no ticket accounts for does not pass either, when the tickets are consulted.
+        assertIncomplete(
+                "still outstanding for scope " + scopeA,
+                () -> new EvidenceSet(kept.entries(), null, 0, java.util.Map.of()).requireEligible());
+        // The same with a declared list.
+        assertIncomplete(
+                "still outstanding for scope " + scopeA,
+                () -> new EvidenceSet(kept.entries(), null, 0, java.util.Map.of(scopeA, 2L))
+                        .requireEligible(declaring(scopeA), EPOCH));
+    }
+
+    @Test
     void theDocumentOfADeclaredListHasOneMoreLineAndNothingElseChanges() {
         EvidenceSet items = set(DONE, PASSED, run(EvidenceFixtures.SCOPE_B, "run-2", 1));
         String head = "7:" + "b".repeat(64);

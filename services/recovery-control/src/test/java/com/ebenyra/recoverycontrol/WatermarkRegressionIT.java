@@ -202,7 +202,7 @@ class WatermarkRegressionIT {
                             "control_app",
                             "UPDATE service_watermark SET " + change + " WHERE service = 'wallet' AND floor_epoch = 1"))
                     .as(change)
-                    .hasStackTraceContaining("regression");
+                    .hasStackTraceContaining("a watermark regression is never cleared within its epoch");
         }
     }
 }

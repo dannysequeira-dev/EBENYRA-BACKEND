@@ -725,20 +725,26 @@ Separated, in the sandbox only:
   authority key, so it cannot sign a trust document or an approval.
 - `scripts/recovery-bootstrap/RecoveryBootstrap.java` is a set of narrow steps (`sign-trust`, `submit-trust`, `initiate`,
   `declare`, `advance`, `binding`, `sign-approval`, `submit-approvals`, `reopen`, `stand-in-evidence`). Each loads only
-  the one key or the one credential it needs. `scripts/check-images.sh` runs every step in a container of its own that
-  mounts only that key, so no invocation holds both roots, both authorities, or a root and an authority.
+  the one key or the one credential it needs. `scripts/check-images.sh` runs every step after generation in a container
+  of its own that mounts only that key, so after generation no invocation holds both roots, both authorities, or a root
+  and an authority. The `keys` generation step is the exception: it mounts the whole recovery directory and holds all four
+  private keys in one JVM while it writes them.
   `open` runs the same steps as separate processes for the end-to-end tests.
 - `scripts/check-images.sh` checks that the control plane container holds no key file other than the state key, mounts
-  nothing else, cannot see the other directories, and that the evidence credentials of Transactions and Reconciliation
+  nothing else, and that each denied path (the root and authority directories, their key files, `/out` and `/artifacts`)
+  is not readable inside that container (`test -r`; the check was proven able to fail by temporarily mounting a
+  directory at `/artifacts`), and that the evidence credentials of Transactions and Reconciliation
   appear in the bootstrap only inside the stand-in markers.
 
 Not separated, and not claimed:
 
-- The evidence of Transactions (the reassertion pass) and of Reconciliation (a passed `run/1`) is still stated by the
-  `stand-in-evidence` step with their two credentials, and the control plane cannot tell it from the services. The real
-  endpoints cannot replace it in this slice: no shipped sandbox credential holds the Transactions permission to start a
-  restore reassertion, and the real recovery run states the run protocol that the `run/2` slice will change. The
-  stand-in is documented as a stand-in in the program and in the disaster-recovery runbook.
+- The evidence of Transactions (the reassertion pass) and of Reconciliation (a passed run) is still stated by the
+  `stand-in-evidence` step with their two credentials, and the control plane cannot tell it from the services. The
+  Reconciliation stand-in states an `ebenyra-recovery-run/2` statement under a run ticket that it asks for first, as the
+  real service does (the `run/1` statement is legacy and is no longer kept). The real endpoints do not replace it in the
+  sandbox bootstrap: no shipped sandbox credential holds the Transactions permission to start a restore reassertion, and
+  the real run is exercised by the end-to-end drill (`tests/financial-e2e`), not by the bootstrap. The stand-in is
+  documented as a stand-in in the program and in the disaster-recovery runbook.
 - One person who runs the sandbox owns every key file and every synthetic credential, and can read them all. This is
   separation between the steps and from the control plane, not custody and not two persons.
 - Production custody (KMS or HSM, a signer per authority, workload credentials held by the workloads) is not built.
@@ -964,8 +970,8 @@ Defects and findings (reported, none fixed):
 2. **Low.** `GET /v1/reconciliation/discrepancies` returns the findings of every run of the scope, older runs included,
    even after a passed run; an operator has to choose the newest run's findings by run identifier.
 3. **Low, by design.** The binding of an incident is readable only after the freeze, so a stale approval can only be shown by
-   changing evidence after the freeze. The test does that with a run statement of the empty scope stated under a spare ticket
-   by the credential of Reconciliation (not a run of the service).
+   changing evidence after the freeze. The test does that with a new run ticket of the empty scope after the freeze (which unfreezes the
+   incident) and a run statement under it, stated by the credential of Reconciliation (not a run of the service).
 4. **Information.** A recovery run asked before the incident reconciles is a recorded `FAILED` run (receipt `NO_TICKET`), HTTP 200.
    A deposit to a frozen wallet is accepted; a stake is not.
 
@@ -982,3 +988,25 @@ a restore of the Wallet or the Ledger in this sequence; a quarantine kept and no
 the lift of a quarantine; custody and a signing tool; a drill with real people; timing (no RPO or RTO). The verifier is the
 same Java code as the backup job, independent in procedure only. No guard was shown to fail when disabled in this slice (the
 drill adds no product guard).
+
+### Fifth independent review of `2113867..76cb056` (2026-12-08, static, read only, not a financial approval)
+
+No Critical finding and no path that moves money. Verdict of the reviewer: development ready for a draft pull request, with
+conditions. The reviewer ran nothing; the results below are from the gates of this repository.
+
+| Finding | State |
+|---|---|
+| M1 eligibility ignored run tickets issued after the newest kept run | Fixed: `EvidenceSet.requireNoRunOutstanding()` at the freeze and at the reopen; a ticket issued while frozen unfreezes and voids the approvals (the owner may prefer a refusal). `RunOutstandingIT` (4), `EvidenceSetTest`; the guard was disabled once and those tests failed |
+| M2 proposed ADRs partly implemented | ADR-022 and ADR-023 status lines and the ADR-020 table now say what was built and that the decision is pending the owner |
+| M3 a watermark regression has no governed clearing | Open, owner decision before any release |
+| L1, L2, L3, L4, L5 stale or overclaiming text, a check that could never fail, weak assertions | Fixed; the readability check in `check-images.sh` was shown to fail with a key mounted |
+| L7 a finding added to a committed run | Fixed by `V9` (a `SECURITY DEFINER` trigger that reads only `xmin`; the first one in the repository, **owner to confirm**); `BoundedEvidenceIT` shows it fails without the trigger |
+| L6, L8, L9 | Open, documented as known limits |
+| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **Open, High, design.** Fails closed. Needs an ADR; the reviewer notes that `requireReassertionFinished` accepts a pass while a non-terminal operation exists, which must be traced first |
+
+Two timing tests failed once each during gates and passed on the same tree afterwards: `FenceRaceIT.stepOutcomeRecordedWhileFenced`
+and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` (the second after the host ran low on memory). They are treated as
+flakes that were not investigated.
+
+Not built: governed quarantine lift (ADR-021), an authoritative scope source (ADR-022 option 2), the watermark trust anchor
+(ADR-023). G3 and G6 remain pending.

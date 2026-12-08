@@ -506,17 +506,18 @@ class FullRecoveryScenarioIT {
                         List.of(scopeOne, scopeTwo)));
         assertThat(declared.status()).as(declared.body().toString()).isEqualTo(200);
         // A declaration of other scopes is refused once it is made.
-        assertThat(operate(
-                                "/incidents/" + incidentOne + "/restore-declaration",
-                                Map.of(
-                                        "checkpointSequence",
-                                        checkpointOne,
-                                        "restoredServices",
-                                        List.of("transactions"),
-                                        "scopes",
-                                        List.of(scopeOne)))
-                        .status())
-                .isGreaterThanOrEqualTo(400);
+        refused(
+                operate(
+                        "/incidents/" + incidentOne + "/restore-declaration",
+                        Map.of(
+                                "checkpointSequence",
+                                checkpointOne,
+                                "restoredServices",
+                                List.of("transactions"),
+                                "scopes",
+                                List.of(scopeOne))),
+                409,
+                "RECOVERY_PHASE_BLOCKED");
         reconciliation.close();
         kernel.transactions.close();
         Databases.restoreKept("transactions", "cp1");
@@ -578,9 +579,10 @@ class FullRecoveryScenarioIT {
                                 "subject", forgotten,
                                 "expectedOperation", forgotten,
                                 "intentHash", intent))));
-        assertThat(quarantineOne.status()).as(quarantineOne.body().toString()).isGreaterThanOrEqualTo(400);
+        refused(quarantineOne, 409, "QUARANTINE_NOT_KEPT");
         Response frozenOne = operate("/incidents/" + incidentOne + "/phase", Map.of("phase", "AWAITING_AUTHORIZATION"));
-        assertThat(frozenOne.status()).as(frozenOne.body().toString()).isGreaterThanOrEqualTo(400);
+        // The second declared scope was never run: refused before the first scope's inconclusive run is looked at.
+        refused(frozenOne, 409, "SCOPE_NOT_EXAMINED");
         observe("6b incident one is stuck: run INCONCLUSIVE (inFlight 1, discrepant 1), quarantine refused "
                 + quarantineOne.status() + " " + quarantineOne.text("code") + ", authorization refused "
                 + frozenOne.status() + " " + frozenOne.text("code"));
@@ -758,12 +760,6 @@ class FullRecoveryScenarioIT {
         assertThat(otherScope.status()).as(otherScope.body().toString()).isEqualTo(200);
         assertThat(otherScope.body().get("run").get("status").asString()).isEqualTo("PASSED");
         assertThat(otherScope.body().get("evidenceKept").asBoolean()).isTrue();
-        // A spare ticket for the empty scope: no run holds it yet. It is used later to change evidence that is frozen.
-        long spareTicket = Long.parseLong(as(
-                        RealControlPlane.token("recovery-reconciliation"),
-                        "/incidents/" + incident + "/runs",
-                        Map.of("tenantId", kernel.otherTenant.toString(), "bookId", kernel.otherBook.toString()))
-                .text("runSequence"));
         observe("8 runs: scope one DISCREPANCIES (second concurrent run RECOVERY_RUN_IN_PROGRESS, stale ticket "
                 + staleTicket + " RUN_SUPERSEDED), scope two PASSED");
 
@@ -877,11 +873,23 @@ class FullRecoveryScenarioIT {
         Response premature = operate("/incidents/" + incident + "/reopen", Map.of());
         assertThat(premature.status()).as(premature.body().toString()).isGreaterThanOrEqualTo(400);
         assertThat(kernel.deposit(walletB, "1.00", key()).status()).isEqualTo(503);
-        // The evidence is frozen here, and its binding is what an authority would sign. New evidence changes it: a run
-        // of the empty scope, stated with the credential of Reconciliation under the spare ticket that it asked for
-        // before the freeze, unfreezes the incident, and the evidence is frozen again with another digest.
+        // The evidence is frozen here, and its binding is what an authority would sign. A run that begins afterwards
+        // changes it: Reconciliation asks for another ticket of the empty scope, which unfreezes the incident at once
+        // (a ticket is a run that is not kept yet, and the incident is not eligible while it stands). The run that
+        // holds the ticket is stated with the credential of Reconciliation, and the evidence is frozen again with
+        // another digest.
         RealControlPlane.run("binding", real.keys(), control.toString());
         String staleBinding = Files.readString(work("binding"));
+        long spareTicket = Long.parseLong(as(
+                        RealControlPlane.token("recovery-reconciliation"),
+                        "/incidents/" + incident + "/runs",
+                        Map.of("tenantId", kernel.otherTenant.toString(), "bookId", kernel.otherBook.toString()))
+                .text("runSequence"));
+        assertThat(state("phase")).isEqualTo("RECONCILING");
+        refused(
+                operate("/incidents/" + incident + "/phase", Map.of("phase", "AWAITING_AUTHORIZATION")),
+                409,
+                "EVIDENCE_INCOMPLETE");
         Response changed = stateRunAsReconciliation(incident, epoch, checkpoint, scopeTwo, spareTicket);
         assertThat(changed.status()).as(changed.body().toString()).isEqualTo(200);
         assertThat(state("phase")).isEqualTo("RECONCILING");

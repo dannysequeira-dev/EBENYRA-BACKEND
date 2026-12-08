@@ -25,8 +25,12 @@ import java.util.stream.Stream;
  *     statement was parsed in full
  * @param limitBreaches how many times a limit on the evidence of this incident was exceeded. One makes the incident
  *     ineligible for good, so that dropping the refused evidence never lets it pass
+ * @param tickets the highest run ticket issued for each scope of the incident; {@code null} when the set was built
+ *     without consulting the tickets (a test or a binding, which never decides eligibility from it). A set that
+ *     decides eligibility always carries them, and then a scope with a run but no ticket does not pass either
  */
-public record EvidenceSet(List<EvidenceEntry> entries, RunFindings findings, long limitBreaches) {
+public record EvidenceSet(
+        List<EvidenceEntry> entries, RunFindings findings, long limitBreaches, Map<String, Long> tickets) {
 
     /**
      * The type of the document. A declared scope list adds one line ({@code scopes}) and nothing else changes, so a
@@ -39,11 +43,44 @@ public record EvidenceSet(List<EvidenceEntry> entries, RunFindings findings, lon
                 .sorted(Comparator.comparingLong(EvidenceEntry::logSequence))
                 .toList());
         findings = findings == null ? inMemory(entries) : findings;
+        tickets = tickets == null ? null : Map.copyOf(tickets);
+    }
+
+    /** Without the tickets: the run tickets are not consulted. */
+    public EvidenceSet(List<EvidenceEntry> entries, RunFindings findings, long limitBreaches) {
+        this(entries, findings, limitBreaches, null);
     }
 
     /** Every statement parsed in full, without a limit breach: what a test or a binding builds. */
     public EvidenceSet(List<EvidenceEntry> entries) {
-        this(entries, null, 0);
+        this(entries, null, 0, null);
+    }
+
+    /**
+     * Every scope with a ticket or a run has a newest kept run whose sequence is the highest ticket issued for it.
+     * A ticket above the newest kept run is a run that was begun and never kept: still running, refused, lost to a
+     * crash, or refused over a limit whose own record failed to write. It may have found something, so the incident is
+     * not eligible while it is outstanding.
+     */
+    private void requireNoRunOutstanding() {
+        if (tickets == null) {
+            return;
+        }
+        Map<String, EvidenceItem.Run> newestOfScope = newestRunOfScope();
+        Set<String> scopes = new java.util.TreeSet<>(tickets.keySet());
+        items(EvidenceItem.Run.class)
+                .filter(run -> !run.legacy())
+                .map(EvidenceItem.Run::scope)
+                .forEach(scopes::add);
+        for (String scope : scopes) {
+            EvidenceItem.Run newest = newestOfScope.get(scope);
+            Long highest = tickets.get(scope);
+            if (newest == null || highest == null || newest.runSequence() != highest) {
+                throw incomplete("A run is still outstanding for scope " + scope + ": the highest ticket issued is "
+                        + (highest == null ? "none" : highest.toString()) + " and the newest kept run holds "
+                        + (newest == null ? "none" : Long.toString(newest.runSequence())));
+            }
+        }
     }
 
     private static RunFindings inMemory(List<EvidenceEntry> entries) {
@@ -178,6 +215,7 @@ public record EvidenceSet(List<EvidenceEntry> entries, RunFindings findings, lon
         if (declared != null && declared.scopesDeclared()) {
             requireDeclaredScopesExamined(declared, epoch);
         }
+        requireNoRunOutstanding();
         if (items(EvidenceItem.Run.class).findAny().isEmpty()) {
             throw incomplete("No reconciliation run checked the restored state");
         }

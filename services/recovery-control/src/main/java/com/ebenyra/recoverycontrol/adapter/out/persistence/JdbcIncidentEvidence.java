@@ -62,7 +62,15 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                 .param("i", incident)
                 .query(Long.class)
                 .single();
-        return new EvidenceSet(entries, findings(incident), breaches);
+        Map<String, Long> tickets = new HashMap<>();
+        jdbc.sql("SELECT scope, max(run_sequence) FROM run_ticket WHERE incident_id = :i GROUP BY scope")
+                .param("i", incident)
+                .query((row, n) -> {
+                    tickets.put(row.getString(1), row.getLong(2));
+                    return n;
+                })
+                .list();
+        return new EvidenceSet(entries, findings(incident), breaches, tickets);
     }
 
     @Override

@@ -78,7 +78,7 @@ final class RealControlPlane implements AutoCloseable {
     }
 
     private static String setting(Path keys, String name) throws IOException {
-        for (String line : Files.readAllLines(keys.resolve("recovery.env"))) {
+        for (String line : Files.readAllLines(keys.resolve("public/recovery.env"))) {
             if (line.startsWith(name + "=")) {
                 return line.substring(name.length() + 1);
             }
@@ -125,7 +125,7 @@ final class RealControlPlane implements AutoCloseable {
                 "--EBENYRA_RECOVERY_DEPLOYMENT=" + DEPLOYMENT,
                 "--EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS=" + technicalRoots,
                 "--EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS=" + financialRoots,
-                "--EBENYRA_RECOVERY_STATE_KEY_FILE=" + keys.resolve("state.der"),
+                "--EBENYRA_RECOVERY_STATE_KEY_FILE=" + keys.resolve("state/state.der"),
                 // The shortest lease that the services refresh comfortably: a quiet period of ten seconds.
                 "--EBENYRA_RECOVERY_LEASE_TTL=3s"));
         for (String name : List.of(

@@ -28,8 +28,8 @@ export MSYS_NO_PATHCONV=1
 # The keys of a sandbox run, if the image gate generated them, so that a service started again has the
 # same configuration as before.
 dr_compose() {
-  if [ -f .artifacts/recovery/recovery.env ]; then
-    docker compose -p "$DR_PROJECT" --env-file .artifacts/recovery/recovery.env -f deploy/compose.sandbox.yaml "$@"
+  if [ -f .artifacts/recovery/public/recovery.env ]; then
+    docker compose -p "$DR_PROJECT" --env-file .artifacts/recovery/public/recovery.env -f deploy/compose.sandbox.yaml "$@"
   else
     docker compose -p "$DR_PROJECT" -f deploy/compose.sandbox.yaml "$@"
   fi

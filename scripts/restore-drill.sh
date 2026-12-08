@@ -13,8 +13,8 @@ export MSYS_NO_PATHCONV=1
 # The keys of this run, if the image gate generated them, so that a service started again has the
 # same configuration as before.
 compose() {
-  if [ -f .artifacts/recovery/recovery.env ]; then
-    docker compose -p "$project" --env-file .artifacts/recovery/recovery.env -f deploy/compose.sandbox.yaml "$@"
+  if [ -f .artifacts/recovery/public/recovery.env ]; then
+    docker compose -p "$project" --env-file .artifacts/recovery/public/recovery.env -f deploy/compose.sandbox.yaml "$@"
   else
     docker compose -p "$project" -f deploy/compose.sandbox.yaml "$@"
   fi

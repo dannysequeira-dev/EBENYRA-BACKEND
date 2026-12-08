@@ -92,6 +92,17 @@ the control plane (`GET /v1/recovery-control/incidents/{id}/binding` returns the
 which an authority computes the digest again). There is no tool that signs: signing with a file key exists only in the
 bootstrap of the sandbox, and a production signer is not built.
 
+Sandbox credential separation. The bootstrap writes each key to a directory of its own (`state/`, `roots/<role>/`,
+`authorities/<role>/`, with `public/` and `work/` for what is not secret) and the control plane mounts only `state/`, so
+it cannot read a root or an authority key. Every step of the bootstrap loads only the key or credential it needs, and
+`scripts/check-images.sh` runs each in a container that mounts only that. The evidence of Transactions and Reconciliation
+is the exception: the `stand-in-evidence` step states a reassertion pass and a passed `run/1` with the credentials of
+those two services, which is a sandbox stand-in and not their real evidence (no shipped sandbox credential may start a
+restore reassertion, and the run statement changes in a later slice). The control plane cannot distinguish the stand-in
+from the services. The person who runs the sandbox still owns every file, so this is separation between steps, not two
+holders. Production custody (KMS or HSM, a signer per authority, each workload holding its own credential) is not built.
+The keys are still generated when the sandbox runs and never stored in the repository.
+
 ## Procedure
 
 1. **Back up.** `sh scripts/dr/backup-coordinated.sh <project> <dir>`, then

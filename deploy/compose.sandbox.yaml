@@ -102,7 +102,9 @@ services:
       EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS: ${EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS:-}
       EBENYRA_RECOVERY_STATE_KEY_FILE: /run/recovery/state.der
     volumes:
-      - ../.artifacts/recovery:/run/recovery:ro
+      # The state signing key only. The roots and the authorities are never mounted here, so that this
+      # service cannot sign a trust document or an approval: two-of-two stays two holders.
+      - ../.artifacts/recovery/state:/run/recovery:ro
     # Only this service joins the lease network with the four that ask it for leases.
     networks: [control, lease, observability]
 

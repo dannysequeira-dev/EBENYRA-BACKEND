@@ -12,8 +12,8 @@ RECOVERY=.artifacts/recovery
 MAVEN=maven@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 # maven:3.9-eclipse-temurin-25
 # A dedicated project name, so tearing down never touches a developer's running sandbox.
 compose() {
-  if [ -f "$RECOVERY/recovery.env" ]; then
-    docker compose -p ebenyra-smoke --env-file "$RECOVERY/recovery.env" -f deploy/compose.sandbox.yaml "$@"
+  if [ -f "$RECOVERY/public/recovery.env" ]; then
+    docker compose -p ebenyra-smoke --env-file "$RECOVERY/public/recovery.env" -f deploy/compose.sandbox.yaml "$@"
   else
     docker compose -p ebenyra-smoke -f deploy/compose.sandbox.yaml "$@"
   fi
@@ -22,14 +22,36 @@ fail() { echo "SMOKE FAILURE: $*" >&2; exit 1; }
 pass() { echo "ok - $*"; }
 cleanup() {
   compose down --volumes --remove-orphans >/dev/null 2>&1 || :
-  rm -rf "$RECOVERY"
+  rm -rf "$RECOVERY" 2>/dev/null || :
+  # Directories made by a container user that is not this one cannot always be removed from here.
+  if [ -d "$RECOVERY" ]; then
+    MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd)/.artifacts:/a" "$MAVEN" rm -rf /a/recovery || :
+    rm -rf "$RECOVERY" 2>/dev/null || :
+  fi
 }
 trap cleanup EXIT
 cleanup
 mkdir -p "$RECOVERY"
+here=$(pwd -W 2>/dev/null || pwd)
+# One step of the bootstrap in a container of its own, with only the directories that the step needs. The
+# first argument is the network ("none" when the step talks to nothing), then pairs of "<subdirectory>:<mode>",
+# then "--", then the arguments of the program. The program is a read-only mount; it runs as this user, so that
+# the files it makes are ours (the owner modes of the keys then mean what they say).
+bootstrap_step() {
+  network=$1
+  shift
+  mounts=""
+  while [ "$1" != "--" ]; do
+    mounts="$mounts -v $here/$RECOVERY/${1%:*}:/out/${1%:*}:${1#*:}"
+    shift
+  done
+  shift
+  # shellcheck disable=SC2086
+  MSYS_NO_PATHCONV=1 docker run --rm --network "$network" --user "$(id -u):$(id -g)" \
+    -v "$here/scripts/recovery-bootstrap:/src:ro" $mounts "$MAVEN" java /src/RecoveryBootstrap.java "$@"
+}
 bootstrap_keys() {
-  here=$(pwd -W 2>/dev/null || pwd)
-  MSYS_NO_PATHCONV=1 docker run --rm -v "$here/scripts/recovery-bootstrap:/src:ro" \
+  MSYS_NO_PATHCONV=1 docker run --rm --user "$(id -u):$(id -g)" -v "$here/scripts/recovery-bootstrap:/src:ro" \
     -v "$here/$RECOVERY:/out" "$MAVEN" java /src/RecoveryBootstrap.java keys /out
 }
 bootstrap_keys >/dev/null || fail "the sandbox keys could not be generated"
@@ -47,11 +69,68 @@ pass "every image runs as the non-root user and reports ready"
 
 # Every service starts fenced. The real control plane opens the deployment: two roots sign the trust
 # document, two authorities approve the evidence, and each service verifies the opening itself.
-here=$(pwd -W 2>/dev/null || pwd)
-MSYS_NO_PATHCONV=1 docker run --rm --network ebenyra-smoke_lease \
-  -v "$here/scripts/recovery-bootstrap:/src:ro" -v "$here/$RECOVERY:/out:ro" "$MAVEN" \
-  java /src/RecoveryBootstrap.java open /out http://recovery-control:8080 || fail "the sandbox could not be opened"
-pass "the sandbox is opened through the control plane with keys generated for this run"
+#
+# Each step is a container of its own that mounts only what it needs: a root key for the root that signs, an
+# authority key for the authority that signs, and nothing secret for the steps that talk to the control plane.
+# No step holds two roots, both authorities, or any credential but its own, except the stand-in for the
+# evidence of Transactions and Reconciliation, which holds those two credentials and no key.
+URL=http://recovery-control:8080
+NET=ebenyra-smoke_lease
+step_failed() { fail "the sandbox could not be opened: $1"; }
+bootstrap_step none work:rw public:ro -- trust-document /out || step_failed trust-document
+bootstrap_step none work:rw public:ro roots/technical:ro -- sign-trust /out technical || step_failed sign-trust
+bootstrap_step none work:rw public:ro roots/financial:ro -- sign-trust /out financial || step_failed sign-trust
+bootstrap_step "$NET" work:rw public:ro -- submit-trust /out "$URL" || step_failed submit-trust
+bootstrap_step "$NET" work:rw -- initiate /out "$URL" || step_failed initiate
+bootstrap_step "$NET" work:rw -- declare /out "$URL" || step_failed declare
+bootstrap_step "$NET" work:rw -- advance /out "$URL" REASSERTING || step_failed advance
+bootstrap_step "$NET" work:rw -- stand-in-evidence /out "$URL" reassertion || step_failed stand-in-evidence
+bootstrap_step "$NET" work:rw -- advance /out "$URL" RECONCILING || step_failed advance
+bootstrap_step "$NET" work:rw -- stand-in-evidence /out "$URL" run || step_failed stand-in-evidence
+bootstrap_step "$NET" work:rw -- advance /out "$URL" AWAITING_AUTHORIZATION || step_failed advance
+bootstrap_step "$NET" work:rw -- binding /out "$URL" || step_failed binding
+bootstrap_step none work:rw authorities/technical:ro -- sign-approval /out technical || step_failed sign-approval
+bootstrap_step none work:rw authorities/financial:ro -- sign-approval /out financial || step_failed sign-approval
+bootstrap_step "$NET" work:rw -- submit-approvals /out "$URL" || step_failed submit-approvals
+bootstrap_step "$NET" work:rw -- reopen /out "$URL" || step_failed reopen
+pass "the sandbox is opened through the control plane with keys generated for this run, one container per step"
+
+# Least privilege of the sandbox credentials. The control plane mounts the state key and nothing else, so it
+# cannot read a root or an authority key, and two-of-two means two holders.
+files=$(compose exec -T recovery-control sh -c \
+  'find / \( -path /proc -o -path /sys -o -path /dev \) -prune -o -name "*.der" -print 2>/dev/null' \
+  | tr -d '\r' | sort | tr '\n' ' ')
+[ "$files" = "/run/recovery/state.der " ] || fail "the control plane container holds key files other than the state key: $files"
+listed=$(compose exec -T recovery-control sh -c 'ls -A /run/recovery' | tr -d '\r' | tr '\n' ' ')
+[ "$listed" = "state.der " ] || fail "the control plane mount holds more than the state key: $listed"
+for denied in /run/recovery/../roots /run/recovery/../authorities /run/recovery/roots/technical/key.der \
+  /run/recovery/authorities/financial/key.der /out /artifacts; do
+  if compose exec -T recovery-control sh -c "cat '$denied/key.der' '$denied' >/dev/null 2>&1"; then
+    fail "the control plane container can read $denied"
+  fi
+done
+mounts=$(docker inspect --format '{{range .Mounts}}{{.Destination}} {{end}}' "$(compose ps --quiet recovery-control)")
+case "$mounts" in
+  *"/run/recovery "*) : ;;
+  *) fail "the control plane does not mount the state key: $mounts" ;;
+esac
+[ "$(echo "$mounts" | wc -w | tr -d ' ')" = "1" ] || fail "the control plane mounts more than the state key: $mounts"
+# The private keys are owner-only wherever the host has owners. A host without them (Windows) has no modes to read.
+if [ "$(uname -s | cut -c1-5)" != "MINGW" ] && [ "$(uname -s | cut -c1-6)" != "CYGWIN" ]; then
+  for k in roots/technical roots/financial authorities/technical authorities/financial; do
+    mode=$(stat -c %a "$RECOVERY/$k/key.der" 2>/dev/null || stat -f %Lp "$RECOVERY/$k/key.der")
+    [ "$mode" = "600" ] || fail "$k/key.der has mode $mode, not 600"
+  done
+fi
+# The bootstrap holds each credential only where its step needs it: the evidence credentials of Transactions and
+# Reconciliation appear only between the stand-in markers, and the step script never names them.
+outside=$(awk '/BEGIN STAND-IN EVIDENCE/{skip=1} /END STAND-IN EVIDENCE/{skip=0; next} !skip' \
+  scripts/recovery-bootstrap/RecoveryBootstrap.java | grep -c 'recovery-transactions\|recovery-reconciliation' || :)
+[ "$outside" = "0" ] || fail "the bootstrap names an evidence credential outside the stand-in"
+inside=$(awk '/BEGIN STAND-IN EVIDENCE/{skip=1;next} /END STAND-IN EVIDENCE/{skip=0} skip' \
+  scripts/recovery-bootstrap/RecoveryBootstrap.java | grep -c 'recovery-transactions\|recovery-reconciliation' || :)
+[ "$inside" -ge 2 ] || fail "the stand-in markers of the bootstrap no longer surround the evidence credentials"
+pass "the control plane mounts only the state key; every root and authority key is read by one step only; evidence credentials are confined to the stand-in"
 
 # The coordinated backup, its registration with the real control plane and a restore, with the real
 # scripts. It runs before the smoke checks below, because they write to the owners directly, with

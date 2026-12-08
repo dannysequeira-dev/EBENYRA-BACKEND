@@ -647,8 +647,38 @@ the SHA-256 of the statement that was sent (`HttpRecoveryEvidenceTest`). Open, n
 
 | Finding | Severity | State |
 |---|---|---|
-| M2 in the sandbox the bootstrap holds the evidence credentials of Transactions and Reconciliation and both authority keys, so the "quarantine applied" statement is an assertion of Transactions that the control plane cannot verify | Medium for a release, Low for a draft | Open. Production custody must give only the Transactions workload its token; optionally sign the statement with a workload key |
+| M2 in the sandbox the bootstrap holds the evidence credentials of Transactions and Reconciliation and both authority keys, so the "quarantine applied" statement is an assertion of Transactions that the control plane cannot verify | Medium for a release, Low for a draft | Partly closed (S-M2, see below). Separated: the keys and the credentials among the steps of the bootstrap, and the keys from the control plane. Not closed: the evidence is still stated by a stand-in that holds the two evidence credentials. Production custody must give only the Transactions workload its token; optionally sign the statement with a workload key |
 | L1 the control plane cannot check N2 itself: the counters are only inside the run digest and there is no database check for a recovery run that is `DISCREPANCIES` beside unexamined wallets; `run/1` kept its version | Low | Open. A `run/2` statement that carries the counters and a database check |
 | L2 the N1 wording overclaims: a first-step refusal by an owner also leaves a rejected operation without a receipt, so a wallet is hidden only if the Wallet forgot it, the Ledger has no account for it and every operation for it is rejected without a receipt | Low | Open. Wording corrected in the runbook; optionally list every operation that dispatched a step |
 | L3 "newest" run means newest by arrival and recovery runs of one scope are not serialized | Low | Open. Serialize per scope and incident, or refuse a run that started before the newest kept run |
 | L4 a finding id in the newest runs of two scopes may refuse a valid quarantine; a transient 4xx from a proxy (408, 429, 401) is a non-retryable refusal | Low | Open, fails closed |
+
+### S-M2 sandbox credential least privilege (what is and is not separated)
+
+Separated, in the sandbox only:
+
+- The keys are generated into separate directories: `state/` (the state signing key, the only directory the control plane
+  mounts, read only), `roots/technical`, `roots/financial`, `authorities/technical`, `authorities/financial` (mode 0700
+  directories and 0600 files, on a host that has owners), `public/` (public keys and `recovery.env`) and `work/`
+  (statements and signatures passed between steps). The control plane container can no longer read a root or an
+  authority key, so it cannot sign a trust document or an approval.
+- `scripts/recovery-bootstrap/RecoveryBootstrap.java` is a set of narrow steps (`sign-trust`, `submit-trust`, `initiate`,
+  `declare`, `advance`, `binding`, `sign-approval`, `submit-approvals`, `reopen`, `stand-in-evidence`). Each loads only
+  the one key or the one credential it needs. `scripts/check-images.sh` runs every step in a container of its own that
+  mounts only that key, so no invocation holds both roots, both authorities, or a root and an authority.
+  `open` runs the same steps as separate processes for the end-to-end tests.
+- `scripts/check-images.sh` checks that the control plane container holds no key file other than the state key, mounts
+  nothing else, cannot see the other directories, and that the evidence credentials of Transactions and Reconciliation
+  appear in the bootstrap only inside the stand-in markers.
+
+Not separated, and not claimed:
+
+- The evidence of Transactions (the reassertion pass) and of Reconciliation (a passed `run/1`) is still stated by the
+  `stand-in-evidence` step with their two credentials, and the control plane cannot tell it from the services. The real
+  endpoints cannot replace it in this slice: no shipped sandbox credential holds the Transactions permission to start a
+  restore reassertion, and the real recovery run states the run protocol that the `run/2` slice will change. The
+  stand-in is documented as a stand-in in the program and in the disaster-recovery runbook.
+- One person who runs the sandbox owns every key file and every synthetic credential, and can read them all. This is
+  separation between the steps and from the control plane, not custody and not two persons.
+- Production custody (KMS or HSM, a signer per authority, workload credentials held by the workloads) is not built.
+  The keys remain generated at run time and are never committed.

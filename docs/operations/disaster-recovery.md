@@ -328,6 +328,57 @@ Until this build the endpoint accepted at most 100,000 characters of Base64 (abo
 run of more than a few hundred findings impossible to state; evidence now accepts the Base64 text of 1 MiB and the exact
 size of a statement is checked when it is read.
 
+### Drill evidence
+
+`FullRecoveryScenarioIT` (`tests/financial-e2e`) is one end-to-end drill on synthetic data. It runs the real control
+plane and the real Wallet, Ledger, Transactions and Reconciliation services, with keys generated when the test runs, and it
+takes about 90 seconds. It is evidence that the procedure above works in the sandbox, in this order and with these
+refusals. It is not a rehearsal of production, it measures no RPO or RTO, and it proves nothing about real custody.
+
+What the drill does, in order (the result of the last run of the commit that added it is in the implementation progress):
+
+| Step | What happens | Real or stand-in |
+|---|---|---|
+| 1 | Deposits, a reservation (hold) and an unfinished deposit (journaled by the Ledger, credit never delivered to the Wallet) through the real money endpoints | Real services and endpoints. The protection guard (responsible gambling, know your customer) of Transactions is the synthetic guard of the module. The undelivered credit is a fault proxy between Transactions and the Wallet |
+| 2 | Coordinated backup of the four databases, owners before Transactions, facts read from scratch copies, canonical `ebenyra-backup/2` manifest | Java port of `backup-coordinated.sh` (`DrillBackup`), because the scripts call `docker compose exec`. The table fingerprint uses the queries of the script but is not byte identical to it. The scripts themselves are run only by `scripts/check-images.sh` |
+| 3 | Registration by `backup-registrar`; independent verification (restores the dumps into scratch databases of its own, recomputes the report) and attestation by `backup-verifier`; sequence given by the control plane. Refused: a manifest that is not canonical (`MALFORMED_MANIFEST`), the registrar attesting (403), an attestation of another report (`VERIFICATION_MISMATCH`), and a manifest that names another dump (kept pending by the control plane, which reads no dump; the independent restore refuses it before attesting) | Registration and attestation are the real control plane. The verifier is the Java port of `verify-backup.sh` and is not independent of the backup job in code, only in procedure |
+| 4 | Incident opened by the operator. Refused: no credential, the Reconciliation, backup-registrar and approval-submitter credentials | Real control plane |
+| 5 | Every service answers fenced: Transactions and Wallet `503 RECOVERY_IN_PROGRESS`, a Wallet hold and a Ledger reversal `503`; a recovery run before the incident reconciles is recorded as `FAILED` with receipt `NO_TICKET` | Real |
+| 6 | Restore declaration with a checkpoint, the restored service and two declared scopes (a second declaration with other scopes is refused); Transactions is dropped and restored from the dump of the checkpoint, so that it forgets a later deposit | Real declaration. The restore is the drop-and-restore helper of the module, not `restore-coordinated.sh` |
+| 7 | Reassertion over all scopes. Refused: no credential (401), the cashier credential (403), another incident (`INCIDENT_MISMATCH`). Failure injection: the owner does not answer the credits, the first pass ends `retrying`, Transactions restarts, the next call resumes and settles, a third call settles again | Real services; the fault is a proxy |
+| 8 | A ticket for each declared scope, a recovery run of each, a concurrent second run of a scope refused (`RECOVERY_RUN_IN_PROGRESS`, held with a fault proxy while the first reads the Wallet), a statement under an earlier ticket refused (`RUN_SUPERSEDED`) | Real. The statement under the earlier ticket is built by the test with the Reconciliation credential |
+| 9 | The run of the scope with money is `DISCREPANCIES`; the Wallet and the Ledger both state `UNKNOWN_OPERATION` for the forgotten deposit, each with a quarantine proposal | Real |
+| 10 | Quarantine exactly as proposed, kept by the control plane, applied by Transactions and stated applied. Refused: a different intent fingerprint (`QUARANTINE_MISMATCH` at the control plane, `QUARANTINE_NOT_KEPT` at Transactions), another scope (`QUARANTINE_MISMATCH`; Transactions refuses a command for another scope), the incident frozen early (`EVIDENCE_INCOMPLETE`) | Real |
+| 11 | **Lift of a quarantine: not implemented.** ADR-021 is proposed and awaits the owner. Nothing in the drill lifts a quarantine or claims to | Not built |
+| 12 | The incident is frozen; evidence changes after the freeze and the incident is frozen again; approvals are signed by the two distinct authority keys and submitted. Refused: a reopening with no approval or with one, an approval over the earlier evidence digest (403 `RECOVERY_AUTHORIZATION_INVALID`), the technical key signing as the financial authority (403, same code), a replay (`APPROVAL_REPLAYED`), a second technical approval (`APPROVAL_ALREADY_PENDING`), a credential that may not submit or reopen (403). Money answers 503 until the second approval and the reopening; then it works | The control plane and the services verify with production code. The authorities and roots are the bootstrap program with file keys that it generates: no signing tool, no custody. The change of evidence after the freeze is a run statement of the empty scope stated by the test with the Reconciliation credential under a spare ticket |
+| 13 | A routine reconciliation run after the reopening | Real |
+| 14 | Ledger position equals available plus held for every wallet; every deposit has one journal and one movement; the hold is still active; no balance changed by the quarantine or the reopening; total money is the sum of the deposits | Real reads of the owners' databases and endpoints |
+
+What really happened, including what was not the expected result:
+
+- **A checkpoint that holds unfinished work cannot be recovered to.** The first incident of the drill declares the
+  checkpoint taken while the deposit was unfinished. Transactions is restored with that deposit pending; the Wallet and the
+  Ledger already hold its effects. The reassertion settles, but the recovery run is `INCONCLUSIVE` (one wallet in flight,
+  one discrepant), its findings cannot be quarantined (`QUARANTINE_NOT_KEPT`) and the incident cannot be frozen
+  (`SCOPE_NOT_EXAMINED` for the second declared scope; the first is inconclusive too). The operation stayed `PENDING`
+  while the incident was open. Nothing in this build finishes it before reopening, so the incident has no way forward
+  and the drill declares a second incident (a new epoch) against a later checkpoint taken after the operation had
+  finished. This is a finding and is not fixed (see Known limits, `Unfinished`).
+- After the quarantine and the reopening, the routine run is `PASSED` for three wallets with no discrepancy. The wallet that
+  the recovery run froze stays frozen (a new stake is refused `WALLET_BLOCKED`): only the governed release of the Wallet
+  unfreezes it, and the drill does not use it. A deposit to a frozen wallet is accepted by design (a freeze stops stakes),
+  which is why the drill checks a stake and not a deposit.
+- `GET /v1/reconciliation/discrepancies` lists findings of every run of the scope, older runs included, so an operator
+  must pick the findings of the newest run (the drill filters by run identifier).
+- The binding of an incident is available only once its evidence is frozen (`EVIDENCE_INCOMPLETE` before). An approval
+  over an evidence digest can therefore only be shown stale by changing evidence after the freeze.
+
+Not covered by the drill, and not claimed: a restore of the Wallet or the Ledger (other tests restore them, without this
+sequence), `restore-coordinated.sh` and the other scripts, a quarantine that is kept and not yet stated applied when a service
+dies, a restore of the control plane database (ADR-023), real custody and a signing tool, a lift of a quarantine, a second
+authority in a different person's hands, load, and any timing. The drill passed three times in a row on the machine that
+built it (three runs of the one test, 87 seconds each); that is not a statement about flakiness elsewhere.
+
 ### Known limits
 
 | Id | Limit | Severity |
@@ -336,6 +387,7 @@ size of a statement is checked when it is read.
 | N4 | **Resolved**, as shown by the tests of the implementation progress (S-N4). A submission parses only its own statement and reads what is kept from summary columns; an incident holds at most a number of runs per scope, of bytes and of findings, refused as `EVIDENCE_LIMIT` and counted again by the database. The values are technical limits that need an owner decision. Residual: the summary columns are checked against each other and not against the statements, so the binding that an authority is shown is built from the statements and refused when it does not give the frozen digest; the number of run tickets that an incident issues is not limited; the control log keeps a copy of every kept statement, which the byte limit does not count | Low |
 | N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
 | Runs | A recovery run that a crash left `RUNNING` blocks the next recovery run of its incident and scope (fail closed) until an operator ends it in the Reconciliation database; nothing ends it by itself, and migration V10 of Reconciliation fails while two such runs exist. The summary columns of a run in the control database are checked against each other, not against the statement body: a runtime role that wrote both could make them disagree, and the control plane parses the body again on every read | Low |
+| Unfinished | An operation that was unfinished at the checkpoint is `PENDING` again after a restore of Transactions, and nothing finishes it while the incident is open. Reconciliation counts it as in flight, so the recovery run is `INCONCLUSIVE`, its findings cannot be quarantined and the incident cannot be authorized. Observed in `FullRecoveryScenarioIT`; the mechanism was not traced to a line of code. A way out is a later checkpoint taken after the operation finished (a new incident), which needs that checkpoint to exist and to be restorable | High for an incident that needs that checkpoint. Needs a design decision (ADR), not changed here |
 | Lift | There is no governed lift of a quarantine: a quarantine is never removed | Medium for a draft pull request. A High release blocker before any real funds |
 | Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
 | Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. Only status 200 with a receipt of the same statement means that it was kept; any other answer is not kept (`UNEXPECTED_<status>`, `UNEXPECTED_RECEIPT`). A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |

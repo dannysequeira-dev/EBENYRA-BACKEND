@@ -928,3 +928,57 @@ Not covered, and not claimed:
   memory; after a restart it asks again and is refused again while the row stands.
 - The gauge `..._active` is in memory: it is 0 after a restart of the control plane until the service asks again.
 - Nothing lifts a regression except a later epoch. There is no governed clearing, by design.
+
+### S-DRILL end-to-end disaster-recovery drill (2026-12-08, synthetic data)
+
+What was built. `FullRecoveryScenarioIT` in `tests/financial-e2e`: one drill from money to a reopened kernel, with the real
+control plane (keys generated when the test runs) and the real Wallet, Ledger, Transactions and Reconciliation. Two
+helpers: `DrillBackup` (a Java port of the coordinated backup and of the independent verification, because the scripts of
+`scripts/dr` need `docker compose exec`) and additions to `Databases` (kept dumps under a name, scratch restore, read of a
+dump). No product code and no script was changed. The steps, what is real and what is a stand-in, and the refusals asserted
+are in the table "Drill evidence" of `docs/operations/disaster-recovery.md`; the test javadoc says the same.
+
+Real results of the drill (the order of the numbered steps of the task):
+
+| Step | Observed |
+|---|---|
+| 1 to 3 | Checkpoint 1 was taken with an unfinished deposit and checkpoint 2 after it finished; both registered by the registrar and verified by restoring in scratch databases; a non-canonical manifest `MALFORMED_MANIFEST`, the registrar attesting 403, another report `VERIFICATION_MISMATCH`, a manifest naming another dump kept pending and refused by the independent restore |
+| 4, 5 | Incident opened by the operator; four other credentials refused; every service fenced (`RECOVERY_IN_PROGRESS`, 503 on a hold and a reversal) |
+| 6, 7 | Transactions restored; a pass interrupted by an owner that did not answer (`retrying` 3), Transactions restarted, the next call settled, a retry settled again |
+| 8, 9 | Concurrent run refused `RECOVERY_RUN_IN_PROGRESS`; an earlier ticket `RUN_SUPERSEDED`; scope one `DISCREPANCIES` with two `UNKNOWN_OPERATION` findings (Wallet and Ledger) for the forgotten deposit; the empty scope `PASSED` |
+| 10 | Quarantine as proposed kept and applied; a different intent and another scope refused (`QUARANTINE_MISMATCH`, `QUARANTINE_NOT_KEPT`); an early freeze refused `EVIDENCE_INCOMPLETE` |
+| 11 | Not implemented (ADR-021 proposed). No test, no `@Disabled` stub |
+| 12 | Reopened after two approvals of the two authority keys. Refused: stale digest and technical key as financial (both 403 `RECOVERY_AUTHORIZATION_INVALID`), replay (`APPROVAL_REPLAYED`), a second technical approval (`APPROVAL_ALREADY_PENDING`), one of two, none, wrong credentials. Money 503 until reopened |
+| 13 | The routine run after the reopening was `PASSED` (3 wallets consistent, 0 discrepant). It was not forced; it is what happened |
+| 14 | Ledger A 125.00 = wallet 85.00 + 40.00 held, B 70.00, C 5.00; one journal and one movement per deposit; hold still active; balances unchanged by quarantine and reopening; wallet A stays frozen (a stake is `WALLET_BLOCKED`) |
+
+Defects and findings (reported, none fixed):
+
+1. **High, design.** A checkpoint that holds an unfinished operation cannot be recovered to. After Transactions is restored
+   the operation is `PENDING`; nothing finishes it while the incident is open; Reconciliation counts it in flight, so the
+   recovery run is `INCONCLUSIVE` (inFlight 1, discrepant 1), its findings cannot be quarantined (`QUARANTINE_NOT_KEPT`) and
+   the incident cannot be frozen. The drill gets past it by declaring a new incident against a checkpoint taken after the
+   operation finished. Observed in the drill (incident one of the test asserts it) and, before the test was restructured, in two earlier iterations. The code path was not traced
+   to a line; the fix is a decision (for example, how a reassertion that an owner acknowledged settles an operation) and
+   needs an ADR, so it was not changed. In the runbook as `Unfinished`.
+2. **Low.** `GET /v1/reconciliation/discrepancies` returns the findings of every run of the scope, older runs included,
+   even after a passed run; an operator has to choose the newest run's findings by run identifier.
+3. **Low, by design.** The binding of an incident is readable only after the freeze, so a stale approval can only be shown by
+   changing evidence after the freeze. The test does that with a run statement of the empty scope stated under a spare ticket
+   by the credential of Reconciliation (not a run of the service).
+4. **Information.** A recovery run asked before the incident reconciles is a recorded `FAILED` run (receipt `NO_TICKET`), HTTP 200.
+   A deposit to a frozen wallet is accepted; a stake is not.
+
+Commands and results (one container gate at a time; `MSYS_NO_PATHCONV=1`):
+
+| Command | Result |
+|---|---|
+| `docker compose run --rm test sh /src/scripts/container-verify.sh -pl tests/financial-e2e -am -Dtest=NoSuchTest -Dit.test=FullRecoveryScenarioIT -Dsurefire.failIfNoSpecifiedTests=false -Dfailsafe.failIfNoSpecifiedTests=false` | About 15 iterations during development; the failures were mine: two Checkstyle findings (`System.out`, then a logger level), a compile error, and assertions written before observing (a refused early run is a recorded `FAILED` run; the binding exists only when frozen; the code of a refused approval; the post-recovery run `PASSED`; a deposit to a frozen wallet succeeds). Three consecutive runs of the final test passed, 87 s each |
+| `docker compose down && docker compose run --rm test` | `BUILD SUCCESS`: money 18, platform 86, wallet 15, ledger 19, transactions 36, reconciliation 83, control plane 80 unit and 124 integration, architecture 120, financial integration 314 (313 plus this one), 0 failures, 0 skipped |
+| `docker compose run --rm lint` | 0 issues in 165 files |
+
+Not covered, and not claimed: `restore-coordinated.sh`, `dr-drill.sh` and `scripts/check-images.sh` were not run (no change to them);
+a restore of the Wallet or the Ledger in this sequence; a quarantine kept and not yet stated applied when a service dies;
+the lift of a quarantine; custody and a signing tool; a drill with real people; timing (no RPO or RTO). The verifier is the
+same Java code as the backup job, independent in procedure only. No guard was shown to fail when disabled in this slice (the
+drill adds no product guard).

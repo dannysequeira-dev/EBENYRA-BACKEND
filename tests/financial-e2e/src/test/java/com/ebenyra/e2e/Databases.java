@@ -131,13 +131,99 @@ final class Databases {
     }
 
     private static void restore(String service) {
+        restore(service, dumpFile(service));
+    }
+
+    private static void restore(String service, String file) {
         String database = "db_" + service;
         administer("DROP DATABASE " + database + " WITH (FORCE)");
         administer("CREATE DATABASE " + database + " OWNER " + service + "_owner");
         // Database privileges live outside a single-database dump and must be applied again.
         administer("REVOKE CONNECT, TEMPORARY ON DATABASE " + database + " FROM PUBLIC");
         administer("GRANT CONNECT ON DATABASE " + database + " TO " + service + "_app");
+        onServer("pg_restore -U sandbox_admin --exit-on-error --dbname=" + database + " " + file);
+    }
+
+    /** The bytes of the last dump of a service, read from the database server by the administrator. */
+    static byte[] dumpBytes(String service) {
+        try (Connection connection = Kernel.administrator();
+                PreparedStatement statement =
+                        connection.prepareStatement("SELECT pg_read_binary_file('" + dumpFile(service) + "')");
+                ResultSet result = statement.executeQuery()) {
+            result.next();
+            return result.getBytes(1);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Keeps the last dump of a service under a name, so that a later dump does not replace it. */
+    static void keepDump(String service, String name) {
+        onServer("cp " + dumpFile(service) + " " + keptFile(service, name));
+    }
+
+    /** Replaces the database of a service with a dump that was kept under a name. */
+    static void restoreKept(String service, String name) {
+        restore(service, keptFile(service, name));
+    }
+
+    static void discardKept(String service, String name) {
+        onServer("rm -f " + keptFile(service, name));
+    }
+
+    private static String keptFile(String service, String name) {
+        return "/tmp/db_" + service + "." + name + ".dump";
+    }
+
+    /** Removes the dump of a service from the database server. */
+    static void discardDump(String service) {
+        onServer("rm -f " + dumpFile(service));
+    }
+
+    static String walPosition() {
+        try (Connection connection = Kernel.administrator();
+                Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery("SELECT pg_current_wal_lsn()")) {
+            result.next();
+            return result.getString(1);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Restores the last dump of a service into a scratch database named {@code db_<scratch>}, as a backup job and a
+     * verifier do, so that facts are read from a copy and never from the running database.
+     */
+    static void restoreScratch(String service, String scratch) {
+        String database = "db_" + scratch;
+        administer("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
+        administer("CREATE DATABASE " + database + " OWNER " + service + "_owner");
         onServer("pg_restore -U sandbox_admin --exit-on-error --dbname=" + database + " " + dumpFile(service));
+    }
+
+    static void dropScratch(String scratch) {
+        administer("DROP DATABASE IF EXISTS db_" + scratch + " WITH (FORCE)");
+    }
+
+    /** Rows of a query in a scratch database, as the administrator, with the columns joined by {@code |}. */
+    static List<String> scratchRows(String scratch, String sql) {
+        try (Connection connection = DriverManager.getConnection(
+                        Kernel.jdbcUrl(scratch), "sandbox_admin", "sandbox-admin-synthetic");
+                Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery(sql)) {
+            List<String> rows = new ArrayList<>();
+            while (result.next()) {
+                List<String> columns = new ArrayList<>();
+                for (int i = 1; i <= result.getMetaData().getColumnCount(); i++) {
+                    columns.add(result.getString(i));
+                }
+                rows.add(String.join("|", columns));
+            }
+            return rows;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     interface Lock extends AutoCloseable {

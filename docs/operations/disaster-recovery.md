@@ -96,9 +96,9 @@ Sandbox credential separation. The bootstrap writes each key to a directory of i
 `authorities/<role>/`, with `public/` and `work/` for what is not secret) and the control plane mounts only `state/`, so
 it cannot read a root or an authority key. Every step of the bootstrap loads only the key or credential it needs, and
 `scripts/check-images.sh` runs each in a container that mounts only that. The evidence of Transactions and Reconciliation
-is the exception: the `stand-in-evidence` step states a reassertion pass and a passed `run/1` with the credentials of
+is the exception: the `stand-in-evidence` step states a reassertion pass and a passed `run/2` (it asks for a ticket first) with the credentials of
 those two services, which is a sandbox stand-in and not their real evidence (no shipped sandbox credential may start a
-restore reassertion, and the run statement changes in a later slice). The control plane cannot distinguish the stand-in
+restore reassertion). The control plane cannot distinguish the stand-in
 from the services. The person who runs the sandbox still owns every file, so this is separation between steps, not two
 holders. Production custody (KMS or HSM, a signer per authority, each workload holding its own credential) is not built.
 The keys are still generated when the sandbox runs and never stored in the repository.
@@ -141,8 +141,15 @@ The keys are still generated when the sandbox runs and never stored in the repos
    every operation for it was rejected without a receipt) and the Wallet does not list, or a changed epoch. A run that left any wallet
    unexamined (inconclusive, in flight or blocked) is `INCONCLUSIVE` even when other wallets have findings: its
    findings stay recorded and their wallets frozen, but they cannot be quarantined, and only a later run that
-   examines every wallet can lead to authorization. If `evidenceKept` is false the control plane did not keep the statement: run again. That is a new run
-   with its own statement; the earlier one stays in the database of Reconciliation only.
+   examines every wallet can lead to authorization. Each run first asks the control plane for a ticket of its scope and
+   states it (`run-sequence`) with the counters of the run (`ebenyra-recovery-run/2`). The newest run of a scope is the
+   one with the highest ticket, never the one that arrived last: a run whose ticket is no longer the highest is refused
+   (`RUN_SUPERSEDED`, `evidenceKept` false, receipt `REFUSED_409`), and so is a finding identifier that another scope
+   already stated in the incident (`FINDING_ID_REUSED`). A run that could get no ticket is `FAILED`, states nothing
+   (`evidenceReceipt` `NO_TICKET`) and never counts. Only one recovery run of an incident and a scope runs at a time
+   (`RECOVERY_RUN_IN_PROGRESS`, 409). A `run/1` statement that an earlier control plane kept is a legacy run and never
+   counts: run again. If `evidenceKept` is false the control plane did not keep the statement: run again. That is a new
+   run with its own ticket and statement; the earlier one stays in the database of Reconciliation only.
 8. **Quarantine and review.** For each finding of the newest run of a scope (a run with discrepancies) that shows a
    `quarantineProposal`, `POST /v1/money/restore/quarantine` with the tenant and book of the scope and exactly that
    proposal (category, subject, expected operation, intent fingerprint). Only while the incident reconciles. A finding
@@ -230,6 +237,7 @@ done), and the disposition of an escalation review.
 | N3 | Scope coverage is not enforced: nothing compares the scopes that have a run with the scopes that exist. Recommended: a declared scope list in the restore declaration | Medium. The authorities are told to judge it |
 | N4 | Evidence submission parses again every kept statement of the incident, up to 1 MiB each, so many runs of 5,000 findings can exhaust the heap of the control plane (denial of service, fail closed). Recommended: a cap on the run statements per scope per incident | Medium |
 | N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
+| Runs | A recovery run that a crash left `RUNNING` blocks the next recovery run of its incident and scope (fail closed) until an operator ends it in the Reconciliation database; nothing ends it by itself, and migration V10 of Reconciliation fails while two such runs exist. The summary columns of a run in the control database are checked against each other, not against the statement body: a runtime role that wrote both could make them disagree, and the control plane parses the body again on every read | Low |
 | Lift | There is no governed lift of a quarantine: a quarantine is never removed | Medium for a draft pull request. A High release blocker before any real funds |
 | Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
 | Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. Only status 200 with a receipt of the same statement means that it was kept; any other answer is not kept (`UNEXPECTED_<status>`, `UNEXPECTED_RECEIPT`). A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |

@@ -92,7 +92,8 @@ class RecoveryIncidentTest {
 
     private static final EvidenceFixtures STATE = new EvidenceFixtures(ID, 2);
 
-    private static final EvidenceSet COMPLETE = evidence(STATE.pass(1, 0), STATE.run("scope-a", "run-1", 1, "PASSED"));
+    private static final EvidenceSet COMPLETE =
+            evidence(STATE.pass(1, 0), STATE.run(EvidenceFixtures.SCOPE_A, "run-1", 1, "PASSED"));
 
     private static RecoveryIncident awaiting() {
         return restoring().startReassertion(ALL).startReconciliation(COMPLETE).freeze(COMPLETE, HEAD_AT_FREEZE);
@@ -292,7 +293,7 @@ class RecoveryIncidentTest {
     void evidenceIsAcceptedOnlyInItsPhaseAndForThisIncidentAndCheckpoint() {
         RecoveryIncident reasserting = restoring().startReassertion(ALL);
         RecoveryIncident reconciling = reasserting.startReconciliation(COMPLETE);
-        SubmittedEvidence run = SubmittedEvidence.parse(STATE.run("scope-a", "run-1", 1, "PASSED"));
+        SubmittedEvidence run = SubmittedEvidence.parse(STATE.run(EvidenceFixtures.SCOPE_A, "run-1", 1, "PASSED"));
         SubmittedEvidence pass = SubmittedEvidence.parse(STATE.pass(1, 0));
 
         reconciling.requireAccepts(run);
@@ -308,10 +309,11 @@ class RecoveryIncidentTest {
             assertCode(
                     "INVALID_EVIDENCE",
                     () -> reconciling.requireAccepts(
-                            SubmittedEvidence.parse(other.run("scope-a", "run-1", 1, "PASSED"))));
+                            SubmittedEvidence.parse(other.run(EvidenceFixtures.SCOPE_A, "run-1", 1, "PASSED"))));
         }
         assertCode(
                 "INVALID_EVIDENCE",
-                () -> reconciling.requireAccepts(SubmittedEvidence.parse(STATE.run("scope-a", "run-1", 2, "PASSED"))));
+                () -> reconciling.requireAccepts(
+                        SubmittedEvidence.parse(STATE.run(EvidenceFixtures.SCOPE_A, "run-1", 2, "PASSED"))));
     }
 }

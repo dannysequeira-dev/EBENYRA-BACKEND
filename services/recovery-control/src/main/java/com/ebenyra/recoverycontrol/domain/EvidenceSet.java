@@ -35,6 +35,20 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
                 .findFirst();
     }
 
+    /**
+     * The newest run of each scope is the one with the highest run sequence, never the one that arrived last. A legacy
+     * run states no sequence and is never the newest.
+     */
+    private Map<String, EvidenceItem.Run> newestRunOfScope() {
+        return items(EvidenceItem.Run.class)
+                .filter(run -> !run.legacy())
+                .collect(Collectors.toMap(
+                        EvidenceItem.Run::scope,
+                        Function.identity(),
+                        (first, second) -> first.runSequence() >= second.runSequence() ? first : second,
+                        TreeMap::new));
+    }
+
     /** A review or a resolution names an escalation that exists. */
     public void requireReviewable(EvidenceItem item) {
         String named = item instanceof EvidenceItem.EscalationReview review
@@ -91,11 +105,18 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
         if (!standing().stream().allMatch(escalation -> reviewed.contains(escalation.id()))) {
             throw incomplete("An escalation is not reviewed");
         }
-        Map<String, EvidenceItem.Run> newestOfScope = items(EvidenceItem.Run.class)
-                .collect(Collectors.toMap(
-                        EvidenceItem.Run::scope, Function.identity(), (earlier, later) -> later, TreeMap::new));
-        if (newestOfScope.isEmpty()) {
+        if (items(EvidenceItem.Run.class).findAny().isEmpty()) {
             throw incomplete("No reconciliation run checked the restored state");
+        }
+        Map<String, EvidenceItem.Run> newestOfScope = newestRunOfScope();
+        // A scope that only a legacy run covers has no run that counts: that statement says nothing of what it left
+        // unexamined, and no ticket ever ordered it.
+        for (String scope :
+                items(EvidenceItem.Run.class).map(EvidenceItem.Run::scope).collect(Collectors.toSet())) {
+            if (!newestOfScope.containsKey(scope)) {
+                throw incomplete("Only a legacy run (ebenyra-recovery-run/1) covers the scope " + scope
+                        + ", and a legacy run never counts");
+            }
         }
         Map<String, EvidenceItem.Quarantine> quarantined = items(EvidenceItem.Quarantine.class)
                 .collect(Collectors.toMap(
@@ -167,9 +188,7 @@ public record EvidenceSet(List<EvidenceEntry> entries) {
         if (naming.isEmpty()) {
             throw Problem.conflict("QUARANTINE_WITHOUT_FINDING", "No kept run names this finding");
         }
-        Map<String, EvidenceItem.Run> newestOfScope = items(EvidenceItem.Run.class)
-                .collect(Collectors.toMap(
-                        EvidenceItem.Run::scope, Function.identity(), (earlier, later) -> later, TreeMap::new));
+        Map<String, EvidenceItem.Run> newestOfScope = newestRunOfScope();
         EvidenceItem.Run run = naming.stream()
                 .filter(candidate -> candidate.equals(newestOfScope.get(candidate.scope()))
                         && candidate.status() == EvidenceItem.RunStatus.DISCREPANCIES)

@@ -193,8 +193,7 @@ class ReopenIT {
 
         RecoveryDriver next = new RecoveryDriver(control);
         next.toReconciling(1, "wallet");
-        next.reconciliation(next.evidence().run("scope-a", "run-9", 1, "PASSED"))
-                .ok();
+        next.run(EvidenceFixtures.SCOPE_A, "run-9", 1, "PASSED").ok();
         next.advance("AWAITING_AUTHORIZATION").ok();
         assertThat(next.binding().ok().text("checkpointDigest")).isEqualTo(set.digest());
         next.approveBoth();
@@ -526,8 +525,7 @@ class ReopenIT {
                 control.value("SELECT concat(seq, ':', entry_digest) FROM control_log ORDER BY seq DESC LIMIT 1"));
 
         // The same evidence frozen again has another head, and so another digest.
-        driver.reconciliation(driver.evidence().run("scope-b", "run-2", 0, "PASSED"))
-                .ok();
+        driver.run(EvidenceFixtures.SCOPE_B, "run-2", 0, "PASSED").ok();
         driver.advance("AWAITING_AUTHORIZATION").ok();
         driver.approve(before.signedBy(control.technicalKey)).refused(403, "RECOVERY_AUTHORIZATION_INVALID");
         assertBindingRefused("control-head", before.get("control-head"));
@@ -542,7 +540,7 @@ class ReopenIT {
         Draft financial = driver.approval(control.bob);
         RecoveryDriver next = new RecoveryDriver(control);
         next.toReconciling(0);
-        next.reconciliation(next.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1"))
+        next.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1")
                 .ok();
         next.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
 
@@ -564,15 +562,13 @@ class ReopenIT {
         driver.toAwaiting();
         driver.approveBoth();
 
-        driver.reconciliation(driver.evidence().run("scope-a", "run-2", 0, "FAILED"))
-                .ok();
+        driver.run(EvidenceFixtures.SCOPE_A, "run-2", 0, "FAILED").ok();
 
         assertThat(approvals()).containsExactly("alice VOID EVIDENCE_CHANGED", "bob VOID EVIDENCE_CHANGED");
         driver.reopen().refused(409, "EVIDENCE_INCOMPLETE");
         // The failed validation also blocks a new freeze until a later run passes.
         driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
-        driver.reconciliation(driver.evidence().run("scope-a", "run-3", 0, "PASSED"))
-                .ok();
+        driver.run(EvidenceFixtures.SCOPE_A, "run-3", 0, "PASSED").ok();
         driver.advance("AWAITING_AUTHORIZATION").ok();
         driver.reopen().refused(403, "RECOVERY_AUTHORIZATION_INVALID");
     }

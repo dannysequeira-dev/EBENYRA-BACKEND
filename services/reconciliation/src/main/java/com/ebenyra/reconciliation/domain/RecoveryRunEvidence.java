@@ -20,21 +20,36 @@ public record RecoveryRunEvidence(
         long checkpointSequence,
         String scope,
         UUID runId,
+        long runSequence,
         RunStatus status,
         RunTotals totals,
         List<String> findings) {
 
     public static final String MODE = "RECOVERY";
-    private static final String DIGEST_TYPE = "ebenyra-recovery-run-digest/1";
-    private static final String STATEMENT_TYPE = "ebenyra-recovery-run/1";
+    private static final String DIGEST_TYPE = "ebenyra-recovery-run-digest/2";
+    private static final String STATEMENT_TYPE = "ebenyra-recovery-run/2";
 
     /**
+     * @param runSequence the ticket that the control plane issued for this run before it read anything; the control
+     *     plane keeps a run only while it holds the highest ticket of its scope
      * @param findings one {@code KIND:discrepancyId:proposal} per finding, where the proposal is the text of
      *     the {@link QuarantineProposal} that may stand for it, or {@link QuarantineProposal#NONE}
      */
     public RecoveryRunEvidence {
         if (status == RunStatus.RUNNING) {
             throw new IllegalArgumentException("A run that has not finished is no evidence");
+        }
+        if (runSequence < 1) {
+            throw new IllegalArgumentException("A run states the ticket that it holds, which starts at 1");
+        }
+        // The control plane refuses a status that its counters contradict. Stating one would only lose the evidence,
+        // so it is refused here, where the run is still known.
+        int unexamined = totals.inFlight() + totals.uncertain() + totals.inconclusive();
+        boolean found = totals.discrepant() + totals.orphans() > 0;
+        if (((status == RunStatus.PASSED || status == RunStatus.DISCREPANCIES) && unexamined > 0)
+                || (status == RunStatus.PASSED && (found || !findings.isEmpty()))
+                || (status == RunStatus.DISCREPANCIES && (!found || findings.isEmpty()))) {
+            throw new IllegalArgumentException("The status of a run must agree with what it counted");
         }
         if (findings.stream().anyMatch(finding -> finding.split(":", 3).length != 3)) {
             throw new IllegalArgumentException("A finding states its kind, its identifier and its proposal");
@@ -65,6 +80,7 @@ public record RecoveryRunEvidence(
         line(text, "mode", MODE);
         line(text, "checkpoint-sequence", Long.toString(checkpointSequence));
         line(text, "scope", scope);
+        line(text, "run-sequence", Long.toString(runSequence));
         line(text, "status", status.name());
         line(text, "consistent", Integer.toString(totals.consistent()));
         line(text, "in-flight", Integer.toString(totals.inFlight()));
@@ -87,6 +103,14 @@ public record RecoveryRunEvidence(
         fields.add(new CanonicalStatement.Field("checkpoint-sequence", Long.toString(checkpointSequence)));
         fields.add(new CanonicalStatement.Field("status", status.name()));
         fields.add(new CanonicalStatement.Field("run-digest", digest()));
+        fields.add(new CanonicalStatement.Field("run-sequence", Long.toString(runSequence)));
+        fields.add(new CanonicalStatement.Field("consistent", Integer.toString(totals.consistent())));
+        fields.add(new CanonicalStatement.Field("in-flight", Integer.toString(totals.inFlight())));
+        fields.add(new CanonicalStatement.Field("uncertain", Integer.toString(totals.uncertain())));
+        fields.add(new CanonicalStatement.Field("inconclusive", Integer.toString(totals.inconclusive())));
+        fields.add(new CanonicalStatement.Field("discrepant", Integer.toString(totals.discrepant())));
+        fields.add(new CanonicalStatement.Field("orphans", Integer.toString(totals.orphans())));
+        fields.add(new CanonicalStatement.Field("finding-count", Integer.toString(findings.size())));
         // Each finding is three fields in this order: its identifier, its kind and the quarantine proposal. The
         // control plane compares a quarantine with the proposal and nothing else.
         findings.forEach(finding -> {

@@ -96,6 +96,19 @@ public class IncidentController {
         return evidence.submit(id, Requests.bytes(request.statement()), caller);
     }
 
+    /** @param tenantId the tenant of the scope that the run will check; the book is its other half */
+    public record RunRequest(UUID tenantId, UUID bookId) {}
+
+    /**
+     * A ticket for a run of one scope. Reconciliation asks for it before it reads anything; the sequence it gets is
+     * the one its statement must state.
+     */
+    @PostMapping("/incidents/{id}/runs")
+    public EvidenceService.RunTicket ticket(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody RunRequest request) {
+        return evidence.issueRunTicket(id, request.tenantId(), request.bookId(), caller);
+    }
+
     @GetMapping("/incidents/{id}/binding")
     public IncidentBinding binding(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id) {
         caller.require(RecoveryPermissions.READ);

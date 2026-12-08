@@ -648,10 +648,70 @@ the SHA-256 of the statement that was sent (`HttpRecoveryEvidenceTest`). Open, n
 | Finding | Severity | State |
 |---|---|---|
 | M2 in the sandbox the bootstrap holds the evidence credentials of Transactions and Reconciliation and both authority keys, so the "quarantine applied" statement is an assertion of Transactions that the control plane cannot verify | Medium for a release, Low for a draft | Partly closed (S-M2, see below). Separated: the keys and the credentials among the steps of the bootstrap, and the keys from the control plane. Not closed: the evidence is still stated by a stand-in that holds the two evidence credentials. Production custody must give only the Transactions workload its token; optionally sign the statement with a workload key |
-| L1 the control plane cannot check N2 itself: the counters are only inside the run digest and there is no database check for a recovery run that is `DISCREPANCIES` beside unexamined wallets; `run/1` kept its version | Low | Open. A `run/2` statement that carries the counters and a database check |
+| L1 the control plane cannot check N2 itself: the counters are only inside the run digest and there is no database check for a recovery run that is `DISCREPANCIES` beside unexamined wallets; `run/1` kept its version | Low | Closed (S-RUN2). `ebenyra-recovery-run/2` carries the counters; the parser and CHECK constraints of migration V6 refuse the impossible combinations; a kept `run/1` is a legacy run that never counts. The checks bind the summary columns, not the statement body |
 | L2 the N1 wording overclaims: a first-step refusal by an owner also leaves a rejected operation without a receipt, so a wallet is hidden only if the Wallet forgot it, the Ledger has no account for it and every operation for it is rejected without a receipt | Low | Open. Wording corrected in the runbook; optionally list every operation that dispatched a step |
-| L3 "newest" run means newest by arrival and recovery runs of one scope are not serialized | Low | Open. Serialize per scope and incident, or refuse a run that started before the newest kept run |
-| L4 a finding id in the newest runs of two scopes may refuse a valid quarantine; a transient 4xx from a proxy (408, 429, 401) is a non-retryable refusal | Low | Open, fails closed |
+| L3 "newest" run means newest by arrival and recovery runs of one scope are not serialized | Low | Closed (S-RUN2). Tickets per incident and scope, newest means highest run sequence, `RUN_SUPERSEDED` otherwise; Reconciliation allows one `RUNNING` recovery run per incident and scope. Residual: a run that a crash leaves `RUNNING` blocks the next one of its scope until an operator ends it (fail closed, documented) |
+| L4 a finding id in the newest runs of two scopes may refuse a valid quarantine; a transient 4xx from a proxy (408, 429, 401) is a non-retryable refusal | Low | Closed (S-RUN2) for the finding id (`incident_finding`, `FINDING_ID_REUSED`). The proxy half had been closed earlier: only a 4xx problem document with a code is a refusal (`HttpRecoveryEvidenceTest.onlyACodedProblemDocumentIsARefusal`). Legacy runs (before V6) are not entered into `incident_finding` |
+
+### S-RUN2 run/2, run tickets and finding identifiers (L1, L3, L4; synthetic data)
+
+What changed:
+
+- `ebenyra-recovery-run/2` (control plane: `SubmittedEvidence`, `EvidenceItem.Run`, `EvidenceSet`; Reconciliation:
+  `RecoveryRunEvidence`) states `run-sequence`, the counters `consistent`, `in-flight`, `uncertain`, `inconclusive`,
+  `discrepant`, `orphans` and `finding-count`, then the findings. `PASSED` needs every counter but `consistent` to be 0;
+  `DISCREPANCIES` needs `in-flight`, `uncertain` and `inconclusive` to be 0 and `discrepant + orphans > 0`; the finding
+  count must equal the number of findings. A submitted `run/1` is refused (`INVALID_EVIDENCE`). A stored `run/1` is read
+  as a legacy run (`SubmittedEvidence.parseStored`): it never counts (`requireEligible` reports
+  `EVIDENCE_INCOMPLETE`, a quarantine of its finding is `QUARANTINE_NOT_CURRENT`) and the incident stays readable.
+- Control plane migration V6: summary columns and CHECK constraints on `incident_evidence` (backfill by body prefix, legacy
+  rows NULL), table `run_ticket`, table `incident_finding`, and triggers that keep a run only under the highest ticket of
+  its scope, keep tickets gapless, and keep a finding identifier in one scope. The CHECK constraints bind the columns, not
+  the body.
+- `POST /v1/recovery-control/incidents/{id}/runs` (Reconciliation credential) issues the ticket under the head lock and
+  logs it (`RUN_TICKET`). A run statement is kept only if its sequence is the highest ticket of its scope
+  (`RUN_SUPERSEDED`, 409); a finding identifier already stated in another scope is `FINDING_ID_REUSED` (409). "Newest"
+  is the highest sequence, never arrival.
+- Reconciliation migration V10: one `RUNNING` recovery run per incident, tenant and book (partial unique index,
+  `RECOVERY_RUN_IN_PROGRESS`). A run asks for its ticket after it starts and before it reads; without a ticket it is
+  `FAILED`, states nothing and `evidenceReceipt` is `NO_TICKET`.
+- The stand-in evidence step of `RecoveryBootstrap.java` asks for a ticket and states a `run/2`; the stand-in control plane
+  of the integration tests numbers tickets; all fixtures state `run/2` (`EvidenceFixtures`, `RecoveryDriver.run`).
+
+Observed (container gate, synthetic data, 2026-12-08):
+
+`docker compose run --rm test` (format check, Checkstyle, SpotBugs, unit, integration, ArchUnit, end to end) ended
+`BUILD SUCCESS` in 10 minutes 11 seconds on fresh PostgreSQL clusters. Unit tests: money 18, platform 81, wallet 15, ledger
+19, transactions 36, reconciliation 83, recovery-control 65. Integration tests: recovery-control 97, architecture 120,
+financial-e2e 312. No failure in the final run. The first full run of the same tree, before the documents were finished,
+had one error, `FenceRaceIT.stepOutcomeRecordedWhileFenced` ("No valid recovery lease is held", a lease timing race in a
+test that touches none of the changed code); the identical tree passed in the next full run, and the test was not
+investigated further. The Markdown lint (`docker compose run --rm lint`) found 0 issues. Earlier partial runs of this
+slice failed on two tests of my own (`ControlDatabaseIT` expecting a constraint name that PostgreSQL does not report first,
+and a Flyway target `999` in `LegacyRunMigrationIT`), fixed before the final run.
+
+Proof that the new defences can fail: each of the following was disabled once, with the new tests, and restored
+(`mutate` script in the scratch area, each pattern restored by the reverse replacement and the build green again afterwards).
+Control plane, one run with `SubmittedEvidenceTest`, `EvidenceSetTest`, `IncidentLifecycleIT`, `ControlDatabaseIT` and
+`LegacyRunMigrationIT` selected: the counter rules of `EvidenceItem.Run` (`SubmittedEvidenceTest.aPassedRunCountsNothing...`,
+`aRunWithDiscrepanciesLeft...` failed), the refusal of a submitted `run/1` (`aSubmittedRunOfVersionOne...` failed), the newest
+run by sequence (`EvidenceSetTest.theNewestRunIsTheOneWithTheHighestSequence...` failed), the legacy exclusion
+(`aLegacyRunThatWasKeptEarlier...` failed), the ticket check of `EvidenceService` (`IncidentLifecycleIT.aRunThatDoesNotHold...`,
+`anOlderRunThatArrivesLast...`, `ticketsAndSubmissionsThatRace...` failed), the finding check of `EvidenceService`
+(`IncidentLifecycleIT.aFindingIdentifierNamesOneFinding...` failed), the three database CHECK constraints
+(`ControlDatabaseIT.aRunSummaryThatContradictsItsStatus...` failed) and the four triggers (`ControlDatabaseIT.aRunIsKeptOnly...`,
+`ticketsOfAScopeAreGapless...`, `aFindingIdentifierBelongsToOneScope...` and `LegacyRunMigrationIT` failed). The app guards
+and the triggers were disabled in the same run, so each failure shows that its group has a test that fails without it, not
+that each guard alone suffices. Reconciliation: the status-versus-counters check of `RecoveryRunEvidence`
+(`RecoveryRunEvidenceTest.aStatusThatItsCountersContradict...` failed), the no-ticket branch of `ReconciliationService`
+(`RecoveryRunServiceTest.aRunThatCouldNotGetATicket...` and `RecoveryEvidenceIT.aRunThatCannotGetATicket...` failed), the
+ticket judgement of `HttpRecoveryEvidence` (`HttpRecoveryEvidenceTest.onlyATicketOfThisIncidentAndThisScope...` failed) and
+the unique index of migration V10 (`RecoveryEvidenceIT.onlyOneRecoveryRunOfAnIncidentAndScopeCanBeRunning` failed).
+
+Not covered: the real Reconciliation against a stale `RUNNING` row left by a crash (documented, no sweep); the
+migration V10 on a database that holds two `RUNNING` recovery runs of one scope (it fails by design, not tested);
+`incident_finding` is not backfilled from legacy runs; the image gate (`scripts/check-images.sh`, the bootstrap
+`stand-in-evidence run` step against the real control plane image) was not run in this slice, only compiled.
 
 ### S-M2 sandbox credential least privilege (what is and is not separated)
 

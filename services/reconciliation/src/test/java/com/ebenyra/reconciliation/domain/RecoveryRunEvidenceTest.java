@@ -17,7 +17,7 @@ class RecoveryRunEvidenceTest {
     private static final UUID FINDING = UUID.fromString("00000000-0000-4000-8000-000000000003");
 
     private static RecoveryRunEvidence evidence(RunStatus status, RunTotals totals, List<String> findings) {
-        return new RecoveryRunEvidence(INCIDENT, 4, 7, "tenant.book", RUN, status, totals, findings);
+        return new RecoveryRunEvidence(INCIDENT, 4, 7, "tenant.book", RUN, 5, status, totals, findings);
     }
 
     private static final RunTotals CLEAN = new RunTotals(2, 0, 0, 0, 0);
@@ -28,7 +28,7 @@ class RecoveryRunEvidenceTest {
 
         assertThat(text.lines().toList())
                 .startsWith(
-                        "ebenyra-recovery-run/1",
+                        "ebenyra-recovery-run/2",
                         "incident=" + INCIDENT,
                         "epoch=4",
                         "scope=tenant.book",
@@ -37,6 +37,17 @@ class RecoveryRunEvidenceTest {
                         "checkpoint-sequence=7",
                         "status=PASSED");
         assertThat(text).contains("run-digest=").doesNotContain("finding=");
+        // Then the ticket, the counters in the order that the control plane reads them, and the number of findings.
+        assertThat(text.lines().toList())
+                .containsSequence(
+                        "run-sequence=5",
+                        "consistent=2",
+                        "in-flight=0",
+                        "uncertain=0",
+                        "inconclusive=0",
+                        "discrepant=0",
+                        "orphans=0",
+                        "finding-count=0");
     }
 
     @Test
@@ -90,19 +101,22 @@ class RecoveryRunEvidenceTest {
         String base = evidence(RunStatus.PASSED, CLEAN, List.of()).digest();
 
         assertThat(base).matches("[0-9a-f]{64}");
-        assertThat(new RecoveryRunEvidence(INCIDENT, 5, 7, "tenant.book", RUN, RunStatus.PASSED, CLEAN, List.of())
+        assertThat(new RecoveryRunEvidence(INCIDENT, 5, 7, "tenant.book", RUN, 5, RunStatus.PASSED, CLEAN, List.of())
                         .digest())
                 .isNotEqualTo(base);
-        assertThat(new RecoveryRunEvidence(INCIDENT, 4, 8, "tenant.book", RUN, RunStatus.PASSED, CLEAN, List.of())
+        assertThat(new RecoveryRunEvidence(INCIDENT, 4, 8, "tenant.book", RUN, 5, RunStatus.PASSED, CLEAN, List.of())
                         .digest())
                 .isNotEqualTo(base);
-        assertThat(new RecoveryRunEvidence(INCIDENT, 4, 7, "tenant.other", RUN, RunStatus.PASSED, CLEAN, List.of())
+        assertThat(new RecoveryRunEvidence(INCIDENT, 4, 7, "tenant.other", RUN, 5, RunStatus.PASSED, CLEAN, List.of())
                         .digest())
                 .isNotEqualTo(base);
         assertThat(evidence(RunStatus.PASSED, new RunTotals(3, 0, 0, 0, 0), List.of())
                         .digest())
                 .isNotEqualTo(base);
-        assertThat(evidence(RunStatus.PASSED, new RunTotals(2, 0, 0, 0, 0, 1), List.of())
+        assertThat(evidence(RunStatus.INCONCLUSIVE, new RunTotals(2, 0, 0, 0, 0, 1), List.of())
+                        .digest())
+                .isNotEqualTo(base);
+        assertThat(new RecoveryRunEvidence(INCIDENT, 4, 7, "tenant.book", RUN, 6, RunStatus.PASSED, CLEAN, List.of())
                         .digest())
                 .isNotEqualTo(base);
         assertThat(evidence(RunStatus.PASSED, CLEAN, List.of()).digest()).isEqualTo(base);
@@ -128,7 +142,7 @@ class RecoveryRunEvidenceTest {
     void theStatementIsOneThatTheCanonicalParserReadsBack() {
         byte[] bytes = evidence(RunStatus.PASSED, CLEAN, List.of()).statement();
 
-        assertThat(CanonicalStatement.lines(bytes)).first().isEqualTo("ebenyra-recovery-run/1");
+        assertThat(CanonicalStatement.lines(bytes)).first().isEqualTo("ebenyra-recovery-run/2");
     }
 
     @Test
@@ -147,5 +161,46 @@ class RecoveryRunEvidenceTest {
                 .isFalse();
         assertThat(RecoveryRunEvidence.tooMany(RecoveryRunEvidence.MAX_FINDINGS + 1))
                 .isTrue();
+    }
+
+    @Test
+    void aStatusThatItsCountersContradictIsNeverStated() {
+        // Every one of these would be refused by the control plane, and the evidence would be lost.
+        for (RunTotals unexamined : List.of(
+                new RunTotals(2, 1, 0, 0, 0, 0), new RunTotals(2, 0, 1, 0, 0, 0), new RunTotals(2, 0, 0, 0, 0, 1))) {
+            assertThatThrownBy(() -> evidence(RunStatus.PASSED, unexamined, List.of()))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> evidence(
+                            RunStatus.DISCREPANCIES,
+                            new RunTotals(
+                                    2, unexamined.inFlight(), unexamined.inconclusive(), 1, 0, unexamined.uncertain()),
+                            List.of("UNKNOWN_OPERATION:" + FINDING + ":-")))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> evidence(RunStatus.PASSED, new RunTotals(2, 0, 0, 1, 0), List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> evidence(RunStatus.PASSED, new RunTotals(2, 0, 0, 0, 1), List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> evidence(RunStatus.PASSED, CLEAN, List.of("UNKNOWN_OPERATION:" + FINDING + ":-")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> evidence(RunStatus.DISCREPANCIES, CLEAN, List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        // A run that left a wallet unexamined may be inconclusive with findings, and one that failed says nothing else.
+        assertThat(evidence(
+                                RunStatus.INCONCLUSIVE,
+                                new RunTotals(0, 1, 0, 1, 0, 0),
+                                List.of("UNKNOWN_OPERATION:" + FINDING + ":-"))
+                        .statement())
+                .isNotEmpty();
+        assertThat(evidence(RunStatus.FAILED, new RunTotals(0, 0, 0, 0, 0), List.of())
+                        .statement())
+                .isNotEmpty();
+    }
+
+    @Test
+    void aRunStatesTheTicketThatItHolds() {
+        assertThatThrownBy(() -> new RecoveryRunEvidence(
+                        INCIDENT, 4, 7, "tenant.book", RUN, 0, RunStatus.PASSED, CLEAN, List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

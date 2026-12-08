@@ -25,11 +25,18 @@ public interface ReconciliationRuns {
 
     void markFrozen(UUID runId, UUID walletId);
 
-    /** Starts a run that reads for a recovery: the epoch, incident and checkpoint are part of it. */
+    /**
+     * Starts a run that reads for a recovery: the epoch, incident and checkpoint are part of it. Only one such run
+     * of an incident and a scope can be running; another is refused with {@code RECOVERY_RUN_IN_PROGRESS}.
+     */
     void startRecovery(UUID runId, Scope scope, String requestedBy, UUID incidentId, long epoch, long checkpoint);
 
-    /** Ends a recovery run with the digest of its evidence. */
-    void finishRecovery(UUID runId, RunStatus status, RunTotals totals, int findings, String evidenceDigest);
+    /**
+     * Ends a recovery run with the ticket that it held and the digest of its evidence; a run that got no ticket has
+     * sequence 0 and no digest.
+     */
+    void finishRecovery(
+            UUID runId, RunStatus status, RunTotals totals, int findings, long runSequence, String evidenceDigest);
 
     /** The highest freeze sequence that the Wallet was seen to confirm; 0 when none. */
     long recordedFreezeSequence(Scope scope, UUID walletId);

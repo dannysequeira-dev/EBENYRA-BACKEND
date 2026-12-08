@@ -69,7 +69,8 @@ class IncidentLifecycleIT {
 
         assertThat(driver.initiate().text("phase")).isEqualTo("SUPERSEDED");
         driver.advance("AWAITING_AUTHORIZATION").refused(409, "INCIDENT_SUPERSEDED");
-        driver.reconciliation(new EvidenceFixtures(driver.incident, 1).run("scope-a", "run-1", 0, "PASSED"))
+        driver.reconciliation(
+                        new EvidenceFixtures(driver.incident, 1).run(EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED"))
                 .refused(409, "INCIDENT_SUPERSEDED");
         new RecoveryDriver(control).advance("RECONCILING").refused(404, "NOT_FOUND");
         assertThat(head()).isEqualTo("2 FENCING f 0");
@@ -149,8 +150,7 @@ class IncidentLifecycleIT {
         driver.transactions(driver.evidence().pass(1, 0)).ok();
         driver.advance("RECONCILING").ok();
         control.restart();
-        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "PASSED"))
-                .ok();
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED").ok();
         driver.advance("AWAITING_AUTHORIZATION").ok();
         control.restart();
         assertThat(driver.phase()).isEqualTo("AWAITING_AUTHORIZATION");
@@ -197,7 +197,7 @@ class IncidentLifecycleIT {
         driver.reconciliation(pass).refused(403, "FORBIDDEN");
         driver.operator(pass).refused(403, "FORBIDDEN");
         driver.submit(ControlCluster.serviceToken("wallet"), pass).refused(403, "FORBIDDEN");
-        driver.transactions(driver.evidence().run("scope-a", "run-1", 0, "PASSED"))
+        driver.transactions(driver.evidence().run(EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED"))
                 .refused(403, "FORBIDDEN");
         driver.transactions(driver.evidence().escalation("e-1", "wallet", "op-1"))
                 .ok();
@@ -223,18 +223,16 @@ class IncidentLifecycleIT {
         driver.advance("RECONCILING").ok();
 
         driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
-        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1")
                 .ok();
         driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
         driver.binding().refused(409, "EVIDENCE_INCOMPLETE");
-        driver.reconciliation(driver.evidence().run("scope-b", "run-2", 0, "INCONCLUSIVE"))
-                .ok();
+        driver.run(EvidenceFixtures.SCOPE_B, "run-2", 0, "INCONCLUSIVE").ok();
         driver.transactions(driver.evidence().quarantine("finding-1")).ok();
         driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
         driver.transactions(driver.evidence().applied("finding-1")).ok();
         driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
-        driver.reconciliation(driver.evidence().run("scope-b", "run-3", 0, "PASSED"))
-                .ok();
+        driver.run(EvidenceFixtures.SCOPE_B, "run-3", 0, "PASSED").ok();
         driver.advance("AWAITING_AUTHORIZATION").ok();
     }
 
@@ -242,7 +240,7 @@ class IncidentLifecycleIT {
     @Test
     void aKeptQuarantineThatIsNotStatedAsAppliedBlocksTheFreezeUntilItIs() {
         driver.toReconciling(0);
-        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1")
                 .ok();
         driver.transactions(driver.evidence().quarantine("finding-1")).ok();
 
@@ -261,10 +259,9 @@ class IncidentLifecycleIT {
     @Test
     void aQuarantineStatedWhileTheIncidentAwaitsAuthorizationIsRefusedAndChangesNothing() {
         driver.toReconciling(0);
-        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1")
                 .ok();
-        driver.reconciliation(driver.evidence().run("scope-a", "run-2", 0, "PASSED"))
-                .ok();
+        driver.run(EvidenceFixtures.SCOPE_A, "run-2", 0, "PASSED").ok();
         driver.advance("AWAITING_AUTHORIZATION").ok();
         String frozen = driver.binding().ok().text("evidenceDigest");
         String kept = control.value("SELECT count(*) FROM incident_evidence");
@@ -281,21 +278,26 @@ class IncidentLifecycleIT {
     @Test
     void aQuarantineOfAFindingOfAnOlderRunOrOfAnotherScopeIsRefusedAtTheEndpoint() {
         driver.toReconciling(0);
-        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1")
                 .ok();
-        driver.reconciliation(driver.evidence().run("scope-a", "run-2", 0, "INCONCLUSIVE", "finding-2"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-2", 0, "INCONCLUSIVE", "finding-2")
                 .ok();
 
         // The newest run of the scope could not conclude, and the older one is superseded.
         driver.transactions(driver.evidence().quarantine("finding-1")).refused(409, "QUARANTINE_NOT_CURRENT");
         driver.transactions(driver.evidence().quarantine("finding-2")).refused(409, "QUARANTINE_NOT_CURRENT");
 
-        driver.reconciliation(driver.evidence().run("scope-a", "run-3", 0, "DISCREPANCIES", "finding-3"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-3", 0, "DISCREPANCIES", "finding-3")
                 .ok();
         String hash = Digests.sha256Hex("finding-3");
         driver.transactions(driver.evidence()
                         .quarantine(
-                                "finding-3", "OPERATION", "subject-finding-3", "operation-finding-3", hash, "scope-b"))
+                                "finding-3",
+                                "OPERATION",
+                                "subject-finding-3",
+                                "operation-finding-3",
+                                hash,
+                                EvidenceFixtures.SCOPE_B))
                 .refused(409, "QUARANTINE_MISMATCH");
         driver.transactions(driver.evidence().quarantine("finding-3")).ok();
     }
@@ -303,8 +305,7 @@ class IncidentLifecycleIT {
     @Test
     void aSecondQuarantineOfAKeptSubjectWithAnotherOperationIsRefusedAtTheEndpoint() {
         driver.toReconciling(0);
-        driver.reconciliation(driver.evidence()
-                        .run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1", "finding-2@finding-1"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1", "finding-2@finding-1")
                 .ok();
         driver.transactions(driver.evidence().quarantine("finding-1")).ok();
 
@@ -325,7 +326,7 @@ class IncidentLifecycleIT {
     @Test
     void aRunThatLeftAWalletUnexaminedKeepsTheIncidentFromAwaitingEvenWithEveryFindingQuarantined() {
         driver.toReconciling(0);
-        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "INCONCLUSIVE", "finding-1"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "INCONCLUSIVE", "finding-1")
                 .ok();
 
         driver.transactions(driver.evidence().quarantine("finding-1")).refused(409, "QUARANTINE_NOT_CURRENT");
@@ -338,7 +339,7 @@ class IncidentLifecycleIT {
         driver.toReasserting(0);
         driver.transactions(driver.evidence().pass(1, 0)).ok();
         driver.advance("RECONCILING").ok();
-        driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "DISCREPANCIES", "finding-1", "finding-2!"))
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1", "finding-2!")
                 .ok();
 
         String hash = Digests.sha256Hex("finding-1");
@@ -395,12 +396,12 @@ class IncidentLifecycleIT {
         driver.toAwaiting();
         String frozen = driver.binding().ok().text("evidenceDigest");
 
-        // Repeating kept evidence changes nothing.
-        assertThat(driver.reconciliation(driver.evidence().run("scope-a", "run-1", 0, "PASSED"))
+        // Repeating kept evidence changes nothing, and a statement that is kept needs no ticket again.
+        assertThat(driver.reconciliation(driver.evidence().run(EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED"))
                         .ok()
                         .text("phase"))
                 .isEqualTo("AWAITING_AUTHORIZATION");
-        assertThat(driver.reconciliation(driver.evidence().run("scope-a", "run-2", 0, "PASSED"))
+        assertThat(driver.run(EvidenceFixtures.SCOPE_A, "run-2", 0, "PASSED")
                         .ok()
                         .text("phase"))
                 .isEqualTo("RECONCILING");
@@ -409,5 +410,169 @@ class IncidentLifecycleIT {
         driver.binding().refused(409, "EVIDENCE_INCOMPLETE");
         driver.advance("AWAITING_AUTHORIZATION").ok();
         assertThat(driver.binding().ok().text("evidenceDigest")).isNotEqualTo(frozen);
+    }
+
+    private String keptRuns() {
+        return control.value("SELECT coalesce(string_agg(run_scope || '#' || run_sequence || ':' || run_status,"
+                + " ',' ORDER BY run_scope, run_sequence), '-') FROM incident_evidence WHERE kind = 'RUN'");
+    }
+
+    @Test
+    void aTicketIsIssuedPerScopeInIncreasingOrderAndLogged() {
+        driver.toReconciling(0);
+        assertThat(driver.ticketSequence(EvidenceFixtures.SCOPE_A)).isEqualTo(1);
+        assertThat(driver.ticketSequence(EvidenceFixtures.SCOPE_A)).isEqualTo(2);
+        assertThat(driver.ticketSequence(EvidenceFixtures.SCOPE_B)).isEqualTo(1);
+        assertThat(driver.ticketSequence(EvidenceFixtures.SCOPE_A)).isEqualTo(3);
+        assertThat(control.value("SELECT count(*) FROM control_log WHERE kind = 'RUN_TICKET'"))
+                .isEqualTo("4");
+        assertThat(control.value("SELECT count(*) FROM run_ticket")).isEqualTo("4");
+
+        // Only Reconciliation asks, and only for a scope that names a tenant and a book, while runs are accepted.
+        driver.control()
+                .post(
+                        ControlCluster.serviceToken("transactions"),
+                        "/incidents/" + driver.incident + "/runs",
+                        Map.of(
+                                "tenantId",
+                                UUID.randomUUID().toString(),
+                                "bookId",
+                                UUID.randomUUID().toString()))
+                .refused(403, "FORBIDDEN");
+        driver.control()
+                .post(
+                        ControlCluster.serviceToken("reconciliation"),
+                        "/incidents/" + driver.incident + "/runs",
+                        Map.of("tenantId", UUID.randomUUID().toString()))
+                .refused(400, "INVALID_REQUEST");
+        assertThat(control.value("SELECT count(*) FROM run_ticket")).isEqualTo("4");
+    }
+
+    @Test
+    void noTicketIsIssuedBeforeTheIncidentReconciles() {
+        driver.toReasserting(0);
+        driver.ticket(EvidenceFixtures.SCOPE_A).refused(409, "RECOVERY_PHASE_BLOCKED");
+        assertThat(control.value("SELECT count(*) FROM run_ticket")).isEqualTo("0");
+    }
+
+    @Test
+    void aRunThatDoesNotHoldTheHighestTicketOfItsScopeIsSupersededAndNeverKept() {
+        driver.toReconciling(0);
+        EvidenceFixtures evidence = driver.evidence();
+        // A run states a ticket that was never issued, or a scope that has no ticket.
+        driver.reconciliation(evidence.run(1, EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED"))
+                .refused(409, "RUN_SUPERSEDED");
+
+        long first = driver.ticketSequence(EvidenceFixtures.SCOPE_A);
+        long second = driver.ticketSequence(EvidenceFixtures.SCOPE_A);
+        assertThat(List.of(first, second)).containsExactly(1L, 2L);
+        driver.reconciliation(evidence.run(first, EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED"))
+                .refused(409, "RUN_SUPERSEDED");
+        driver.reconciliation(evidence.run(second + 1, EvidenceFixtures.SCOPE_A, "run-3", 0, "PASSED"))
+                .refused(409, "RUN_SUPERSEDED");
+        driver.reconciliation(evidence.run(1, EvidenceFixtures.SCOPE_B, "run-1", 0, "PASSED"))
+                .refused(409, "RUN_SUPERSEDED");
+        assertThat(keptRuns()).isEqualTo("-");
+
+        driver.reconciliation(evidence.run(second, EvidenceFixtures.SCOPE_A, "run-2", 0, "PASSED"))
+                .ok();
+        assertThat(keptRuns()).isEqualTo(EvidenceFixtures.SCOPE_A + "#2:PASSED");
+    }
+
+    /** Run X begins first and Run Y later, so Y holds the higher ticket; X arrives last and cannot be newest. */
+    @Test
+    void anOlderRunThatArrivesLastCannotBecomeTheNewest() {
+        driver.toReconciling(0);
+        EvidenceFixtures evidence = driver.evidence();
+        long older = driver.ticketSequence(EvidenceFixtures.SCOPE_A);
+        long newer = driver.ticketSequence(EvidenceFixtures.SCOPE_A);
+
+        driver.reconciliation(evidence.run(newer, EvidenceFixtures.SCOPE_A, "run-2", 0, "PASSED"))
+                .ok();
+        // The older run found discrepancies. By arrival order it would be the newest; by ticket it is superseded.
+        driver.reconciliation(evidence.run(older, EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1"))
+                .refused(409, "RUN_SUPERSEDED");
+        assertThat(keptRuns()).isEqualTo(EvidenceFixtures.SCOPE_A + "#2:PASSED");
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+    }
+
+    @Test
+    void aTicketAskedWhileTheIncidentAwaitsChangesNoEvidenceAndAKeptRunStaysKept() {
+        driver.toAwaiting();
+        long begun = driver.ticketSequence(EvidenceFixtures.SCOPE_A);
+        assertThat(begun).isEqualTo(2);
+        // The run of ticket 1 is kept already and stays the newest kept run until ticket 2 is kept.
+        assertThat(keptRuns()).isEqualTo(EvidenceFixtures.SCOPE_A + "#1:PASSED");
+        driver.reconciliation(driver.evidence().run(1, EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED"))
+                .ok();
+    }
+
+    @Test
+    void aFindingIdentifierNamesOneFindingOfOneScopeInTheWholeIncident() {
+        driver.toReconciling(0);
+        driver.run(EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1")
+                .ok();
+        // Another scope cannot state the identifier: it would name a finding of the first scope.
+        long other = driver.ticketSequence(EvidenceFixtures.SCOPE_B);
+        driver.reconciliation(driver.evidence()
+                        .run(other, EvidenceFixtures.SCOPE_B, "run-2", 0, "DISCREPANCIES", "finding-1"))
+                .refused(409, "FINDING_ID_REUSED");
+        assertThat(keptRuns()).isEqualTo(EvidenceFixtures.SCOPE_A + "#1:DISCREPANCIES");
+        // A new identifier in the other scope is fine, and the first scope may state its own again later.
+        driver.reconciliation(driver.evidence()
+                        .run(other, EvidenceFixtures.SCOPE_B, "run-2", 0, "DISCREPANCIES", "finding-2"))
+                .ok();
+        driver.run(EvidenceFixtures.SCOPE_A, "run-3", 0, "DISCREPANCIES", "finding-1")
+                .ok();
+        assertThat(control.value("SELECT string_agg(finding_id || '@' || length(scope), ',' ORDER BY finding_id)"
+                        + " FROM incident_finding"))
+                .isEqualTo("finding-1@73,finding-2@73");
+        // A finding of the second scope cannot be quarantined under the first, and the first scope's cannot either.
+        driver.transactions(driver.evidence().quarantine("finding-2")).refused(409, "QUARANTINE_MISMATCH");
+    }
+
+    @Test
+    void ticketsAndSubmissionsThatRaceAreOrderedByTheControlPlane() {
+        driver.toReconciling(0);
+        // Many tickets of one scope asked at once are all different and have no gap.
+        List<CompletableFuture<Long>> asked = new java.util.ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            asked.add(CompletableFuture.supplyAsync(() -> driver.ticketSequence(EvidenceFixtures.SCOPE_A)));
+        }
+        List<Long> sequences =
+                asked.stream().map(CompletableFuture::join).sorted().toList();
+        assertThat(sequences).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L);
+
+        // The run of ticket 12 and the run of ticket 11 are submitted together: only the first can be kept.
+        EvidenceFixtures evidence = driver.evidence();
+        CompletableFuture<ControlHarness.Answer> older = CompletableFuture.supplyAsync(
+                () -> driver.reconciliation(evidence.run(11, EvidenceFixtures.SCOPE_A, "run-11", 0, "PASSED")));
+        CompletableFuture<ControlHarness.Answer> newer = CompletableFuture.supplyAsync(
+                () -> driver.reconciliation(evidence.run(12, EvidenceFixtures.SCOPE_A, "run-12", 0, "PASSED")));
+        older.join().refused(409, "RUN_SUPERSEDED");
+        newer.join().ok();
+        assertThat(keptRuns()).isEqualTo(EvidenceFixtures.SCOPE_A + "#12:PASSED");
+
+        // A ticket asked while the run of the previous one is submitted: whichever the database orders first, the
+        // run is either kept before the new ticket or superseded by it, and never kept below a ticket that is
+        // already issued.
+        for (int round = 0; round < 8; round++) {
+            long held = driver.ticketSequence(EvidenceFixtures.SCOPE_A);
+            CompletableFuture<ControlHarness.Answer> submitted = CompletableFuture.supplyAsync(() ->
+                    driver.reconciliation(evidence.run(held, EvidenceFixtures.SCOPE_A, "run-" + held, 0, "PASSED")));
+            CompletableFuture<Long> next =
+                    CompletableFuture.supplyAsync(() -> driver.ticketSequence(EvidenceFixtures.SCOPE_A));
+            ControlHarness.Answer answer = submitted.join();
+            assertThat(next.join()).isEqualTo(held + 1);
+            assertThat(answer.status()).isIn(200, 409);
+            if (answer.status() == 409) {
+                assertThat(answer.text("code")).isEqualTo("RUN_SUPERSEDED");
+            }
+        }
+        // Each kept run held the highest ticket when it was kept: in the log, no run entry follows a higher ticket.
+        assertThat(control.value("SELECT count(*) FROM incident_evidence e WHERE e.kind = 'RUN' AND EXISTS ("
+                        + "SELECT 1 FROM run_ticket t WHERE t.incident_id = e.incident_id AND t.scope = e.run_scope"
+                        + " AND t.run_sequence > e.run_sequence AND t.log_seq < e.log_seq)"))
+                .isEqualTo("0");
     }
 }

@@ -1,5 +1,6 @@
 package com.ebenyra.reconciliation.adapter.out.persistence;
 
+import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.reconciliation.application.port.ReconciliationRuns;
 import com.ebenyra.reconciliation.domain.Discrepancy;
@@ -14,6 +15,7 @@ import java.sql.Timestamp;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -42,27 +44,36 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
     @Override
     public void startRecovery(
             UUID runId, Scope scope, String requestedBy, UUID incidentId, long epoch, long checkpoint) {
-        jdbc.sql("""
-                        INSERT INTO reconciliation_run (id, tenant_id, book_id, requested_by, status, mode,
-                            recovery_epoch, incident_id, checkpoint_sequence)
-                        VALUES (:id, :tenant, :book, :by, 'RUNNING', 'RECOVERY', :epoch, :incident, :checkpoint)""")
-                .param("id", runId)
-                .param("tenant", scope.tenantId())
-                .param("book", scope.bookId())
-                .param("by", requestedBy)
-                .param("epoch", epoch)
-                .param("incident", incidentId)
-                .param("checkpoint", checkpoint)
-                .update();
+        try {
+            jdbc.sql("""
+                            INSERT INTO reconciliation_run (id, tenant_id, book_id, requested_by, status, mode,
+                                recovery_epoch, incident_id, checkpoint_sequence)
+                            VALUES (:id, :tenant, :book, :by, 'RUNNING', 'RECOVERY', :epoch, :incident, :checkpoint)""")
+                    .param("id", runId)
+                    .param("tenant", scope.tenantId())
+                    .param("book", scope.bookId())
+                    .param("by", requestedBy)
+                    .param("epoch", epoch)
+                    .param("incident", incidentId)
+                    .param("checkpoint", checkpoint)
+                    .update();
+        } catch (DuplicateKeyException running) {
+            // The index reconciliation_one_running_recovery_run: a second run would have no place in the order of
+            // the tickets, because it would read while the first still does.
+            throw Problem.conflict(
+                    "RECOVERY_RUN_IN_PROGRESS", "Another recovery run of this incident and scope has not finished");
+        }
     }
 
     @Override
-    public void finishRecovery(UUID runId, RunStatus status, RunTotals totals, int findings, String evidenceDigest) {
+    public void finishRecovery(
+            UUID runId, RunStatus status, RunTotals totals, int findings, long runSequence, String evidenceDigest) {
         jdbc.sql("""
                         UPDATE reconciliation_run SET status = :status, consistent = :consistent,
                             in_flight = :inFlight, inconclusive = :inconclusive,
                             discrepant = :discrepant, orphans = :orphans, uncertain = :uncertain,
-                            findings = :findings, evidence_digest = :digest, finished_at = now()
+                            findings = :findings, run_sequence = :sequence, evidence_digest = :digest,
+                            finished_at = now()
                         WHERE id = :id AND status = 'RUNNING'""")
                 .param("status", status.name())
                 .param("consistent", totals.consistent())
@@ -72,7 +83,8 @@ public class JdbcReconciliationRuns implements ReconciliationRuns {
                 .param("orphans", totals.orphans())
                 .param("uncertain", totals.uncertain())
                 .param("findings", findings)
-                .param("digest", evidenceDigest)
+                .param("sequence", runSequence == 0 ? null : runSequence, java.sql.Types.BIGINT)
+                .param("digest", evidenceDigest, java.sql.Types.VARCHAR)
                 .param("id", runId)
                 .update();
     }

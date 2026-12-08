@@ -2,7 +2,9 @@ package com.ebenyra.reconciliation.adapter.out.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ebenyra.platform.core.Scope;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class HttpRecoveryEvidenceTest {
@@ -48,5 +50,39 @@ class HttpRecoveryEvidenceTest {
         assertThat(HttpRecoveryEvidence.failure(503, Map.of("code", "X")).detail())
                 .isEqualTo("UNAVAILABLE_503");
         assertThat(HttpRecoveryEvidence.failure(401, null).kept()).isFalse();
+    }
+
+    private static final UUID INCIDENT = UUID.randomUUID();
+    private static final Scope SCOPE = new Scope(UUID.randomUUID(), UUID.randomUUID());
+
+    private static Map<String, Object> ticket(Object incident, Object scope, Object sequence) {
+        return Map.of("incidentId", incident, "scope", scope, "runSequence", sequence);
+    }
+
+    @Test
+    void onlyATicketOfThisIncidentAndThisScopeIsATicket() {
+        String scope = SCOPE.tenantId() + "." + SCOPE.bookId();
+
+        var issued = HttpRecoveryEvidence.judgeTicket(200, ticket(INCIDENT.toString(), scope, 4), INCIDENT, SCOPE);
+        assertThat(issued.issued()).isTrue();
+        assertThat(issued.sequence()).isEqualTo(4);
+
+        for (Map<String, Object> wrong : java.util.List.of(
+                ticket(UUID.randomUUID().toString(), scope, 4),
+                ticket(INCIDENT.toString(), "other.scope", 4),
+                ticket(INCIDENT.toString(), scope, 0),
+                ticket(INCIDENT.toString(), scope, -1),
+                ticket(INCIDENT.toString(), scope, 1.5),
+                ticket(INCIDENT.toString(), scope, "4"),
+                Map.<String, Object>of("incidentId", INCIDENT.toString(), "scope", scope))) {
+            assertThat(HttpRecoveryEvidence.judgeTicket(200, wrong, INCIDENT, SCOPE)
+                            .issued())
+                    .as(wrong.toString())
+                    .isFalse();
+        }
+        assertThat(HttpRecoveryEvidence.judgeTicket(200, null, INCIDENT, SCOPE).issued())
+                .isFalse();
+        assertThat(HttpRecoveryEvidence.judgeTicket(302, null, INCIDENT, SCOPE).detail())
+                .isEqualTo("UNEXPECTED_302");
     }
 }

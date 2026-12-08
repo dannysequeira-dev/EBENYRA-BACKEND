@@ -28,6 +28,7 @@ import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
 import com.ebenyra.recoverycontrol.application.port.Incidents;
 import com.ebenyra.recoverycontrol.application.port.ManifestReader;
 import com.ebenyra.recoverycontrol.application.port.Revocations;
+import com.ebenyra.recoverycontrol.application.port.RunTickets;
 import com.ebenyra.recoverycontrol.application.port.StateSigner;
 import com.ebenyra.recoverycontrol.application.port.TrustAnchors;
 import com.ebenyra.recoverycontrol.application.port.TrustDocuments;
@@ -135,9 +136,10 @@ public class RecoveryControlConfiguration {
             ControlLog log,
             Incidents incidents,
             IncidentEvidence evidence,
+            RunTickets tickets,
             ApprovalVoiding voiding,
             UnitOfWork transaction) {
-        return new EvidenceService(context, heads, log, incidents, evidence, voiding, transaction);
+        return new EvidenceService(context, heads, log, incidents, evidence, tickets, voiding, transaction);
     }
 
     @Bean

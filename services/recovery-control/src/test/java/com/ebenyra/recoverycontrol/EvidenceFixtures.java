@@ -25,8 +25,76 @@ public record EvidenceFixtures(UUID incident, long epoch) {
         return new CanonicalStatement("ebenyra-recovery-" + type + "/" + version, fields).bytes();
     }
 
+    /**
+     * A run/2 of the sequence that the number at the end of the run identifier names: "run-3" holds ticket 3. A test
+     * that needs another sequence states it.
+     */
     public byte[] run(String scope, String runId, long checkpoint, String status, String... findings) {
-        List<String> values = new ArrayList<>(List.of(
+        return run(
+                Long.parseLong(runId.substring(runId.lastIndexOf('-') + 1)),
+                scope,
+                runId,
+                checkpoint,
+                status,
+                findings);
+    }
+
+    public byte[] run(long sequence, String scope, String runId, long checkpoint, String status, String... findings) {
+        // The counters say what the status says: a passed run examined every wallet and found nothing.
+        long[] counters = switch (status) {
+            case "PASSED" -> new long[] {3, 0, 0, 0, 0, 0};
+            case "DISCREPANCIES" -> new long[] {3, 0, 0, 0, findings.length, 0};
+            case "INCONCLUSIVE" -> new long[] {3, 0, 0, 1, findings.length, 0};
+            default -> new long[] {0, 0, 0, 0, findings.length, 0};
+        };
+        return runWithCounters(sequence, scope, runId, checkpoint, status, counters, findings.length, findings);
+    }
+
+    /**
+     * A run/2 whose counters and finding count are stated as given, which the control plane may refuse.
+     *
+     * @param counters consistent, in-flight, uncertain, inconclusive, discrepant, orphans
+     */
+    public byte[] runWithCounters(
+            long sequence,
+            String scope,
+            String runId,
+            long checkpoint,
+            String status,
+            long[] counters,
+            long findingCount,
+            String... findings) {
+        List<String> values = new ArrayList<>(runFields(scope, runId, checkpoint, status));
+        values.addAll(List.of(
+                "run-sequence",
+                Long.toString(sequence),
+                "consistent",
+                Long.toString(counters[0]),
+                "in-flight",
+                Long.toString(counters[1]),
+                "uncertain",
+                Long.toString(counters[2]),
+                "inconclusive",
+                Long.toString(counters[3]),
+                "discrepant",
+                Long.toString(counters[4]),
+                "orphans",
+                Long.toString(counters[5]),
+                "finding-count",
+                Long.toString(findingCount)));
+        values.addAll(findingFields(findings));
+        return statement("run", 2, values.toArray(String[]::new));
+    }
+
+    /** A run/1, which no control plane keeps any more but one that kept it before. */
+    public byte[] legacyRun(String scope, String runId, long checkpoint, String status, String... findings) {
+        List<String> values = new ArrayList<>(runFields(scope, runId, checkpoint, status));
+        values.addAll(findingFields(findings));
+        return statement("run", 1, values.toArray(String[]::new));
+    }
+
+    private static List<String> runFields(String scope, String runId, long checkpoint, String status) {
+        return List.of(
                 "scope",
                 scope,
                 "run-id",
@@ -38,7 +106,11 @@ public record EvidenceFixtures(UUID incident, long epoch) {
                 "status",
                 status,
                 "run-digest",
-                Digests.sha256Hex(runId)));
+                Digests.sha256Hex(runId));
+    }
+
+    private static List<String> findingFields(String... findings) {
+        List<String> values = new ArrayList<>();
         // A finding "id" can be resolved by the quarantine that quarantine(id) states; "id!" is a lost effect of
         // an operation that succeeded, which no quarantine can resolve.
         Arrays.stream(findings).forEach(finding -> {
@@ -55,7 +127,7 @@ public record EvidenceFixtures(UUID incident, long epoch) {
                     "finding-proposal",
                     unresolvable ? "-" : proposalOf(id, subject)));
         });
-        return statement("run", values.toArray(String[]::new));
+        return values;
     }
 
     /** The proposal that a run states for a finding, and that quarantine(id) repeats. */
@@ -74,7 +146,10 @@ public record EvidenceFixtures(UUID incident, long epoch) {
     }
 
     /** The scope of the runs of these fixtures unless a test says otherwise. */
-    public static final String SCOPE = "scope-a";
+    public static final String SCOPE = "11111111-1111-4111-8111-111111111111.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    public static final String SCOPE_A = SCOPE;
+    public static final String SCOPE_B = "22222222-2222-4222-8222-222222222222.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
     public byte[] quarantine(
             String findingId, String category, String subject, String expectedOperation, String intentHash) {

@@ -79,8 +79,12 @@ sequence the Wallet confirms is stored (`wallet_freeze_record`, append-only). Wo
 advances is *in flight*; blocked work is *uncertain* and counted apart; neither lets a run pass. A
 recovery run is `PASSED` only with no finding, nothing in flight or uncertain, and the digest of its
 evidence (a database check). An unreadable source ends it `FAILED`; a changed epoch ends it
-`FAILED`. The run states its evidence as an `ebenyra-recovery-run/1` statement and hands it to the
-control plane with this service's own credential. The answer carries `evidenceKept` and
+`FAILED`. Before it reads anything the run asks the control plane for a ticket of its scope
+(`POST /v1/recovery-control/incidents/{id}/runs`); a run that gets none is `FAILED`, states nothing and
+never passes. Only one recovery run of an incident and a scope can be `RUNNING` (a partial unique index; a second
+is refused with `RECOVERY_RUN_IN_PROGRESS`, and a run that a crash left `RUNNING` blocks the next until an operator
+ends it). The run states its evidence as an `ebenyra-recovery-run/2` statement (its ticket and its counters) and
+hands it to the control plane with this service's own credential. The answer carries `evidenceKept` and
 `evidenceReceipt`: a refusal or an outage is reported, and the run stays what it was.
 
 **Not covered:** disagreement between the gates that the sources report (no source states its gate

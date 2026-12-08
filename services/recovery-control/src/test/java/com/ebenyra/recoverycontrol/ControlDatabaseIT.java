@@ -37,6 +37,8 @@ class ControlDatabaseIT {
             "backup_registration",
             "recovery_incident",
             "incident_evidence",
+            "run_ticket",
+            "incident_finding",
             "approval",
             "service_watermark",
             "lease_ack");
@@ -577,6 +579,166 @@ class ControlDatabaseIT {
                         + " AND privilege_type = 'UPDATE' AND table_name = 'recovery_incident'"))
                 .isEqualTo("control_head_at_freeze,evidence_digest,reopened_log_seq,restore_checkpoint_seq,"
                         + "restored_services");
+    }
+
+    private static final String INCIDENT_ID = "'00000000-0000-4000-8000-0000000000a1'";
+
+    private static String ticket(String scope, int sequence) {
+        return "INSERT INTO run_ticket (incident_id, scope, run_sequence, log_seq) VALUES (" + INCIDENT_ID + ", '"
+                + scope + "', " + sequence + ", 1)";
+    }
+
+    /** One row of evidence as the control plane writes a run/2, with the summary columns as given. */
+    private static String run(
+            String key,
+            String scope,
+            String status,
+            String sequence,
+            String unexamined,
+            String discrepant,
+            String orphans,
+            String findings) {
+        return "INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, statement_version,"
+                + " run_scope, run_status, run_sequence, unexamined, discrepant, orphans, finding_count) VALUES ("
+                + INCIDENT_ID + ", 'RUN', '" + scope + "/" + key + "', repeat('0', 64), 'x'::bytea, 1, 2, '" + scope
+                + "', " + status + ", " + sequence + ", " + unexamined + ", " + discrepant + ", " + orphans + ", "
+                + findings + ")";
+    }
+
+    private static List<String> ticketed(String... then) {
+        return statements(List.of(INCIDENT, ticket("s", 1)), then);
+    }
+
+    @Test
+    void aRunSummaryThatContradictsItsStatusIsRefusedByTheDatabase() {
+        // What the checks accept: every status with the counters that it can have.
+        assertAccepted(APP, ticketed(run("r1", "s", "'PASSED'", "1", "0", "0", "0", "0")));
+        assertAccepted(APP, ticketed(run("r1", "s", "'DISCREPANCIES'", "1", "0", "2", "0", "2")));
+        assertAccepted(APP, ticketed(run("r1", "s", "'DISCREPANCIES'", "1", "0", "0", "1", "1")));
+        assertAccepted(APP, ticketed(run("r1", "s", "'INCONCLUSIVE'", "1", "3", "0", "0", "0")));
+        assertAccepted(APP, ticketed(run("r1", "s", "'FAILED'", "1", "0", "0", "0", "0")));
+
+        // A passed run left nothing unexamined, found nothing and names no finding.
+        assertRejected(
+                APP, "incident_evidence_run_examined", ticketed(run("r1", "s", "'PASSED'", "1", "1", "0", "0", "0")));
+        assertRejected(
+                APP,
+                "incident_evidence_run_passed_is_clean",
+                ticketed(run("r1", "s", "'PASSED'", "1", "0", "1", "0", "0")));
+        assertRejected(
+                APP,
+                "incident_evidence_run_passed_is_clean",
+                ticketed(run("r1", "s", "'PASSED'", "1", "0", "0", "1", "0")));
+        assertRejected(
+                APP,
+                "incident_evidence_run_passed_is_clean",
+                ticketed(run("r1", "s", "'PASSED'", "1", "0", "0", "0", "1")));
+        // A run with discrepancies left nothing unexamined and found something.
+        assertRejected(
+                APP,
+                "incident_evidence_run_examined",
+                ticketed(run("r1", "s", "'DISCREPANCIES'", "1", "1", "2", "0", "2")));
+        assertRejected(
+                APP,
+                "incident_evidence_run_discrepancies_found",
+                ticketed(run("r1", "s", "'DISCREPANCIES'", "1", "0", "0", "0", "1")));
+        assertRejected(
+                APP,
+                "incident_evidence_run_discrepancies_found",
+                ticketed(run("r1", "s", "'DISCREPANCIES'", "1", "0", "1", "0", "0")));
+        // The status is one of the four, the counts are not negative and a run/2 states every column.
+        assertRejected(
+                APP,
+                "incident_evidence_run_status_known",
+                ticketed(run("r1", "s", "'GREEN'", "1", "0", "0", "0", "0")));
+        assertRejected(
+                APP,
+                "incident_evidence_run_counts_not_negative",
+                ticketed(run("r1", "s", "'FAILED'", "1", "0", "-1", "0", "0")));
+        assertRejected(APP, "incident_evidence_run_summary", ticketed(run("r1", "s", "NULL", "1", "0", "0", "0", "0")));
+        assertRejected(
+                APP, "incident_evidence_run_summary", ticketed(run("r1", "s", "'PASSED'", "1", "NULL", "0", "0", "0")));
+        // A run row that states no version cannot be classified, and a row of another kind has no run summary.
+        assertRejected(
+                APP,
+                "incident_evidence_run_version",
+                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq) VALUES ("
+                        + INCIDENT_ID + ", 'RUN', 's/r1', repeat('0', 64), 'x'::bytea, 1)"));
+        assertRejected(
+                APP,
+                "incident_evidence_run_",
+                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq,"
+                        + " statement_version) VALUES (" + INCIDENT_ID
+                        + ", 'ESCALATION', 'e-1', repeat('0', 64), 'x'::bytea, 1, 2)"));
+    }
+
+    @Test
+    void aRunIsKeptOnlyUnderTheHighestTicketOfItsScopeAndNeverAsALegacyStatement() {
+        assertAccepted(
+                APP,
+                statements(
+                        List.of(INCIDENT, ticket("s", 1), ticket("s", 2)),
+                        run("r2", "s", "'PASSED'", "2", "0", "0", "0", "0")));
+        // A lower ticket, a ticket that was never issued, and a scope with no ticket are refused.
+        assertRejected(
+                APP,
+                "highest ticket",
+                statements(
+                        List.of(INCIDENT, ticket("s", 1), ticket("s", 2)),
+                        run("r1", "s", "'PASSED'", "1", "0", "0", "0", "0")));
+        assertRejected(APP, "highest ticket", ticketed(run("r5", "s", "'PASSED'", "5", "0", "0", "0", "0")));
+        assertRejected(APP, "highest ticket", ticketed(run("r1", "other", "'PASSED'", "1", "0", "0", "0", "0")));
+        // A run/1 is no longer kept.
+        assertRejected(
+                APP,
+                "no longer kept",
+                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq,"
+                        + " statement_version) VALUES (" + INCIDENT_ID
+                        + ", 'RUN', 's/r1', repeat('0', 64), 'x'::bytea, 1, 1)"));
+        // A sequence is used once in its scope, and rows are never changed.
+        assertRejected(
+                APP,
+                "incident_evidence_run_sequence_once",
+                ticketed(
+                        run("r1", "s", "'PASSED'", "1", "0", "0", "0", "0"),
+                        run("r1b", "s", "'FAILED'", "1", "0", "0", "0", "0")));
+        assertRejected(
+                APP,
+                "permission denied",
+                ticketed(
+                        run("r1", "s", "'PASSED'", "1", "0", "0", "0", "0"),
+                        "UPDATE incident_evidence SET run_status = 'FAILED'"));
+    }
+
+    @Test
+    void ticketsOfAScopeAreGaplessAndNeverChanged() {
+        assertAccepted(APP, statements(List.of(INCIDENT, ticket("s", 1), ticket("s", 2), ticket("t", 1))));
+        assertRejected(APP, "exactly one above", statements(List.of(INCIDENT, ticket("s", 2))));
+        assertRejected(APP, "exactly one above", statements(List.of(INCIDENT, ticket("s", 1), ticket("s", 3))));
+        assertRejected(APP, "exactly one above", statements(List.of(INCIDENT, ticket("s", 1), ticket("s", 1))));
+        for (String change : List.of("UPDATE run_ticket SET run_sequence = 9", "DELETE FROM run_ticket")) {
+            assertRejected(APP, "permission denied", ticketed(change));
+            assertRejected(OWNER, "append-only", ticketed(change));
+        }
+    }
+
+    @Test
+    void aFindingIdentifierBelongsToOneScopeOfAnIncident() {
+        String first = "INSERT INTO incident_finding (incident_id, finding_id, scope) VALUES (" + INCIDENT_ID
+                + ", 'f-1', 'a')";
+        // Stated again in its own scope, as a later run of the scope may, it is the same finding.
+        assertAccepted(
+                APP,
+                List.of(
+                        INCIDENT,
+                        first,
+                        first + " ON CONFLICT (incident_id, finding_id, scope) DO NOTHING",
+                        first.replace("'f-1'", "'f-2'").replace("'a'", "'b'")));
+        assertRejected(APP, "used in one scope", List.of(INCIDENT, first, first.replace("'a'", "'b'")));
+        for (String change : List.of("UPDATE incident_finding SET scope = 'b'", "DELETE FROM incident_finding")) {
+            assertRejected(APP, "permission denied", List.of(INCIDENT, first, change));
+            assertRejected(OWNER, "append-only", List.of(INCIDENT, first, change));
+        }
     }
 
     @Test

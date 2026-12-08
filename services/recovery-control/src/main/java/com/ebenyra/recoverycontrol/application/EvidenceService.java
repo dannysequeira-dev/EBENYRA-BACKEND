@@ -7,6 +7,7 @@ import com.ebenyra.recoverycontrol.application.port.ControlHeads;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
 import com.ebenyra.recoverycontrol.application.port.Incidents;
+import com.ebenyra.recoverycontrol.application.port.RunTickets;
 import com.ebenyra.recoverycontrol.domain.ControlHead;
 import com.ebenyra.recoverycontrol.domain.EvidenceEntry;
 import com.ebenyra.recoverycontrol.domain.EvidenceItem;
@@ -14,7 +15,9 @@ import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import com.ebenyra.recoverycontrol.domain.RecoveryIncident;
 import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
 import com.ebenyra.recoverycontrol.domain.SubmittedEvidence;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 
 /**
@@ -28,6 +31,7 @@ public class EvidenceService {
     private final ControlLog log;
     private final Incidents incidents;
     private final IncidentEvidence evidence;
+    private final RunTickets tickets;
     private final ApprovalVoiding voiding;
     private final UnitOfWork transaction;
 
@@ -37,6 +41,7 @@ public class EvidenceService {
             ControlLog log,
             Incidents incidents,
             IncidentEvidence evidence,
+            RunTickets tickets,
             ApprovalVoiding voiding,
             UnitOfWork transaction) {
         this.context = context;
@@ -44,6 +49,7 @@ public class EvidenceService {
         this.log = log;
         this.incidents = incidents;
         this.evidence = evidence;
+        this.tickets = tickets;
         this.voiding = voiding;
         this.transaction = transaction;
     }
@@ -72,12 +78,75 @@ public class EvidenceService {
             incident.requireAccepts(submitted);
             kept.requireReviewable(submitted.item());
             kept.requireQuarantinable(submitted.item());
+            if (submitted.item() instanceof EvidenceItem.Run run) {
+                requireCurrentTicket(incidentId, run);
+                requireFreshFindings(incidentId, run);
+            }
             long sequence = log.enter("EVIDENCE_KEPT", statement, actor.name());
             evidence.keep(submitted, sequence);
             if (incident.phase() != RecoveryPhase.AWAITING_AUTHORIZATION) {
                 return receipt(submitted, incident.phase());
             }
             return receipt(submitted, unfreeze(incident, sequence, actor.name()).phase());
+        });
+    }
+
+    /** What a ticket says: the sequence that orders the runs of one scope of one incident. */
+    public record RunTicket(UUID incidentId, String scope, long runSequence) {}
+
+    /**
+     * Orders the runs of one scope. The ticket is issued before the run reads anything, so that a run that began
+     * later holds a higher ticket, whatever order the statements arrive in. Each request takes a new sequence.
+     */
+    public RunTicket issueRunTicket(UUID incidentId, UUID tenantId, UUID bookId, Actor actor) {
+        if (!actor.has(RecoveryPermissions.EVIDENCE) || !"reconciliation".equals(actor.name())) {
+            throw Problem.forbidden();
+        }
+        if (tenantId == null || bookId == null) {
+            throw Problem.invalid("INVALID_REQUEST", "A run ticket names a tenant and a book");
+        }
+        String scope = tenantId + "." + bookId;
+        return transaction.call(() -> {
+            ControlHead head = context.lockedHead();
+            RecoveryIncident incident = context.current(head, incidentId);
+            incident.requireAcceptsRunTicket();
+            long sequence = tickets.next(incidentId, scope);
+            long logged = log.enter(
+                    "RUN_TICKET",
+                    LogEntries.of(
+                            "run-ticket",
+                            LogEntries.field("incident", incidentId.toString()),
+                            LogEntries.field(
+                                    "epoch", Long.toString(incident.epoch().value())),
+                            LogEntries.field("scope", scope),
+                            LogEntries.field("run-sequence", Long.toString(sequence))),
+                    actor.name());
+            tickets.issue(incidentId, scope, sequence, logged);
+            return new RunTicket(incidentId, scope, sequence);
+        });
+    }
+
+    /** Only the run that holds the highest ticket of its scope is kept: a run that began earlier is superseded. */
+    private void requireCurrentTicket(UUID incidentId, EvidenceItem.Run run) {
+        OptionalLong highest = tickets.highest(incidentId, run.scope());
+        if (highest.isEmpty() || highest.getAsLong() != run.runSequence()) {
+            throw Problem.conflict(
+                    "RUN_SUPERSEDED",
+                    "The run holds ticket " + run.runSequence() + " and the highest ticket of its scope is "
+                            + (highest.isEmpty() ? "none" : Long.toString(highest.getAsLong())));
+        }
+    }
+
+    /** A finding identifier names one finding of one scope in the whole incident. */
+    private void requireFreshFindings(UUID incidentId, EvidenceItem.Run run) {
+        Map<String, String> seen = evidence.findingScopes(
+                incidentId,
+                run.findings().stream().map(EvidenceItem.Run.Finding::id).toList());
+        seen.forEach((id, scope) -> {
+            if (!scope.equals(run.scope())) {
+                throw Problem.conflict(
+                        "FINDING_ID_REUSED", "Finding " + id + " was already stated in the scope " + scope);
+            }
         });
     }
 

@@ -36,17 +36,33 @@ public sealed interface EvidenceItem {
     /**
      * One reconciliation run of one scope.
      *
+     * @param runSequence the ticket that the control plane issued for this run, which orders the runs of one scope;
+     *     0 for a legacy {@code run/1} statement, which has none
      * @param checkpoint the declared checkpoint that the run checked
+     * @param counters what the run counted; {@code null} for a legacy statement, which states none
      * @param findings what it found, each with the one quarantine that may stand for it
      */
     record Run(
             String scope,
             String runId,
+            long runSequence,
             CheckpointSequence checkpoint,
             RunStatus status,
             String runDigest,
+            Counters counters,
             List<Finding> findings)
             implements EvidenceItem {
+
+        /**
+         * What a run counted. {@code unexamined} is every wallet that was neither shown to agree nor to disagree.
+         */
+        public record Counters(
+                long consistent, long inFlight, long uncertain, long inconclusive, long discrepant, long orphans) {
+
+            public long unexamined() {
+                return inFlight + uncertain + inconclusive;
+            }
+        }
 
         /**
          * One finding of a run.
@@ -69,6 +85,28 @@ public sealed interface EvidenceItem {
                     || identifiers.size() != findings.size()) {
                 throw invalid("A passed run has no finding, and a run with discrepancies names each once");
             }
+            if ((runSequence == 0) != (counters == null) || runSequence < 0) {
+                throw invalid("A run states its sequence and its counters together, or neither");
+            }
+            if (counters != null) {
+                // The counters must say what the status says, so that a status never outruns what was counted.
+                boolean unexaminedStatus = status == RunStatus.PASSED || status == RunStatus.DISCREPANCIES;
+                boolean found = counters.discrepant() + counters.orphans() > 0;
+                if (unexaminedStatus && counters.unexamined() != 0) {
+                    throw invalid("A run that passed or found discrepancies left no wallet unexamined");
+                }
+                if (status == RunStatus.PASSED && found) {
+                    throw invalid("A passed run counted no discrepant wallet and no orphan");
+                }
+                if (status == RunStatus.DISCREPANCIES && !found) {
+                    throw invalid("A run with discrepancies counted a discrepant wallet or an orphan");
+                }
+            }
+        }
+
+        /** A statement of the first version: it states no sequence, so no ticket ever covered it. */
+        public boolean legacy() {
+            return runSequence == 0;
         }
 
         @Override

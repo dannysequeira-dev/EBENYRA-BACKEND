@@ -3,7 +3,9 @@ package com.ebenyra.reconciliation.adapter.out.http;
 import com.ebenyra.platform.FenceProperties;
 import com.ebenyra.platform.TransportPolicy;
 import com.ebenyra.platform.core.Digests;
+import com.ebenyra.platform.core.Scope;
 import com.ebenyra.reconciliation.application.port.RecoveryControlEvidence;
+import com.ebenyra.reconciliation.domain.RecoveryRunEvidence;
 import java.net.http.HttpClient;
 import java.util.Base64;
 import java.util.Map;
@@ -63,6 +65,50 @@ public final class HttpRecoveryEvidence implements RecoveryControlEvidence {
         } catch (RestClientException e) {
             return new Receipt(false, "UNREACHABLE");
         }
+    }
+
+    @Override
+    public Ticket ticket(UUID incidentId, Scope scope) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("The control plane must not be called inside a database transaction");
+        }
+        try {
+            ResponseEntity<Map<String, Object>> answer = control.post()
+                    .uri("/v1/recovery-control/incidents/{incident}/runs", incidentId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of(
+                            "tenantId",
+                            scope.tenantId().toString(),
+                            "bookId",
+                            scope.bookId().toString()))
+                    .retrieve()
+                    .toEntity(new ParameterizedTypeReference<Map<String, Object>>() {});
+            return judgeTicket(answer.getStatusCode().value(), answer.getBody(), incidentId, scope);
+        } catch (RestClientResponseException e) {
+            return new Ticket(
+                    false, 0, failure(e.getStatusCode().value(), problemOf(e)).detail());
+        } catch (RestClientException e) {
+            return new Ticket(false, 0, "UNREACHABLE");
+        }
+    }
+
+    /**
+     * Only a ticket of this incident and this scope, of at least 1, is a ticket. Anything else, as an empty answer or
+     * a redirect from a proxy, is not.
+     */
+    static Ticket judgeTicket(int status, Map<String, Object> body, UUID incidentId, Scope scope) {
+        if (status != 200) {
+            return new Ticket(false, 0, "UNEXPECTED_" + status);
+        }
+        if (body == null
+                || !incidentId.toString().equals(body.get("incidentId"))
+                || !RecoveryRunEvidence.scopeOf(scope).equals(body.get("scope"))
+                || !(body.get("runSequence") instanceof Number number)
+                || number.longValue() < 1
+                || number.longValue() != number.doubleValue()) {
+            return new Ticket(false, 0, "UNEXPECTED_TICKET");
+        }
+        return new Ticket(true, number.longValue(), "ISSUED");
     }
 
     private static Map<String, Object> problemOf(RestClientResponseException e) {

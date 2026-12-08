@@ -3,6 +3,7 @@ package com.ebenyra.reconciliation.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -57,6 +58,7 @@ class RecoveryRunServiceTest {
     private static final UUID WALLET = UUID.randomUUID();
     private static final UUID INCIDENT = UUID.randomUUID();
     private static final long EPOCH = 6;
+    private static final long TICKET = 7;
 
     private static final UnitOfWork INLINE = new UnitOfWork() {
         @Override
@@ -120,6 +122,7 @@ class RecoveryRunServiceTest {
         when(sources.walletEvidence(SCOPE, WALLET)).thenReturn(new WalletEvidence(1, "ACTIVE", 0, List.of()));
         when(sources.journalFacts(SCOPE, WALLET, CurrencyUnit.XTS)).thenReturn(List.of());
         when(control.submit(eq(INCIDENT), any())).thenReturn(new RecoveryControlEvidence.Receipt(true, "KEPT"));
+        when(control.ticket(INCIDENT, SCOPE)).thenReturn(new RecoveryControlEvidence.Ticket(true, TICKET, "ISSUED"));
         when(runs.find(eq(SCOPE), any()))
                 .thenReturn(Optional.of(new ReconciliationRun(
                         UUID.randomUUID(), RunStatus.RUNNING, 0, 0, 0, 0, 0, 0, Instant.EPOCH, null)));
@@ -131,14 +134,65 @@ class RecoveryRunServiceTest {
 
         verify(runs).startRecovery(any(), eq(SCOPE), eq("operator"), eq(INCIDENT), eq(EPOCH), eq(3L));
         ArgumentCaptor<String> digest = ArgumentCaptor.forClass(String.class);
-        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), digest.capture());
+        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), eq(TICKET), digest.capture());
         assertThat(digest.getValue()).isEqualTo(result.evidenceDigest());
         ArgumentCaptor<byte[]> statement = ArgumentCaptor.forClass(byte[].class);
         verify(control).submit(eq(INCIDENT), statement.capture());
         assertThat(new String(statement.getValue(), StandardCharsets.UTF_8))
-                .startsWith("ebenyra-recovery-run/1\nincident=" + INCIDENT + "\nepoch=6\n")
-                .contains("checkpoint-sequence=3\nstatus=PASSED\nrun-digest=" + digest.getValue() + "\n");
+                .startsWith("ebenyra-recovery-run/2\nincident=" + INCIDENT + "\nepoch=6\n")
+                .contains("checkpoint-sequence=3\nstatus=PASSED\nrun-digest=" + digest.getValue() + "\n"
+                        + "run-sequence=7\nconsistent=1\nin-flight=0\nuncertain=0\ninconclusive=0\n"
+                        + "discrepant=0\norphans=0\nfinding-count=0\n");
         assertThat(result.evidenceKept()).isTrue();
+    }
+
+    @Test
+    void theTicketIsAskedAfterTheRunStartsAndBeforeItReadsAnything() {
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        var order = org.mockito.Mockito.inOrder(runs, control, sources, wallets);
+        order.verify(runs).startRecovery(any(), eq(SCOPE), eq("operator"), eq(INCIDENT), eq(EPOCH), eq(0L));
+        order.verify(control).ticket(INCIDENT, SCOPE);
+        order.verify(sources).recordedWallets(SCOPE);
+        order.verify(wallets).walletIds(SCOPE);
+        order.verify(control).submit(eq(INCIDENT), any());
+    }
+
+    @Test
+    void aRunThatCouldNotGetATicketIsFailedReadsNothingAndStatesNothing() {
+        for (RecoveryControlEvidence.Ticket none : List.of(
+                new RecoveryControlEvidence.Ticket(false, 0, "UNREACHABLE"),
+                new RecoveryControlEvidence.Ticket(false, 0, "REFUSED_409"))) {
+            org.mockito.Mockito.clearInvocations(runs, control, sources, wallets);
+            when(control.ticket(INCIDENT, SCOPE)).thenReturn(none);
+
+            var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+            verify(runs)
+                    .finishRecovery(
+                            any(), eq(RunStatus.FAILED), any(), eq(0), eq(0L), org.mockito.ArgumentMatchers.isNull());
+            verify(runs, never()).finishRecovery(any(), eq(RunStatus.PASSED), any(), anyInt(), anyLong(), any());
+            verify(control, never()).submit(any(), any());
+            verify(sources, never()).recordedWallets(any());
+            verify(wallets, never()).walletIds(any());
+            assertThat(result.evidenceKept()).isFalse();
+            assertThat(result.evidenceReceipt()).isEqualTo("NO_TICKET");
+            assertThat(result.evidenceDigest()).isNull();
+        }
+    }
+
+    @Test
+    void aSecondRecoveryRunOfTheSameIncidentAndScopeIsRefusedBeforeItAsksForATicket() {
+        doThrow(Problem.conflict("RECOVERY_RUN_IN_PROGRESS", "Another recovery run has not finished"))
+                .when(runs)
+                .startRecovery(any(), any(), any(), any(), anyLong(), anyLong());
+
+        assertThatThrownBy(() -> service.recoveryRun(SCOPE, "operator", INCIDENT, 0))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("RECOVERY_RUN_IN_PROGRESS"));
+
+        verify(control, never()).ticket(any(), any());
+        verify(control, never()).submit(any(), any());
     }
 
     @Test
@@ -157,7 +211,7 @@ class RecoveryRunServiceTest {
 
         service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
-        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), eq(TICKET), any());
     }
 
     @Test
@@ -167,7 +221,7 @@ class RecoveryRunServiceTest {
         var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
         ArgumentCaptor<RunTotals> totals = ArgumentCaptor.forClass(RunTotals.class);
-        verify(runs).finishRecovery(any(), eq(RunStatus.INCONCLUSIVE), totals.capture(), eq(0), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.INCONCLUSIVE), totals.capture(), eq(0), eq(TICKET), any());
         assertThat(totals.getValue()).isEqualTo(new RunTotals(0, 0, 0, 0, 0, 1));
         assertThat(result.uncertain()).isEqualTo(1);
     }
@@ -179,7 +233,7 @@ class RecoveryRunServiceTest {
         service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
         ArgumentCaptor<RunTotals> totals = ArgumentCaptor.forClass(RunTotals.class);
-        verify(runs).finishRecovery(any(), eq(RunStatus.INCONCLUSIVE), totals.capture(), eq(0), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.INCONCLUSIVE), totals.capture(), eq(0), eq(TICKET), any());
         assertThat(totals.getValue()).isEqualTo(new RunTotals(0, 1, 0, 0, 0, 0));
     }
 
@@ -196,7 +250,7 @@ class RecoveryRunServiceTest {
 
         verify(freezer).freeze(eq(SCOPE), eq(WALLET), any());
         verify(runs).recordFreeze(eq(SCOPE), eq(WALLET), any(), eq(1L), eq(true));
-        verify(runs).finishRecovery(any(), eq(RunStatus.DISCREPANCIES), any(), eq(1), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.DISCREPANCIES), any(), eq(1), eq(TICKET), any());
         assertThat(result.findings()).isEqualTo(1);
     }
 
@@ -209,7 +263,7 @@ class RecoveryRunServiceTest {
         var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
         ArgumentCaptor<RunTotals> totals = ArgumentCaptor.forClass(RunTotals.class);
-        verify(runs).finishRecovery(any(), eq(RunStatus.DISCREPANCIES), totals.capture(), eq(1), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.DISCREPANCIES), totals.capture(), eq(1), eq(TICKET), any());
         assertThat(totals.getValue()).isEqualTo(new RunTotals(0, 0, 0, 1, 0, 0));
         assertThat(result.findings()).isEqualTo(1);
         verify(runs).recordFinding(any(), eq(SCOPE), eq(forgotten), any());
@@ -231,7 +285,7 @@ class RecoveryRunServiceTest {
         var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
         ArgumentCaptor<RunTotals> totals = ArgumentCaptor.forClass(RunTotals.class);
-        verify(runs).finishRecovery(any(), eq(RunStatus.INCONCLUSIVE), totals.capture(), eq(1), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.INCONCLUSIVE), totals.capture(), eq(1), eq(TICKET), any());
         assertThat(totals.getValue()).isEqualTo(new RunTotals(0, 1, 0, 1, 0, 0));
         assertThat(result.findings()).isEqualTo(1);
         assertThat(result.run()).isNotNull();
@@ -249,7 +303,7 @@ class RecoveryRunServiceTest {
 
         service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
-        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), eq(TICKET), any());
     }
 
     @Test
@@ -267,7 +321,7 @@ class RecoveryRunServiceTest {
 
         service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
-        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), eq(TICKET), any());
     }
 
     @Test
@@ -276,7 +330,7 @@ class RecoveryRunServiceTest {
 
         service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
-        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), eq(TICKET), any());
     }
 
     @Test
@@ -285,7 +339,7 @@ class RecoveryRunServiceTest {
 
         service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
-        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), eq(TICKET), any());
     }
 
     @Test
@@ -325,7 +379,7 @@ class RecoveryRunServiceTest {
 
         service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
-        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(1), any());
+        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(1), eq(TICKET), any());
     }
 
     /** A routine run froze the wallet already: a Wallet that cannot give its freeze evidence must not fail it. */

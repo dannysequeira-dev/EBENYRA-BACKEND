@@ -39,15 +39,36 @@ public record SubmittedEvidence(
     private static final List<String> OWNERS = List.of("wallet", "ledger");
     private static final String RUN_MODE = "RECOVERY";
 
-    /** Reads one statement. The type line says what it is. */
+    /** Reads one statement that is being submitted. The type line says what it is. A {@code run/1} is refused. */
     public static SubmittedEvidence parse(byte[] bytes) {
+        return parse(bytes, false);
+    }
+
+    /**
+     * Reads a statement that was kept earlier. A {@code run/1} that an earlier version kept is read as a legacy run:
+     * it states no sequence and no counters, and it never counts. It is never read as a {@code run/2}.
+     */
+    public static SubmittedEvidence parseStored(byte[] bytes) {
+        return parse(bytes, true);
+    }
+
+    private static SubmittedEvidence parse(byte[] bytes, boolean stored) {
         if (bytes.length == 0 || bytes.length > MAX_LENGTH) {
             throw EvidenceItem.invalid("The evidence is empty or too large");
         }
         List<String> lines = CanonicalStatement.lines(bytes);
         String type = lines.getFirst();
         return switch (type) {
-            case PREFIX + "run/1" -> run(bytes, lines);
+            case PREFIX + "run/2" -> run(bytes, lines, 2);
+            // Version 1 stated no run sequence and no counters, so nothing orders its runs and nothing says what
+            // it left unexamined. A submission of it is refused; one that was kept is read, and never counts.
+            case PREFIX + "run/1" -> {
+                if (!stored) {
+                    throw EvidenceItem.invalid(
+                            "A run is stated as ebenyra-recovery-run/2; version 1 is no longer kept");
+                }
+                yield run(bytes, lines, 1);
+            }
             // Version 2 added the scope; the earlier field set is no longer read.
             case PREFIX + "quarantine/2" ->
                 read(
@@ -119,9 +140,16 @@ public record SubmittedEvidence(
         };
     }
 
-    private static SubmittedEvidence run(byte[] bytes, List<String> lines) {
+    private static final List<String> COUNTERS =
+            List.of("consistent", "in-flight", "uncertain", "inconclusive", "discrepant", "orphans", "finding-count");
+
+    private static SubmittedEvidence run(byte[] bytes, List<String> lines, int version) {
         List<String> names =
                 new ArrayList<>(List.of("scope", "run-id", "mode", "checkpoint-sequence", "status", "run-digest"));
+        if (version == 2) {
+            names.add("run-sequence");
+            names.addAll(COUNTERS);
+        }
         // The type line, the binding and the fixed fields come first; every further line belongs to a finding,
         // which is three lines: its identifier, its kind and its quarantine proposal.
         int rest = lines.size() - 1 - BINDING.size() - names.size();
@@ -141,13 +169,34 @@ public record SubmittedEvidence(
             if (!SCOPE.matcher(scope).matches()) {
                 throw EvidenceItem.invalid("A scope is up to 80 letters, digits and . _ + -");
             }
+            List<EvidenceItem.Run.Finding> findings = findings(fields);
+            long sequence = 0;
+            EvidenceItem.Run.Counters counters = null;
+            if (version == 2) {
+                sequence = number(fields, "run-sequence");
+                if (sequence < 1) {
+                    throw EvidenceItem.invalid("A run sequence is a ticket and starts at 1");
+                }
+                counters = new EvidenceItem.Run.Counters(
+                        number(fields, "consistent"),
+                        number(fields, "in-flight"),
+                        number(fields, "uncertain"),
+                        number(fields, "inconclusive"),
+                        number(fields, "discrepant"),
+                        number(fields, "orphans"));
+                if (number(fields, "finding-count") != findings.size()) {
+                    throw EvidenceItem.invalid("The finding count is not the number of findings");
+                }
+            }
             return new EvidenceItem.Run(
                     scope,
                     name(fields, "run-id"),
+                    sequence,
                     new CheckpointSequence(number(fields, "checkpoint-sequence")),
                     choice(fields, "status", EvidenceItem.RunStatus.values()),
                     digest(fields, "run-digest"),
-                    findings(fields));
+                    counters,
+                    findings);
         });
     }
 

@@ -186,7 +186,8 @@ public class ReconciliationService {
 
     private record Binding(UUID incidentId, long epoch, long checkpointSequence) {}
 
-    private record Executed(UUID runId, ReconciliationRun run, Tally tally, RunStatus status) {}
+    /** @param runSequence the ticket that the run holds; 0 when the control plane issued none */
+    private record Executed(UUID runId, ReconciliationRun run, Tally tally, RunStatus status, long runSequence) {}
 
     /**
      * A run for a recovery. It is bound to the incident, to the epoch of the lease that this service
@@ -201,12 +202,27 @@ public class ReconciliationService {
         Binding binding = new Binding(incidentId, epochs.currentEpoch(), checkpointSequence);
         Executed executed = execute(scope, requestedBy, binding);
         RunTotals totals = executed.tally().totals();
+        if (executed.runSequence() == 0) {
+            // Without a ticket nothing orders this run among the others of its scope, so nothing is stated: the run
+            // is FAILED here and the control plane keeps no evidence of it.
+            return new RecoveryRunResult(
+                    executed.run(),
+                    binding.epoch(),
+                    incidentId,
+                    checkpointSequence,
+                    totals.uncertain(),
+                    executed.tally().found.size(),
+                    null,
+                    false,
+                    "NO_TICKET");
+        }
         RecoveryRunEvidence stated = new RecoveryRunEvidence(
                 incidentId,
                 binding.epoch(),
                 checkpointSequence,
                 RecoveryRunEvidence.scopeOf(scope),
                 executed.runId(),
+                executed.runSequence(),
                 executed.status(),
                 totals,
                 statedFindings(executed.status(), executed.tally()));
@@ -234,6 +250,22 @@ public class ReconciliationService {
             }
         });
         Tally tally = new Tally(binding != null);
+        long runSequence = 0;
+        if (binding != null) {
+            // The ticket comes before the run reads anything, so that a run that began later holds a higher one. The
+            // run is already RUNNING, so no other recovery run of this incident and scope can start meanwhile. The
+            // control plane is called outside any database transaction.
+            RecoveryControlEvidence.Ticket ticket = evidence.ticket(binding.incidentId(), scope);
+            if (ticket.issued()) {
+                runSequence = ticket.sequence();
+            } else {
+                // Never PASSED and never silently unserialized: the run says that it could not be ordered.
+                LOG.error("No ticket for recovery run {}: {}", runId, ticket.detail());
+                finish(runId, scope, RunStatus.FAILED, tally, binding, 0);
+                ReconciliationRun failed = runs.find(scope, runId).orElseThrow(Problem::notFound);
+                return new Executed(runId, failed, tally, RunStatus.FAILED, 0);
+            }
+        }
         RunStatus status;
         try {
             // Order matters: a wallet exists before its first operation and before its first journal, so
@@ -269,9 +301,9 @@ public class ReconciliationService {
             LOG.error("Run {} has {} findings, more than one statement can carry", runId, tally.found.size());
             status = RunStatus.FAILED;
         }
-        finish(runId, scope, status, tally, binding);
+        finish(runId, scope, status, tally, binding, runSequence);
         ReconciliationRun finished = runs.find(scope, runId).orElseThrow(Problem::notFound);
-        return new Executed(runId, finished, tally, status);
+        return new Executed(runId, finished, tally, status, runSequence);
     }
 
     /** A run that failed because it found more than a statement can carry states none of them. */
@@ -384,7 +416,7 @@ public class ReconciliationService {
         LOG.error("Wallet {} is recorded by Transactions and unknown to the Wallet in run {}", walletId, runId);
     }
 
-    private void finish(UUID runId, Scope scope, RunStatus status, Tally tally, Binding binding) {
+    private void finish(UUID runId, Scope scope, RunStatus status, Tally tally, Binding binding, long runSequence) {
         RunTotals totals = tally.totals();
         transaction.admittedRun(AdmissionMode.RECONCILE, () -> {
             if (binding == null) {
@@ -395,16 +427,21 @@ public class ReconciliationService {
                         status,
                         totals,
                         tally.found.size(),
-                        new RecoveryRunEvidence(
-                                        binding.incidentId(),
-                                        binding.epoch(),
-                                        binding.checkpointSequence(),
-                                        RecoveryRunEvidence.scopeOf(scope),
-                                        runId,
-                                        status,
-                                        totals,
-                                        statedFindings(status, tally))
-                                .digest());
+                        runSequence,
+                        // A run without a ticket states nothing, so it has no digest either.
+                        runSequence == 0
+                                ? null
+                                : new RecoveryRunEvidence(
+                                                binding.incidentId(),
+                                                binding.epoch(),
+                                                binding.checkpointSequence(),
+                                                RecoveryRunEvidence.scopeOf(scope),
+                                                runId,
+                                                runSequence,
+                                                status,
+                                                totals,
+                                                statedFindings(status, tally))
+                                        .digest());
             }
             events.runFinished(scope, runId, status, totals);
         });

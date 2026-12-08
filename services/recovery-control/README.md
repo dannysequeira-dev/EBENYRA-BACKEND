@@ -63,6 +63,7 @@ Refusals: `MALFORMED_MANIFEST` and `CHECKPOINT_OUT_OF_SCOPE` (400), `SEPARATION_
 | `POST /incidents` with `incidentId` and `reason` | `recovery-control:initiate` |
 | `POST /incidents/{id}/restore-declaration` with `checkpointSequence` and `restoredServices`; `POST /incidents/{id}/phase` with `phase` | `recovery-control:operate` |
 | `POST /incidents/{id}/evidence` with `statement`, Base64 | `recovery-control:evidence` as `reconciliation` or `transactions`; `recovery-control:operate` for a review |
+| `POST /incidents/{id}/runs` with `tenantId` and `bookId`: a ticket for a run of that scope, answered `{incidentId, scope, runSequence}`; only while the incident reconciles or awaits | `recovery-control:evidence` as `reconciliation` |
 | `POST /leases` with `service`, `challenge`, `gateEpoch`, `gatePhase` and `watermark` | `recovery-control:lease`, by the credential named like the service |
 | `POST /incidents/{id}/approvals` with `statement` and `signature`, Base64 | `recovery-control:approval-submit` |
 | `POST /incidents/{id}/reopen` | `recovery-control:operate` |

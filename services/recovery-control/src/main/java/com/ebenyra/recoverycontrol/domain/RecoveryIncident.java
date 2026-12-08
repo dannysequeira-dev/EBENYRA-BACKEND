@@ -174,6 +174,13 @@ public record RecoveryIncident(
         }
     }
 
+    /** A run ticket is issued while runs are accepted, which is while the incident reconciles or awaits. */
+    public void requireAcceptsRunTicket() {
+        if (phase != RecoveryPhase.RECONCILING && phase != RecoveryPhase.AWAITING_AUTHORIZATION) {
+            throw blocked("A run ticket is issued only while the incident reconciles or awaits authorization");
+        }
+    }
+
     public RestoreDeclaration declared() {
         return declaration.orElseThrow(() -> blocked("No restore is declared"));
     }

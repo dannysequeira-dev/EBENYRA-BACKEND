@@ -73,6 +73,9 @@ final class TestControlPlane {
     private volatile String incident = UUID.randomUUID().toString();
     private volatile boolean reachable = true;
     private volatile int evidenceStatus = 200;
+    private volatile int ticketStatus = 200;
+    private final Map<String, Long> tickets = new ConcurrentHashMap<>();
+    private final List<String> ticketRequests = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<byte[]> evidence = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile long ttlMillis = 3_000;
     private volatile KeyPair signer = stateKey;
@@ -266,6 +269,16 @@ final class TestControlPlane {
         evidenceStatus = status;
     }
 
+    /** What the ticket endpoint answers; anything but 200 issues no ticket. */
+    void answerTicketsWith(int status) {
+        ticketStatus = status;
+    }
+
+    /** The scope of every ticket that was asked, in order. */
+    List<String> ticketRequests() {
+        return List.copyOf(ticketRequests);
+    }
+
     Report reported(String service) {
         return reports.get(service);
     }
@@ -370,9 +383,37 @@ final class TestControlPlane {
         }
     }
 
+    /** The ticket of a run: one more than the last of the incident and scope, as the real endpoint numbers them. */
+    private void ticket(HttpExchange exchange, JsonNode request) throws IOException {
+        String path = exchange.getRequestURI().getPath();
+        String incidentOfPath =
+                path.substring("/v1/recovery-control/incidents/".length(), path.length() - "/runs".length());
+        String scope =
+                request.get("tenantId").asString() + "." + request.get("bookId").asString();
+        int status = ticketStatus;
+        if (status != 200) {
+            respond(
+                    exchange,
+                    status,
+                    status < 500 ? "{\"code\":\"TICKET_REFUSED\",\"message\":\"refused\",\"retryable\":false}" : "{}");
+            return;
+        }
+        ticketRequests.add(scope);
+        long sequence = tickets.merge(incidentOfPath + "/" + scope, 1L, Long::sum);
+        respond(
+                exchange,
+                200,
+                "{\"incidentId\":\"" + incidentOfPath + "\",\"scope\":\"" + scope + "\",\"runSequence\":" + sequence
+                        + "}");
+    }
+
     private void evidence(HttpExchange exchange) throws IOException {
         try (exchange) {
             JsonNode request = JSON.readTree(exchange.getRequestBody().readAllBytes());
+            if (exchange.getRequestURI().getPath().endsWith("/runs")) {
+                ticket(exchange, request);
+                return;
+            }
             int status = evidenceStatus;
             String body = status >= 400 && status < 500
                     ? "{\"code\":\"EVIDENCE_REFUSED\",\"message\":\"refused\",\"retryable\":false}"

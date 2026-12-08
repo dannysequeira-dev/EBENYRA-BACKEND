@@ -28,6 +28,10 @@ final class RecoveryDriver {
         this.control = control;
     }
 
+    ControlHarness control() {
+        return control;
+    }
+
     long epoch() {
         return epoch;
     }
@@ -131,6 +135,26 @@ final class RecoveryDriver {
         return submit(ControlCluster.serviceToken("reconciliation"), statement);
     }
 
+    /** A ticket for a run of the scope, which is {@code tenant.book}. */
+    ControlHarness.Answer ticket(String scope) {
+        String[] parts = scope.split("[.]", 2);
+        return control.post(
+                ControlCluster.serviceToken("reconciliation"),
+                "/incidents/" + incident + "/runs",
+                Map.of("tenantId", parts[0], "bookId", parts[1]));
+    }
+
+    /** Asks for the next ticket of the scope and returns its sequence. */
+    long ticketSequence(String scope) {
+        return ticket(scope).ok().number("runSequence");
+    }
+
+    /** A run of a scope as Reconciliation states it: it takes a ticket first, so that it is the newest of its scope. */
+    ControlHarness.Answer run(String scope, String runId, long checkpoint, String status, String... findings) {
+        long sequence = ticketSequence(scope);
+        return reconciliation(evidence().run(sequence, scope, runId, checkpoint, status, findings));
+    }
+
     ControlHarness.Answer operator(byte[] statement) {
         return submit(ControlCluster.RECOVERY_OPERATOR, statement);
     }
@@ -156,7 +180,7 @@ final class RecoveryDriver {
     /** One whole recovery of nothing, up to the point where the two authorities decide. */
     void toAwaiting() {
         toReconciling(0);
-        reconciliation(evidence().run("scope-a", "run-1", 0, "PASSED")).ok();
+        run(EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED").ok();
         advance("AWAITING_AUTHORIZATION").ok();
     }
 

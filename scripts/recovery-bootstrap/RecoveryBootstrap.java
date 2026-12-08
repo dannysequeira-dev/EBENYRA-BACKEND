@@ -372,7 +372,7 @@ public final class RecoveryBootstrap {
     // credential is the whole identity. The reassertion pass is Transactions' to state and the passed run is
     // Reconciliation's, and the shipped sandbox gives no credential the permission to start either (a restore
     // reassertion needs a permission that no shipped credential holds). Replacing the stand-in with the real
-    // endpoints, and with workload-signed statements, is the change of the run/2 slice. Production gives each
+    // endpoints, and with workload-signed statements, is a later slice. Production gives each
     // workload its own credential and this program has none of them.
     private static void standInEvidence(Path base, String url, String which) throws Exception {
         control = url;
@@ -396,19 +396,36 @@ public final class RecoveryBootstrap {
                         "the reassertion pass is stated (sandbox stand-in for Transactions)");
             }
             case "run" -> {
+                // A run asks for its ticket first, as Reconciliation does, and states the sequence it got. The scope
+                // is a tenant and a book, like the scope of every real run.
+                String tenant = "00000000-0000-4000-8000-0000000000a1";
+                String book = "00000000-0000-4000-8000-0000000000b1";
+                Answer ticket = require(
+                        call("POST", "/incidents/" + incident + "/runs", "recovery-reconciliation",
+                                json(Map.of("tenantId", tenant, "bookId", book))),
+                        "a ticket for a run is issued (sandbox stand-in for Reconciliation)");
                 Map<String, String> run = new LinkedHashMap<>();
                 run.put("incident", incident.toString());
                 run.put("epoch", epoch);
-                run.put("scope", "sandbox");
+                run.put("scope", tenant + "." + book);
                 run.put("run-id", "bootstrap-run-1");
                 run.put("mode", "RECOVERY");
                 run.put("checkpoint-sequence", "0");
                 run.put("status", "PASSED");
                 run.put("run-digest", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest("bootstrap-run-1".getBytes(StandardCharsets.UTF_8))));
+                run.put("run-sequence", ticket.scalar("runSequence"));
+                // Nothing was found and nothing was left unexamined, which is what a passed run counts.
+                run.put("consistent", "0");
+                run.put("in-flight", "0");
+                run.put("uncertain", "0");
+                run.put("inconclusive", "0");
+                run.put("discrepant", "0");
+                run.put("orphans", "0");
+                run.put("finding-count", "0");
                 require(
                         call("POST", "/incidents/" + incident + "/evidence", "recovery-reconciliation",
-                                json(Map.of("statement", base64(statement("ebenyra-recovery-run/1", run))))),
+                                json(Map.of("statement", base64(statement("ebenyra-recovery-run/2", run))))),
                         "a passed reconciliation run is stated (sandbox stand-in for Reconciliation)");
             }
             default -> throw new IllegalArgumentException(which);

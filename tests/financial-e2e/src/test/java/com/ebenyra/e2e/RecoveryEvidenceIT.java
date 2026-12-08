@@ -33,6 +33,7 @@ class RecoveryEvidenceIT {
         kernel = new Kernel();
         TestControlPlane.shared().clearEvidence();
         TestControlPlane.shared().answerEvidenceWith(200);
+        TestControlPlane.shared().answerTicketsWith(200);
     }
 
     @AfterEach
@@ -93,7 +94,17 @@ class RecoveryEvidenceIT {
             SubmittedEvidence parsed = SubmittedEvidence.parse(statements.getFirst());
             assertThat(parsed.incident()).isEqualTo(incident);
             assertThat(parsed.item()).isInstanceOf(EvidenceItem.Run.class);
-            assertThat(((EvidenceItem.Run) parsed.item()).status()).isEqualTo(EvidenceItem.RunStatus.PASSED);
+            EvidenceItem.Run stated = (EvidenceItem.Run) parsed.item();
+            assertThat(stated.status()).isEqualTo(EvidenceItem.RunStatus.PASSED);
+            // A run/2: it states the ticket that it asked for before it read anything, and what it counted.
+            assertThat(stated.legacy()).isFalse();
+            assertThat(stated.runSequence()).isPositive();
+            assertThat(stated.counters().unexamined()).isZero();
+            assertThat(stated.counters().consistent()).isPositive();
+            assertThat(TestControlPlane.shared().ticketRequests())
+                    .contains(kernel.scopeQuery().replace("?tenantId=", "").replace("&bookId=", "."));
+            assertThat(stated.scope())
+                    .isEqualTo(kernel.scopeQuery().replace("?tenantId=", "").replace("&bookId=", "."));
             assertThat(new String(statements.getFirst(), StandardCharsets.UTF_8))
                     .contains("run-digest=" + run.text("evidenceDigest") + "\n");
         }
@@ -108,6 +119,75 @@ class RecoveryEvidenceIT {
 
             assertThat(run.body().get("evidenceKept").asBoolean()).isFalse();
             assertThat(run.text("evidenceReceipt")).isEqualTo("REFUSED_409");
+        }
+    }
+
+    /** A run that cannot be ordered among the others of its scope is no evidence: it fails and states nothing. */
+    @Test
+    void aRunThatCannotGetATicketIsFailedAndNeverPassedAndStatesNothing() {
+        busyWallet();
+        for (int status : List.of(503, 409)) {
+            TestControlPlane.shared().clearEvidence();
+            TestControlPlane.shared().answerTicketsWith(status);
+            try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+                Response run = recoveryRun(reconciliation);
+
+                assertThat(run.body().get("run").get("status").asString()).isEqualTo("FAILED");
+                assertThat(run.body().get("evidenceKept").asBoolean()).isFalse();
+                assertThat(run.text("evidenceReceipt")).isEqualTo("NO_TICKET");
+                assertThat(TestControlPlane.shared().evidenceStatements()).isEmpty();
+                UUID runId = UUID.fromString(run.body().get("run").get("runId").asString());
+                assertThat(kernel.count(
+                                "reconciliation",
+                                "SELECT count(*) FROM reconciliation_run WHERE id = ? AND status = 'FAILED'"
+                                        + " AND run_sequence IS NULL AND evidence_digest IS NULL",
+                                runId))
+                        .isOne();
+            }
+        }
+    }
+
+    @Test
+    void onlyOneRecoveryRunOfAnIncidentAndScopeCanBeRunning() throws Exception {
+        try (ConfigurableApplicationContext reconciliation = kernel.startReconciliation()) {
+            assertThat(reconciliation.isRunning()).isTrue();
+        }
+        UUID tenant = UUID.randomUUID();
+        UUID book = UUID.randomUUID();
+        UUID someIncident = UUID.randomUUID();
+        try (var connection = Kernel.connect("reconciliation", "reconciliation_app")) {
+            connection.setAutoCommit(false);
+            Kernel.admit(connection, "RECONCILE");
+            try (var statement = connection.createStatement()) {
+                String insert = "INSERT INTO reconciliation_run (id, tenant_id, book_id, requested_by, status, mode,"
+                        + " recovery_epoch, incident_id, checkpoint_sequence) VALUES (gen_random_uuid(), '%s',"
+                        + " '%s', 'x', 'RUNNING', 'RECOVERY', 1, '%s', 0)";
+                statement.execute(String.format(insert, tenant, book, someIncident));
+                // Another scope, another incident and a routine run are not in its way.
+                statement.execute(String.format(insert, tenant, UUID.randomUUID(), someIncident));
+                statement.execute(String.format(insert, tenant, book, UUID.randomUUID()));
+                statement.execute("INSERT INTO reconciliation_run (id, tenant_id, book_id, requested_by, status)"
+                        + " VALUES (gen_random_uuid(), '" + tenant + "', '" + book + "', 'x', 'RUNNING')");
+                statement.execute("SAVEPOINT second");
+                org.assertj.core.api.Assertions.assertThatThrownBy(
+                                () -> statement.execute(String.format(insert, tenant, book, someIncident)))
+                        .isInstanceOf(java.sql.SQLException.class)
+                        .hasMessageContaining("reconciliation_one_running_recovery_run");
+                statement.execute("ROLLBACK TO SAVEPOINT second");
+                // Once the first one has ended, the next one may start.
+                statement.execute("UPDATE reconciliation_run SET status = 'FAILED', finished_at = now()"
+                        + " WHERE incident_id = '" + someIncident + "' AND tenant_id = '" + tenant
+                        + "' AND book_id = '" + book + "' AND mode = 'RECOVERY'");
+                statement.execute(String.format(insert, tenant, book, someIncident));
+                // Only a recovery run holds a ticket.
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> statement.execute(
+                                "UPDATE reconciliation_run SET run_sequence = 1 WHERE mode = 'ROUTINE' AND tenant_id = '"
+                                        + tenant + "'"))
+                        .isInstanceOf(java.sql.SQLException.class)
+                        .hasMessageContaining("routine_run_has_no_ticket");
+            } finally {
+                connection.rollback();
+            }
         }
     }
 

@@ -374,7 +374,9 @@ final class TestControlPlane {
         try (exchange) {
             JsonNode request = JSON.readTree(exchange.getRequestBody().readAllBytes());
             int status = evidenceStatus;
-            String body = "{}";
+            String body = status >= 400 && status < 500
+                    ? "{\"code\":\"EVIDENCE_REFUSED\",\"message\":\"refused\",\"retryable\":false}"
+                    : "{}";
             if (status == 200) {
                 byte[] statement =
                         Base64.getDecoder().decode(request.get("statement").asString());

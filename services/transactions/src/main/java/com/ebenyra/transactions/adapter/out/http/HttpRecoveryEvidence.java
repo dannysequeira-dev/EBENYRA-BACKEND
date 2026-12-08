@@ -57,15 +57,41 @@ public final class HttpRecoveryEvidence implements RecoveryControlEvidence {
                     .toEntity(new ParameterizedTypeReference<Map<String, Object>>() {});
             return judge(answer.getStatusCode().value(), answer.getBody(), Digests.sha256Hex(statement));
         } catch (RestClientResponseException e) {
-            // An error of the control plane itself is an outage, which can be tried again; only its answer to the
-            // statement is a refusal.
-            return new Receipt(
-                    false,
-                    (e.getStatusCode().is5xxServerError() ? "UNAVAILABLE_" : "REFUSED_")
-                            + e.getStatusCode().value());
+            // Only a problem document of the control plane that carries a code is its refusal of the statement.
+            // Anything else, as a proxy gives it, is an outage that can be tried again.
+            return failure(e.getStatusCode().value(), problemOf(e));
         } catch (RestClientException e) {
             return new Receipt(false, "UNREACHABLE");
         }
+    }
+
+    private static Map<String, Object> problemOf(RestClientResponseException e) {
+        HttpHeaders headers = e.getResponseHeaders();
+        MediaType type = headers == null ? null : headers.getContentType();
+        boolean json = type != null
+                && (MediaType.APPLICATION_JSON.isCompatibleWith(type)
+                        || MediaType.APPLICATION_PROBLEM_JSON.isCompatibleWith(type));
+        if (!json) {
+            return null;
+        }
+        try {
+            return e.getResponseBodyAs(new ParameterizedTypeReference<Map<String, Object>>() {});
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    /**
+     * A 4xx is a refusal, which is final, only when it is a problem document of the control plane with a
+     * code. Any other answer, as 401, 407, 408 or 429 from a proxy or an HTML page, is an outage.
+     */
+    static Receipt failure(int status, Map<String, Object> problem) {
+        boolean refusal = status >= 400
+                && status < 500
+                && problem != null
+                && problem.get("code") instanceof String code
+                && !code.isBlank();
+        return new Receipt(false, (refusal ? "REFUSED_" : "UNAVAILABLE_") + status);
     }
 
     /**

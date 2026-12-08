@@ -21,11 +21,23 @@ final class RecoveryDriver {
             Arrays.stream(Participant.values()).map(Participant::code).toList();
 
     private final ControlHarness control;
-    final UUID incident = UUID.randomUUID();
+    final UUID incident;
     private long epoch;
+    private List<String> scopes;
 
     RecoveryDriver(ControlHarness control) {
+        this(control, UUID.randomUUID(), 0);
+    }
+
+    private RecoveryDriver(ControlHarness control, UUID incident, long epoch) {
         this.control = control;
+        this.incident = incident;
+        this.epoch = epoch;
+    }
+
+    /** Another caller of the same incident, as when two operators act at once. */
+    RecoveryDriver sibling() {
+        return new RecoveryDriver(control, incident, epoch);
     }
 
     ControlHarness control() {
@@ -112,10 +124,24 @@ final class RecoveryDriver {
         return control.post(ControlCluster.RECOVERY_OPERATOR, "/incidents/" + incident + path, body);
     }
 
+    /** The scope list that the declaration sends, as sent: a repeated or a null entry is for the use case to refuse. */
+    RecoveryDriver scopes(List<String> scopes) {
+        this.scopes = scopes;
+        return this;
+    }
+
     ControlHarness.Answer declare(long checkpointSequence, String... restored) {
-        return operate(
-                "/restore-declaration",
-                Map.of("checkpointSequence", checkpointSequence, "restoredServices", List.of(restored)));
+        Map<String, Object> body = new HashMap<>();
+        body.put("checkpointSequence", checkpointSequence);
+        body.put("restoredServices", List.of(restored));
+        if (scopes != null) {
+            body.put("scopes", scopes);
+        }
+        return operate("/restore-declaration", body);
+    }
+
+    ControlHarness.Answer view() {
+        return control.get(ControlCluster.RECOVERY_OPERATOR, "/incidents/" + incident);
     }
 
     ControlHarness.Answer advance(String phase) {

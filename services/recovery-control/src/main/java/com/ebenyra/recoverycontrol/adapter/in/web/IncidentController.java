@@ -8,6 +8,7 @@ import com.ebenyra.recoverycontrol.application.IncidentBinding;
 import com.ebenyra.recoverycontrol.application.IncidentService;
 import com.ebenyra.recoverycontrol.application.IncidentView;
 import com.ebenyra.recoverycontrol.application.RecoveryPermissions;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -34,7 +35,11 @@ public class IncidentController {
 
     public record Initiation(UUID incidentId, String reason) {}
 
-    public record Restore(Long checkpointSequence, Set<String> restoredServices) {
+    /**
+     * @param scopes optional: the scopes ({@code tenant.book}) that the recovery runs must cover. Left out, nothing
+     *     checks which scopes are run. An empty list, an entry that is not a scope and a repeated entry are refused.
+     */
+    public record Restore(Long checkpointSequence, Set<String> restoredServices, List<String> scopes) {
 
         public Restore {
             // A null entry becomes a name that no service has, and is refused as such.
@@ -42,6 +47,14 @@ public class IncidentController {
                     ? Set.of()
                     : Set.copyOf(
                             restoredServices.stream().map(Objects::toString).toList());
+            // Kept as sent, so that a duplicate is refused by the use case and not corrected here. A null entry becomes
+            // the
+            // empty text, which is no scope and is refused as such.
+            scopes = scopes == null
+                    ? null
+                    : List.copyOf(scopes.stream()
+                            .map(scope -> scope == null ? "" : scope)
+                            .toList());
         }
     }
 
@@ -79,7 +92,8 @@ public class IncidentController {
         if (request.checkpointSequence() == null) {
             throw Problem.invalid("INVALID_DECLARATION", "A restore names a checkpoint sequence, or 0 for nothing");
         }
-        return incidents.declareRestore(id, request.checkpointSequence(), request.restoredServices(), caller.name());
+        return incidents.declareRestore(
+                id, request.checkpointSequence(), request.restoredServices(), request.scopes(), caller.name());
     }
 
     @PostMapping("/incidents/{id}/phase")
@@ -93,7 +107,7 @@ public class IncidentController {
     @PostMapping("/incidents/{id}/evidence")
     public EvidenceService.Receipt submit(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Evidence request) {
-        return evidence.submit(id, Requests.bytes(request.statement()), caller);
+        return evidence.submit(id, Requests.bytes(request.statement(), Requests.MAX_EVIDENCE_TEXT), caller);
     }
 
     /** @param tenantId the tenant of the scope that the run will check; the book is its other half */

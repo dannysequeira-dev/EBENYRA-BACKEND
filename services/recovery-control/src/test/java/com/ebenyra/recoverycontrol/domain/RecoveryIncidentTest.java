@@ -85,7 +85,7 @@ class RecoveryIncidentTest {
     private static EvidenceSet evidence(byte[]... statements) {
         List<EvidenceEntry> entries = new ArrayList<>();
         for (byte[] statement : statements) {
-            entries.add(new EvidenceEntry(SubmittedEvidence.parse(statement), entries.size() + 1));
+            entries.add(EvidenceEntry.of(SubmittedEvidence.parse(statement), entries.size() + 1));
         }
         return new EvidenceSet(entries);
     }
@@ -281,6 +281,8 @@ class RecoveryIncidentTest {
                 .containsExactlyInAnyOrder(
                         "initiate",
                         "fenced",
+                        // The overload that declares a scope list as well.
+                        "declareRestore",
                         "declareRestore",
                         "startReassertion",
                         "startReconciliation",
@@ -315,5 +317,86 @@ class RecoveryIncidentTest {
                 "INVALID_EVIDENCE",
                 () -> reconciling.requireAccepts(
                         SubmittedEvidence.parse(STATE.run(EvidenceFixtures.SCOPE_A, "run-1", 2, "PASSED"))));
+    }
+
+    private static RecoveryIncident reconcilingFor(List<String> scopes) {
+        return fenced(1)
+                .declareRestore(
+                        new CheckpointSequence(1),
+                        Set.of(Participant.WALLET),
+                        scopes,
+                        Optional.of(checkpoint(1, "local-test")),
+                        head(2, 2, RecoveryPhase.FENCED))
+                .startReassertion(ALL)
+                .startReconciliation(COMPLETE);
+    }
+
+    @Test
+    void aDeclaredScopeListIsKeptWithTheRestoreAndNeedsARunForEveryScopeToFreeze() {
+        List<String> scopes = RestoreDeclaration.scopesOf(List.of(EvidenceFixtures.SCOPE_B, EvidenceFixtures.SCOPE_A));
+        RecoveryIncident reconciling = reconcilingFor(scopes);
+        assertThat(reconciling.declared().scopes()).containsExactly(EvidenceFixtures.SCOPE_A, EvidenceFixtures.SCOPE_B);
+        assertThat(reconciling.declared().coverage()).isEqualTo("DECLARED");
+
+        // COMPLETE holds a run of the first scope only: the second was not examined.
+        assertCode("SCOPE_NOT_EXAMINED", () -> reconciling.freeze(COMPLETE, HEAD_AT_FREEZE));
+        EvidenceSet both = evidence(
+                STATE.pass(1, 0),
+                STATE.run(EvidenceFixtures.SCOPE_A, "run-1", 1, "PASSED"),
+                STATE.run(EvidenceFixtures.SCOPE_B, "run-2", 1, "PASSED"));
+        RecoveryIncident frozen = reconciling.freeze(both, HEAD_AT_FREEZE);
+        assertThat(frozen.phase()).isEqualTo(RecoveryPhase.AWAITING_AUTHORIZATION);
+        // The two authorities attest the list: another list is another digest of the same evidence.
+        assertThat(frozen.freeze().orElseThrow().digest())
+                .isNotEqualTo(restoring()
+                        .startReassertion(ALL)
+                        .startReconciliation(both)
+                        .freeze(both, HEAD_AT_FREEZE)
+                        .freeze()
+                        .orElseThrow()
+                        .digest());
+        frozen.requireEvidenceStillComplete(both);
+        assertCode("SCOPE_NOT_EXAMINED", () -> frozen.requireEvidenceStillComplete(COMPLETE));
+    }
+
+    @Test
+    void aRunOfAScopeOutsideTheDeclaredListIsRefusedAndNothingIsDeclaredWithoutARestore() {
+        RecoveryIncident reconciling = reconcilingFor(List.of(EvidenceFixtures.SCOPE_A));
+        reconciling.requireAccepts(SubmittedEvidence.parse(STATE.run(EvidenceFixtures.SCOPE_A, "run-3", 1, "PASSED")));
+        assertCode(
+                "SCOPE_UNEXPECTED",
+                () -> reconciling.requireAccepts(
+                        SubmittedEvidence.parse(STATE.run(EvidenceFixtures.SCOPE_B, "run-3", 1, "PASSED"))));
+        assertCode("SCOPE_UNEXPECTED", () -> reconciling.requireScopeDeclared(EvidenceFixtures.SCOPE_B));
+        // Without a list every scope is accepted, as before.
+        restoring().startReassertion(ALL).startReconciliation(COMPLETE).requireScopeDeclared(EvidenceFixtures.SCOPE_B);
+
+        assertCode(
+                "INVALID_DECLARATION",
+                () -> fenced(1)
+                        .declareRestore(
+                                CheckpointSequence.NONE,
+                                Set.of(),
+                                List.of(EvidenceFixtures.SCOPE_A),
+                                Optional.empty(),
+                                head(2, 2, RecoveryPhase.FENCED)));
+    }
+
+    @Test
+    void aScopeListIsRefusedUnlessItIsAListOfDistinctScopes() {
+        assertThat(RestoreDeclaration.scopesOf(null)).isEmpty();
+        assertThat(RestoreDeclaration.scopesOf(List.of("b.2", "B.1", "a.1"))).containsExactly("B.1", "a.1", "b.2");
+        for (List<String> bad : List.of(
+                List.<String>of(),
+                List.of("a", "a"),
+                List.of("a b"),
+                List.of(""),
+                List.of("x".repeat(81)),
+                java.util.stream.IntStream.range(0, RestoreDeclaration.MAX_SCOPES + 1)
+                        .mapToObj(n -> "s" + n)
+                        .toList(),
+                java.util.Arrays.asList("a", null))) {
+            assertCode("INVALID_DECLARATION", () -> RestoreDeclaration.scopesOf(bad));
+        }
     }
 }

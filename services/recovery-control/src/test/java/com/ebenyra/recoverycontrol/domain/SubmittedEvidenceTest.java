@@ -126,4 +126,40 @@ class SubmittedEvidenceTest {
             refused(bad.getBytes(StandardCharsets.UTF_8));
         }
     }
+
+    @Test
+    void aStatementOfMoreThanAMebibyteIsRefusedBeforeItIsRead() {
+        byte[] exactly = new byte[EvidenceLimits.MAX_STATEMENT_BYTES];
+        byte[] oversized = new byte[EvidenceLimits.MAX_STATEMENT_BYTES + 1];
+        java.util.Arrays.fill(exactly, (byte) 'a');
+        java.util.Arrays.fill(oversized, (byte) 'a');
+        // The limit is on the size, and both are refused as what they are: not a statement. Only the larger one is
+        // refused for its size, before any line of it is read.
+        assertThatThrownBy(() -> SubmittedEvidence.parse(oversized)).isInstanceOfSatisfying(Problem.class, problem -> {
+            assertThat(problem.code()).isEqualTo("INVALID_EVIDENCE");
+            assertThat(problem.getMessage()).contains("too large");
+        });
+        assertThatThrownBy(() -> SubmittedEvidence.parse(exactly))
+                .isInstanceOfSatisfying(
+                        Problem.class,
+                        problem -> assertThat(problem.getMessage()).doesNotContain("too large"));
+        assertThatThrownBy(() -> SubmittedEvidence.parse(new byte[0]))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("INVALID_EVIDENCE"));
+        assertThatThrownBy(() -> SubmittedEvidence.parseStored(oversized)).isInstanceOf(Problem.class);
+    }
+
+    @Test
+    void theLargestRunThatReconciliationStatesStaysBelowTheLimit() {
+        String[] findings = new String[5000];
+        for (int n = 0; n < findings.length; n++) {
+            findings[n] = "finding-" + (n + 1);
+        }
+        byte[] largest = STATE.run(1, A, "run-1", 1, "DISCREPANCIES", findings);
+        assertThat(largest.length).isLessThan(EvidenceLimits.MAX_STATEMENT_BYTES);
+        EvidenceItem.Run run =
+                (EvidenceItem.Run) SubmittedEvidence.parse(largest).item();
+        assertThat(run.findingCount()).isEqualTo(5000);
+        assertThat(run.findings()).hasSize(5000);
+    }
 }

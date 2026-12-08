@@ -73,7 +73,7 @@ public class ReopenService {
             return IncidentView.of(incident);
         }
         // First of all: no approval stands in for evidence that is missing or no longer complete.
-        incident.requireEvidenceStillComplete(evidence.of(incidentId));
+        incident.requireEvidenceStillComplete(evidence.summary(incidentId));
         List<KeptApproval> pending = approvals.pending().stream()
                 .filter(waiting -> waiting.approval().statement().incident().equals(incidentId))
                 .toList();

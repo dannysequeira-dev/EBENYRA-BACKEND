@@ -115,7 +115,14 @@ The keys are still generated when the sandbox runs and never stored in the repos
    lease time plus the transaction timeout plus two seconds have passed. Check the metric
    `ebenyra_recovery_phase` and the alert `RecoveryFenced`.
 4. **Declare the restore.** `POST .../incidents/{id}/restore-declaration` with the registered checkpoint sequence and the
-   restored services (or sequence 0 and none). A restore that is not declared is not a recovery.
+   restored services (or sequence 0 and none). A restore that is not declared is not a recovery. The declaration may
+   also carry `scopes`, a list of `tenant.book` scopes (each up to 80 letters, digits and `. _ + -`, at most 200). With
+   it, the incident can be authorized only when every listed scope has a counting newest run (step 7). The list is
+   refused when it is empty, repeats a scope, holds something that is not a scope, or accompanies a restore of nothing,
+   and it cannot change afterwards (a second declaration with another list is `RECOVERY_PHASE_BLOCKED`). It is written
+   into the evidence document as a `scopes=` line, so both authorities attest it. **It is the operator's own list. It
+   does not show that it names every scope that exists, and it does not close known limit N3.** Without it the
+   incident view says `scopeCoverage` `UNDECLARED`, and nothing checks which scopes are run.
 5. **Restore the data.** `sh scripts/dr/restore-coordinated.sh <project> <dir> <checkpoint sequence> <databases>`. Restore the control plane
    never together with a financial database.
 6. **Reassert.** The control plane moves to `RESTORING` and then `REASSERTING` once every gate is ready.
@@ -133,8 +140,12 @@ The keys are still generated when the sandbox runs and never stored in the repos
    that applies nothing new" counts a step as applied the first time that an owner acknowledges it in this incident,
    whether the owner newly applied it or already held it.
 7. **Reconcile.** In `RECONCILING`, `POST /v1/reconciliation/recovery-runs` for every scope with the incident and the
-   checkpoint. Which scopes are run is the operator's choice, and nothing checks that every scope that exists was run
-   (known limit N3 below). Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
+   checkpoint. Without a declared scope list (`scopeCoverage` `UNDECLARED`) which scopes are run is the operator's choice, and
+   nothing checks that every scope that exists was run (known limit N3 below). With a declared list, a ticket or a run
+   for a scope outside it is refused (`SCOPE_UNEXPECTED`, 409), and the incident cannot be frozen until every listed
+   scope has a newest run (by run sequence) that counts for the declared checkpoint and this epoch
+   (`SCOPE_NOT_EXAMINED`, 409; the same code for a scope that nobody ran and for one whose newest run is stale or only
+   a legacy run). Read the findings. `UNKNOWN_OPERATION`, `INTENT_MISMATCH`, `MISSING_EFFECT`, `FREEZE_REGRESSION` and the
    others freeze their wallet. A lost freeze is applied again by the run itself. A run is never `PASSED` with a finding,
    unfinished or blocked work, an unreadable source, a wallet that Transactions records (with an operation that has a step
    receipt or was not rejected; a wallet is passed over only if the Wallet forgot it, the Ledger has no account for it and
@@ -221,21 +232,55 @@ A deployment is reopened only when all of these hold, each shown by evidence in 
 - both approvals bind the incident, the epoch, the checkpoint, the evidence digest and the control head, and verify against
   the roots in the configuration of each service.
 
-The authorities judge whether the scopes covered are all the scopes that exist; the control plane cannot know them.
-"Every scope" above means every scope that has a run: a scope that nobody ran is not seen.
+When the restore declared a scope list, every scope in it also needs a newest run that counts for the declared
+checkpoint and the epoch of the incident, and no run exists for a scope outside it. The authorities judge whether the
+scopes covered are all the scopes that exist; the control plane cannot know them, and a declared list is the operator's
+own. Without a declared list "every scope" above means every scope that has a run: a scope that nobody ran is not
+seen.
+
+A limit on the evidence of one incident that was exceeded (see [Evidence limits](#evidence-limits)) makes the incident
+ineligible for good: it cannot be frozen or reopened, and a new incident is needed.
 
 ### Choices that nothing checks
 
-The operator supplies these, and the control plane and the scripts accept them as stated: which scopes are run,
+The operator supplies these, and the control plane and the scripts accept them as stated: which scopes are run (and, when a list is declared, which scopes are on it),
 which databases the restore script replaces (the declaration of the restored services is not compared with what was
 done), and the disposition of an escalation review.
+
+### Evidence limits
+
+An incident cannot grow without bound. The control plane refuses evidence that would exceed one of these limits, and the
+database counts the same limits again in a trigger (migration V7). **These are technical limits chosen to bound the work of
+the control plane. They are not business rules and the values are not approved: the owner must sign off the values before
+any real use.**
+
+| Limit | Default | Setting | What it counts |
+|---|---|---|---|
+| Runs kept per incident and scope | 20 | `EBENYRA_RECOVERY_EVIDENCE_MAX_RUNS_PER_SCOPE` | `run/2` statements of one scope, superseded runs included |
+| Bytes kept per incident | 64 MiB | `EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT` (at least 1 MiB) | the bytes of every kept statement |
+| Findings stated per incident | 200,000 | `EBENYRA_RECOVERY_EVIDENCE_MAX_FINDINGS_PER_INCIDENT` | the findings of every kept run, a finding that several runs state counted once for each |
+| One statement | 1 MiB | fixed | the parser, the database (`body_bytes`) and the endpoint (Base64 text of at most 1,398,104 characters) |
+
+A submission that would exceed one of them is refused with `EVIDENCE_LIMIT` (409), is not kept, and is entered in the
+control log (`EVIDENCE_LIMIT`, with the incident, the limit, the scope and the digest of what was submitted) and in the table
+`evidence_limit_breach`. The incident can then never be frozen or reopened: eligibility refuses it with `EVIDENCE_LIMIT`.
+This is deliberate. A run that Reconciliation stated and the control plane refused is not in the evidence, so without this
+an older passed run could stand as the newest and the incident could become eligible although a later run found a
+discrepancy. Recovery then needs a new incident. A submission that was already kept is recognised again and is never
+refused.
+
+The values need a decision: 20 runs of a scope may be too few for an operator who runs again after every repair, and 64
+MiB is far above what 20 runs of 5,000 findings need (19 such runs were 12.7 MB in the test, see the implementation progress).
+Until this build the endpoint accepted at most 100,000 characters of Base64 (about 75 KB) for every request, which made a
+run of more than a few hundred findings impossible to state; evidence now accepts the Base64 text of 1 MiB and the exact
+size of a statement is checked when it is read.
 
 ### Known limits
 
 | Id | Limit | Severity |
 |---|---|---|
-| N3 | Scope coverage is not enforced: nothing compares the scopes that have a run with the scopes that exist. Recommended: a declared scope list in the restore declaration | Medium. The authorities are told to judge it |
-| N4 | Evidence submission parses again every kept statement of the incident, up to 1 MiB each, so many runs of 5,000 findings can exhaust the heap of the control plane (denial of service, fail closed). Recommended: a cap on the run statements per scope per incident | Medium |
+| N3 | **Open, partly mitigated.** Nothing compares the scopes that have a run with the scopes that exist, because no authoritative scope source exists (ADR-022 is proposed, not approved). The restore declaration may carry a scope list (ADR-022 option 1): with it, every listed scope needs a counting newest run, an unlisted scope is refused, and both authorities attest the list. The operator still chooses the list, and a restore without one is `UNDECLARED` and behaves as before. The expected scopes in the backup manifest (option 2) are not built | Medium. The authorities are told to judge it |
+| N4 | **Resolved**, as shown by the tests of the implementation progress (S-N4). A submission parses only its own statement and reads what is kept from summary columns; an incident holds at most a number of runs per scope, of bytes and of findings, refused as `EVIDENCE_LIMIT` and counted again by the database. The values are technical limits that need an owner decision. Residual: the summary columns are checked against each other and not against the statements, so the binding that an authority is shown is built from the statements and refused when it does not give the frozen digest; the number of run tickets that an incident issues is not limited; the control log keeps a copy of every kept statement, which the byte limit does not count | Low |
 | N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
 | Runs | A recovery run that a crash left `RUNNING` blocks the next recovery run of its incident and scope (fail closed) until an operator ends it in the Reconciliation database; nothing ends it by itself, and migration V10 of Reconciliation fails while two such runs exist. The summary columns of a run in the control database are checked against each other, not against the statement body: a runtime role that wrote both could make them disagree, and the control plane parses the body again on every read | Low |
 | Lift | There is no governed lift of a quarantine: a quarantine is never removed | Medium for a draft pull request. A High release blocker before any real funds |

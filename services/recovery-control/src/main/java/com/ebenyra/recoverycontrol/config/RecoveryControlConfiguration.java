@@ -138,8 +138,18 @@ public class RecoveryControlConfiguration {
             IncidentEvidence evidence,
             RunTickets tickets,
             ApprovalVoiding voiding,
-            UnitOfWork transaction) {
-        return new EvidenceService(context, heads, log, incidents, evidence, tickets, voiding, transaction);
+            UnitOfWork transaction,
+            RecoveryControlProperties settings) {
+        return new EvidenceService(
+                context,
+                heads,
+                log,
+                incidents,
+                evidence,
+                tickets,
+                voiding,
+                settings.evidence().limits(),
+                transaction);
     }
 
     @Bean

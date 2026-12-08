@@ -3,6 +3,7 @@ package com.ebenyra.recoverycontrol.domain;
 import com.ebenyra.platform.core.Problem;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -68,10 +69,26 @@ public record RecoveryIncident(
             Set<Participant> restored,
             Optional<BackupCheckpoint> named,
             ControlHead head) {
+        return declareRestore(requested, restored, List.of(), named, head);
+    }
+
+    /**
+     * @param scopes the scope list that the operator declares, sorted and without duplicates as
+     *     {@link RestoreDeclaration#scopesOf} returns it; empty when none is declared
+     */
+    public RecoveryIncident declareRestore(
+            CheckpointSequence requested,
+            Set<Participant> restored,
+            List<String> scopes,
+            Optional<BackupCheckpoint> named,
+            ControlHead head) {
         require(RecoveryPhase.FENCED, "A restore is declared while the services are fenced");
         if (requested.equals(CheckpointSequence.NONE)) {
             if (!restored.isEmpty()) {
                 throw invalidDeclaration("A restored database comes from a registered checkpoint");
+            }
+            if (!scopes.isEmpty()) {
+                throw invalidDeclaration("A scope list is declared together with a restore");
             }
             return moved(RecoveryPhase.RESTORING, Optional.of(RestoreDeclaration.nothing()), freeze);
         }
@@ -92,7 +109,7 @@ public record RecoveryIncident(
         }
         return moved(
                 RecoveryPhase.RESTORING,
-                Optional.of(new RestoreDeclaration(requested, checkpoint.digest(), restored)),
+                Optional.of(new RestoreDeclaration(requested, checkpoint.digest(), restored, scopes)),
                 freeze);
     }
 
@@ -117,8 +134,8 @@ public record RecoveryIncident(
      */
     public RecoveryIncident freeze(EvidenceSet evidence, LogPosition controlHead) {
         require(RecoveryPhase.RECONCILING, "Evidence is frozen after reconciliation");
-        evidence.requireEligible();
         RestoreDeclaration declared = declared();
+        evidence.requireEligible(declared, epoch);
         String digest = evidence.digest(id, epoch, declared, controlHead.text());
         return moved(
                 RecoveryPhase.AWAITING_AUTHORIZATION,
@@ -153,7 +170,7 @@ public record RecoveryIncident(
     public void requireEvidenceStillComplete(EvidenceSet evidence) {
         EvidenceFreeze frozen = freeze.filter(any -> phase == RecoveryPhase.AWAITING_AUTHORIZATION)
                 .orElseThrow(() -> Problem.conflict("EVIDENCE_INCOMPLETE", "The evidence is not complete and frozen"));
-        evidence.requireEligible();
+        evidence.requireEligible(declared(), epoch);
         if (!frozen.digest().equals(evidence.digest(id, epoch, declared(), frozen.controlHead()))) {
             throw Problem.conflict("EVIDENCE_INCOMPLETE", "The evidence differs from what was frozen");
         }
@@ -171,6 +188,16 @@ public record RecoveryIncident(
         if (item instanceof EvidenceItem.Run run
                 && !run.checkpoint().equals(declared().checkpoint())) {
             throw EvidenceItem.invalid("The run checked another checkpoint than the declared one");
+        }
+        if (item instanceof EvidenceItem.Run run) {
+            requireScopeDeclared(run.scope());
+        }
+    }
+
+    /** When the restore declared a scope list, a run is accepted only for a scope in it. */
+    public void requireScopeDeclared(String scope) {
+        if (declared().scopesDeclared() && !declared().scopes().contains(scope)) {
+            throw EvidenceSet.scopeUnexpected(scope);
         }
     }
 

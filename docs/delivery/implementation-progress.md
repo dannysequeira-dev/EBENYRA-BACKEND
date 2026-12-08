@@ -626,9 +626,10 @@ Proof that the new defences can fail: `RunTotals.recoveryStatus()` returning `st
 `RecoveryRunServiceTest.aDiscrepantWalletBesideAnUnexaminedOne...`, two `EvidenceSetTest` tests and two
 `IncidentLifecycleIT` tests failed. The files were restored and `diff` showed them identical to the working copy before.
 
-Known limits (severity in [the runbook](../operations/disaster-recovery.md#known-limits)): N3 scope coverage is not enforced
-(Medium); N4 evidence submission parses every kept statement again, so many large runs can exhaust the heap of the control
-plane (Medium, fails closed); N5 earlier `/1` statements changed their fields without a bump (Low, sandbox only); no governed
+Known limits (severity in [the runbook](../operations/disaster-recovery.md#known-limits); N3 and N4 as of this review, see
+[S-N4](#s-n4-bounded-evidence-and-a-declared-scope-list-n4-resolved-n3-part-1-synthetic-data) for their present state): N3
+scope coverage is not enforced (Medium); N4 evidence submission parses every kept statement again, so many large runs can
+exhaust the heap of the control plane (Medium, fails closed); N5 earlier `/1` statements changed their fields without a bump (Low, sandbox only); no governed
 quarantine lift (Medium for a draft pull request, High and a release blocker before real funds); the advisory lock caveats.
 The operator supplies unchecked choices: which scopes are run, which databases the restore script replaces, the free
 disposition of an escalation review. Repair of an interrupted quarantine is by calling again: nothing forces or detects an
@@ -742,3 +743,129 @@ Not separated, and not claimed:
   separation between the steps and from the control plane, not custody and not two persons.
 - Production custody (KMS or HSM, a signer per authority, workload credentials held by the workloads) is not built.
   The keys remain generated at run time and are never committed.
+
+### S-N4 bounded evidence and a declared scope list (N4 resolved, N3 part 1; synthetic data)
+
+Scope of this slice: known limit N4 (a submission parsed every kept statement again) and the buildable half of N3
+(ADR-022, option 1). **N3 is not closed**: the operator still chooses the scope list, no authoritative source of the
+scopes exists, and ADR-022 is proposed, not approved (its option 2, the expected scopes in the backup manifest, is not
+built and was not touched).
+
+What changed (control plane only):
+
+- Migration V7 adds a summary to each row of `incident_evidence` (`item_type`, `body_bytes`, `statement_epoch` and the
+  columns that each kind of statement is decided by), the table `run_finding` (the findings of every run, one row each, with
+  a deferred check that a run has all the findings that it states), the table `evidence_limit_breach`, and a backfill of
+  every row kept so far from its statement (tested on rows of V5 and V6: `LegacyRunMigrationIT`). The CHECK constraints
+  bind the columns to each other and `body_bytes` to the real size of the body, not the columns to the body.
+- `EvidenceService.submit` parses only the submitted statement. It reads what is kept through the port `IncidentEvidence`:
+  `keptDigest` (one row by key), `relevantTo` (only what the submission is compared with: the escalation that a review
+  names, the quarantine that an applied statement names, or for a quarantine the runs that name its finding, the newest run of
+  each of their scopes and the quarantines of the same subject) and `usage` (the three counts of the limits).
+  `EvidenceSet`, `EvidenceEntry` and `EvidenceItem.Run` now hold what a statement says and not the statement; a run
+  holds the number of its findings, and the findings of the one run that a decision names are read through `RunFindings`.
+  The decisions themselves (`requireReviewable`, `requireQuarantinable`, `requireEligible`) are the same code as before.
+  The freeze and the reopening read the summary of the whole incident (no statement, and the findings only of a newest run
+  with discrepancies).
+- The document that the authorities sign has the same format and the same bytes for the same content (`evidence/1`, no
+  bump). A declared scope list adds one line, `scopes=` (the list in code unit order, joined by a comma), right after
+  `restored-services`; without a list the line is absent. `EvidenceSetTest.theDocumentIsTheOneThatAnAuthorityRecomputes...`
+  recomputes the document from the statements alone, line by line, and compares it with the one built from a summary that
+  holds no statement. In the running control plane the binding does the same on every call: it parses the statements, builds the
+  document from them and refuses (`EVIDENCE_INCOMPLETE`, 409) when its digest is not the frozen one, so a summary that
+  disagrees with its statements (a runtime role that wrote both) is never shown to an authority.
+- Limits (properties `ebenyra.recovery-control.evidence.*`, environment `EBENYRA_RECOVERY_EVIDENCE_MAX_*`): 20 runs per
+  scope, 64 MiB and 200,000 findings per incident, and 1 MiB per statement. They are checked in `EvidenceService` under the
+  lock of the head and again by the trigger `guard_evidence_limits`, to which the service gives the configured values for
+  its transaction. **They are technical limits and need an owner decision on the values.** A breach is `EVIDENCE_LIMIT`
+  (409), is written to the control log (`EVIDENCE_LIMIT`) and to `evidence_limit_breach` in a transaction of its own, and makes
+  the incident ineligible for good (freeze and reopening refuse with `EVIDENCE_LIMIT`): otherwise an older passed run could
+  stand as the newest after a newer run that found something was refused.
+- The endpoint accepted at most 100,000 characters of Base64 (about 75 KB) for every request, evidence included, so
+  a recovery run of more than a few hundred findings could never be stated although the parser allows 1 MiB and Reconciliation
+  allows 5,000 findings. Evidence now accepts the Base64 text of 1 MiB (1,398,104 characters). The size of the statement is
+  checked exactly when it is read, by the parser, by the use case and by the database.
+- Declared scopes: `scopes` in the restore declaration (request, `RestoreDeclaration`, `recovery_incident.restore_scopes`
+  written with the declaration while fenced and never again). Refused at declaration, `INVALID_DECLARATION` 400: an empty
+  list, a repeated scope, an entry that is not a scope, more than 200 entries, a list with nothing restored. A run for another
+  scope is `SCOPE_UNEXPECTED` (409) at the ticket and at the statement. Eligibility needs, for every declared scope, a newest
+  run by run sequence that counts for the declared checkpoint and the epoch of the incident: `SCOPE_NOT_EXAMINED` (409) for a
+  scope with no run, with only a legacy run, or whose newest run is stale. The incident view says `scopeCoverage`
+  `UNDECLARED` or `DECLARED` and shows `scopes`; the runbook says so.
+
+Observed (container gate, synthetic data, 2026-12-08), after `docker compose down` so that the control cluster is fresh:
+
+`docker compose run --rm test` (format check, Checkstyle, SpotBugs, unit, integration, ArchUnit, end to end) ended
+`BUILD SUCCESS` in 10 minutes 46 seconds. Unit tests: money 18, platform 81, wallet 15, ledger 19, transactions 36,
+reconciliation 83, recovery-control 80 (65 before). Integration tests: recovery-control 116 (97 before), architecture 120,
+financial-e2e 312. No failure in this run. The identical tree was run again in full after the files of the mutation runs were restored: `BUILD SUCCESS` in 10 minutes 37 seconds, the same counts. The Markdown lint (`docker compose run --rm lint`) found 0 issues. Earlier runs of this slice failed, and the failures are listed because they were
+real: a Checkstyle rule against `System.out` in my test; two of my unit tests (an overload that the structural test of
+`RecoveryIncident` did not list, and two runs of one sequence); a defect of mine, found by `ScopeCoverageIT`, that the scope
+list was written by the use case but not by `JdbcIncidents` (four tests failed until it was added); three mistakes of my
+tests (a finding identifier shared by two scopes, a ticket sequence of the migration test, the Base64 size of one statement a
+byte over the limit); and `TrustRegistryIT`, which needs a control cluster without any trust document and failed on a cluster
+that earlier partial runs of mine had already used (the local gate provides a fresh one for each run; no code was at fault).
+
+Measured by `BoundedEvidenceIT.twentyRunsOfFiveThousandFindingsAreDecidedInBoundedTimeAndMemory` (one warm run of each call
+in the calling thread; bytes are the allocation of that thread, not the heap of the process, which was not measured; one
+machine, one run, so the numbers are indications and not benchmarks):
+
+| Incident holds | What a submission read before (every statement read and parsed) | What it reads now (kept digest, relevant summary, usage) | The whole summary, for the freeze |
+|---|---|---|---|
+| 1 run of 5,000 findings (669,537 bytes) | 20,015,096 B allocated, 36 ms | 73,296 B, 2 ms | not measured |
+| 19 runs of 5,000 findings (12,717,101 bytes, 95,000 findings) | 379,989,280 B allocated, 565 ms | 94,888 B, 2 ms | 56,320 B, 1 ms |
+
+Over HTTP on the same incident: stating the 19 runs (a ticket and a statement of about 670 KB each, parsed once, with its
+findings written) took 13,176 ms in all, one quarantine 12 ms, the 20th run 10 ms and the freeze 6 ms. Twenty runs of 5,000
+findings is 14 MB of statements and 100,000 findings, well under the defaults. The test asserts, as bounds that are not
+the numbers above, less than 8 MiB allocated and 2 s for the reads, and at least ten times less than reading every statement.
+
+Tests that cover this slice (all passed in the gate above): `BoundedEvidenceIT` (decisions with the statements made
+unreadable to the runtime role by column privileges, including freeze, unfreeze, approval and reopening, with the one read that
+needs the statements refused; the three limits; a refusal audited and the incident never eligible; a race for the last of a
+limit; an oversized statement; a summary that disagrees with its statement; the large collection), `ScopeCoverageIT`
+(malformed lists; undeclared coverage; partial recovery; an unexpected scope; a list that cannot change; a declaration and a
+submission that race), `ControlDatabaseIT` (the limits and the body size counted by the database, the findings checked at
+commit, the scope list), `LegacyRunMigrationIT` (backfill equals the statements), `EvidenceSetTest`, `RecoveryIncidentTest`,
+`SubmittedEvidenceTest`, `EvidenceLimitsTest`.
+
+Proof that the new guards can fail: each was disabled once with `mutate.sh` (scratch area), the tests below were run, and the
+files were restored (the script copies each file back and `diff` shows no difference; the tree was then built and tested green).
+
+| Disabled | Failed |
+|---|---|
+| A limit breach no longer blocks eligibility | `EvidenceSetTest.aBreachOfALimit...`, `BoundedEvidenceIT.aRunBeyondTheLimit...` and the reopening at the end of the large-collection test |
+| Declared scopes not required at eligibility | `EvidenceSetTest.everyDeclaredScope...`, `RecoveryIncidentTest.aDeclaredScopeList...`, `ScopeCoverageIT.everyDeclaredScope...` |
+| A run for an unlisted scope accepted | `RecoveryIncidentTest.aRunOfAScopeOutside...`, `ScopeCoverageIT.aSubmissionAndTwoDeclarations...` |
+| Stale checkpoint counts; stale epoch counts | `EvidenceSetTest.aNewestRunOfAnotherCheckpointOrEpoch...` (disabled together, so this shows that the pair is covered, not each of the two) |
+| The `scopes=` line left out of the document | `EvidenceSetTest.theDocumentOfADeclaredList...`, `EvidenceSetTest.theDocumentIsTheOneThatAnAuthority...` |
+| An unlisted scope ignored at eligibility | `EvidenceSetTest.aRunOfAScopeThatTheRestore...` |
+| The size of a statement not bounded by the parser | `SubmittedEvidenceTest.aStatementOfMoreThanAMebibyte...` |
+| The application check of the limits removed alone | **No test failed.** The trigger of the database raises the same coded refusal, so this guard is redundant in the tests, by design. It is not shown to be necessary |
+| The trigger of the database removed alone (migration V7 changed for a fresh cluster) | `ControlDatabaseIT.theDatabaseCountsTheRuns...` and `...theBytesAndTheFindings...`; `BoundedEvidenceIT` still passes (9 of 9) because the application check holds |
+| Both limit guards removed | `BoundedEvidenceIT` (findings, bytes, runs, race) and `ControlDatabaseIT.theDatabaseCountsTheRuns...` and `...theBytesAndTheFindings...` |
+| The summary query also selects the statement | `BoundedEvidenceIT.everyDecisionIsTakenFromTheSummaryAlone...` (permission denied) and every test that reads the summary |
+| The binding not compared with the statements | `BoundedEvidenceIT.aSummaryThatDisagrees...` |
+| The check of the scope list removed from the database | `ControlDatabaseIT.aDeclaredScopeListIsKept...` |
+| The scope list may change after the declaration (database) | `ControlDatabaseIT.aDeclaredScopeList...`, `ScopeCoverageIT.theListCannotChange...` |
+| The size check of the body removed from the database | `ControlDatabaseIT.theDatabaseCountsTheBytes...` |
+| The findings of a run not counted at commit | `ControlDatabaseIT.aRunNeedsAllTheFindings...` |
+
+The guards in one row were disabled in the same run, so each failure shows that its group has a test that fails without it.
+
+Not covered, and not claimed:
+
+- N3 is open. A declared list is the operator's own. Nothing derives the scopes from the databases or the backup manifest, a scope
+  that nobody declared and nobody ran is not seen, and the stale rule (a newest run of another checkpoint or epoch does not count)
+  cannot arise through the API, because a run for another checkpoint or epoch is refused when it is submitted and a declaration
+  cannot change; it is shown at the level of the domain only, with stored data that no API can write.
+- The run tickets that an incident issues are not limited (each is a small row), and the control log keeps a copy of every kept
+  statement, which the byte limit does not count.
+- A run statement that a crash left unsent after a ticket was issued is still no obstacle to eligibility of the older run (as
+  before this slice); only a refused submission of a limit is.
+- The values of the limits are placeholders. Removing the refusal of a limit by configuration (a very large value) removes the bound;
+  the database defaults apply only when the control plane gives no value.
+- The binding is built from the statements on every call, so reading it is as costly as the old read of an incident; it is
+  the one place where that cost is wanted, and the authorities are its only readers.
+- The image gate (`scripts/check-images.sh`) and the bootstrap against the real control plane image were not run in this slice;
+  `scripts/recovery-bootstrap` was not changed and does not state `scopes`.

@@ -102,6 +102,13 @@ ebenyra:
     # Technical sandbox defaults, not approved service levels.
     lease-ttl: ${EBENYRA_RECOVERY_LEASE_TTL:10s}
     transaction-timeout: ${EBENYRA_RECOVERY_TRANSACTION_TIMEOUT:5s}
+    # Technical limits on the evidence of one incident, NOT approved values: they need an owner decision. A breach is
+    # refused with EVIDENCE_LIMIT, entered in the control log, and the incident can no longer be authorized. The
+    # database counts the same limits again; its defaults are these.
+    evidence:
+      max-runs-per-scope: ${EBENYRA_RECOVERY_EVIDENCE_MAX_RUNS_PER_SCOPE:20}
+      max-bytes-per-incident: ${EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT:67108864}
+      max-findings-per-incident: ${EBENYRA_RECOVERY_EVIDENCE_MAX_FINDINGS_PER_INCIDENT:200000}
     deadline-worker:
       enabled: ${EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED:true}
       interval: 1s

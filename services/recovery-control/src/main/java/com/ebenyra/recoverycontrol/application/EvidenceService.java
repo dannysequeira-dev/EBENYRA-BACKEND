@@ -9,8 +9,9 @@ import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
 import com.ebenyra.recoverycontrol.application.port.Incidents;
 import com.ebenyra.recoverycontrol.application.port.RunTickets;
 import com.ebenyra.recoverycontrol.domain.ControlHead;
-import com.ebenyra.recoverycontrol.domain.EvidenceEntry;
 import com.ebenyra.recoverycontrol.domain.EvidenceItem;
+import com.ebenyra.recoverycontrol.domain.EvidenceLimitExceeded;
+import com.ebenyra.recoverycontrol.domain.EvidenceLimits;
 import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import com.ebenyra.recoverycontrol.domain.RecoveryIncident;
 import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
@@ -33,6 +34,7 @@ public class EvidenceService {
     private final IncidentEvidence evidence;
     private final RunTickets tickets;
     private final ApprovalVoiding voiding;
+    private final EvidenceLimits limits;
     private final UnitOfWork transaction;
 
     public EvidenceService(
@@ -43,6 +45,7 @@ public class EvidenceService {
             IncidentEvidence evidence,
             RunTickets tickets,
             ApprovalVoiding voiding,
+            EvidenceLimits limits,
             UnitOfWork transaction) {
         this.context = context;
         this.heads = heads;
@@ -51,6 +54,7 @@ public class EvidenceService {
         this.evidence = evidence;
         this.tickets = tickets;
         this.voiding = voiding;
+        this.limits = limits;
         this.transaction = transaction;
     }
 
@@ -60,34 +64,94 @@ public class EvidenceService {
     /**
      * Stating the same evidence again changes nothing. New evidence for frozen evidence unfreezes it,
      * so that no approval covers less than there is.
+     *
+     * <p>Only the statement that is submitted is parsed. What is already kept is read from its summary, and only the
+     * part that this one submission is compared with. A submission that would exceed a limit on the evidence of the
+     * incident is refused with {@code EVIDENCE_LIMIT} (409), entered in the control log, and makes the incident
+     * ineligible for good.
      */
     public Receipt submit(UUID incidentId, byte[] statement, Actor actor) {
         SubmittedEvidence submitted = SubmittedEvidence.parse(statement);
         requireSubmitter(submitted.item(), actor);
-        return transaction.call(() -> {
-            ControlHead head = context.lockedHead();
-            RecoveryIncident incident = context.current(head, incidentId);
-            EvidenceSet kept = evidence.of(incidentId);
-            Optional<EvidenceEntry> earlier = kept.keptAs(submitted.item());
-            if (earlier.isPresent()) {
-                if (!earlier.get().evidence().digest().equals(submitted.digest())) {
-                    throw Problem.conflict("EVIDENCE_CONFLICT", "Other evidence is kept under the same key");
-                }
-                return receipt(submitted, incident.phase());
+        try {
+            return transaction.call(() -> keep(incidentId, submitted, statement, actor));
+        } catch (EvidenceLimitExceeded exceeded) {
+            recordBreach(incidentId, submitted, exceeded, actor);
+            throw exceeded;
+        }
+    }
+
+    private Receipt keep(UUID incidentId, SubmittedEvidence submitted, byte[] statement, Actor actor) {
+        ControlHead head = context.lockedHead();
+        RecoveryIncident incident = context.current(head, incidentId);
+        Optional<String> earlier = evidence.keptDigest(incidentId, submitted.item());
+        if (earlier.isPresent()) {
+            if (!earlier.get().equals(submitted.digest())) {
+                throw Problem.conflict("EVIDENCE_CONFLICT", "Other evidence is kept under the same key");
             }
-            incident.requireAccepts(submitted);
-            kept.requireReviewable(submitted.item());
-            kept.requireQuarantinable(submitted.item());
-            if (submitted.item() instanceof EvidenceItem.Run run) {
-                requireCurrentTicket(incidentId, run);
-                requireFreshFindings(incidentId, run);
-            }
-            long sequence = log.enter("EVIDENCE_KEPT", statement, actor.name());
-            evidence.keep(submitted, sequence);
-            if (incident.phase() != RecoveryPhase.AWAITING_AUTHORIZATION) {
-                return receipt(submitted, incident.phase());
-            }
-            return receipt(submitted, unfreeze(incident, sequence, actor.name()).phase());
+            return receipt(submitted, incident.phase());
+        }
+        incident.requireAccepts(submitted);
+        EvidenceSet relevant = evidence.relevantTo(incidentId, submitted.item());
+        relevant.requireReviewable(submitted.item());
+        relevant.requireQuarantinable(submitted.item());
+        if (submitted.item() instanceof EvidenceItem.Run run) {
+            requireCurrentTicket(incidentId, run);
+            requireFreshFindings(incidentId, run);
+        }
+        requireWithinLimits(incidentId, submitted);
+        long sequence = log.enter("EVIDENCE_KEPT", statement, actor.name());
+        evidence.keep(submitted, sequence, limits);
+        if (incident.phase() != RecoveryPhase.AWAITING_AUTHORIZATION) {
+            return receipt(submitted, incident.phase());
+        }
+        return receipt(submitted, unfreeze(incident, sequence, actor.name()).phase());
+    }
+
+    /**
+     * The limits are checked here, under the lock of the head that serializes every submission, and again by a trigger
+     * of the database. A run counts against the runs of its scope; every statement counts against the bytes of the
+     * incident; a run counts against its findings.
+     */
+    private void requireWithinLimits(UUID incidentId, SubmittedEvidence submitted) {
+        EvidenceItem.Run run = submitted.item() instanceof EvidenceItem.Run kept ? kept : null;
+        IncidentEvidence.Usage usage = evidence.usage(incidentId, run == null ? null : run.scope());
+        if (run != null && usage.runsInScope() >= limits.maxRunsPerScope()) {
+            throw new EvidenceLimitExceeded(
+                    EvidenceLimitExceeded.Limit.RUNS_PER_SCOPE,
+                    "The scope " + run.scope() + " already has " + usage.runsInScope() + " runs, the most that an"
+                            + " incident keeps for one scope");
+        }
+        long bytes = submitted.statement().bytes().length;
+        if (usage.bytes() + bytes > limits.maxBytesPerIncident()) {
+            throw new EvidenceLimitExceeded(
+                    EvidenceLimitExceeded.Limit.BYTES_PER_INCIDENT,
+                    "The incident holds " + usage.bytes() + " bytes of evidence and keeps at most "
+                            + limits.maxBytesPerIncident());
+        }
+        if (run != null && usage.findings() + run.findingCount() > limits.maxFindingsPerIncident()) {
+            throw new EvidenceLimitExceeded(
+                    EvidenceLimitExceeded.Limit.FINDINGS_PER_INCIDENT,
+                    "The incident states " + usage.findings() + " findings and keeps at most "
+                            + limits.maxFindingsPerIncident());
+        }
+    }
+
+    /** In a transaction of its own, because the one that was refused is rolled back. */
+    private void recordBreach(
+            UUID incidentId, SubmittedEvidence submitted, EvidenceLimitExceeded exceeded, Actor actor) {
+        String scope = submitted.item() instanceof EvidenceItem.Run run ? run.scope() : null;
+        transaction.run(() -> {
+            long sequence = log.enter(
+                    "EVIDENCE_LIMIT",
+                    LogEntries.of(
+                            "evidence-limit",
+                            LogEntries.field("incident", incidentId),
+                            LogEntries.field("limit", exceeded.limit().name()),
+                            LogEntries.field("scope", scope == null ? "-" : scope),
+                            LogEntries.field("submission", submitted.digest())),
+                    actor.name());
+            evidence.recordLimitBreach(incidentId, sequence, exceeded.limit().name(), scope, submitted.digest());
         });
     }
 
@@ -110,6 +174,7 @@ public class EvidenceService {
             ControlHead head = context.lockedHead();
             RecoveryIncident incident = context.current(head, incidentId);
             incident.requireAcceptsRunTicket();
+            incident.requireScopeDeclared(scope);
             long sequence = tickets.next(incidentId, scope);
             long logged = log.enter(
                     "RUN_TICKET",

@@ -39,6 +39,8 @@ class ControlDatabaseIT {
             "incident_evidence",
             "run_ticket",
             "incident_finding",
+            "run_finding",
+            "evidence_limit_breach",
             "approval",
             "service_watermark",
             "lease_ack");
@@ -574,11 +576,11 @@ class ControlDatabaseIT {
                         + " information_schema.column_privileges WHERE grantee = 'control_app'"
                         + " AND privilege_type = 'UPDATE'"))
                 .isEqualTo("approval,backup_registration,control_head,recovery_incident,service_watermark");
-        assertThat(value("SELECT string_agg(column_name, ',' ORDER BY column_name) FROM"
+        assertThat(value("SELECT string_agg(column_name, ',' ORDER BY column_name COLLATE \"C\") FROM"
                         + " information_schema.column_privileges WHERE grantee = 'control_app'"
                         + " AND privilege_type = 'UPDATE' AND table_name = 'recovery_incident'"))
                 .isEqualTo("control_head_at_freeze,evidence_digest,reopened_log_seq,restore_checkpoint_seq,"
-                        + "restored_services");
+                        + "restore_scopes,restored_services");
     }
 
     private static final String INCIDENT_ID = "'00000000-0000-4000-8000-0000000000a1'";
@@ -598,11 +600,22 @@ class ControlDatabaseIT {
             String discrepant,
             String orphans,
             String findings) {
-        return "INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, statement_version,"
-                + " run_scope, run_status, run_sequence, unexamined, discrepant, orphans, finding_count) VALUES ("
-                + INCIDENT_ID + ", 'RUN', '" + scope + "/" + key + "', repeat('0', 64), 'x'::bytea, 1, 2, '" + scope
-                + "', " + status + ", " + sequence + ", " + unexamined + ", " + discrepant + ", " + orphans + ", "
-                + findings + ")";
+        String insert =
+                "INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type, body_bytes,"
+                        + " statement_epoch, statement_version, run_scope, run_status, run_sequence, unexamined, discrepant,"
+                        + " orphans, finding_count, run_id, run_digest, run_checkpoint, consistent, in_flight, uncertain,"
+                        + " inconclusive) VALUES (" + INCIDENT_ID + ", 'RUN', '" + scope + "/" + key
+                        + "', repeat('0', 64), 'x'::bytea, 1, 'RUN', 1, 1, 2, '" + scope + "', " + status + ", "
+                        + sequence + ", " + unexamined + ", " + discrepant + ", " + orphans + ", " + findings + ", '"
+                        + key
+                        + "', repeat('0', 64), 0, 0, " + unexamined + ", 0, 0)";
+        // A run states as many findings as are recorded for it: checked when the transaction commits.
+        if (!findings.matches("[1-9][0-9]*")) {
+            return insert;
+        }
+        return "WITH kept AS (" + insert + " RETURNING incident_id, item_key) INSERT INTO run_finding (incident_id,"
+                + " run_key, finding_id, finding_kind, proposal) SELECT incident_id, item_key, 'f-' || n, 'KIND',"
+                + " '-' FROM kept, generate_series(1, " + findings + ") AS n";
     }
 
     private static List<String> ticketed(String... then) {
@@ -662,14 +675,15 @@ class ControlDatabaseIT {
         assertRejected(
                 APP,
                 "incident_evidence_run_version",
-                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq) VALUES ("
-                        + INCIDENT_ID + ", 'RUN', 's/r1', repeat('0', 64), 'x'::bytea, 1)"));
+                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type,"
+                        + " body_bytes, statement_epoch) VALUES (" + INCIDENT_ID
+                        + ", 'RUN', 's/r1', repeat('0', 64), 'x'::bytea, 1, 'RUN', 1, 1)"));
         assertRejected(
                 APP,
                 "incident_evidence_run_",
-                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq,"
-                        + " statement_version) VALUES (" + INCIDENT_ID
-                        + ", 'ESCALATION', 'e-1', repeat('0', 64), 'x'::bytea, 1, 2)"));
+                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type,"
+                        + " body_bytes, statement_epoch, statement_version) VALUES (" + INCIDENT_ID
+                        + ", 'ESCALATION', 'e-1', repeat('0', 64), 'x'::bytea, 1, 'ESCALATION', 1, 1, 2)"));
     }
 
     @Test
@@ -692,9 +706,9 @@ class ControlDatabaseIT {
         assertRejected(
                 APP,
                 "no longer kept",
-                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq,"
-                        + " statement_version) VALUES (" + INCIDENT_ID
-                        + ", 'RUN', 's/r1', repeat('0', 64), 'x'::bytea, 1, 1)"));
+                ticketed("INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type,"
+                        + " body_bytes, statement_epoch, statement_version) VALUES (" + INCIDENT_ID
+                        + ", 'RUN', 's/r1', repeat('0', 64), 'x'::bytea, 1, 'RUN', 1, 1, 1)"));
         // A sequence is used once in its scope, and rows are never changed.
         assertRejected(
                 APP,
@@ -739,6 +753,156 @@ class ControlDatabaseIT {
             assertRejected(APP, "permission denied", List.of(INCIDENT, first, change));
             assertRejected(OWNER, "append-only", List.of(INCIDENT, first, change));
         }
+    }
+
+    private static String limit(String setting, String value) {
+        return "SELECT set_config('ebenyra." + setting + "', '" + value + "', true)";
+    }
+
+    /** An escalation review of the given size, which is a row whose summary and body are about nothing else. */
+    private static String review(String key, int bytes) {
+        return "INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type,"
+                + " body_bytes, statement_epoch, escalation_id, review_disposition) VALUES (" + INCIDENT_ID
+                + ", 'ESCALATION', '" + key + "/review', repeat('0', 64), convert_to(repeat('x', " + bytes
+                + "), 'UTF8'), 1, 'ESCALATION_REVIEW', " + bytes + ", 1, '" + key + "', 'ACCEPTED')";
+    }
+
+    @Test
+    void theDatabaseCountsTheRunsOfOneScopeFromTheSummary() {
+        List<String> twenty = new ArrayList<>(List.of(INCIDENT));
+        for (int n = 1; n <= 20; n++) {
+            twenty.add(ticket("s", n));
+            twenty.add(run("r" + n, "s", "'PASSED'", Integer.toString(n), "0", "0", "0", "0"));
+        }
+        // The default is 20 runs of a scope, superseded runs included.
+        assertAccepted(APP, twenty);
+        List<String> twentyOne = new ArrayList<>(twenty);
+        twentyOne.add(ticket("s", 21));
+        twentyOne.add(run("r21", "s", "'PASSED'", "21", "0", "0", "0", "0"));
+        assertRejected(APP, "runs kept for one scope", twentyOne);
+        // Another scope has its own count, and the limit is the one that the transaction was given.
+        List<String> otherScope = new ArrayList<>(twenty);
+        otherScope.add(ticket("t", 1));
+        otherScope.add(run("r1", "t", "'PASSED'", "1", "0", "0", "0", "0"));
+        assertAccepted(APP, otherScope);
+        assertRejected(
+                APP,
+                "runs kept for one scope",
+                statements(
+                        List.of(INCIDENT, limit("evidence_max_runs_per_scope", "2"), ticket("s", 1)),
+                        run("r1", "s", "'PASSED'", "1", "0", "0", "0", "0"),
+                        ticket("s", 2),
+                        run("r2", "s", "'PASSED'", "2", "0", "0", "0", "0"),
+                        ticket("s", 3),
+                        run("r3", "s", "'PASSED'", "3", "0", "0", "0", "0")));
+    }
+
+    @Test
+    void theDatabaseCountsTheBytesAndTheFindingsOfOneIncidentFromTheSummary() {
+        assertAccepted(
+                APP, List.of(INCIDENT, limit("evidence_max_bytes_per_incident", "1048576"), review("a", 600000)));
+        assertRejected(
+                APP,
+                "bytes kept for an incident",
+                List.of(
+                        INCIDENT,
+                        limit("evidence_max_bytes_per_incident", "1048576"),
+                        review("a", 600000),
+                        review("b", 600000)));
+        // The size of one statement is the one of the parser, whatever limit the incident has.
+        assertAccepted(
+                APP, List.of(INCIDENT, limit("evidence_max_bytes_per_incident", "999999999"), review("a", 1048576)));
+        assertRejected(
+                APP,
+                "incident_evidence_body_bytes",
+                List.of(INCIDENT, limit("evidence_max_bytes_per_incident", "999999999"), review("a", 1048577)));
+        // A row whose size is not the size of its body is refused.
+        assertRejected(
+                APP,
+                "incident_evidence_body_bytes",
+                List.of(INCIDENT, review("a", 10).replace("repeat('x', 10)", "repeat('x', 11)")));
+
+        assertAccepted(
+                APP,
+                statements(
+                        List.of(INCIDENT, limit("evidence_max_findings_per_incident", "5"), ticket("s", 1)),
+                        run("r1", "s", "'DISCREPANCIES'", "1", "0", "3", "0", "3")));
+        assertRejected(
+                APP,
+                "findings stated in an incident",
+                statements(
+                        List.of(INCIDENT, limit("evidence_max_findings_per_incident", "5"), ticket("s", 1)),
+                        run("r1", "s", "'DISCREPANCIES'", "1", "0", "3", "0", "3"),
+                        ticket("s", 2),
+                        run("r2", "s", "'DISCREPANCIES'", "2", "0", "3", "0", "3")));
+    }
+
+    @Test
+    void aRunNeedsAllTheFindingsThatItStatesAtCommit() {
+        // The findings are recorded in the same transaction as the run, and a run that names more than is recorded
+        // is refused when the transaction commits.
+        String claimed = "INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type,"
+                + " body_bytes, statement_epoch, statement_version, run_scope, run_status, run_sequence, unexamined,"
+                + " discrepant, orphans, finding_count, run_id, run_digest, run_checkpoint, consistent, in_flight,"
+                + " uncertain, inconclusive) VALUES (" + INCIDENT_ID
+                + ", 'RUN', 's/r1', repeat('0', 64), 'x'::bytea, 1,"
+                + " 'RUN', 1, 1, 2, 's', 'DISCREPANCIES', 1, 0, 2, 0, 2, 'r1', repeat('0', 64), 0, 0, 0, 0, 0)";
+        assertRejected(APP, "findings are not all recorded", ticketed(claimed));
+        assertAccepted(APP, ticketed(run("r1", "s", "'DISCREPANCIES'", "1", "0", "2", "0", "2")));
+    }
+
+    @Test
+    void aLimitBreachIsAppendOnlyAndNamesALimit() {
+        String breach = "INSERT INTO evidence_limit_breach (incident_id, log_seq, limit_name, scope, submission_digest)"
+                + " VALUES (" + INCIDENT_ID + ", 1, 'RUNS_PER_SCOPE', 's', repeat('0', 64))";
+        assertAccepted(APP, List.of(INCIDENT, breach));
+        assertRejected(
+                APP,
+                "evidence_limit_breach_limit_name_check",
+                List.of(INCIDENT, breach.replace("RUNS_PER_SCOPE", "X")));
+        for (String change :
+                List.of("UPDATE evidence_limit_breach SET scope = 'u'", "DELETE FROM evidence_limit_breach")) {
+            assertRejected(APP, "permission denied", List.of(INCIDENT, breach, change));
+            assertRejected(OWNER, "append-only", List.of(INCIDENT, breach, change));
+        }
+    }
+
+    @Test
+    void aDeclaredScopeListIsKeptOnceWithItsRestoreAndInOneOrder() {
+        List<String> fenced = initiated(ENTRY, phase("FENCED"));
+        List<String> registered = after(fenced, checkpoint('c').toArray(String[]::new));
+        String declare = incidentUpdate(
+                "restore_checkpoint_seq = 1, restored_services = '{wallet}', restore_scopes = '{a.b,c.d}'");
+        assertAccepted(APP, after(registered, declare));
+        assertAccepted(APP, after(registered, declare.replace("'{a.b,c.d}'", "NULL")));
+        // Sorted in code unit order and without duplicates, so that a list has one text and one digest.
+        assertRejected(
+                APP, "recovery_incident_scopes_valid", after(registered, declare.replace("{a.b,c.d}", "{c.d,a.b}")));
+        assertRejected(
+                APP, "recovery_incident_scopes_valid", after(registered, declare.replace("{a.b,c.d}", "{a.b,a.b}")));
+        assertRejected(APP, "recovery_incident_scopes_valid", after(registered, declare.replace("{a.b,c.d}", "{}")));
+        assertRejected(APP, "recovery_incident_scopes_valid", after(registered, declare.replace("{a.b,c.d}", "{a/b}")));
+        // The order is that of the bytes, so that an upper case letter comes before a lower case one.
+        assertAccepted(APP, after(registered, declare.replace("{a.b,c.d}", "{B.1,a.1}")));
+        assertRejected(
+                APP, "recovery_incident_scopes_valid", after(registered, declare.replace("{a.b,c.d}", "{a.1,B.1}")));
+        // A list belongs to a restore, and is declared with it once.
+        assertRejected(
+                APP,
+                "recovery_incident_scopes_need_restore",
+                after(fenced, incidentUpdate("restored_services = '{}', restore_scopes = '{a.b}'")));
+        assertRejected(
+                APP,
+                "declared once, while fenced",
+                after(
+                        registered,
+                        declare.replace(", restore_scopes = '{a.b,c.d}'", ""),
+                        incidentUpdate("restore_scopes = '{a.b}'")));
+        assertRejected(
+                APP,
+                "must start without progress",
+                List.of("INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by, restore_scopes)"
+                        + " VALUES (" + CURRENT + ", 901, 'test', 'test', '{a.b}')"));
     }
 
     @Test

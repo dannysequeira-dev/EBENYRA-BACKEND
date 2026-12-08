@@ -22,7 +22,7 @@ public record SubmittedEvidence(
      * A technical bound on the work that one submission can cause. A finding of a run takes about 175 bytes, so a run
      * of {@code RecoveryRunEvidence.MAX_FINDINGS} (5,000) findings stays below it.
      */
-    private static final int MAX_LENGTH = 1_048_576;
+    private static final int MAX_LENGTH = EvidenceLimits.MAX_STATEMENT_BYTES;
 
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern NUMBER = Pattern.compile("0|[1-9][0-9]{0,8}");
@@ -196,6 +196,7 @@ public record SubmittedEvidence(
                     choice(fields, "status", EvidenceItem.RunStatus.values()),
                     digest(fields, "run-digest"),
                     counters,
+                    findings.size(),
                     findings);
         });
     }

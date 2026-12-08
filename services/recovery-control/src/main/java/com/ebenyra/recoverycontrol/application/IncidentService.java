@@ -13,6 +13,7 @@ import com.ebenyra.recoverycontrol.application.port.Incidents;
 import com.ebenyra.recoverycontrol.application.port.Watermarks;
 import com.ebenyra.recoverycontrol.domain.CheckpointSequence;
 import com.ebenyra.recoverycontrol.domain.ControlHead;
+import com.ebenyra.recoverycontrol.domain.EvidenceEntry;
 import com.ebenyra.recoverycontrol.domain.EvidenceFreeze;
 import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import com.ebenyra.recoverycontrol.domain.FenceTiming;
@@ -21,10 +22,13 @@ import com.ebenyra.recoverycontrol.domain.Participant;
 import com.ebenyra.recoverycontrol.domain.RecoveryIncident;
 import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
 import com.ebenyra.recoverycontrol.domain.RestoreDeclaration;
+import com.ebenyra.recoverycontrol.domain.SubmittedEvidence;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -141,9 +145,20 @@ public class IncidentService {
 
     /** Records what is about to be restored, before it is. Repeating it changes nothing. */
     public IncidentView declareRestore(UUID id, long checkpointSequence, Set<String> restoredServices, String actor) {
+        return declareRestore(id, checkpointSequence, restoredServices, null, actor);
+    }
+
+    /**
+     * @param scopes the scopes that the recovery runs must cover, {@code tenant.book} each; {@code null} when the
+     *     operator declares none. The control plane cannot know which scopes exist: this is the operator's list, and
+     *     it is signed into the evidence digest. It does not close N3.
+     */
+    public IncidentView declareRestore(
+            UUID id, long checkpointSequence, Set<String> restoredServices, List<String> scopes, String actor) {
         if (checkpointSequence < 0 || restoredServices == null) {
             throw Problem.invalid("INVALID_DECLARATION", "A restore names a sequence and a set of services");
         }
+        List<String> declaredScopes = RestoreDeclaration.scopesOf(scopes);
         Set<Participant> restored = restoredServices.stream()
                 .map(name -> Participant.of(name)
                         .orElseThrow(() -> Problem.invalid("INVALID_DECLARATION", "No such participating service")))
@@ -155,11 +170,12 @@ public class IncidentService {
             Optional<RestoreDeclaration> earlier = incident.declaration();
             if (earlier.isPresent()
                     && earlier.get().checkpoint().equals(requested)
-                    && earlier.get().restored().equals(restored)) {
+                    && earlier.get().restored().equals(restored)
+                    && earlier.get().scopes().equals(declaredScopes)) {
                 return IncidentView.of(incident);
             }
-            RecoveryIncident declared =
-                    incident.declareRestore(requested, restored, checkpoints.registeredAt(requested), head);
+            RecoveryIncident declared = incident.declareRestore(
+                    requested, restored, declaredScopes, checkpoints.registeredAt(requested), head);
             // Written first: the database allows a declaration only while the head is fenced.
             incidents.keepDeclaration(declared);
             enter(declared, actor);
@@ -182,10 +198,10 @@ public class IncidentService {
             if (RecoveryPhase.REASSERTING.name().equals(target)) {
                 next = incident.startReassertion(acknowledgements.reported(id, GateReport.GatePhase.REASSERTING));
             } else if (RecoveryPhase.RECONCILING.name().equals(target)) {
-                next = incident.startReconciliation(evidence.of(id));
+                next = incident.startReconciliation(evidence.summary(id));
             } else if (RecoveryPhase.AWAITING_AUTHORIZATION.name().equals(target)) {
                 // The newest entry before the freeze is what the approvals will name.
-                next = incident.freeze(evidence.of(id), log.latest());
+                next = incident.freeze(evidence.summary(id), log.latest());
                 incidents.keepFreeze(next);
             } else {
                 throw Problem.conflict("RECOVERY_PHASE_BLOCKED", "No operator step leads to that phase");
@@ -205,7 +221,12 @@ public class IncidentService {
         return transaction.call(() -> ControlState.of(context.lockedHead(), log.latest()));
     }
 
-    /** What the authorities sign, once the evidence is frozen. */
+    /**
+     * What the authorities sign, once the evidence is frozen. The statements are read and parsed here, because an
+     * authority recomputes the digest from them; the document is built from the statements themselves and must equal
+     * what the control plane froze from the summary. A summary that disagrees with its statements is refused, so a
+     * runtime role that wrote a summary of its own cannot make an authority sign evidence that is not there.
+     */
     public IncidentBinding binding(UUID id) {
         return transaction.call(() -> {
             ControlHead head = context.lockedHead();
@@ -213,7 +234,16 @@ public class IncidentService {
             EvidenceFreeze freeze = incident.freeze()
                     .orElseThrow(() -> Problem.conflict("EVIDENCE_INCOMPLETE", "The evidence is not frozen"));
             RestoreDeclaration declared = incident.declared();
-            EvidenceSet items = evidence.of(id);
+            List<SubmittedEvidence> statements = evidence.statements(id);
+            AtomicLong position = new AtomicLong();
+            EvidenceSet items = new EvidenceSet(statements.stream()
+                    .map(statement -> EvidenceEntry.of(statement, position.incrementAndGet()))
+                    .toList());
+            String document = items.document(id, incident.epoch(), declared, freeze.controlHead());
+            if (!freeze.digest().equals(Digests.sha256Hex(document))) {
+                throw Problem.conflict(
+                        "EVIDENCE_INCOMPLETE", "The kept statements do not give the digest that was frozen");
+            }
             return new IncidentBinding(
                     head.identity().environment(),
                     head.identity().deployment(),
@@ -224,15 +254,15 @@ public class IncidentService {
                     freeze.digest(),
                     freeze.controlHead(),
                     head.trustVersion(),
-                    items.document(id, incident.epoch(), declared, freeze.controlHead()),
-                    items.entries().stream()
-                            .map(entry -> new IncidentBinding.Item(
-                                    entry.evidence().item().kind().name(),
-                                    entry.evidence().item().key(),
-                                    entry.evidence().digest(),
+                    document,
+                    statements.stream()
+                            .map(statement -> new IncidentBinding.Item(
+                                    statement.item().kind().name(),
+                                    statement.item().key(),
+                                    statement.digest(),
                                     Base64.getEncoder()
                                             .encodeToString(
-                                                    entry.evidence().statement().bytes())))
+                                                    statement.statement().bytes())))
                             .toList());
         });
     }

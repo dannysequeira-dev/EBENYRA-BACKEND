@@ -14,6 +14,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -65,12 +66,14 @@ public class JdbcIncidents implements Incidents {
                 : declared.checkpoint().value();
         one(jdbc.sql("""
                         UPDATE recovery_incident SET restore_checkpoint_seq = CAST(:sequence AS bigint),
-                            restored_services = string_to_array(:services, ',')
+                            restored_services = string_to_array(:services, ','),
+                            restore_scopes = CASE WHEN :scopes = '' THEN NULL ELSE string_to_array(:scopes, ',') END
                         WHERE incident_id = :id""")
                 .param("sequence", sequence)
                 .param(
                         "services",
                         declared.restored().stream().map(Participant::code).collect(Collectors.joining(",")))
+                .param("scopes", declared.scopesText())
                 .param("id", incident.id())
                 .update());
     }
@@ -141,12 +144,14 @@ public class JdbcIncidents implements Incidents {
         if (row.wasNull()) {
             return Optional.of(RestoreDeclaration.nothing());
         }
+        Array scopes = row.getArray("restore_scopes");
         return Optional.of(new RestoreDeclaration(
                 new CheckpointSequence(sequence),
                 row.getString("manifest_digest"),
                 Arrays.stream((String[]) services.getArray())
                         .map(code -> Participant.of(code)
                                 .orElseThrow(() -> new IllegalStateException("Unknown service " + code)))
-                        .collect(Collectors.toSet())));
+                        .collect(Collectors.toSet()),
+                scopes == null ? List.of() : List.of((String[]) scopes.getArray())));
     }
 }

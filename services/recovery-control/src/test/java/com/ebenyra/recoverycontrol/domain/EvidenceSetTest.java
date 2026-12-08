@@ -25,7 +25,7 @@ class EvidenceSetTest {
     private static EvidenceSet set(byte[]... statements) {
         List<EvidenceEntry> entries = new ArrayList<>();
         for (byte[] statement : statements) {
-            entries.add(new EvidenceEntry(SubmittedEvidence.parse(statement), entries.size() + 1));
+            entries.add(EvidenceEntry.of(SubmittedEvidence.parse(statement), entries.size() + 1));
         }
         return new EvidenceSet(entries);
     }
@@ -128,7 +128,7 @@ class EvidenceSetTest {
     private static EvidenceSet stored(byte[]... statements) {
         List<EvidenceEntry> entries = new ArrayList<>();
         for (byte[] statement : statements) {
-            entries.add(new EvidenceEntry(SubmittedEvidence.parseStored(statement), entries.size() + 1));
+            entries.add(EvidenceEntry.of(SubmittedEvidence.parseStored(statement), entries.size() + 1));
         }
         return new EvidenceSet(entries);
     }
@@ -485,5 +485,339 @@ class EvidenceSetTest {
                     .isInstanceOf(Problem.class);
         }
         assertThat(SubmittedEvidence.parse(PASSED).statement().bytes()).isEqualTo(Arrays.copyOf(PASSED, PASSED.length));
+    }
+
+    private static final RecoveryEpoch EPOCH = new RecoveryEpoch(3);
+
+    private static RestoreDeclaration declaring(String... scopes) {
+        return new RestoreDeclaration(
+                new CheckpointSequence(1),
+                "a".repeat(64),
+                java.util.Set.of(Participant.WALLET),
+                RestoreDeclaration.scopesOf(scopes.length == 0 ? null : List.of(scopes)));
+    }
+
+    private static void assertCode(String code, ThrowingCallable attempt) {
+        assertThatThrownBy(attempt)
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo(code));
+    }
+
+    private static byte[] run(String scope, String runId, long checkpoint) {
+        return STATE.run(scope, runId, checkpoint, "PASSED");
+    }
+
+    @Test
+    void withoutADeclaredListTheScopesThatHaveARunAreTheScopesThatCountAndN3StaysOpen() {
+        // One of two scopes was run and nothing says that the other exists: eligible, as it always was.
+        assertThatCode(() -> set(DONE, PASSED).requireEligible(declaring(), EPOCH))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> set(DONE, PASSED).requireEligible()).doesNotThrowAnyException();
+        assertThat(declaring().coverage()).isEqualTo("UNDECLARED");
+        assertThat(declaring(EvidenceFixtures.SCOPE_A).coverage()).isEqualTo("DECLARED");
+    }
+
+    @Test
+    void everyDeclaredScopeNeedsANewestRunThatCountsForTheCheckpointAndTheEpoch() {
+        RestoreDeclaration both = declaring(EvidenceFixtures.SCOPE_B, EvidenceFixtures.SCOPE_A);
+        byte[] a = run(EvidenceFixtures.SCOPE_A, "run-1", 1);
+        byte[] b = run(EvidenceFixtures.SCOPE_B, "run-2", 1);
+        assertThatCode(() -> set(DONE, a, b).requireEligible(both, EPOCH)).doesNotThrowAnyException();
+
+        // Partial recovery, and a scope that was never run.
+        assertCode("SCOPE_NOT_EXAMINED", () -> set(DONE, a).requireEligible(both, EPOCH));
+        assertCode("SCOPE_NOT_EXAMINED", () -> set(DONE, b).requireEligible(both, EPOCH));
+        // No run at all is not examined either, and says which scope is meant.
+        assertThatThrownBy(() -> set(DONE).requireEligible(both, EPOCH))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("SCOPE_NOT_EXAMINED"))
+                .hasMessageContaining(EvidenceFixtures.SCOPE_A);
+        // The newest run decides, not the oldest: an older run that counts is no cover for a newer one that does not.
+        byte[] newerFor = STATE.run(3, EvidenceFixtures.SCOPE_B, "run-9", 2, "PASSED");
+        assertCode("SCOPE_NOT_EXAMINED", () -> set(DONE, a, b, newerFor).requireEligible(both, EPOCH));
+        // A legacy run never counts as examining a scope.
+        assertCode(
+                "SCOPE_NOT_EXAMINED",
+                () -> stored(DONE, a, STATE.legacyRun(EvidenceFixtures.SCOPE_B, "run-2", 1, "PASSED"))
+                        .requireEligible(both, EPOCH));
+        // Whatever a newest run of a declared scope leaves unresolved still blocks.
+        assertIncomplete(
+                "DISCREPANCIES",
+                () -> set(DONE, a, STATE.run(EvidenceFixtures.SCOPE_B, "run-2", 1, "DISCREPANCIES", "finding-1"))
+                        .requireEligible(both, EPOCH));
+    }
+
+    @Test
+    void aNewestRunOfAnotherCheckpointOrEpochIsStaleAndDoesNotCount() {
+        RestoreDeclaration declared = declaring(EvidenceFixtures.SCOPE_A);
+        // Stated for another checkpoint than the declared one.
+        assertThatThrownBy(() -> set(DONE, STATE.run(EvidenceFixtures.SCOPE_A, "run-1", 2, "PASSED"))
+                        .requireEligible(declared, EPOCH))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("SCOPE_NOT_EXAMINED"))
+                .hasMessageContaining("stale");
+        // Stated under another epoch than the incident's.
+        byte[] earlier = new EvidenceFixtures(INCIDENT, 2).run(EvidenceFixtures.SCOPE_A, "run-1", 1, "PASSED");
+        assertThatThrownBy(() -> set(DONE, earlier).requireEligible(declared, EPOCH))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("SCOPE_NOT_EXAMINED"))
+                .hasMessageContaining("stale");
+        // The same run under the right checkpoint and epoch counts.
+        assertThatCode(() -> set(DONE, PASSED).requireEligible(declared, EPOCH)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aRunOfAScopeThatTheRestoreDidNotDeclareIsNeverEligibleEvenIfItReachedTheSet() {
+        RestoreDeclaration declared = declaring(EvidenceFixtures.SCOPE_A);
+        assertCode(
+                "SCOPE_UNEXPECTED",
+                () -> set(DONE, PASSED, run(EvidenceFixtures.SCOPE_B, "run-2", 1))
+                        .requireEligible(declared, EPOCH));
+    }
+
+    @Test
+    void aBreachOfALimitMakesTheIncidentIneligibleWhateverElseIsKept() {
+        // The refused evidence is not in the set, so a set that looks complete is still not eligible.
+        EvidenceSet complete = set(DONE, PASSED);
+        EvidenceSet breached = new EvidenceSet(complete.entries(), null, 1);
+        assertCode("EVIDENCE_LIMIT", breached::requireEligible);
+        assertCode("EVIDENCE_LIMIT", () -> breached.requireEligible(declaring(), EPOCH));
+    }
+
+    @Test
+    void theDocumentOfADeclaredListHasOneMoreLineAndNothingElseChanges() {
+        EvidenceSet items = set(DONE, PASSED, run(EvidenceFixtures.SCOPE_B, "run-2", 1));
+        String head = "7:" + "b".repeat(64);
+        String without = items.document(INCIDENT, EPOCH, declaring(), head);
+        String with =
+                items.document(INCIDENT, EPOCH, declaring(EvidenceFixtures.SCOPE_B, EvidenceFixtures.SCOPE_A), head);
+        assertThat(without).doesNotContain("scopes=");
+        assertThat(with)
+                .contains("\nrestored-services=wallet\nscopes=" + EvidenceFixtures.SCOPE_A + ","
+                        + EvidenceFixtures.SCOPE_B + "\ncontrol-head-at-freeze=");
+        assertThat(with.replace("scopes=" + EvidenceFixtures.SCOPE_A + "," + EvidenceFixtures.SCOPE_B + "\n", ""))
+                .isEqualTo(without);
+        assertThat(items.digest(INCIDENT, EPOCH, declaring(), head))
+                .isNotEqualTo(items.digest(INCIDENT, EPOCH, declaring(EvidenceFixtures.SCOPE_A), head))
+                .isNotEqualTo(items.digest(
+                        INCIDENT, EPOCH, declaring(EvidenceFixtures.SCOPE_A, EvidenceFixtures.SCOPE_B), head));
+        assertThat(with).startsWith("ebenyra-recovery-evidence/1\n");
+    }
+
+    /**
+     * What an authority does: it reads only the statements, line by line, and builds the document of the format
+     * itself. The set that the control plane decides with holds no statement, and both must give the same bytes.
+     */
+    private static String recomputed(List<byte[]> statements, RestoreDeclaration declared, String head) {
+        List<String> runs = new ArrayList<>();
+        List<String> quarantines = new ArrayList<>();
+        List<String> steps = new ArrayList<>();
+        List<String> escalations = new ArrayList<>();
+        List<String> resolved = new ArrayList<>();
+        List<String> items = new ArrayList<>();
+        for (byte[] statement : statements) {
+            List<String> lines =
+                    new String(statement, StandardCharsets.UTF_8).lines().toList();
+            java.util.Map<String, String> field = new java.util.HashMap<>();
+            lines.stream()
+                    .skip(1)
+                    .forEach(line -> field.putIfAbsent(
+                            line.substring(0, line.indexOf('=')), line.substring(line.indexOf('=') + 1)));
+            String type = lines.getFirst().substring("ebenyra-recovery-".length());
+            String digest = Digests.sha256Hex(statement);
+            switch (type.substring(0, type.indexOf('/'))) {
+                case "run" -> {
+                    runs.add(String.join(
+                            ":",
+                            field.get("scope"),
+                            field.get("run-id"),
+                            "RECOVERY",
+                            field.get("epoch"),
+                            field.get("status"),
+                            field.get("run-digest")));
+                    items.add("RUN:" + field.get("scope") + "/" + field.get("run-id") + ":" + digest);
+                }
+                case "quarantine" -> {
+                    quarantines.add(String.join(
+                            ":",
+                            field.get("category"),
+                            field.get("subject"),
+                            field.get("expected-operation"),
+                            field.get("intent-hash"),
+                            field.get("finding-id")));
+                    items.add("QUARANTINE:" + field.get("finding-id") + ":" + digest);
+                }
+                case "quarantine-applied" -> items.add("QUARANTINE:" + field.get("finding-id") + "/applied:" + digest);
+                case "reassertion" -> {
+                    steps.add(field.get("owner") + ":" + field.get("operation") + ":" + field.get("step") + ":"
+                            + field.get("outcome"));
+                    items.add("REASSERTION:" + field.get("owner") + "/" + field.get("operation") + "/"
+                            + field.get("step") + "/" + field.get("outcome") + ":" + digest);
+                }
+                case "reassertion-pass" -> items.add("REASSERTION:pass/" + field.get("pass") + ":" + digest);
+                case "escalation" -> {
+                    escalations.add(field.get("escalation-id") + ":" + field.get("owner") + ":" + field.get("operation")
+                            + ":" + field.get("step") + ":" + field.get("reason"));
+                    items.add("ESCALATION:" + field.get("escalation-id") + ":" + digest);
+                }
+                case "escalation-resolution" -> {
+                    resolved.add(field.get("escalation-id"));
+                    items.add("ESCALATION:" + field.get("escalation-id") + "/resolved:" + digest);
+                }
+                default -> items.add("ESCALATION:" + field.get("escalation-id") + "/review:" + digest);
+            }
+        }
+        // The steps list their commands in "owner:operation:step", then the outcome.
+        StringBuilder text = new StringBuilder("ebenyra-recovery-evidence/1\n")
+                .append("incident=")
+                .append(INCIDENT)
+                .append('\n')
+                .append("epoch=3\n")
+                .append("checkpoint-sequence=")
+                .append(declared.checkpoint().value())
+                .append('\n')
+                .append("checkpoint-digest=")
+                .append(declared.checkpointDigest())
+                .append('\n')
+                .append("restored-services=")
+                .append(declared.restoredText())
+                .append('\n');
+        if (declared.scopesDeclared()) {
+            text.append("scopes=").append(String.join(",", declared.scopes())).append('\n');
+        }
+        text.append("control-head-at-freeze=").append(head).append('\n');
+        runs.stream().sorted().forEach(run -> text.append("run=").append(run).append('\n'));
+        text.append("quarantine=")
+                .append(EvidenceSet.digestOfLines(quarantines.stream().sorted()))
+                .append('\n');
+        text.append("reassertion=")
+                .append(EvidenceSet.digestOfLines(steps.stream().sorted()))
+                .append('\n');
+        text.append("escalations=")
+                .append(escalations.size())
+                .append(':')
+                .append(EvidenceSet.digestOfLines(escalations.stream().sorted()))
+                .append('\n');
+        text.append("resolved-escalations=")
+                .append(EvidenceSet.digestOfLines(resolved.stream().sorted()))
+                .append('\n');
+        text.append("items=")
+                .append(EvidenceSet.digestOfLines(items.stream().sorted()))
+                .append('\n');
+        return text.toString();
+    }
+
+    @Test
+    void theDocumentIsTheOneThatAnAuthorityRecomputesFromTheStatementsAlone() {
+        List<byte[]> statements = List.of(
+                STATE.step("wallet", "op-1", "APPLIED"),
+                STATE.escalation("e-1", "ledger", "op-2"),
+                STATE.pass(1, 0, "e-1"),
+                STATE.resolution("e-1", 2),
+                STATE.review("e-1"),
+                STATE.run(EvidenceFixtures.SCOPE_A, "run-1", 1, "DISCREPANCIES", "finding-1"),
+                STATE.quarantine("finding-1"),
+                STATE.applied("finding-1"),
+                run(EvidenceFixtures.SCOPE_B, "run-2", 1));
+        String head = "7:" + "b".repeat(64);
+        for (RestoreDeclaration declared :
+                List.of(declaring(), declaring(EvidenceFixtures.SCOPE_A, EvidenceFixtures.SCOPE_B))) {
+            // Read from the statements as a binding does, and from a summary that holds no statement.
+            EvidenceSet parsed = set(statements.toArray(byte[][]::new));
+            EvidenceSet summary = new EvidenceSet(
+                    parsed.entries().stream()
+                            .map(EvidenceSetTest::withoutFindings)
+                            .toList(),
+                    null,
+                    0);
+            assertThat(parsed.document(INCIDENT, EPOCH, declared, head))
+                    .isEqualTo(recomputed(statements, declared, head));
+            assertThat(summary.document(INCIDENT, EPOCH, declared, head))
+                    .isEqualTo(recomputed(statements, declared, head));
+            assertThat(summary.digest(INCIDENT, EPOCH, declared, head))
+                    .isEqualTo(Digests.sha256Hex(recomputed(statements, declared, head)));
+        }
+    }
+
+    /** The entry as the database summary gives it: a run knows how many findings it has and holds none. */
+    private static EvidenceEntry withoutFindings(EvidenceEntry entry) {
+        if (!(entry.item() instanceof EvidenceItem.Run run)) {
+            return entry;
+        }
+        return new EvidenceEntry(
+                new EvidenceItem.Run(
+                        run.scope(),
+                        run.runId(),
+                        run.runSequence(),
+                        run.checkpoint(),
+                        run.status(),
+                        run.runDigest(),
+                        run.counters(),
+                        run.findingCount(),
+                        List.of()),
+                entry.digest(),
+                entry.epoch(),
+                entry.logSequence());
+    }
+
+    @Test
+    void aSummaryThatHoldsNoFindingServesTheDecisionsThroughTheFindingsOfTheDatabase() {
+        // The same decisions with the findings of a run read one run at a time, as the database serves them.
+        byte[] discrepant = STATE.run(EvidenceFixtures.SCOPE_A, "run-1", 1, "DISCREPANCIES", "finding-1");
+        EvidenceSet parsed = set(DONE, discrepant, STATE.quarantine("finding-1"), STATE.applied("finding-1"));
+        RunFindings recorded = new RunFindings() {
+            private EvidenceItem.Run stated(EvidenceItem.Run run) {
+                return parsed.entries().stream()
+                        .map(EvidenceEntry::item)
+                        .filter(EvidenceItem.Run.class::isInstance)
+                        .map(EvidenceItem.Run.class::cast)
+                        .filter(candidate -> candidate.key().equals(run.key()))
+                        .findFirst()
+                        .orElseThrow();
+            }
+
+            @Override
+            public List<EvidenceItem.Run.Finding> of(EvidenceItem.Run run) {
+                return stated(run).findings();
+            }
+
+            @Override
+            public java.util.Optional<EvidenceItem.Run.Finding> find(EvidenceItem.Run run, String findingId) {
+                return parsed.findings().find(stated(run), findingId);
+            }
+
+            @Override
+            public java.util.Set<String> runsNaming(String findingId) {
+                return parsed.findings().runsNaming(findingId);
+            }
+        };
+        EvidenceSet summary = new EvidenceSet(
+                parsed.entries().stream().map(EvidenceSetTest::withoutFindings).toList(), recorded, 0);
+        assertThatCode(() -> summary.requireEligible()).doesNotThrowAnyException();
+        // A run whose recorded findings are not the number that it states is not eligible: fail closed.
+        EvidenceSet missing = new EvidenceSet(
+                summary.entries(),
+                new RunFindings() {
+                    @Override
+                    public List<EvidenceItem.Run.Finding> of(EvidenceItem.Run run) {
+                        return List.of();
+                    }
+
+                    @Override
+                    public java.util.Optional<EvidenceItem.Run.Finding> find(EvidenceItem.Run run, String findingId) {
+                        return java.util.Optional.empty();
+                    }
+
+                    @Override
+                    public java.util.Set<String> runsNaming(String findingId) {
+                        return java.util.Set.of();
+                    }
+                },
+                0);
+        assertIncomplete("not the 1 that it states", missing::requireEligible);
+        assertCode(
+                "QUARANTINE_WITHOUT_FINDING",
+                () -> missing.requireQuarantinable(
+                        SubmittedEvidence.parse(STATE.quarantine("finding-1")).item()));
     }
 }

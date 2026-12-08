@@ -1,6 +1,7 @@
 package com.ebenyra.recoverycontrol.adapter.in.web;
 
 import com.ebenyra.platform.core.Problem;
+import com.ebenyra.recoverycontrol.domain.EvidenceLimits;
 import java.util.Base64;
 import java.util.regex.Pattern;
 
@@ -12,10 +13,20 @@ final class Requests {
     /** A technical bound, applied before anything is decoded. */
     private static final int MAX_TEXT = 100_000;
 
+    /**
+     * The Base64 text of the largest evidence statement (1 MiB), applied before anything is decoded. Evidence is the one
+     * request that is larger than {@link #MAX_TEXT}: a run of 5,000 findings is about 875 KB.
+     */
+    static final int MAX_EVIDENCE_TEXT = (EvidenceLimits.MAX_STATEMENT_BYTES + 2) / 3 * 4;
+
     private Requests() {}
 
     static byte[] bytes(String base64) {
-        if (base64 == null || base64.isEmpty() || base64.length() > MAX_TEXT) {
+        return bytes(base64, MAX_TEXT);
+    }
+
+    static byte[] bytes(String base64, int maxText) {
+        if (base64 == null || base64.isEmpty() || base64.length() > maxText) {
             throw invalid("A required value is missing or too large");
         }
         try {

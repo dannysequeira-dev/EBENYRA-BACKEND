@@ -40,7 +40,10 @@ public sealed interface EvidenceItem {
      *     0 for a legacy {@code run/1} statement, which has none
      * @param checkpoint the declared checkpoint that the run checked
      * @param counters what the run counted; {@code null} for a legacy statement, which states none
-     * @param findings what it found, each with the one quarantine that may stand for it
+     * @param findingCount how many findings the statement names
+     * @param findings what it found, each with the one quarantine that may stand for it. Empty when the run was read
+     *     from its summary, which names only their number: the findings are then read from the database one run at a
+     *     time (see {@link RunFindings})
      */
     record Run(
             String scope,
@@ -50,6 +53,7 @@ public sealed interface EvidenceItem {
             RunStatus status,
             String runDigest,
             Counters counters,
+            long findingCount,
             List<Finding> findings)
             implements EvidenceItem {
 
@@ -80,8 +84,10 @@ public sealed interface EvidenceItem {
         public Run {
             findings = List.copyOf(findings);
             Set<String> identifiers = findings.stream().map(Finding::id).collect(java.util.stream.Collectors.toSet());
-            if ((status == RunStatus.PASSED && !findings.isEmpty())
-                    || (status == RunStatus.DISCREPANCIES && findings.isEmpty())
+            if ((status == RunStatus.PASSED && findingCount != 0)
+                    || (status == RunStatus.DISCREPANCIES && findingCount == 0)
+                    || findingCount < 0
+                    || (!findings.isEmpty() && findings.size() != findingCount)
                     || identifiers.size() != findings.size()) {
                 throw invalid("A passed run has no finding, and a run with discrepancies names each once");
             }

@@ -86,11 +86,11 @@ class ScopeCoverageIT {
     @Test
     void aDeclarationWithoutAListSaysThatCoverageIsUndeclaredAndKeepsTheBehaviorOfBefore() {
         driver.initiate();
-        assertThat(driver.view().text("scopeCoverage")).isEqualTo("UNDECLARED");
+        assertThat(driver.view().text("scopeCoverage")).isEqualTo("UNKNOWN_LEGACY");
         driver.fence();
         driver.declare(1, "wallet").ok();
         ControlHarness.Answer view = driver.view().ok();
-        assertThat(view.text("scopeCoverage")).isEqualTo("UNDECLARED");
+        assertThat(view.text("scopeCoverage")).isEqualTo("UNKNOWN_LEGACY");
         assertThat(view.body().get("scopes").size()).isZero();
 
         driver.reportAll("REASSERTING");
@@ -107,7 +107,7 @@ class ScopeCoverageIT {
     void everyDeclaredScopeNeedsARunThatCountsAndASignedLineSaysWhichScopes() {
         declared(B, A);
         ControlHarness.Answer view = driver.view().ok();
-        assertThat(view.text("scopeCoverage")).isEqualTo("DECLARED");
+        assertThat(view.text("scopeCoverage")).isEqualTo("DECLARED_ONLY");
         // Kept in one order, whatever order the operator wrote.
         assertThat(view.body().get("scopes").toString()).isEqualTo("[\"" + A + "\",\"" + B + "\"]");
 

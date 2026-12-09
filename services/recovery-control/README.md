@@ -47,7 +47,7 @@ Refusals: `INVALID_PUBLIC_KEY`, `MALFORMED_STATEMENT` and `INVALID_TRUST_DOCUMEN
 audited in the control log.
 
 `POST /v1/recovery-control/checkpoints/registrations` (`recovery-control:backup-register`) takes
-`manifest`, the Base64 of a canonical `ebenyra-backup/2` document. `POST
+`manifest`, the Base64 of a canonical `ebenyra-backup/2` or `ebenyra-backup/3` document (the third states the scopes of the set, `expectedScopes`; a second one states none and its scopes are unknown, never empty). `POST
 .../registrations/{manifestDigest}/verification` (`recovery-control:backup-verify`) takes
 `verificationReportDigest` and `outcome` (`VERIFIED` or `FAILED`). Both answer `manifestDigest`,
 `state` and `checkpointSequence`. Repeating either changes nothing
@@ -61,7 +61,7 @@ Refusals: `MALFORMED_MANIFEST` and `CHECKPOINT_OUT_OF_SCOPE` (400), `SEPARATION_
 |---|---|
 | `GET /state`, `GET /incidents/{id}/binding` | `recovery-control:read` |
 | `POST /incidents` with `incidentId` and `reason` | `recovery-control:initiate` |
-| `POST /incidents/{id}/restore-declaration` with `checkpointSequence`, `restoredServices` and optionally `scopes` (the operator's own list of `tenant.book` scopes; it does not close N3); `POST /incidents/{id}/phase` with `phase` | `recovery-control:operate` |
+| `POST /incidents/{id}/restore-declaration` with `checkpointSequence`, `restoredServices` and optionally `scopes` (the operator's own list of `tenant.book` scopes, which can only add to the `expectedScopes` of the declared checkpoint's manifest; it does not close N3, see ADR-022); `POST /incidents/{id}/phase` with `phase` | `recovery-control:operate` |
 | `POST /incidents/{id}/evidence` with `statement`, Base64 | `recovery-control:evidence` as `reconciliation` or `transactions`; `recovery-control:operate` for a review |
 | `POST /incidents/{id}/runs` with `tenantId` and `bookId`: a ticket for a run of that scope, answered `{incidentId, scope, runSequence}`; only while the incident reconciles or awaits | `recovery-control:evidence` as `reconciliation` |
 | `POST /leases` with `service`, `challenge`, `gateEpoch`, `gatePhase` and `watermark` | `recovery-control:lease`, by the credential named like the service. A `watermark` below the floor of the same epoch is answered `409 RECOVERY_WATERMARK_REGRESSION` (kept, logged, counted; see [the runbook](../../docs/operations/disaster-recovery.md#watermark-regression)) |

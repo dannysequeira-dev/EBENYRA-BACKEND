@@ -582,7 +582,7 @@ class ControlDatabaseIT {
                         + " information_schema.column_privileges WHERE grantee = 'control_app'"
                         + " AND privilege_type = 'UPDATE' AND table_name = 'recovery_incident'"))
                 .isEqualTo("control_head_at_freeze,evidence_digest,reopened_log_seq,restore_checkpoint_seq,"
-                        + "restore_scopes,restored_services");
+                        + "restore_expected_scopes,restore_scope_basis,restore_scopes,restored_services");
     }
 
     private static final String INCIDENT_ID = "'00000000-0000-4000-8000-0000000000a1'";

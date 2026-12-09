@@ -1,7 +1,10 @@
 #!/bin/sh
 # A coordinated logical backup of the four financial databases of the sandbox, in the fixed order
 # (Ledger, Wallet, Transactions, Reconciliation), with verification in scratch databases and the
-# canonical ebenyra-backup/2 manifest that the recovery control plane registers.
+# canonical ebenyra-backup/3 manifest that the recovery control plane registers. The third format adds the scopes
+# (tenant.book) that the restored copies of the Wallet, Ledger and Transactions dumps hold (scripts/dr/scopes.sql, ADR-022).
+# It states which scopes the SET held: not scopes that were created after it, and not scopes that a surviving service
+# holds and the set does not.
 #
 # usage: sh scripts/dr/backup-coordinated.sh <compose project> <output directory> [created by]
 #
@@ -61,14 +64,16 @@ done
 [ "$(printf '%s\n' $epochs | sort -u | wc -l | tr -d ' ')" = 1 ] || dr_fail "the gates of the four databases are of different epochs:$epochs"
 
 dr_consistency verify "$work" "$report"
+dr_scopes verify "$work"
+echo "$S_REPORT" >> "$report"
 covered=true
 [ "$C_UNCOVERED" = 0 ] || covered=false
 cp "$report" "$out/verification-report.txt"
 report_digest=$(dr_sha256 < "$report")
 
 # The one encoding that the control plane accepts: fixed key order, no spaces, no final line feed.
-printf '{"format":"ebenyra-backup/2","environment":"%s","deployment":"%s","createdBy":"%s","dumpOrder":["ledger","wallet","transactions","reconciliation"],"databases":[%s],"consistency":{"criterion":"owners-before-transactions","ownerOperationsCovered":%s,"rollForwardObligations":%s,"obligationsDigest":"%s"},"verificationReportDigest":"%s"}' \
-  "$DR_ENVIRONMENT" "$DR_DEPLOYMENT" "$created_by" "$databases_json" "$covered" "$C_OBLIGATIONS" "$C_OBLIGATIONS_DIGEST" "$report_digest" > "$out/manifest.json"
+printf '{"format":"ebenyra-backup/3","environment":"%s","deployment":"%s","createdBy":"%s","dumpOrder":["ledger","wallet","transactions","reconciliation"],"databases":[%s],"consistency":{"criterion":"owners-before-transactions","ownerOperationsCovered":%s,"rollForwardObligations":%s,"obligationsDigest":"%s"},"expectedScopes":%s,"verificationReportDigest":"%s"}' \
+  "$DR_ENVIRONMENT" "$DR_DEPLOYMENT" "$created_by" "$databases_json" "$covered" "$C_OBLIGATIONS" "$C_OBLIGATIONS_DIGEST" "$S_JSON" "$report_digest" > "$out/manifest.json"
 dr_sha256 < "$out/manifest.json" > "$out/manifest.digest"
 [ "$covered" = true ] || dr_fail "$C_UNCOVERED owner operations are not in the Transactions dump; the set is not consistent"
 finished=yes

@@ -13,10 +13,15 @@ import java.util.List;
  * @param evidenceDigest null until the evidence is frozen
  *
  * @param controlHead the log entry named by the frozen evidence, else null
- * @param scopeCoverage {@code UNDECLARED} until the restore declares a list of scopes that its runs must cover, and
- *     {@code DECLARED} after. Undeclared means that nothing checks which scopes were run: a scope that nobody ran is
- *     not seen. A declared list is the operator's own and does not show that it names every scope that exists.
- * @param scopes the declared list, empty when none was declared
+ * @param scopeCoverage how the scopes that the runs must cover were established: {@code VERIFIED_FROM_MANIFEST} when the
+ *     declared checkpoint is an {@code ebenyra-backup/3} set that states them, {@code DECLARED_ONLY} when only the
+ *     operator listed some, and {@code UNKNOWN_LEGACY} when nothing states which scopes exist: a scope that nobody ran
+ *     is then not seen. Only the first is a statement of what the restored set held (and even it does not cover scopes
+ *     created after the checkpoint).
+ * @param scopes the list that the operator declared, empty when none was declared
+ * @param scopeBasis {@code MANIFEST}, {@code FLOOR} (the newest registered set that states scopes, when the declared
+ *     one does not) or {@code NONE}
+ * @param expectedScopes the scopes that the manifests state, empty when the basis is {@code NONE}
  */
 public record IncidentView(
         String incidentId,
@@ -27,10 +32,13 @@ public record IncidentView(
         String evidenceDigest,
         String controlHead,
         String scopeCoverage,
-        List<String> scopes) {
+        List<String> scopes,
+        String scopeBasis,
+        List<String> expectedScopes) {
 
     public IncidentView {
         scopes = List.copyOf(scopes);
+        expectedScopes = List.copyOf(expectedScopes);
     }
 
     static final String SUPERSEDED = "SUPERSEDED";
@@ -48,8 +56,14 @@ public record IncidentView(
                         .orElse(null),
                 incident.freeze().map(EvidenceFreeze::digest).orElse(null),
                 incident.freeze().map(EvidenceFreeze::controlHead).orElse(null),
-                incident.declaration().map(RestoreDeclaration::coverage).orElse(RestoreDeclaration.UNDECLARED),
-                incident.declaration().map(RestoreDeclaration::scopes).orElse(List.of()));
+                incident.declaration()
+                        .map(declared -> declared.coverage().name())
+                        .orElse(RestoreDeclaration.Coverage.UNKNOWN_LEGACY.name()),
+                incident.declaration().map(RestoreDeclaration::scopes).orElse(List.of()),
+                incident.declaration()
+                        .map(declared -> declared.basis().name())
+                        .orElse(RestoreDeclaration.ScopeBasis.NONE.name()),
+                incident.declaration().map(RestoreDeclaration::expectedScopes).orElse(List.of()));
     }
 
     static IncidentView of(RecoveryIncident incident) {

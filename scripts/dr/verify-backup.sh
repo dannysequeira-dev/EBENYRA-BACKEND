@@ -42,6 +42,22 @@ for db in $DR_ORDER; do
   echo "$R_LINE" >> "$report"
 done
 dr_consistency vfy "$work" "$report"
+# The scopes (ebenyra-backup/3, ADR-022): recomputed from the verifier's own scratch copies and compared with what the
+# manifest states, field for field, before anything is attested. A manifest of the second format states none: it is
+# verified as it always was, and the control plane reads the scopes of its set as UNKNOWN, never as an empty list.
+format=$(sed -n 's/^{"format":"\([^"]*\)".*/\1/p' "$manifest")
+case "$format" in
+  ebenyra-backup/3)
+    dr_scopes vfy "$work"
+    echo "$S_REPORT" >> "$report"
+    grep -qF -- ",\"expectedScopes\":$S_JSON,\"verificationReportDigest\"" "$manifest" \
+      || dr_fail "the scopes of the restored copies ($S_COUNT) are not the expectedScopes that the manifest states"
+    ;;
+  ebenyra-backup/2)
+    echo "note: a manifest of the second format states no scopes; their coverage stays unknown (UNKNOWN_LEGACY)"
+    ;;
+  *) dr_fail "the manifest is of an unknown format" ;;
+esac
 own=$(dr_sha256 < "$report")
 stated=$(sed -n 's/.*"verificationReportDigest":"\([0-9a-f]*\)".*/\1/p' "$manifest")
 [ "$own" = "$stated" ] || dr_fail "the verification report that this restore produces ($own) is not the one in the manifest ($stated)"

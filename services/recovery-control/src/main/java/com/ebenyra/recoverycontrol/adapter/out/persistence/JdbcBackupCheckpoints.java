@@ -41,6 +41,15 @@ public class JdbcBackupCheckpoints implements BackupCheckpoints {
     }
 
     @Override
+    public Optional<BackupCheckpoint> newestStatingScopes() {
+        // The format is the first key of the one encoding of a manifest, so the stored bytes say which it is.
+        return jdbc.sql("""
+                        SELECT * FROM backup_registration WHERE state = 'REGISTERED'
+                            AND position(convert_to('{"format":"ebenyra-backup/3"', 'UTF8') IN manifest) = 1
+                        ORDER BY checkpoint_seq DESC LIMIT 1""").query(this::checkpoint).optional();
+    }
+
+    @Override
     public Optional<BackupCheckpoint> registeredAt(CheckpointSequence sequence) {
         return jdbc.sql("""
                         SELECT * FROM backup_registration

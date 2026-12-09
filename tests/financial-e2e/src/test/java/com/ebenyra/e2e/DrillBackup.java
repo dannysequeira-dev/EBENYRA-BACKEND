@@ -2,6 +2,10 @@ package com.ebenyra.e2e;
 
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.recoverycontrol.domain.BackupManifest;
+import com.ebenyra.recoverycontrol.domain.ExpectedScopes;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
@@ -122,6 +126,48 @@ final class DrillBackup {
                 "owners-before-transactions", uncovered.isEmpty(), obligations.size(), digestOf(obligations));
     }
 
+    /**
+     * The statement of a source in {@code scripts/dr/scopes.sql}: the very file that the shell scripts read, found from
+     * the working directory upwards. The scripts and this class share it, so they cannot disagree on what a scope is.
+     */
+    static String scopeQuery(String source) {
+        Path dir = Path.of("").toAbsolutePath();
+        while (dir != null && !Files.exists(dir.resolve("scripts/dr/scopes.sql"))) {
+            dir = dir.getParent();
+        }
+        if (dir == null) {
+            throw new IllegalStateException(
+                    "scripts/dr/scopes.sql was not found above " + Path.of("").toAbsolutePath());
+        }
+        try {
+            StringBuilder query = new StringBuilder();
+            boolean inSection = false;
+            for (String line : Files.readAllLines(dir.resolve("scripts/dr/scopes.sql"))) {
+                if (line.startsWith("-- scope-source: ")) {
+                    inSection = line.substring("-- scope-source: ".length()).equals(source);
+                } else if (inSection) {
+                    query.append(line).append('\n');
+                }
+            }
+            return query.toString();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The scopes of the copies of one prefix, derived as {@code distinct-tenant-book/1} says, and their report lines. */
+    static ExpectedScopes scopes(String prefix) {
+        List<ExpectedScopes.Source> sources = new ArrayList<>();
+        TreeSet<String> union = new TreeSet<>();
+        for (String source : ExpectedScopes.SOURCES) {
+            TreeSet<String> own = new TreeSet<>(Databases.scratchRows(prefix + "_" + source, scopeQuery(source)));
+            sources.add(new ExpectedScopes.Source(source, own.size(), ExpectedScopes.digestOf(List.copyOf(own))));
+            union.addAll(own);
+        }
+        List<String> all = List.copyOf(union);
+        return new ExpectedScopes(ExpectedScopes.DERIVATION, sources, all, ExpectedScopes.digestOf(all));
+    }
+
     private static void dropScratch(String prefix) {
         ORDER.forEach(database -> Databases.dropScratch(prefix + "_" + database));
     }
@@ -150,6 +196,8 @@ final class DrillBackup {
                         facts.tables()));
             }
             BackupManifest.Consistency consistency = consistency("bak", report);
+            ExpectedScopes expected = scopes("bak");
+            report.addAll(expected.reportLines());
             String reportText = String.join("\n", report) + "\n";
             return new Taken(
                     new BackupManifest(
@@ -159,7 +207,8 @@ final class DrillBackup {
                             ORDER,
                             databases,
                             consistency,
-                            sha256(reportText)),
+                            sha256(reportText),
+                            expected),
                     reportText);
         } finally {
             dropScratch("bak");
@@ -188,6 +237,15 @@ final class DrillBackup {
                 report.add(facts.line(database));
             }
             consistency("vfy", report);
+            // A manifest of the second format states no scopes: nothing is compared, and nothing is read as empty.
+            if (manifest.expected().isPresent()) {
+                ExpectedScopes recomputed = scopes("vfy");
+                report.addAll(recomputed.reportLines());
+                if (!recomputed.equals(manifest.expected().get())) {
+                    throw new IllegalStateException("the scopes of the restored copies ("
+                            + recomputed.scopes().size() + ") are not the expectedScopes that the manifest states");
+                }
+            }
             String own = sha256(String.join("\n", report) + "\n");
             if (!own.equals(manifest.verificationReportDigest())) {
                 throw new IllegalStateException("the verification report that this restore produces (" + own

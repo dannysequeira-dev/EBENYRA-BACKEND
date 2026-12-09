@@ -3,6 +3,7 @@ package com.ebenyra.recoverycontrol;
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.recoverycontrol.domain.BackupManifest;
 import com.ebenyra.recoverycontrol.domain.CheckpointRules;
+import com.ebenyra.recoverycontrol.domain.ExpectedScopes;
 import com.ebenyra.recoverycontrol.domain.Participant;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -34,6 +35,33 @@ final class ManifestFixtures {
                 Digests.sha256Hex("report " + epoch + " " + watermark));
     }
 
+    /** A consistent set of the third format that states these scopes (any order, without duplicates). */
+    static BackupManifest manifest(long epoch, long watermark, String... scopes) {
+        BackupManifest base = manifest(epoch, watermark);
+        return new BackupManifest(
+                base.environment(),
+                base.deployment(),
+                base.createdBy(),
+                base.dumpOrder(),
+                base.databases(),
+                base.consistency(),
+                base.verificationReportDigest(),
+                expected(scopes));
+    }
+
+    /** Each scope in every source, which is one way to hold them, and the union that follows. */
+    static ExpectedScopes expected(String... scopes) {
+        List<String> sorted = Arrays.stream(scopes).sorted().toList();
+        String digest = ExpectedScopes.digestOf(sorted);
+        return new ExpectedScopes(
+                ExpectedScopes.DERIVATION,
+                ExpectedScopes.SOURCES.stream()
+                        .map(name -> new ExpectedScopes.Source(name, sorted.size(), digest))
+                        .toList(),
+                sorted,
+                digest);
+    }
+
     static BackupManifest.Database database(String name, long epoch, long watermark) {
         return new BackupManifest.Database(
                 name,
@@ -56,7 +84,8 @@ final class ManifestFixtures {
                 manifest.dumpOrder(),
                 databases,
                 manifest.consistency(),
-                manifest.verificationReportDigest());
+                manifest.verificationReportDigest(),
+                manifest.expectedScopes());
     }
 
     /** The same set with one database rewritten. */
@@ -92,7 +121,8 @@ final class ManifestFixtures {
                 manifest.dumpOrder(),
                 manifest.databases(),
                 manifest.consistency(),
-                manifest.verificationReportDigest());
+                manifest.verificationReportDigest(),
+                manifest.expectedScopes());
     }
 
     static BackupManifest consistency(BackupManifest manifest, String criterion, boolean covered) {
@@ -104,7 +134,8 @@ final class ManifestFixtures {
                 manifest.databases(),
                 new BackupManifest.Consistency(
                         criterion, covered, 0, manifest.consistency().obligationsDigest()),
-                manifest.verificationReportDigest());
+                manifest.verificationReportDigest(),
+                manifest.expectedScopes());
     }
 
     static BackupManifest dumpOrder(BackupManifest manifest, List<String> order) {
@@ -115,7 +146,8 @@ final class ManifestFixtures {
                 order,
                 manifest.databases(),
                 manifest.consistency(),
-                manifest.verificationReportDigest());
+                manifest.verificationReportDigest(),
+                manifest.expectedScopes());
     }
 
     static String encoded(String text) {

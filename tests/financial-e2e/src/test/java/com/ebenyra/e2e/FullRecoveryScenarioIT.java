@@ -12,6 +12,7 @@ import com.ebenyra.e2e.Kernel.Response;
 import com.ebenyra.platform.core.CanonicalStatement;
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.recoverycontrol.domain.BackupManifest;
+import com.ebenyra.recoverycontrol.domain.ExpectedScopes;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -302,6 +303,11 @@ class FullRecoveryScenarioIT {
         // ===== 1. Real financial work through the real endpoints =====
         UUID walletA = kernel.fundedWallet("100.00");
         UUID walletB = kernel.fundedWallet("50.00");
+        // A second scope with real rows in all three owner databases, so that the manifest has two scopes to state.
+        UUID walletOtherScope = kernel.fundedWalletInOtherScope("10.00");
+        assertThat(Databases.value(
+                        "wallet", "SELECT count(*) FROM wallet_movement WHERE wallet_id = ?", walletOtherScope))
+                .isEqualTo("1");
         UUID reservation = kernel.reserved(walletA, "40.00");
         assertThat(kernel.balance(walletA)).isEqualTo(new Balance("60.00", "40.00"));
         // An unfinished operation: the Ledger journaled the deposit and the credit never reached the Wallet.
@@ -318,6 +324,18 @@ class FullRecoveryScenarioIT {
         assertThat(backup.manifest().databases())
                 .extracting(database -> database.gateEpoch())
                 .containsOnly(1L);
+        // The third format: the scopes that the restored copies of the three owner dumps hold, here the two real ones.
+        String scopeOne = scope(kernel.tenant, kernel.book);
+        String scopeTwo = scope(kernel.otherTenant, kernel.otherBook);
+        List<String> bothScopes = List.of(scopeOne, scopeTwo).stream().sorted().toList();
+        assertThat(backup.manifest().format()).isEqualTo("ebenyra-backup/3");
+        assertThat(backup.manifest().expected().orElseThrow().scopes()).containsExactlyElementsOf(bothScopes);
+        assertThat(backup.manifest().expected().orElseThrow().sources())
+                .extracting(ExpectedScopes.Source::name, ExpectedScopes.Source::count)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("ledger", 2L),
+                        org.assertj.core.groups.Tuple.tuple("wallet", 2L),
+                        org.assertj.core.groups.Tuple.tuple("transactions", 2L));
 
         // ===== 3. Checkpoint registration and its independent verification =====
         String registrar = RealControlPlane.token("backup-registrar");
@@ -332,6 +350,42 @@ class FullRecoveryScenarioIT {
         // A manifest that names another dump than the one on the server: the control plane reads no dump and keeps it
         // pending, and the independent restore refuses it before anything is attested.
         BackupManifest genuine = backup.manifest();
+        // A scope list that disagrees with its own digest or counts is refused at registration, and nothing is kept.
+        String statedScopes = genuine.canonical();
+        refused(
+                as(registrar, registrations, Map.of("manifest", encode(statedScopes.replace(scopeTwo, scopeOne)))),
+                400,
+                "MALFORMED_MANIFEST");
+        // A forged list that is consistent in itself (one scope removed, with its counts and digests): the control
+        // plane
+        // reads no dump and keeps it pending, and the independent verifier recomputes the scopes from its own restored
+        // copies and refuses it before anything is attested. The same for a scope that is added.
+        for (List<String> forgedScopes :
+                List.of(List.of(scopeOne), List.of(scopeOne, scopeTwo, scope(UUID.randomUUID(), UUID.randomUUID())))) {
+            List<String> sorted = forgedScopes.stream().sorted().toList();
+            String forgedDigest = ExpectedScopes.digestOf(sorted);
+            BackupManifest forgedSet = new BackupManifest(
+                    genuine.environment(),
+                    genuine.deployment(),
+                    genuine.createdBy(),
+                    genuine.dumpOrder(),
+                    genuine.databases(),
+                    genuine.consistency(),
+                    genuine.verificationReportDigest(),
+                    new ExpectedScopes(
+                            ExpectedScopes.DERIVATION,
+                            ExpectedScopes.SOURCES.stream()
+                                    .map(name -> new ExpectedScopes.Source(name, sorted.size(), forgedDigest))
+                                    .toList(),
+                            sorted,
+                            forgedDigest));
+            assertThat(as(registrar, registrations, Map.of("manifest", encode(forgedSet.canonical())))
+                            .text("state"))
+                    .isEqualTo("PENDING");
+            assertThatThrownBy(() -> DrillBackup.verify(forgedSet))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("are not the expectedScopes that the manifest states");
+        }
         List<BackupManifest.Database> altered = new ArrayList<>(genuine.databases());
         BackupManifest.Database head = altered.getFirst();
         altered.set(
@@ -354,7 +408,8 @@ class FullRecoveryScenarioIT {
                 genuine.dumpOrder(),
                 altered,
                 genuine.consistency(),
-                genuine.verificationReportDigest());
+                genuine.verificationReportDigest(),
+                genuine.expectedScopes());
         assertThat(as(registrar, registrations, Map.of("manifest", encode(tampered.canonical())))
                         .text("state"))
                 .isEqualTo("PENDING");
@@ -496,9 +551,8 @@ class FullRecoveryScenarioIT {
                 + ", early recovery run FAILED " + earlyRun.text("evidenceReceipt"));
 
         // ===== 6. Restoration of Transactions to the checkpoint =====
-        // The restore is declared before it is made, with the scopes that the recovery runs must cover.
-        String scopeOne = scope(kernel.tenant, kernel.book);
-        String scopeTwo = scope(kernel.otherTenant, kernel.otherBook);
+        // The restore is declared before it is made. The operator lists only the first scope: the manifest of the
+        // checkpoint states both, so a declaration cannot make the second one optional.
         Response declared = operate(
                 "/incidents/" + incident + "/restore-declaration",
                 Map.of(
@@ -507,8 +561,19 @@ class FullRecoveryScenarioIT {
                         "restoredServices",
                         List.of("transactions"),
                         "scopes",
-                        List.of(scopeOne, scopeTwo)));
+                        List.of(scopeOne)));
         assertThat(declared.status()).as(declared.body().toString()).isEqualTo(200);
+        Response view = kernel.get(control, OPERATOR, CONTROL + "/incidents/" + incident);
+        assertThat(view.text("scopeBasis")).isEqualTo("MANIFEST");
+        assertThat(view.body()
+                        .get("expectedScopes")
+                        .valueStream()
+                        .map(node -> node.asString())
+                        .toList())
+                .containsExactlyElementsOf(bothScopes);
+        // Only Transactions is restored: the Wallet and the Ledger survive with whatever scopes they hold now, which no
+        // manifest states. The coverage is therefore not verified from the manifest, and says what it is.
+        assertThat(view.text("scopeCoverage")).isEqualTo("DECLARED_ONLY");
         // A declaration of other scopes is refused once it is made.
         refused(
                 operate(
@@ -519,7 +584,7 @@ class FullRecoveryScenarioIT {
                                 "restoredServices",
                                 List.of("transactions"),
                                 "scopes",
-                                List.of(scopeOne))),
+                                List.of(scopeOne, scopeTwo))),
                 409,
                 "RECOVERY_PHASE_BLOCKED");
         reconciliation.close();
@@ -701,7 +766,13 @@ class FullRecoveryScenarioIT {
         // The earlier ticket belongs to no run. A statement that holds it is superseded by the run that was kept.
         refused(stateRunAsReconciliation(incident, epoch, checkpoint, scopeOne, staleTicket), 409, "RUN_SUPERSEDED");
 
-        // The second declared scope holds nothing, and its run is a run of its own with its own ticket.
+        // The second scope was never listed by the operator, but the manifest states it: the incident is not eligible
+        // while only the first one was run.
+        refused(
+                operate("/incidents/" + incident + "/phase", Map.of("phase", "AWAITING_AUTHORIZATION")),
+                409,
+                "SCOPE_NOT_EXAMINED");
+        // The second scope holds real rows of its own (checked before the checkpoint), and its run has its own ticket.
         Response otherScope = recoveryRun(incident, kernel.otherTenant, kernel.otherBook, checkpoint);
         assertThat(otherScope.status()).as(otherScope.body().toString()).isEqualTo(200);
         assertThat(otherScope.body().get("run").get("status").asString()).isEqualTo("PASSED");
@@ -843,6 +914,11 @@ class FullRecoveryScenarioIT {
         RealControlPlane.run("binding", real.keys(), control.toString());
         String binding = Files.readString(work("binding"));
         assertThat(binding).isNotEqualTo(staleBinding);
+        // The authorities sign a document that states the expected scopes and how they were established.
+        assertThat(binding)
+                .contains("scopes=" + scopeOne)
+                .contains("expected-scopes=" + String.join(",", bothScopes))
+                .contains("coverage=DECLARED_ONLY");
         String technical = signApproval("technical", binding, "approval-technical-1");
         String technicalAgain = signApproval("technical", binding, "approval-technical-2");
         String financial = signApproval("financial", binding, "approval-financial-1");

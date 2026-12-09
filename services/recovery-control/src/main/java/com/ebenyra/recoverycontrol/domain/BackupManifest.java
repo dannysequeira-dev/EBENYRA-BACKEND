@@ -3,12 +3,18 @@ package com.ebenyra.recoverycontrol.domain;
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.platform.core.Problem;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * An {@code ebenyra-backup/2} manifest: the recorded logical evidence of one coordinated backup set.
- * It holds no time, because compatibility is never judged by one.
+ * An {@code ebenyra-backup/2} or {@code ebenyra-backup/3} manifest: the recorded logical evidence of one coordinated
+ * backup set. It holds no time, because compatibility is never judged by one.
+ *
+ * <p>The third format is the second plus {@code expectedScopes} (ADR-022, option 2). The format is not a field that a
+ * writer chooses: a manifest that states scopes is a third one and one that states none is a second one, and each has
+ * its own encoding. A second manifest therefore never states scopes, not even none: what scopes its set held is
+ * unknown, and nothing here reads it as an empty list.
  *
  * <p>A manifest has one encoding, compact JSON with the keys in the order of {@link #canonical()}.
  * No value needs escaping. Its digest covers those exact bytes.
@@ -20,9 +26,13 @@ public record BackupManifest(
         List<String> dumpOrder,
         List<Database> databases,
         Consistency consistency,
-        String verificationReportDigest) {
+        String verificationReportDigest,
+        ExpectedScopes expectedScopes) {
 
     public static final String FORMAT = "ebenyra-backup/2";
+
+    /** The format that states the scopes of the set. */
+    public static final String FORMAT_V3 = "ebenyra-backup/3";
 
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._:+/-]{1,128}");
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
@@ -104,6 +114,18 @@ public record BackupManifest(
         }
     }
 
+    /** A manifest of the second format: it states no scopes, so those of its set are unknown. */
+    public BackupManifest(
+            String environment,
+            String deployment,
+            String createdBy,
+            List<String> dumpOrder,
+            List<Database> databases,
+            Consistency consistency,
+            String verificationReportDigest) {
+        this(environment, deployment, createdBy, dumpOrder, databases, consistency, verificationReportDigest, null);
+    }
+
     public BackupManifest {
         requireToken(environment);
         requireToken(deployment);
@@ -117,8 +139,18 @@ public record BackupManifest(
         requireDigest(verificationReportDigest);
     }
 
+    /** The format of this manifest, which its scopes decide. */
+    public String format() {
+        return expectedScopes == null ? FORMAT : FORMAT_V3;
+    }
+
+    /** The scopes that the set holds; empty when the manifest is of the second format and states none. */
+    public Optional<ExpectedScopes> expected() {
+        return Optional.ofNullable(expectedScopes);
+    }
+
     public String canonical() {
-        return "{\"format\":" + quoted(FORMAT)
+        return "{\"format\":" + quoted(format())
                 + ",\"environment\":" + quoted(environment)
                 + ",\"deployment\":" + quoted(deployment)
                 + ",\"createdBy\":" + quoted(createdBy)
@@ -127,6 +159,7 @@ public record BackupManifest(
                 + ",\"databases\":"
                 + databases.stream().map(Database::canonical).collect(Collectors.joining(",", "[", "]"))
                 + ",\"consistency\":" + consistency.canonical()
+                + (expectedScopes == null ? "" : ",\"expectedScopes\":" + expectedScopes.canonical())
                 + ",\"verificationReportDigest\":" + quoted(verificationReportDigest)
                 + "}";
     }
@@ -147,7 +180,8 @@ public record BackupManifest(
     }
 
     public static Problem malformed() {
-        return Problem.invalid("MALFORMED_MANIFEST", "The backup manifest is not a canonical ebenyra-backup/2");
+        return Problem.invalid(
+                "MALFORMED_MANIFEST", "The backup manifest is not a canonical ebenyra-backup/2 or ebenyra-backup/3");
     }
 
     private static String quoted(String value) {

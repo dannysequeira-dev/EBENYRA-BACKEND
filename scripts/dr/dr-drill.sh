@@ -21,7 +21,7 @@ DR_PROJECT=${1:?compose project name}
 
 dir=.artifacts/dr/drill
 copy=.artifacts/dr/drill-tampered
-cleanup() { rm -rf "$dir" "$copy"; }
+cleanup() { rm -rf "$dir" "$copy" "$copy.scopes"; }
 trap cleanup EXIT
 cleanup
 mkdir -p "$dir"
@@ -42,7 +42,8 @@ phase=$(dr_control GET /state recovery-operator | sed -n 's/.*"phase":"\([A-Z_]*
 
 sh scripts/dr/backup-coordinated.sh "$DR_PROJECT" "$dir" drill-backup-job
 for db in $DR_ORDER; do [ -s "$dir/$db.dump" ] || dr_fail "no dump of $db"; done
-order=$(grep -o '"name":"[a-z]*"' "$dir/manifest.json" | cut -d'"' -f4 | tr '\n' ' ')
+order=$(sed -n 's/.*"databases":\[\(.*\)\],"consistency".*/\1/p' "$dir/manifest.json" | grep -o '"name":"[a-z]*"' | cut -d'"' -f4 | tr '\n' ' ')
+grep -q '^{"format":"ebenyra-backup/3"' "$dir/manifest.json" || dr_fail "the backup did not write an ebenyra-backup/3 manifest"
 [ "$order" = "ledger wallet transactions reconciliation " ] || dr_fail "the dump order is $order"
 dr_pass "the databases were dumped in the fixed order"
 
@@ -86,6 +87,20 @@ if sh scripts/dr/verify-backup.sh "$DR_PROJECT" "$copy" >/dev/null 2>&1; then
   dr_fail "a set with a changed dump was verified"
 fi
 dr_pass "a set whose dump was changed after the backup is not verified"
+
+# A manifest whose scope list is not what the restored copies hold is not verified (ADR-022). The tampered manifest is
+# given its own recorded digest, so that nothing but the scopes can be the reason. This proves the verifier compares
+# the scopes; it does not show that the scope list of an honest set is complete beyond the tables of scopes.sql.
+mkdir -p "$copy.scopes"
+cp "$dir"/* "$copy.scopes"/
+sed 's/"scopes":\[/"scopes":["00000000-0000-4000-8000-000000000000.00000000-0000-4000-8000-000000000001",/' \
+  "$dir/manifest.json" > "$copy.scopes/manifest.json"
+dr_sha256 < "$copy.scopes/manifest.json" > "$copy.scopes/manifest.digest"
+refused=$(sh scripts/dr/verify-backup.sh "$DR_PROJECT" "$copy.scopes" 2>&1) && dr_fail "a set with another scope list was verified"
+echo "$refused" | grep -q 'not the expectedScopes that the manifest states' \
+  || dr_fail "the set with another scope list was refused for another reason: $refused"
+rm -rf "$copy.scopes"
+dr_pass "a set whose scope list is not what its restored copies hold is not verified (expectedScopes recomputed)"
 
 sh scripts/dr/verify-backup.sh "$DR_PROJECT" "$dir"
 first=$(cat "$dir/checkpoint.sequence")

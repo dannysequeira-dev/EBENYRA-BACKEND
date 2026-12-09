@@ -281,7 +281,8 @@ class RecoveryIncidentTest {
                 .containsExactlyInAnyOrder(
                         "initiate",
                         "fenced",
-                        // The overload that declares a scope list as well.
+                        // The overloads that declare a scope list, and the newest set that states scopes, as well.
+                        "declareRestore",
                         "declareRestore",
                         "declareRestore",
                         "startReassertion",
@@ -336,7 +337,7 @@ class RecoveryIncidentTest {
         List<String> scopes = RestoreDeclaration.scopesOf(List.of(EvidenceFixtures.SCOPE_B, EvidenceFixtures.SCOPE_A));
         RecoveryIncident reconciling = reconcilingFor(scopes);
         assertThat(reconciling.declared().scopes()).containsExactly(EvidenceFixtures.SCOPE_A, EvidenceFixtures.SCOPE_B);
-        assertThat(reconciling.declared().coverage()).isEqualTo("DECLARED");
+        assertThat(reconciling.declared().coverage()).isEqualTo(RestoreDeclaration.Coverage.DECLARED_ONLY);
 
         // COMPLETE holds a run of the first scope only: the second was not examined.
         assertCode("SCOPE_NOT_EXAMINED", () -> reconciling.freeze(COMPLETE, HEAD_AT_FREEZE));
@@ -398,5 +399,97 @@ class RecoveryIncidentTest {
                 java.util.Arrays.asList("a", null))) {
             assertCode("INVALID_DECLARATION", () -> RestoreDeclaration.scopesOf(bad));
         }
+    }
+
+    /** A registered set of the third format that states these scopes. */
+    private static BackupCheckpoint checkpointStating(long sequence, String... scopes) {
+        BackupManifest second = checkpoint(sequence, "local-test").manifest();
+        List<String> sorted = java.util.Arrays.stream(scopes).sorted().toList();
+        String digest = ExpectedScopes.digestOf(sorted);
+        ExpectedScopes expected = new ExpectedScopes(
+                ExpectedScopes.DERIVATION,
+                ExpectedScopes.SOURCES.stream()
+                        .map(name -> new ExpectedScopes.Source(name, sorted.size(), digest))
+                        .toList(),
+                sorted,
+                digest);
+        return new BackupCheckpoint(
+                new BackupManifest(
+                        second.environment(),
+                        second.deployment(),
+                        second.createdBy(),
+                        second.dumpOrder(),
+                        second.databases(),
+                        second.consistency(),
+                        second.verificationReportDigest(),
+                        expected),
+                BackupCheckpoint.State.REGISTERED,
+                Optional.of(new CheckpointSequence(sequence)),
+                "registrar");
+    }
+
+    @Test
+    void aRestoreTakesItsExpectedScopesFromTheDeclaredManifestAndTheNewestOneThatStatesAnyAsAFloor() {
+        String a = EvidenceFixtures.SCOPE_A;
+        String b = EvidenceFixtures.SCOPE_B;
+        ControlHead head = head(2, 2, RecoveryPhase.FENCED);
+        CheckpointSequence one = new CheckpointSequence(1);
+        Set<Participant> wallet = Set.of(Participant.LEDGER, Participant.WALLET, Participant.TRANSACTIONS);
+
+        // The declared checkpoint states its scopes: verified from the manifest.
+        RestoreDeclaration manifest = fenced(1)
+                .declareRestore(one, wallet, List.of(), Optional.of(checkpointStating(1, a)), Optional.empty(), head)
+                .declared();
+        assertThat(manifest.basis()).isEqualTo(RestoreDeclaration.ScopeBasis.MANIFEST);
+        assertThat(manifest.expectedScopes()).containsExactly(a);
+        assertThat(manifest.coverage()).isEqualTo(RestoreDeclaration.Coverage.VERIFIED_FROM_MANIFEST);
+
+        // Another registered set states more: those scopes are required too, never fewer than the floor.
+        RestoreDeclaration withFloor = fenced(1)
+                .declareRestore(
+                        one,
+                        wallet,
+                        List.of(),
+                        Optional.of(checkpointStating(1, a)),
+                        Optional.of(checkpointStating(2, a, b)),
+                        head)
+                .declared();
+        assertThat(withFloor.expectedScopes()).containsExactly(a, b);
+        assertThat(withFloor.coverage()).isEqualTo(RestoreDeclaration.Coverage.VERIFIED_FROM_MANIFEST);
+
+        // A second manifest is never read as one that states none: its set is unknown, and the floor is the least.
+        RestoreDeclaration legacy = fenced(1)
+                .declareRestore(
+                        one,
+                        wallet,
+                        List.of(),
+                        Optional.of(checkpoint(1, "local-test")),
+                        Optional.of(checkpointStating(2, a, b)),
+                        head)
+                .declared();
+        assertThat(legacy.basis()).isEqualTo(RestoreDeclaration.ScopeBasis.FLOOR);
+        assertThat(legacy.expectedScopes()).containsExactly(a, b);
+        assertThat(legacy.coverage()).isEqualTo(RestoreDeclaration.Coverage.UNKNOWN_LEGACY);
+        // No set states scopes at all: as it always was.
+        RestoreDeclaration none = fenced(1)
+                .declareRestore(
+                        one, wallet, List.of(), Optional.of(checkpoint(1, "local-test")), Optional.empty(), head)
+                .declared();
+        assertThat(none.basis()).isEqualTo(RestoreDeclaration.ScopeBasis.NONE);
+        assertThat(none.expectedScopes()).isEmpty();
+
+        // Checkpoint zero restores nothing, and still has the floor, which empty scopes pass.
+        RestoreDeclaration zero = fenced(1)
+                .declareRestore(
+                        CheckpointSequence.NONE,
+                        Set.of(),
+                        List.of(),
+                        Optional.empty(),
+                        Optional.of(checkpointStating(2, a, b)),
+                        head)
+                .declared();
+        assertThat(zero.basis()).isEqualTo(RestoreDeclaration.ScopeBasis.FLOOR);
+        assertThat(zero.expectedScopes()).containsExactly(a, b);
+        assertThat(zero.restored()).isEmpty();
     }
 }

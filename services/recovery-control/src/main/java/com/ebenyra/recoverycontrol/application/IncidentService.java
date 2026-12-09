@@ -179,7 +179,12 @@ public class IncidentService {
                 return IncidentView.of(incident);
             }
             RecoveryIncident declared = incident.declareRestore(
-                    requested, restored, declaredScopes, checkpoints.registeredAt(requested), head);
+                    requested,
+                    restored,
+                    declaredScopes,
+                    checkpoints.registeredAt(requested),
+                    checkpoints.newestStatingScopes(),
+                    head);
             // Written first: the database allows a declaration only while the head is fenced.
             incidents.keepDeclaration(declared);
             enter(declared, actor);

@@ -2,6 +2,7 @@ package com.ebenyra.recoverycontrol.adapter.out.json;
 
 import com.ebenyra.recoverycontrol.application.port.ManifestReader;
 import com.ebenyra.recoverycontrol.domain.BackupManifest;
+import com.ebenyra.recoverycontrol.domain.ExpectedScopes;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -36,7 +37,11 @@ public class CanonicalManifestReader implements ManifestReader {
         } catch (JacksonException e) {
             throw BackupManifest.malformed();
         }
-        if (!BackupManifest.FORMAT.equals(text(root, "format"))) {
+        // The format decides what is read. A third manifest must state its scopes and a second one never does: a second
+        // manifest that carries them, or a third one that does not, is not rendered again as it was read.
+        String format = text(root, "format");
+        boolean third = BackupManifest.FORMAT_V3.equals(format);
+        if (!third && !BackupManifest.FORMAT.equals(format)) {
             throw BackupManifest.malformed();
         }
         List<String> dumpOrder = new ArrayList<>();
@@ -48,6 +53,7 @@ public class CanonicalManifestReader implements ManifestReader {
             databases.add(database(database));
         }
         JsonNode consistency = field(root, "consistency");
+        ExpectedScopes expected = third ? expectedScopes(field(root, "expectedScopes")) : null;
         return new BackupManifest(
                         text(root, "environment"),
                         text(root, "deployment"),
@@ -59,8 +65,22 @@ public class CanonicalManifestReader implements ManifestReader {
                                 flag(consistency, "ownerOperationsCovered"),
                                 number(consistency, "rollForwardObligations"),
                                 text(consistency, "obligationsDigest")),
-                        text(root, "verificationReportDigest"))
+                        text(root, "verificationReportDigest"),
+                        expected)
                 .requireEncodedAs(bytes);
+    }
+
+    private static ExpectedScopes expectedScopes(JsonNode node) {
+        List<ExpectedScopes.Source> sources = new ArrayList<>();
+        for (JsonNode source : list(node, "sources")) {
+            sources.add(
+                    new ExpectedScopes.Source(text(source, "name"), number(source, "count"), text(source, "digest")));
+        }
+        List<String> scopes = new ArrayList<>();
+        for (JsonNode scope : list(node, "scopes")) {
+            scopes.add(textOf(scope));
+        }
+        return new ExpectedScopes(text(node, "derivation"), sources, scopes, text(node, "digest"));
     }
 
     private static BackupManifest.Database database(JsonNode node) {

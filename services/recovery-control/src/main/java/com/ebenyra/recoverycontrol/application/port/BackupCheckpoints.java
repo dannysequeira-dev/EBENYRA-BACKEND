@@ -14,6 +14,12 @@ public interface BackupCheckpoints {
 
     Optional<BackupCheckpoint> registeredAt(CheckpointSequence sequence);
 
+    /**
+     * The registered set with the highest sequence whose manifest is of the third format, so that it states scopes.
+     * A set of the second format is passed over, never read as one that states none.
+     */
+    Optional<BackupCheckpoint> newestStatingScopes();
+
     void keepPending(byte[] manifest, String manifestDigest, String registrar);
 
     void markRegistered(String manifestDigest, CheckpointSequence sequence, String reportDigest, String verifier);

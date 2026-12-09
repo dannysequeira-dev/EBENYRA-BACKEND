@@ -82,6 +82,20 @@ public record RecoveryIncident(
             List<String> scopes,
             Optional<BackupCheckpoint> named,
             ControlHead head) {
+        return declareRestore(requested, restored, scopes, named, Optional.empty(), head);
+    }
+
+    /**
+     * @param scoped the newest registered checkpoint whose manifest states scopes, if any: the floor of the scopes that
+     *     must be covered when the declared checkpoint states none, and an addition to those that it states
+     */
+    public RecoveryIncident declareRestore(
+            CheckpointSequence requested,
+            Set<Participant> restored,
+            List<String> scopes,
+            Optional<BackupCheckpoint> named,
+            Optional<BackupCheckpoint> scoped,
+            ControlHead head) {
         require(RecoveryPhase.FENCED, "A restore is declared while the services are fenced");
         if (requested.equals(CheckpointSequence.NONE)) {
             if (!restored.isEmpty()) {
@@ -90,7 +104,23 @@ public record RecoveryIncident(
             if (!scopes.isEmpty()) {
                 throw invalidDeclaration("A scope list is declared together with a restore");
             }
-            return moved(RecoveryPhase.RESTORING, Optional.of(RestoreDeclaration.nothing()), freeze);
+            // Nothing is restored, so no manifest names the set. The floor is what the newest manifest that states
+            // scopes held: those scopes still need a run, and the empty ones pass.
+            RestoreDeclaration none = RestoreDeclaration.nothing();
+            List<String> floor = scopesOf(scoped);
+            return moved(
+                    RecoveryPhase.RESTORING,
+                    Optional.of(
+                            scoped.isPresent()
+                                    ? new RestoreDeclaration(
+                                            none.checkpoint(),
+                                            none.checkpointDigest(),
+                                            none.restored(),
+                                            List.of(),
+                                            RestoreDeclaration.ScopeBasis.FLOOR,
+                                            floor)
+                                    : none),
+                    freeze);
         }
         if (isGenesis()) {
             throw invalidDeclaration("The first recovery epoch restores nothing");
@@ -107,10 +137,26 @@ public record RecoveryIncident(
                         .allMatch(participant -> manifest.dumpOrder().contains(participant.code()))) {
             throw Problem.conflict("CHECKPOINT_OUT_OF_SCOPE", "The checkpoint does not cover this restore");
         }
+        List<String> own = manifest.expected().map(ExpectedScopes::scopes).orElse(null);
+        List<String> floor = scopesOf(scoped);
+        RestoreDeclaration.ScopeBasis basis = own != null
+                ? RestoreDeclaration.ScopeBasis.MANIFEST
+                : scoped.isPresent() ? RestoreDeclaration.ScopeBasis.FLOOR : RestoreDeclaration.ScopeBasis.NONE;
+        java.util.TreeSet<String> expected = new java.util.TreeSet<>(floor);
+        if (own != null) {
+            expected.addAll(own);
+        }
         return moved(
                 RecoveryPhase.RESTORING,
-                Optional.of(new RestoreDeclaration(requested, checkpoint.digest(), restored, scopes)),
+                Optional.of(new RestoreDeclaration(
+                        requested, checkpoint.digest(), restored, scopes, basis, List.copyOf(expected))),
                 freeze);
+    }
+
+    private static List<String> scopesOf(Optional<BackupCheckpoint> scoped) {
+        return scoped.flatMap(found -> found.manifest().expected())
+                .map(ExpectedScopes::scopes)
+                .orElse(List.of());
     }
 
     /** Every service restarted on its restored database and is ready to be sent its commands again. */
@@ -194,9 +240,9 @@ public record RecoveryIncident(
         }
     }
 
-    /** When the restore declared a scope list, a run is accepted only for a scope in it. */
+    /** When the restore requires scopes, a run is accepted only for one of them. */
     public void requireScopeDeclared(String scope) {
-        if (declared().scopesDeclared() && !declared().scopes().contains(scope)) {
+        if (declared().restrictsScopes() && !declared().requiredScopes().contains(scope)) {
             throw EvidenceSet.scopeUnexpected(scope);
         }
     }

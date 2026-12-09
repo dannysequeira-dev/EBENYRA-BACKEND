@@ -407,11 +407,17 @@ public record EvidenceSet(
         if (!standing().stream().allMatch(escalation -> reviewed.contains(escalation.id()))) {
             throw incomplete("An escalation is not reviewed");
         }
-        if (declared != null && declared.scopesDeclared()) {
+        if (declared != null && declared.restrictsScopes()) {
             requireDeclaredScopesExamined(declared, epoch);
         }
         requireNoRunOutstanding();
-        if (items(EvidenceItem.Run.class).findAny().isEmpty()) {
+        // A manifest that states no scope at all, and nothing else that names one, leaves no scope to run: the empty
+        // set
+        // passes. (The set that the manifest states is what the backup held; see the limits in ADR-022.)
+        boolean noScopeExists = declared != null
+                && declared.hasExpectedScopes()
+                && declared.requiredScopes().isEmpty();
+        if (!noScopeExists && items(EvidenceItem.Run.class).findAny().isEmpty()) {
             throw incomplete("No reconciliation run checked the restored state");
         }
         Map<String, EvidenceItem.Run> newestOfScope = newestRunOfScope();
@@ -470,7 +476,9 @@ public record EvidenceSet(
      * nobody ran from a scope whose run no longer counts.
      */
     private void requireDeclaredScopesExamined(RestoreDeclaration declared, RecoveryEpoch epoch) {
-        Set<String> declaredScopes = Set.copyOf(declared.scopes());
+        // The expected scopes of the manifests and the declared ones: a declaration adds to the first and never
+        // removes.
+        Set<String> declaredScopes = declared.requiredScopes();
         items(EvidenceItem.Run.class)
                 .map(EvidenceItem.Run::scope)
                 .filter(scope -> !declaredScopes.contains(scope))
@@ -480,17 +488,17 @@ public record EvidenceSet(
                     throw scopeUnexpected(scope);
                 });
         Map<String, EvidenceItem.Run> newestOfScope = newestRunOfScope();
-        for (String scope : declared.scopes()) {
+        for (String scope : declaredScopes) {
             EvidenceItem.Run newest = newestOfScope.get(scope);
             if (newest == null) {
-                throw notExamined("No run that counts examined the declared scope " + scope);
+                throw notExamined("No run that counts examined the required scope " + scope);
             }
             if (!newest.checkpoint().equals(declared.checkpoint())) {
-                throw notExamined("The newest run of the declared scope " + scope
+                throw notExamined("The newest run of the required scope " + scope
                         + " checked another checkpoint than the declared one, so it is stale");
             }
             if (!epochOf(newest).map(epoch::equals).orElse(false)) {
-                throw notExamined("The newest run of the declared scope " + scope
+                throw notExamined("The newest run of the required scope " + scope
                         + " was stated under another epoch than that of the incident, so it is stale");
             }
         }
@@ -499,7 +507,7 @@ public record EvidenceSet(
     /** A run for a scope that the restore did not declare. */
     public static Problem scopeUnexpected(String scope) {
         return Problem.conflict(
-                "SCOPE_UNEXPECTED", "The scope " + scope + " is not in the scope list that the restore declared");
+                "SCOPE_UNEXPECTED", "The scope " + scope + " is not among the scopes that the restore requires");
     }
 
     private static Problem notExamined(String why) {
@@ -625,6 +633,12 @@ public record EvidenceSet(
         // Only a declared list is a line, so that the document of every other incident is byte for byte as before.
         if (declared.scopesDeclared()) {
             line(text, "scopes", declared.scopesText());
+        }
+        // Only when a manifest of the third format is involved, so that the document of a restore that none touches is
+        // byte for byte as before.
+        if (declared.hasExpectedScopes()) {
+            line(text, "expected-scopes", declared.expectedScopesText());
+            line(text, "coverage", declared.coverage().name());
         }
         line(text, "control-head-at-freeze", controlHead);
         items(EvidenceItem.Run.class)

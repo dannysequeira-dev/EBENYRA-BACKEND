@@ -513,8 +513,8 @@ class EvidenceSetTest {
         assertThatCode(() -> set(DONE, PASSED).requireEligible(declaring(), EPOCH))
                 .doesNotThrowAnyException();
         assertThatCode(() -> set(DONE, PASSED).requireEligible()).doesNotThrowAnyException();
-        assertThat(declaring().coverage()).isEqualTo("UNDECLARED");
-        assertThat(declaring(EvidenceFixtures.SCOPE_A).coverage()).isEqualTo("DECLARED");
+        assertThat(declaring().coverage()).isEqualTo(RestoreDeclaration.Coverage.UNKNOWN_LEGACY);
+        assertThat(declaring(EvidenceFixtures.SCOPE_A).coverage()).isEqualTo(RestoreDeclaration.Coverage.DECLARED_ONLY);
     }
 
     @Test
@@ -1194,5 +1194,136 @@ class EvidenceSetTest {
                         .digest(INCIDENT, EPOCH, declaring(), head))
                 .isNotEqualTo(set(stuck(1, OP_A, "UNDISPATCHED"), quietPass(1, 1, lines), PASSED)
                         .digest(INCIDENT, EPOCH, declaring(), head));
+    }
+
+    private static RestoreDeclaration expecting(
+            RestoreDeclaration.ScopeBasis basis, List<String> expected, String... declared) {
+        return new RestoreDeclaration(
+                new CheckpointSequence(1),
+                "a".repeat(64),
+                java.util.Set.of(Participant.LEDGER, Participant.WALLET, Participant.TRANSACTIONS),
+                RestoreDeclaration.scopesOf(declared.length == 0 ? null : List.of(declared)),
+                basis,
+                expected);
+    }
+
+    @Test
+    void aDeclarationOnlyAddsToTheScopesThatTheManifestStatesAndNeverRemovesOne() {
+        String a = EvidenceFixtures.SCOPE_A;
+        String b = EvidenceFixtures.SCOPE_B;
+        String c = "33333333-3333-4333-8333-333333333333.cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+        RestoreDeclaration manifest = expecting(RestoreDeclaration.ScopeBasis.MANIFEST, List.of(a, b));
+        assertThat(manifest.coverage()).isEqualTo(RestoreDeclaration.Coverage.VERIFIED_FROM_MANIFEST);
+        assertThat(manifest.requiredScopes()).containsExactly(a, b);
+        // The operator lists one scope only: the other, which the manifest states, is still required.
+        RestoreDeclaration narrower = expecting(RestoreDeclaration.ScopeBasis.MANIFEST, List.of(a, b), a);
+        assertThat(narrower.requiredScopes()).containsExactly(a, b);
+        assertThat(narrower.coverage()).isEqualTo(RestoreDeclaration.Coverage.VERIFIED_FROM_MANIFEST);
+        // The operator adds a scope that the manifest does not state: it is required too.
+        RestoreDeclaration wider = expecting(RestoreDeclaration.ScopeBasis.MANIFEST, List.of(a, b), c);
+        assertThat(wider.requiredScopes()).containsExactly(a, b, c);
+
+        byte[] runA = run(a, "run-1", 1);
+        byte[] runB = run(b, "run-2", 1);
+        byte[] runC = run(c, "run-3", 1);
+        assertThatCode(() -> set(DONE, runA, runB).requireEligible(manifest, EPOCH))
+                .doesNotThrowAnyException();
+        // Partial recovery: a scope that the manifest states was never run, whatever the operator listed.
+        assertCode("SCOPE_NOT_EXAMINED", () -> set(DONE, runA).requireEligible(narrower, EPOCH));
+        assertThatThrownBy(() -> set(DONE, runA).requireEligible(narrower, EPOCH))
+                .hasMessageContaining(b);
+        assertCode("SCOPE_NOT_EXAMINED", () -> set(DONE, runA, runB).requireEligible(wider, EPOCH));
+        assertThatCode(() -> set(DONE, runA, runB, runC).requireEligible(wider, EPOCH))
+                .doesNotThrowAnyException();
+        // A run of a scope that nothing states is refused at eligibility as it is at submission.
+        assertCode("SCOPE_UNEXPECTED", () -> set(DONE, runA, runB, runC).requireEligible(manifest, EPOCH));
+    }
+
+    @Test
+    void aServiceThatSurvivesTheRestoreKeepsScopesThatNoManifestStatesSoTheCoverageIsNotVerified() {
+        String a = EvidenceFixtures.SCOPE_A;
+        RestoreDeclaration walletOnly = new RestoreDeclaration(
+                new CheckpointSequence(1),
+                "a".repeat(64),
+                java.util.Set.of(Participant.WALLET),
+                List.of(),
+                RestoreDeclaration.ScopeBasis.MANIFEST,
+                List.of(a));
+        // The manifest states what the set held, which is not what the ledger and transactions hold now.
+        assertThat(walletOnly.coverage()).isEqualTo(RestoreDeclaration.Coverage.UNKNOWN_LEGACY);
+        assertThat(walletOnly.requiredScopes()).containsExactly(a);
+        RestoreDeclaration declaredToo = new RestoreDeclaration(
+                new CheckpointSequence(1),
+                "a".repeat(64),
+                java.util.Set.of(Participant.WALLET, Participant.LEDGER),
+                List.of(a),
+                RestoreDeclaration.ScopeBasis.MANIFEST,
+                List.of(a));
+        assertThat(declaredToo.coverage()).isEqualTo(RestoreDeclaration.Coverage.DECLARED_ONLY);
+        // Still required, and the document still states the lines, with the coverage that is true.
+        assertCode("SCOPE_NOT_EXAMINED", () -> set(DONE).requireEligible(declaredToo, EPOCH));
+        assertThat(set(DONE, run(a, "run-1", 1)).document(INCIDENT, EPOCH, walletOnly, "7:" + "b".repeat(64)))
+                .contains("\nexpected-scopes=" + a + "\ncoverage=UNKNOWN_LEGACY\n");
+    }
+
+    @Test
+    void aManifestThatStatesNoScopeLeavesNothingToRunAndAFloorIsNeverEmptyByAccident() {
+        RestoreDeclaration empty = expecting(RestoreDeclaration.ScopeBasis.MANIFEST, List.of());
+        assertThatCode(() -> set(DONE).requireEligible(empty, EPOCH)).doesNotThrowAnyException();
+        // Without a manifest that states any scope, no run at all is still incomplete, as it always was.
+        assertIncomplete("No reconciliation run", () -> set(DONE).requireEligible(declaring(), EPOCH));
+        // A run for a scope that the empty manifest does not state is unexpected.
+        assertCode("SCOPE_UNEXPECTED", () -> set(DONE, PASSED).requireEligible(empty, EPOCH));
+    }
+
+    @Test
+    void theDocumentStatesTheExpectedScopesAndTheCoverageOnlyWhenAManifestOfTheThirdFormatIsInvolved() {
+        String head = "7:" + "b".repeat(64);
+        String a = EvidenceFixtures.SCOPE_A;
+        String b = EvidenceFixtures.SCOPE_B;
+        EvidenceSet items = set(DONE, run(a, "run-1", 1), run(b, "run-2", 1));
+        // Not involved: the bytes of the document are what they always were.
+        assertThat(items.document(INCIDENT, EPOCH, declaring(), head))
+                .doesNotContain("expected-scopes=")
+                .doesNotContain("coverage=");
+        assertThat(items.document(INCIDENT, EPOCH, declaring(a, b), head))
+                .contains("\nscopes=" + a + "," + b + "\n")
+                .doesNotContain("expected-scopes=")
+                .doesNotContain("coverage=");
+        // Involved: both lines, after the declared list and before the head, and the basis is told apart.
+        String manifest =
+                items.document(INCIDENT, EPOCH, expecting(RestoreDeclaration.ScopeBasis.MANIFEST, List.of(a, b)), head);
+        assertThat(manifest)
+                .contains("\nexpected-scopes=" + a + "," + b
+                        + "\ncoverage=VERIFIED_FROM_MANIFEST\ncontrol-head-at-freeze=");
+        String floor =
+                items.document(INCIDENT, EPOCH, expecting(RestoreDeclaration.ScopeBasis.FLOOR, List.of(a, b)), head);
+        assertThat(floor).contains("\ncoverage=UNKNOWN_LEGACY\n");
+        assertThat(items.document(
+                        INCIDENT, EPOCH, expecting(RestoreDeclaration.ScopeBasis.FLOOR, List.of(a, b), a), head))
+                .contains("\nscopes=" + a + "\nexpected-scopes=" + a + "," + b + "\ncoverage=DECLARED_ONLY\n");
+        // The expected scopes are signed: another list is another digest.
+        assertThat(items.digest(INCIDENT, EPOCH, expecting(RestoreDeclaration.ScopeBasis.MANIFEST, List.of(a)), head))
+                .isNotEqualTo(items.digest(
+                        INCIDENT, EPOCH, expecting(RestoreDeclaration.ScopeBasis.MANIFEST, List.of(a, b)), head));
+    }
+
+    @Test
+    void aDeclarationRefusesExpectedScopesWithoutAManifestAndAManifestBasisWithoutARestore() {
+        String a = EvidenceFixtures.SCOPE_A;
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> expecting(RestoreDeclaration.ScopeBasis.NONE, List.of(a)))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> expecting(RestoreDeclaration.ScopeBasis.FLOOR, List.of(a, a)))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new RestoreDeclaration(
+                        CheckpointSequence.NONE,
+                        RestoreDeclaration.ABSENT,
+                        java.util.Set.of(),
+                        List.of(),
+                        RestoreDeclaration.ScopeBasis.MANIFEST,
+                        List.of(a)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -798,7 +798,7 @@ What changed (control plane only):
   scope is `SCOPE_UNEXPECTED` (409) at the ticket and at the statement. Eligibility needs, for every declared scope, a newest
   run by run sequence that counts for the declared checkpoint and the epoch of the incident: `SCOPE_NOT_EXAMINED` (409) for a
   scope with no run, with only a legacy run, or whose newest run is stale. The incident view says `scopeCoverage`
-  `UNDECLARED` or `DECLARED` and shows `scopes`; the runbook says so.
+  `UNDECLARED` or `DECLARED` (renamed `UNKNOWN_LEGACY` and `DECLARED_ONLY` by [S-N3b](#s-n3b-expected-scopes-in-the-backup-manifest-adr-022-option-2-synthetic-data)) and shows `scopes`; the runbook says so.
 
 Observed (container gate, synthetic data, 2026-12-08), after `docker compose down` so that the control cluster is fresh:
 
@@ -1351,3 +1351,101 @@ Not covered, and not claimed:
 - After the image gate ran, two `printf` format strings of `scripts/dr/lib.sh` were rewritten from a literal line break to `\n`
   (and a stray carriage return removed), with the same meaning. A shell test of `dr_psql_as` (carriage returns removed, a
   failing command propagates) passed; the image gate was not run again after that edit.
+
+### S-N3b expected scopes in the backup manifest (ADR-022 option 2; synthetic data)
+
+Scope of this slice, approved by the owner on 2026-12-09: the versioned `ebenyra-backup/3` manifest with `expectedScopes`,
+derived by the backup procedure, recomputed by the independent verifier, required by the control plane, with a declaration
+that can only add. **N3 is not closed and stays a production blocker**; see "Not covered" below and
+[ADR-022](../adr/ADR-022-recovery-scope-coverage.md).
+
+What was built (all in the working tree, not committed):
+
+| Piece | Where |
+|---|---|
+| `ExpectedScopes` (derivation `distinct-tenant-book/1`, sources ledger, wallet, transactions, sorted lowercase union, digests, at most 200) | `services/recovery-control` domain |
+| `BackupManifest` carries it optionally: third format with it, second format without it, one encoding each; a second manifest is never read as one that states none | `BackupManifest`, `CanonicalManifestReader` |
+| `RestoreDeclaration`: `scopeBasis` (`MANIFEST`, `FLOOR`, `NONE`), `expectedScopes`, coverage `VERIFIED_FROM_MANIFEST` (only with a third manifest and every scope-stating service restored), `DECLARED_ONLY`, `UNKNOWN_LEGACY`; required scopes are the union, so a declaration only adds | `RestoreDeclaration`, `RecoveryIncident.declareRestore`, `EvidenceSet` |
+| Migration V14: `restore_scope_basis`, `restore_expected_scopes` on the incident, written once with the declaration (guard trigger, CHECK function with its own `EXECUTE` grant) | `V14__expected_scopes.sql` |
+| The newest registered third manifest is the floor (and the floor of checkpoint zero) | `BackupCheckpoints.newestStatingScopes` |
+| The evidence document gains `expected-scopes=` and `coverage=` only when a third manifest is involved; the incident view gains `scopeBasis` and `expectedScopes` and renames the coverage values | `EvidenceSet.document`, `IncidentView` |
+| The one versioned statement per source; the backup job derives, the verifier recomputes and refuses any difference, the drill checks it | `scripts/dr/scopes.sql`, `lib.sh` (`dr_scopes`), `backup-coordinated.sh`, `verify-backup.sh`, `dr-drill.sh` |
+| The Java port of the job and the verifier reads the same `scopes.sql`; the drill has two real scopes | `DrillBackup`, `Kernel.fundedWalletInOtherScope`, `FullRecoveryScenarioIT` |
+
+Tests added: `ExpectedScopesTest` (6, unit: round trip, v2 never reinterpreted, relabelled and inconsistent manifests,
+tampered list and digest, bounds, report lines), `EvidenceSetTest` and `RecoveryIncidentTest` (new cases: a declaration cannot
+remove an expected scope, a scope that nobody ran is `SCOPE_NOT_EXAMINED`, an unexpected scope `SCOPE_UNEXPECTED`, an empty
+manifest passes, bases and the floor, coverage of a surviving service, document lines present only for a third manifest),
+`ExpectedScopesIT` (11, real control plane and database: registration of a third and a second manifest, a tampered third
+manifest refused with nothing kept, partial recovery ineligible, a declaration that adds and cannot remove, the database
+refusing a write after the declaration, a second manifest with a later third one as the floor, checkpoint zero, an empty floor,
+a surviving service and a listed scope of one), and the drill `FullRecoveryScenarioIT` (a third manifest that states exactly
+two real scopes, a scope list that disagrees with its digest refused at registration, two forged lists that are consistent in
+themselves kept pending and refused by the verifier's recomputation, a declaration that lists one scope while the manifest
+states both, `SCOPE_NOT_EXAMINED` until the second is run, `expected-scopes=` and `coverage=DECLARED_ONLY` in the signed
+document).
+
+Results (container gates; one at a time; host free memory 9.7 to 13.3 GB before each; `docker stats` showed the test container
+at 1.4 to 1.6 GiB and the two databases at 0.1 to 0.3 GiB each, so nothing looked excessive; `docker compose down
+--remove-orphans` after each, and no `ebenyra-backend-` container was left):
+
+| Run | Result |
+|---|---|
+| Targeted (`ExpectedScopesTest`, `EvidenceSetTest`, `RecoveryIncidentTest`), first run | 1 failure: `noPathToOpenExceptReopen` lists the methods that return an incident by reflection and did not know the third `declareRestore` overload. Fixed in the test |
+| Targeted ITs (`ExpectedScopesIT`, `ScopeCoverageIT`), first run | 16 of 16 errors at set-up: `permission denied for function valid_expected_scopes`. Migration V11 removed the default `EXECUTE` of PUBLIC on functions, so the CHECK function needed a `GRANT EXECUTE` to the runtime role. Fixed in V14 |
+| Targeted (`ExpectedScopesIT`, `ScopeCoverageIT`, `ControlRolesIT`, `CheckpointRegistrationIT`, `ControlDatabaseIT`) | 5, 11, 6, 11 passed; `ControlDatabaseIT` 1 of 31 failed: `theRuntimeRoleHasOnlyTheListedPrivileges` lists the updatable columns of the incident and now has two more. Fixed in the test |
+| Targeted unit (after the fixes) | `EvidenceSetTest` 47, `RecoveryIncidentTest` 12, `ExpectedScopesTest` 6, 0 failures |
+| `FullRecoveryScenarioIT` (targeted gate) | 1 test, 0 failures, 73 seconds |
+| Two earlier attempts to format with the container failed on lint errors that I had introduced (a character literal and a string literal with a real line break from a script that rewrote files); fixed. A first background run was cut short because its shell exited; it was started again. Neither counts as a result | |
+| **Full gate** (`docker compose down`, then `docker compose run --rm test`, no filter) | `BUILD SUCCESS` in 16 minutes 34 seconds. Unit tests: money 18, platform 91, wallet 15, ledger 19, transactions 79, reconciliation 90, recovery control 119; integration tests: recovery control 184, architecture 120, financial kernel 365; 0 failures, 0 errors, 0 skipped. Spotless, Checkstyle and SpotBugs passed in every module |
+
+Mutation proof (each applied to the source, the tests run with `-Dmaven.test.failure.ignore=true`, the file restored from a copy
+and compared with `cmp`; the mutations of the first run were applied together and attributed by the tests that failed):
+
+| Mutation | Result |
+|---|---|
+| `requiredScopes()` no longer includes the expected scopes (a declaration replaces them) | `ExpectedScopesIT`: 8 of 11 failed (runs of expected scopes refused `SCOPE_UNEXPECTED`; the incident could not be frozen); `EvidenceSetTest.aDeclarationOnlyAddsToTheScopesThatTheManifestStatesAndNeverRemovesOne` failed |
+| The digest check of `ExpectedScopes` removed | `ExpectedScopesTest.aTamperedScopeListOrDigestIsRefusedByTheControlPlane` failed, and `ExpectedScopesIT.aTamperedThirdManifestIsRefusedAtRegistrationAndNothingIsKept` (a tampered manifest was kept `PENDING` instead of refused) |
+| `coverage()` returns `VERIFIED_FROM_MANIFEST` without requiring every scope-stating service to be restored | `EvidenceSetTest.aServiceThatSurvivesTheRestore...` and `ExpectedScopesIT.aSurvivingServiceKeepsScopes...` failed |
+| A required scope with no run is skipped instead of `SCOPE_NOT_EXAMINED` | `EvidenceSetTest.everyDeclaredScopeNeedsANewestRun...`, `RecoveryIncidentTest.aDeclaredScopeListIsKept...` and `ScopeCoverageIT.everyDeclaredScopeNeedsARun...` failed |
+| The `expected-scopes=` and `coverage=` lines always written | `EvidenceSetTest` (three document tests), `ExpectedScopesIT.aSecondManifestAloneKeepsTheBehaviorAndTheDocumentOfBefore` and `ScopeCoverageIT` (the undeclared case) failed: the document of an incident that no third manifest touches is no longer byte for byte as before |
+| The floor of checkpoint zero removed (a restore of nothing ignores the newest third manifest) | `RecoveryIncidentTest.aRestoreTakesItsExpectedScopesFrom...` and `ExpectedScopesIT` (`checkpointZeroHasTheFloor...`, `aFloorThatStatesNoScopeNeedsNoRun`) failed. My first attempt applied nothing (the formatter had moved the line that the script searched for) and is not counted |
+| `DrillBackup.verify` (the Java port of the verifier) no longer compares the recomputed scopes with the manifest | `FullRecoveryScenarioIT` failed at the forged scope list ("Expecting code to raise a throwable"), after 47 seconds |
+
+Not mutated: `scripts/dr/verify-backup.sh` and `backup-coordinated.sh` themselves (they run only in the image gate and cannot be
+run by the container tests), and the migration constraint `valid_expected_scopes` (its function is tested directly and the
+guard trigger by a write after the declaration).
+
+Not covered, and not claimed (N3 stays open and is a production blocker):
+
+- **Live inventories of the services are not built.** No Wallet, Ledger or Transactions endpoint lists the scopes that the
+  service holds now; Reconciliation relays none; `ebenyra-recovery-scope-inventory/1`, `SCOPE_INVENTORY_MISSING` and the rule
+  that a missing inventory makes an incident ineligible do not exist. The design is recorded in ADR-022 as the next slice.
+  Consequently: a scope that exists only in a service that survived the restore, or that was created after the checkpoint, is
+  seen only if the operator lists it; a scope that appears between the declaration and eligibility is refused when run
+  (`SCOPE_UNEXPECTED`) and is not noticed; and "a restore where surviving services contain scopes absent from the backup" is
+  documented, with the coverage downgraded to `DECLARED_ONLY` or `UNKNOWN_LEGACY`, not resolved.
+- The restore of Transactions alone in the drill therefore ends with `coverage=DECLARED_ONLY` and not `VERIFIED_FROM_MANIFEST`.
+  No test restores all three scope-stating services through the drill; `VERIFIED_FROM_MANIFEST` is shown by `ExpectedScopesIT` with
+  synthetic evidence (a restore of ledger, wallet and transactions declared at the control plane), not by a real restore of the
+  three databases.
+- `scripts/dr/verify-backup.sh` shares `scopes.sql` and `lib.sh` with the backup job: independent in procedure, not in code. The
+  Java port that the drill runs is a second implementation of the loop but reads the same `scopes.sql`.
+- A forged scope list that is consistent in itself is kept pending by the control plane (it reads no dump) and is caught only
+  by the verifier. Nothing prevents a registrar from asking an operator to declare a checkpoint that was never verified, except
+  that registration needs a verifier's attestation to give it a sequence.
+- `scopes.sql` lists tables by hand. A table that states a tenant and a book and is not listed hides its scopes. No schema
+  check compares the list with the catalogs.
+- A second manifest states nothing, and an incident that restores one with no third manifest registered is `UNKNOWN_LEGACY`,
+  exactly as before this slice.
+- The 200-scope limit (manifest, declaration, check) is a provisional technical limit and not an owner decision. A deployment
+  with more scopes cannot produce a manifest.
+- The shell scripts ran only in the image gate (below) and in one stubbed shell test of `dr_scopes`; no mutation was applied to them.
+  `restore-coordinated.sh` ran in the drill as before, on a third manifest.
+
+Image gate (`sh scripts/check-images.sh`, because `scripts/dr` changed), run twice:
+
+| Run | Result |
+|---|---|
+| First | Exit 1 at the drill: `DR FAILURE: the set was not verified: HTTP/1.1 404`. The backup, the registration, the refusal of another report, of a changed dump and of a changed scope list all passed, and the verifier's own recomputation of every fact and of the scopes agreed; then the call to the control plane used a wrong path. Cause: `dr_scopes` assigned a variable named `digest`, which `verify-backup.sh` also uses for the digest of its manifest, so the URL named the digest of the last scope list. A shell function shares its variables with the script that sources it. Fixed by prefixing every variable of `dr_scopes` with `sc_`, and checked with a stubbed shell test that the caller's `digest` survives and that the union digest equals an independent `sha256sum` of the sorted lines |
+| Second (after the fix) | Exit 0, "Image gate passed.": the drill's backup wrote an `ebenyra-backup/3` manifest, the verifier refused a manifest with another scope list (reason checked), verified the genuine set by restoring and recomputing it, registering and verifying it again changed nothing, and a restore of Transactions was checked against the manifest first. I did not time it. In the first run the sandbox containers used 37 to 467 MiB each (Grafana at 467 of its 512 MiB limit, a possible pre-existing pressure that I did not investigate) and host free memory was 8.4 GB; memory was not sampled in the second run |

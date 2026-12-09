@@ -218,3 +218,50 @@ dr_control() {
     fi
   } | dr_compose exec -T wallet nc -w 15 recovery-control 8080 | tr -d '\r'
 }
+
+# The scopes of a backup set (ADR-022, option 2). The statements are those of scripts/dr/scopes.sql, one section per
+# database. This is code that the backup job and the verifier SHARE: what makes the verifier independent is the
+# procedure (another credential, its own scratch copies restored from the dumps), not different code.
+# usage: dr_scope_query <service>
+dr_scope_query() {
+  awk -v section="$1" '/^-- scope-source: / { on = ($3 == section); next } on' scripts/dr/scopes.sql
+}
+
+# Reads the scopes of the ledger, wallet and transactions scratch copies of one prefix, as the backup role of each. It
+# writes <work>/scopes.<service> (sorted, distinct) and <work>/scopes.all (their union), and sets S_REPORT (the lines
+# of the verification report), S_JSON (the expectedScopes object of the manifest) and S_COUNT. A refused read, a value
+# that is not a lowercase tenant.book and more than DR_MAX_SCOPES scopes stop the run: a partial list is never a list.
+# usage: dr_scopes <prefix> <work directory>
+DR_MAX_SCOPES=200
+# Every variable here is prefixed sc_, because a function of this shell shares its variables with the script that sources
+# it, and the verifier keeps the digest of its manifest in one called digest.
+dr_scopes() {
+  sc_prefix=$1
+  sc_work=$2
+  S_REPORT=""
+  sc_sources=""
+  sc_separator=""
+  for sc_service in ledger wallet transactions; do
+    sc_query=$(dr_scope_query "$sc_service")
+    [ -n "$sc_query" ] || dr_fail "scripts/dr/scopes.sql has no query for $sc_service"
+    dr_scratch_psql "$sc_service" "$sc_prefix" -c "$sc_query" > "$sc_work/scopes.$sc_service.raw" || dr_fail "the scopes of $sc_service could not be read"
+    LC_ALL=C sort -u "$sc_work/scopes.$sc_service.raw" > "$sc_work/scopes.$sc_service"
+    if grep -qvE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' "$sc_work/scopes.$sc_service"; then
+      dr_fail "the scopes of $sc_service hold a value that is not a lowercase tenant.book"
+    fi
+    sc_count=$(wc -l < "$sc_work/scopes.$sc_service" | tr -d ' ')
+    [ "$sc_count" -le "$DR_MAX_SCOPES" ] || dr_fail "$sc_service holds $sc_count scopes; the provisional limit of a manifest is $DR_MAX_SCOPES"
+    sc_digest=$(dr_sha256 < "$sc_work/scopes.$sc_service")
+    S_REPORT="${S_REPORT}scope source $sc_service: $sc_count $sc_digest
+"
+    sc_sources="$sc_sources$sc_separator{\"name\":\"$sc_service\",\"count\":$sc_count,\"digest\":\"$sc_digest\"}"
+    sc_separator=","
+  done
+  LC_ALL=C sort -u "$sc_work/scopes.ledger" "$sc_work/scopes.wallet" "$sc_work/scopes.transactions" > "$sc_work/scopes.all"
+  S_COUNT=$(wc -l < "$sc_work/scopes.all" | tr -d ' ')
+  [ "$S_COUNT" -le "$DR_MAX_SCOPES" ] || dr_fail "the set holds $S_COUNT scopes; the provisional limit of a manifest is $DR_MAX_SCOPES"
+  sc_all=$(dr_sha256 < "$sc_work/scopes.all")
+  S_REPORT="${S_REPORT}expected scopes: $S_COUNT $sc_all"
+  sc_list=$(sed 's/.*/"&"/' "$sc_work/scopes.all" | tr '\n' ',' | sed 's/,$//')
+  S_JSON="{\"derivation\":\"distinct-tenant-book/1\",\"sources\":[$sc_sources],\"scopes\":[$sc_list],\"digest\":\"$sc_all\"}"
+}

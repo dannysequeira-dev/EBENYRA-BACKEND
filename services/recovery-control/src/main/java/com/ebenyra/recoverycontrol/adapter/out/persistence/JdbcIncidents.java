@@ -67,13 +67,23 @@ public class JdbcIncidents implements Incidents {
         one(jdbc.sql("""
                         UPDATE recovery_incident SET restore_checkpoint_seq = CAST(:sequence AS bigint),
                             restored_services = string_to_array(:services, ','),
-                            restore_scopes = CASE WHEN :scopes = '' THEN NULL ELSE string_to_array(:scopes, ',') END
+                            restore_scopes = CASE WHEN :scopes = '' THEN NULL ELSE string_to_array(:scopes, ',') END,
+                            restore_scope_basis = CAST(:basis AS text),
+                            restore_expected_scopes = CASE WHEN CAST(:basis AS text) IS NULL THEN NULL
+                                WHEN :expected = '' THEN CAST('{}' AS text[])
+                                ELSE string_to_array(:expected, ',') END
                         WHERE incident_id = :id""")
                 .param("sequence", sequence)
                 .param(
                         "services",
                         declared.restored().stream().map(Participant::code).collect(Collectors.joining(",")))
                 .param("scopes", declared.scopesText())
+                .param(
+                        "basis",
+                        declared.basis() == RestoreDeclaration.ScopeBasis.NONE
+                                ? null
+                                : declared.basis().name())
+                .param("expected", declared.expectedScopesText())
                 .param("id", incident.id())
                 .update());
     }
@@ -141,17 +151,19 @@ public class JdbcIncidents implements Incidents {
             return Optional.empty();
         }
         long sequence = row.getLong("restore_checkpoint_seq");
-        if (row.wasNull()) {
-            return Optional.of(RestoreDeclaration.nothing());
-        }
+        boolean nothing = row.wasNull();
         Array scopes = row.getArray("restore_scopes");
+        String basis = row.getString("restore_scope_basis");
+        Array expected = row.getArray("restore_expected_scopes");
         return Optional.of(new RestoreDeclaration(
-                new CheckpointSequence(sequence),
-                row.getString("manifest_digest"),
+                nothing ? CheckpointSequence.NONE : new CheckpointSequence(sequence),
+                nothing ? RestoreDeclaration.ABSENT : row.getString("manifest_digest"),
                 Arrays.stream((String[]) services.getArray())
                         .map(code -> Participant.of(code)
                                 .orElseThrow(() -> new IllegalStateException("Unknown service " + code)))
                         .collect(Collectors.toSet()),
-                scopes == null ? List.of() : List.of((String[]) scopes.getArray())));
+                scopes == null ? List.of() : List.of((String[]) scopes.getArray()),
+                basis == null ? RestoreDeclaration.ScopeBasis.NONE : RestoreDeclaration.ScopeBasis.valueOf(basis),
+                expected == null ? List.of() : List.of((String[]) expected.getArray())));
     }
 }

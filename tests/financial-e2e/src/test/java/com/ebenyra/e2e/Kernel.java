@@ -432,6 +432,37 @@ final class Kernel implements AutoCloseable {
         return response.id("walletId");
     }
 
+    /**
+     * A funded wallet of the second scope (the other tenant and book): rows of a second scope in the Wallet, the Ledger
+     * and Transactions, made through the same endpoints as the first one.
+     */
+    UUID fundedWalletInOtherScope(String amount) {
+        Response opened = post(
+                url(wallet),
+                PLAYER_ACCOUNT,
+                "/internal/v1/wallets",
+                body("tenantId", otherTenant, "bookId", otherBook, "playerRef", UUID.randomUUID(), "currency", "XTS"));
+        assertThat(opened.status()).as(opened.body().toString()).isEqualTo(200);
+        UUID id = opened.id("walletId");
+        succeeded(money(
+                CASHIER,
+                "/deposits",
+                body(
+                        "tenantId",
+                        otherTenant,
+                        "bookId",
+                        otherBook,
+                        "idempotencyKey",
+                        key(),
+                        "walletId",
+                        id,
+                        "amount",
+                        amount,
+                        "currency",
+                        "XTS")));
+        return id;
+    }
+
     UUID fundedWallet(String amount) {
         UUID id = openWallet();
         succeeded(deposit(id, amount, key()));

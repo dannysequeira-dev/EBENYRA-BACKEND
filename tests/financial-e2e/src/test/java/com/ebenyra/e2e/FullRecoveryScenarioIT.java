@@ -43,6 +43,15 @@ import tools.jackson.databind.JsonNode;
  * services over HTTP and their private databases, the reassertion, the recovery runs, the quarantine and the fence of
  * every service, and the money endpoints that the drill calls.
  *
+ * <p>One incident, one checkpoint. The only checkpoint is the one that holds an unfinished deposit (the Ledger had
+ * journaled it and the credit had not reached the Wallet). Transactions is restored to it, and the drill takes that
+ * checkpoint all the way: the reassertion resolves the pending deposit from what the owners hold, read only, while
+ * every service stays fenced (intake keeps answering 503 and recovery creates no operation); the recovery run, the
+ * quarantine of what Transactions forgot, the dual-authority reopening and a routine run after it follow; and the
+ * final reads show that the ledger equals the wallet plus its holds, that recovery changed no balance beyond what the
+ * Wallet had already applied, and that every deposit has one journal, one movement and exactly one terminal outcome.
+ * There is no second incident and no later checkpoint to select: ADR-024 makes the original checkpoint recoverable.
+ *
  * <p>What is a stand-in, and is not evidence of more than it is:
  *
  * <ul>
@@ -90,7 +99,6 @@ class FullRecoveryScenarioIT {
             DrillBackup.discard();
             for (String database : DrillBackup.ORDER) {
                 Databases.discardKept(database, "cp1");
-                Databases.discardKept(database, "cp2");
             }
             OBSERVED.forEach(line -> LOG.log(System.Logger.Level.WARNING, "DRILL-EVIDENCE " + line));
             if (reconciliation != null) {
@@ -165,6 +173,15 @@ class FullRecoveryScenarioIT {
                         "/v1/money/restore/reassertions",
                         Map.of("incidentId", incident)),
                 answer -> answer.status() != 503);
+    }
+
+    /** The terminal facts of an operation in the outbox of Transactions: exactly one when it ended once. */
+    private static long terminalFacts(UUID operation) {
+        return kernel.count(
+                "transactions",
+                "SELECT count(*) FROM outbox_event WHERE aggregate_id = ?"
+                        + " AND event_type IN ('MoneyOperationCommitted', 'MoneyOperationRejected')",
+                operation);
     }
 
     private static Response recoveryRun(UUID incident, UUID tenant, UUID book, long checkpoint) {
@@ -371,36 +388,20 @@ class FullRecoveryScenarioIT {
                 Map.of("verificationReportDigest", report, "outcome", "VERIFIED"));
         assertThat(registered.status()).as(registered.body().toString()).isEqualTo(200);
         assertThat(registered.text("state")).isEqualTo("REGISTERED");
-        long checkpointOne = Long.parseLong(registered.text("checkpointSequence"));
-        assertThat(checkpointOne).isPositive();
+        long checkpoint = Long.parseLong(registered.text("checkpointSequence"));
+        assertThat(checkpoint).isPositive();
         for (String database : DrillBackup.ORDER) {
             Databases.keepDump(database, "cp1");
         }
-        observe("2-3 checkpoint " + checkpointOne + " (with an unfinished operation) registered, independently"
+        observe("2-3 checkpoint " + checkpoint + " (with an unfinished operation) registered, independently"
                 + " verified, manifest " + digest);
 
-        // The unfinished deposit completes, and a second set is taken: checkpoint two holds no unfinished work.
+        // The unfinished deposit completes after the checkpoint: the Wallet applies the credit that the checkpointed
+        // Transactions does not know of. There is no later checkpoint, and the recovery below does not need one.
         kernel.walletLink.heal();
         kernel.awaitStatus(Kernel.CASHIER, unfinished, "SUCCEEDED");
-        DrillBackup.Taken secondBackup = DrillBackup.take("drill-backup-job");
-        String reportTwo = DrillBackup.verify(secondBackup.manifest());
-        Response registeredTwo = as(
-                registrar,
-                registrations,
-                Map.of("manifest", encode(secondBackup.manifest().canonical())));
-        assertThat(registeredTwo.text("state")).isEqualTo("PENDING");
-        Response verifiedTwo = as(
-                verifier,
-                registrations + "/" + secondBackup.manifest().digest() + "/verification",
-                Map.of("verificationReportDigest", reportTwo, "outcome", "VERIFIED"));
-        assertThat(verifiedTwo.status()).as(verifiedTwo.body().toString()).isEqualTo(200);
-        long checkpoint = Long.parseLong(verifiedTwo.text("checkpointSequence"));
-        assertThat(checkpoint).isGreaterThan(checkpointOne);
-        for (String database : DrillBackup.ORDER) {
-            Databases.keepDump(database, "cp2");
-        }
-        observe("2-3 checkpoint " + checkpoint + " (no unfinished operation) registered and verified");
-        // Work after the checkpoints: a deposit that a restore of Transactions makes it forget.
+        assertThat(kernel.movementsFor(unfinished)).isOne();
+        // Work after the checkpoint: a deposit that a restore of Transactions makes it forget.
         String depositKey = key();
         UUID forgotten = succeeded(kernel.deposit(walletA, "25.00", depositKey)).id("operationId");
         String intent = Databases.value("ledger", "SELECT intent_hash FROM journal WHERE operation_id = ?", forgotten);
@@ -411,12 +412,9 @@ class FullRecoveryScenarioIT {
 
         // ===== 4. Incident one: an unauthorized caller is refused, the operator opens it =====
         long openEpoch = Long.parseLong(state("epoch"));
-        UUID incidentOne = UUID.randomUUID();
+        UUID incident = UUID.randomUUID();
         Map<String, String> initiation = Map.of(
-                "incidentId",
-                incidentOne.toString(),
-                "reason",
-                "full recovery drill, a checkpoint with unfinished work");
+                "incidentId", incident.toString(), "reason", "full recovery drill, a checkpoint with unfinished work");
         assertThat(kernel.post(control, null, CONTROL + "/incidents", initiation, Map.of())
                         .status())
                 .isIn(401, 403);
@@ -429,16 +427,18 @@ class FullRecoveryScenarioIT {
                 .isEqualTo(403);
         assertThat(state("epoch")).isEqualTo(Long.toString(openEpoch));
         assertThat(operate("/incidents", initiation).status()).isEqualTo(200);
-        long epochOne = Long.parseLong(state("epoch"));
-        assertThat(epochOne).isEqualTo(openEpoch + 1);
-        observe("4 incident one " + incidentOne + " opened by the operator only, epoch " + epochOne);
+        // The signing steps of the bootstrap program read the incident that they sign for.
+        Files.writeString(work("incident"), incident.toString());
+        long epoch = Long.parseLong(state("epoch"));
+        assertThat(epoch).isEqualTo(openEpoch + 1);
+        observe("4 incident " + incident + " opened by the operator only, epoch " + epoch);
 
         // ===== 5. Fencing: every service answers fenced =====
         eventually(
                 "the services acknowledge a fenced gate",
                 180,
                 () -> state("phase").equals("FENCED"));
-        awaitGates(epochOne + "|FENCED");
+        awaitGates(epoch + "|FENCED");
         Response fencedDeposit = kernel.deposit(walletB, "1.00", key());
         assertThat(fencedDeposit.status()).as(fencedDeposit.body().toString()).isEqualTo(503);
         assertThat(fencedDeposit.text("code")).isEqualTo("RECOVERY_IN_PROGRESS");
@@ -468,7 +468,7 @@ class FullRecoveryScenarioIT {
                         "1.00",
                         "currency",
                         "XTS"),
-                Map.of(EPOCH_HEADER, Long.toString(epochOne)));
+                Map.of(EPOCH_HEADER, Long.toString(epoch)));
         assertThat(fencedHold.status()).as(fencedHold.body().toString()).isEqualTo(503);
         Response fencedLedger = kernel.post(
                 Kernel.url(kernel.ledger),
@@ -481,12 +481,12 @@ class FullRecoveryScenarioIT {
                         UUID.randomUUID(),
                         "intentHash",
                         Kernel.SYNTHETIC_INTENT),
-                Map.of(EPOCH_HEADER, Long.toString(epochOne)));
+                Map.of(EPOCH_HEADER, Long.toString(epoch)));
         assertThat(fencedLedger.status()).as(fencedLedger.body().toString()).isEqualTo(503);
-        // A recovery run while the incidentOne is not reconciling gets no ticket: it is FAILED, states nothing and
+        // A recovery run while the incident is not reconciling gets no ticket: it is FAILED, states nothing and
         // never
         // counts (a recorded run of Reconciliation, not an error of the request).
-        Response earlyRun = recoveryRun(incidentOne, kernel.tenant, kernel.book, checkpointOne);
+        Response earlyRun = recoveryRun(incident, kernel.tenant, kernel.book, checkpoint);
         assertThat(earlyRun.status()).as(earlyRun.body().toString()).isEqualTo(200);
         assertThat(earlyRun.body().get("run").get("status").asString()).isEqualTo("FAILED");
         assertThat(earlyRun.text("evidenceReceipt")).isEqualTo("NO_TICKET");
@@ -495,15 +495,15 @@ class FullRecoveryScenarioIT {
                 + ", hold " + fencedHold.status() + ", Ledger " + fencedLedger.status()
                 + ", early recovery run FAILED " + earlyRun.text("evidenceReceipt"));
 
-        // ===== 6. Restoration of Transactions to the checkpointOne =====
+        // ===== 6. Restoration of Transactions to the checkpoint =====
         // The restore is declared before it is made, with the scopes that the recovery runs must cover.
         String scopeOne = scope(kernel.tenant, kernel.book);
         String scopeTwo = scope(kernel.otherTenant, kernel.otherBook);
         Response declared = operate(
-                "/incidents/" + incidentOne + "/restore-declaration",
+                "/incidents/" + incident + "/restore-declaration",
                 Map.of(
                         "checkpointSequence",
-                        checkpointOne,
+                        checkpoint,
                         "restoredServices",
                         List.of("transactions"),
                         "scopes",
@@ -512,10 +512,10 @@ class FullRecoveryScenarioIT {
         // A declaration of other scopes is refused once it is made.
         refused(
                 operate(
-                        "/incidents/" + incidentOne + "/restore-declaration",
+                        "/incidents/" + incident + "/restore-declaration",
                         Map.of(
                                 "checkpointSequence",
-                                checkpointOne,
+                                checkpoint,
                                 "restoredServices",
                                 List.of("transactions"),
                                 "scopes",
@@ -531,122 +531,21 @@ class FullRecoveryScenarioIT {
                 .isZero();
         assertThat(kernel.journalsFor(forgotten)).isOne();
         assertThat(kernel.movementsFor(forgotten)).isOne();
-        observe("6 Transactions restored to checkpoint " + checkpointOne + "; owners hold deposit " + forgotten);
+        observe("6 Transactions restored to checkpoint " + checkpoint + "; owners hold deposit " + forgotten);
 
-        // The operation that was unfinished at the checkpoint is pending again in the restored Transactions. Since
-        // ADR-024 slice H1-B the reassertion resolves it from what the owners hold, read only: the Wallet holds the
-        // credit that Transactions lost its record of, so the operation is finished while the incident is open.
-        advance(incidentOne, "REASSERTING");
-        awaitGates(epochOne + "|REASSERTING");
-        Response settledOne = reassert(incidentOne);
-        assertThat(settledOne.status()).as(settledOne.body().toString()).isEqualTo(200);
-        assertThat(settledOne.body().get("settled").asBoolean()).isTrue();
-        advance(incidentOne, "RECONCILING");
-        Thread.sleep(2_000);
-        Response runOne = Kernel.await(
-                () -> recoveryRun(incidentOne, kernel.tenant, kernel.book, checkpointOne),
-                answer -> answer.status() != 503 && !"NO_TICKET".equals(answer.text("evidenceReceipt")));
-        assertThat(runOne.status()).as(runOne.body().toString()).isEqualTo(200);
-        assertThat(runOne.body().get("run").get("status").asString())
-                .as(runOne.body().toString())
-                .isEqualTo("DISCREPANCIES");
-        assertThat(runOne.body().get("run").get("inFlight").asInt()).isZero();
-        assertThat(runOne.body().get("run").get("discrepant").asInt()).isOne();
-        assertThat(kernel.operation(Kernel.CASHIER, unfinished).text("status")).isEqualTo("SUCCEEDED");
+        // The operation that was unfinished at the checkpoint is pending again in the restored Transactions, and the
+        // owners hold what Transactions lost its record of: the journal, and the credit that the Wallet applied
+        // after the checkpoint. This is the ORIGINAL checkpoint, recovered; no later checkpoint exists to fall back on.
         assertThat(kernel.count(
                         "transactions",
-                        "SELECT count(*) FROM restore_operation WHERE operation_id = ? AND class = 'CONFIRMED'",
+                        "SELECT count(*) FROM money_operation WHERE id = ? AND status = 'PENDING'"
+                                + " AND step = 'WALLET_CREDIT'",
                         unfinished))
                 .isOne();
-        // Findings of an inconclusive run cannot be quarantined, and the incident cannot be frozen for authorization.
-        String runOneId = runOne.body().get("run").get("runId").asString();
-        List<JsonNode> findingsOne = kernel.get(
-                        Kernel.url(reconciliation),
-                        Kernel.OPERATIONS,
-                        "/v1/reconciliation/discrepancies" + kernel.scopeQuery() + "&limit=500")
-                .body()
-                .get("discrepancies")
-                .valueStream()
-                .filter(node -> runOneId.equals(node.get("runId").asString()))
-                .toList();
-        assertThat(findingsOne).isNotEmpty();
-        Response quarantineOne = kernel.post(
-                kernel.transactionsUri(),
-                Kernel.RESTORE_OPERATOR,
-                "/v1/money/restore/quarantine",
-                kernel.body(
-                        "incidentId",
-                        incidentOne,
-                        "findings",
-                        List.of(Map.<String, Object>of(
-                                "findingId",
-                                        findingsOne
-                                                .getFirst()
-                                                .get("discrepancyId")
-                                                .asString(),
-                                "category", "OPERATION",
-                                "subject", forgotten,
-                                "expectedOperation", forgotten,
-                                "intentHash", intent))));
-        // The run is no longer inconclusive, so its finding can be quarantined. This storyline is no longer the stuck
-        // incident that it was; the drill was not redesigned for ADR-024 (slice H1-D).
-        assertThat(quarantineOne.status()).as(quarantineOne.body().toString()).isEqualTo(200);
-        assertThat(quarantineOne.body().get("quarantined").asInt()).isOne();
-        Response frozenOne = operate("/incidents/" + incidentOne + "/phase", Map.of("phase", "AWAITING_AUTHORIZATION"));
-        // The second declared scope was never run, so the incident cannot be frozen.
-        refused(frozenOne, 409, "SCOPE_NOT_EXAMINED");
-        observe(
-                "6b incident one: unfinished operation resolved, run DISCREPANCIES (inFlight 0, discrepant 1), quarantine "
-                        + quarantineOne.status() + " " + quarantineOne.text("code") + ", authorization refused "
-                        + frozenOne.status() + " " + frozenOne.text("code"));
+        assertThat(terminalFacts(unfinished)).isZero();
+        long operationsAtRestore = kernel.count("transactions", "SELECT count(*) FROM money_operation");
 
-        // ===== 6c. Incident two, declared against checkpoint two, taken after the operation had finished =====
-        // A new incident supersedes the stuck one. Transactions is restored to the later checkpoint.
-        UUID incident = UUID.randomUUID();
-        assertThat(operate(
-                                "/incidents",
-                                Map.of(
-                                        "incidentId",
-                                        incident.toString(),
-                                        "reason",
-                                        "full recovery drill, a checkpoint without unfinished work"))
-                        .status())
-                .isEqualTo(200);
-        Files.writeString(work("incident"), incident.toString());
-        long epoch = Long.parseLong(state("epoch"));
-        assertThat(epoch).isEqualTo(epochOne + 1);
-        eventually(
-                "the services acknowledge a fenced gate",
-                180,
-                () -> state("phase").equals("FENCED"));
-        awaitGates(epoch + "|FENCED");
-        assertThat(kernel.deposit(walletB, "1.00", key()).status()).isEqualTo(503);
-        Response declaredTwo = operate(
-                "/incidents/" + incident + "/restore-declaration",
-                Map.of(
-                        "checkpointSequence",
-                        checkpoint,
-                        "restoredServices",
-                        List.of("transactions"),
-                        "scopes",
-                        List.of(scopeOne, scopeTwo)));
-        assertThat(declaredTwo.status()).as(declaredTwo.body().toString()).isEqualTo(200);
-        reconciliation.close();
-        kernel.transactions.close();
-        Databases.restoreKept("transactions", "cp2");
-        kernel.startTransactions();
-        reconciliation = kernel.startReconciliation();
-        assertThat(kernel.count("transactions", "SELECT count(*) FROM money_operation WHERE id = ?", forgotten))
-                .isZero();
-        assertThat(kernel.count(
-                        "transactions",
-                        "SELECT count(*) FROM money_operation WHERE id = ? AND status = 'SUCCEEDED'",
-                        unfinished))
-                .isOne();
-        observe("6c incident two (epoch " + epoch + ") declared checkpoint " + checkpoint
-                + "; Transactions restored to it and forgets deposit " + forgotten);
-
-        // ===== 7. Reassertion: an interrupted pass resumes, and a retry is harmless =====
+        // ===== 7. Reassertion: the unfinished deposit is resolved while fenced; an interrupted pass resumes =====
         advance(incident, "REASSERTING");
         awaitGates(epoch + "|REASSERTING");
         // Unauthorized callers cannot reassert or quarantine, with or without a credential.
@@ -689,6 +588,13 @@ class FullRecoveryScenarioIT {
         assertThat(first.body().get("settled").asBoolean()).isFalse();
         assertThat(first.body().get("retrying").asLong()).isPositive();
         assertThat(first.body().get("escalations").asInt()).isZero();
+        // The pending deposit was finished in this very pass, although no credit could be delivered: resolving it
+        // sends nothing to an owner, it reads what the owners hold.
+        assertThat(kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM money_operation WHERE id = ? AND status = 'SUCCEEDED' AND step = 'DONE'",
+                        unfinished))
+                .isOne();
         kernel.walletLink.heal();
         kernel.transactions.close();
         reconciliation.close();
@@ -698,6 +604,7 @@ class FullRecoveryScenarioIT {
         assertThat(second.status()).as(second.body().toString()).isEqualTo(200);
         assertThat(second.body().get("settled").asBoolean()).isTrue();
         assertThat(second.body().get("evidenceKept").asBoolean()).isTrue();
+        assertThat(second.body().get("unfinishedAfter").asLong()).isZero();
         long passes = first.body().get("passes").asLong()
                 + second.body().get("passes").asLong();
         assertThat(kernel.count("transactions", "SELECT max(pass) FROM restore_pass WHERE incident_id = ?", incident))
@@ -706,13 +613,39 @@ class FullRecoveryScenarioIT {
         Response retried = reassert(incident);
         assertThat(retried.status()).as(retried.body().toString()).isEqualTo(200);
         assertThat(retried.body().get("settled").asBoolean()).isTrue();
+        assertThat(retried.body().get("inventoryCount").asLong()).isZero();
         assertThat(kernel.balance(walletA)).isEqualTo(balanceA);
         assertThat(kernel.balance(walletB)).isEqualTo(balanceB);
-        String unfinishedDuringRecovery =
-                kernel.operation(Kernel.CASHIER, unfinished).text("status");
-        observe("7 reassertion: first pass retrying="
-                + first.body().get("retrying").asLong() + ", resumed after a restart of"
-                + " Transactions and settled, a retry settled again; the unfinished deposit is SUCCEEDED");
+        // Exactly one terminal outcome for the deposit that was unfinished, resolved as a lost acknowledgment.
+        assertThat(terminalFacts(unfinished)).isOne();
+        assertThat(kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM outbox_event WHERE aggregate_id = ?"
+                                + " AND event_type = 'MoneyOperationCommitted'",
+                        unfinished))
+                .isOne();
+        assertThat(kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM restore_operation WHERE operation_id = ? AND class = 'CONFIRMED'"
+                                + " AND action = 'FINISHED' AND step_before = 'WALLET_CREDIT' AND step_after = 'DONE'",
+                        unfinished))
+                .isOne();
+        assertThat(kernel.count(
+                        "transactions", "SELECT count(*) FROM recovery_escalation WHERE operation_id = ?", unfinished))
+                .isZero();
+        assertThat(kernel.journalsFor(unfinished)).isOne();
+        assertThat(kernel.movementsFor(unfinished)).isOne();
+        // The kernel stayed fenced throughout: intake is refused and recovery created no operation.
+        assertThat(Databases.value("transactions", "SELECT phase FROM recovery_gate"))
+                .isEqualTo("REASSERTING");
+        Response fencedAgain = kernel.deposit(walletB, "1.00", key());
+        assertThat(fencedAgain.status()).as(fencedAgain.body().toString()).isEqualTo(503);
+        assertThat(fencedAgain.text("code")).isEqualTo("RECOVERY_IN_PROGRESS");
+        assertThat(kernel.count("transactions", "SELECT count(*) FROM money_operation"))
+                .isEqualTo(operationsAtRestore);
+        observe("7 reassertion of the original checkpoint: first pass retrying="
+                + first.body().get("retrying").asLong() + ", the unfinished deposit finished as CONFIRMED while fenced,"
+                + " resumed after a restart of Transactions and settled, a retry settled again; intake stayed 503");
 
         // ===== 8. Recovery runs for every declared scope, tickets, concurrency and a stale run =====
         advance(incident, "RECONCILING");
@@ -957,8 +890,10 @@ class FullRecoveryScenarioIT {
                 + " after two distinct approvals; refused: stale digest, technical key as"
                 + " financial, replay, second technical, one of two, premature, wrong credential");
 
-        // The unfinished deposit completes once the services are open again.
-        kernel.awaitStatus(Kernel.CASHIER, unfinished, "SUCCEEDED");
+        // The reopening resolved nothing and applied nothing: the unfinished deposit is still the one outcome that the
+        // reassertion gave it, and no saga ran it again.
+        assertThat(kernel.operation(Kernel.CASHIER, unfinished).text("status")).isEqualTo("SUCCEEDED");
+        assertThat(terminalFacts(unfinished)).isOne();
         // Money works again, and nothing was changed by the quarantine or the reopening.
         assertThat(kernel.balance(walletA)).isEqualTo(balanceA);
         assertThat(kernel.balance(walletB)).isEqualTo(balanceB);
@@ -1012,6 +947,13 @@ class FullRecoveryScenarioIT {
         assertThat(kernel.journalsFor(forgotten)).isOne();
         assertThat(kernel.movementsFor(forgotten)).isOne();
         assertThat(kernel.journalsFor(unfinished)).isOne();
+        assertThat(terminalFacts(unfinished)).isOne();
+        assertThat(kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM restore_operation WHERE operation_id = ? AND class = 'CONFIRMED'",
+                        unfinished))
+                .isOne();
+        assertThat(kernel.operation(Kernel.CASHIER, unfinished).text("status")).isEqualTo("SUCCEEDED");
         assertThat(kernel.movementsFor(unfinished)).isOne();
         assertThat(kernel.count(
                         "wallet", "SELECT count(*) FROM fund_hold WHERE hold_id = ? AND state = 'ACTIVE'", reservation))

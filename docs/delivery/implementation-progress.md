@@ -27,7 +27,7 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 19 | Third review, L2 to L4, L6, document overstatements, missing tests; then the image gate | done in the commit that carries this line (same section) |
 | 20 | Fourth review, code: N2, H2-a, N1, H2-b, H2-c, M6 gap, outage as retryable | done in the commit that carries this line ([evidence](#fourth-review-of-commits-9ee8938-to-5f588d2-2026-12-04-synthetic-data)) |
 | 21 | Fourth review: T1 against the real control plane, documents and known limits; then the image gate | done in the commit that carries this line (same section) |
-| H1 | Recovery of a checkpoint that holds unfinished operations (ADR-024). Slice H1-A: ADR, admission mode `RESOLVE`, read-only owner receipt endpoints. Later slices: Transactions resolution logic, control-plane evidence | in progress, ADR-024: slice H1-A committed (`5350ac3`); slice H1-B (Transactions resolution, `restore_operation`, `RESOLVE` gate rules, report) in the working tree, not committed ([evidence](#adr-024-slice-h1-b-2026-12-08-synthetic-data)); H1-C and H1-D not built |
+| H1 | Recovery of a checkpoint that holds unfinished operations (ADR-024). Slice H1-A: ADR, admission mode `RESOLVE`, read-only owner receipt endpoints. Later slices: Transactions resolution logic, control-plane evidence | **resolved at development level for what the tests prove** (ADR-024): slices H1-A (`5350ac3`), H1-B (`11e77c7` by its subject) and H1-C (`0827565` by its subject) committed; slice H1-D (the drill recovers the original checkpoint, the matrix tests, the docs) in the working tree, not committed ([evidence](#adr-024-slice-h1-d-2026-12-09-synthetic-data)); D1 to D5 open for the owner |
 
 Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
@@ -965,7 +965,7 @@ Defects and findings (reported, none fixed):
    the operation is `PENDING`; nothing finishes it while the incident is open; Reconciliation counts it in flight, so the
    recovery run is `INCONCLUSIVE` (inFlight 1, discrepant 1), its findings cannot be quarantined (`QUARANTINE_NOT_KEPT`) and
    the incident cannot be frozen. The drill gets past it by declaring a new incident against a checkpoint taken after the
-   operation finished. Observed in the drill (incident one of the test asserts it) and, before the test was restructured, in two earlier iterations. The code path was not traced
+   operation finished. Observed in the drill (incident one of the test asserted it) and, before the test was restructured, in two earlier iterations. **Resolved at development level by ADR-024 and slice H1-D: the drill no longer has a second incident and recovers the original checkpoint.** The code path was not traced
    to a line; the fix is a decision (for example, how a reassertion that an owner acknowledged settles an operation) and
    needs an ADR, so it was not changed. In the runbook as `Unfinished`.
 2. **Low.** `GET /v1/reconciliation/discrepancies` returns the findings of every run of the scope, older runs included,
@@ -1003,7 +1003,7 @@ conditions. The reviewer ran nothing; the results below are from the gates of th
 | L1, L2, L3, L4, L5 stale or overclaiming text, a check that could never fail, weak assertions | Fixed; the readability check in `check-images.sh` was shown to fail with a key mounted |
 | L7 a finding added to a committed run | Fixed by `V9` (a `SECURITY DEFINER` trigger that reads only `xmin`; the first one in the repository, **owner to confirm**); `BoundedEvidenceIT` shows it fails without the trigger |
 | L6, L8, L9 | Open, documented as known limits |
-| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **Resolved in the code at development level, ADR-024 (slices H1-B and H1-C).** Transactions resolves, while the kernel stays fenced, the unfinished operations that their owners confirm, and records and escalates the rest (slice H1-B); since slice H1-C the control plane refuses to end reassertion without evidence that every unfinished operation was examined, and refuses to freeze an incident that has an unfinished operation (D5); see the two sections below for exactly what is and is not resolved. The drill with an operation that stays escalated is slice H1-D |
+| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **Resolved in the code at development level, ADR-024 (slices H1-B and H1-C).** Transactions resolves, while the kernel stays fenced, the unfinished operations that their owners confirm, and records and escalates the rest (slice H1-B); since slice H1-C the control plane refuses to end reassertion without evidence that every unfinished operation was examined, and refuses to freeze an incident that has an unfinished operation (D5); see the two sections below for exactly what is and is not resolved. Slice H1-D (2026-12-09): the drill recovers the original checkpoint with one incident, and the matrix tests are in [the H1-D section](#adr-024-slice-h1-d-2026-12-09-synthetic-data) |
 
 Two timing tests failed once each during gates and passed on the same tree afterwards: `FenceRaceIT.stepOutcomeRecordedWhileFenced`
 and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` (the second after the host ran low on memory). They are treated as
@@ -1127,3 +1127,52 @@ bound is parsed, checked by the database and tested at its edge in the unit test
 database with the real control plane and an operation that stays escalated (slice H1-D; `RealUnfinishedOperationIT` declares
 nothing restored); that Transactions' class of an operation is true (the control plane cannot check it); anything about a
 production deployment. D1 to D5 stay open for the owner.
+
+### ADR-024 slice H1-D (2026-12-09, synthetic data)
+
+Tests and documentation only. Product code was not changed: the new tests revealed no defect. What is proven, test by test,
+and what is not, is in [ADR-024, Slice H1-D as built](../adr/ADR-024-unfinished-operation-recovery.md#slice-h1-d-as-built);
+this section records the changes and the real results. Owner's criterion: the drill recovers the **original** checkpoint
+that holds an unfinished operation, with no workaround. The criterion is met at development level.
+
+| Change | File |
+|---|---|
+| The drill has one incident and one checkpoint. The second checkpoint, the second incident and the earlier assertions of the stuck incident were deleted, not kept as a fallback. The reassertion of the original checkpoint resolves the pending deposit while fenced (already in the pass in which the credits cannot be delivered), intake stays 503 and no operation is created; then the run, quarantine, freeze, two approvals, reopening, routine run and final invariants (one journal, one movement, exactly one terminal event, no standing escalation) | `FullRecoveryScenarioIT` |
+| Five new end-to-end tests with real services: payout whose capture the Wallet applied (finished, `SETTLED_PAYOUT`); payout journaled and never captured (escalated at the capture, nothing sent); lost Ledger acknowledgment in a checkpoint (`CONFIRMED/FINISHED/LEDGER_POST/DONE`); one checkpoint restored three times and reasserted three times; Transactions as its own process ended by SIGKILL twice in the middle of reassertion passes, then resumed by a third process | `UnfinishedResolutionIT` (12 to 17 tests) |
+| The real control plane also refuses to reopen an incident whose escalated operation an operator reviewed, intake stays 503 and the phase stays `RECONCILING` (one added block of assertions) | `RealUnfinishedOperationIT` |
+| ADR-024 status and a new section "Slice H1-D as built", the drill table and the two known-limit rows of the runbook, this section | `docs/adr/ADR-024-...md`, `docs/operations/disaster-recovery.md`, this file |
+
+Real results (one container gate at a time, `MSYS_NO_PATHCONV=1`; `docker compose down` before the full gate):
+
+| Command | Result |
+|---|---|
+| `docker compose run --rm test sh /src/scripts/container-verify.sh -pl tests/financial-e2e -am -Dtest=NoSuchTest -Dit.test=FullRecoveryScenarioIT -Dsurefire.failIfNoSpecifiedTests=false -Dfailsafe.failIfNoSpecifiedTests=false` | Four runs while the test was rewritten, three failed for my own reasons: two spotless format violations (the format gate reports them; a one-off `spotless:apply` in the container and a patch fixed them), and the signing step failed with `INCIDENT_SUPERSEDED` because I had deleted the write of the incident file that the bootstrap program reads (restored). The fourth run passed: 1 test, 71.6 s, with the original checkpoint recovered |
+| the same with `-Dit.test=UnfinishedResolutionIT` | First run: 16 of 17 passed; the kill test failed to start its child (`The lease must be at least twice the downstream read timeout`: my child arguments lacked the lease, as `AbruptTerminationIT` has it). After adding `--ebenyra.recovery.lease=700s` the kill test passed alone (19.9 s: two SIGKILLs, each asserted by the helper as exit status 137 with no shutdown hook). The other 16 were not run again alone after that change; they were in the full gate |
+| the same with `-Dit.test=RealUnfinishedOperationIT` | 2 of 2 passed, 106.9 s |
+| `docker compose down`, then `docker compose run --rm test` (whole reactor, run after the last source change of the tests) | `BUILD SUCCESS`, 15 min 43 s: format, checkstyle, spotbugs, the architecture tests and 345 integration tests of the financial kernel (340 before, plus the five new ones), 0 failures, 0 skipped; unit and integration totals of the other modules are in the build output (18, 87, 15, 19, 79, 90, 100, 138 and 120 tests in their reports) |
+
+Guard shown to fail. The one product line that the drill depends on, `resolution = resolver.resolve(...)` in
+`ReassertionService`, was replaced by `UnfinishedOperationResolver.Result.none()` in a working copy (format, checkstyle and
+spotbugs skipped for that run). `FullRecoveryScenarioIT` failed at the assertion that the pending deposit was finished in the
+first pass (`FullRecoveryScenarioIT.java:597`). The file was restored from a copy and `cmp` showed it identical. The new
+kill, Ledger-acknowledgment, repeated-restore and payout tests were **not** each mutated.
+
+Flakes: none seen in these runs. The two timing tests that failed once before (`FenceRaceIT.stepOutcomeRecordedWhileFenced`,
+`RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl`) passed in the full gate.
+
+Matrix of the owner's mandate against the tests, and what is not covered:
+
+| Item | Covered by | Not covered |
+|---|---|---|
+| Pending deposits | `UnfinishedResolutionIT` (pending deposit with a lost Wallet acknowledgment, second reassertion, unreadable owner, compare-and-set, interrupted pass), `RealUnfinishedOperationIT` (real control plane), the drill (original checkpoint) | |
+| Pending withdrawals | reserve test; new payout tests (capture confirmed; journaled and not captured) | a payout with a lost binding acknowledgment has no test of its own (the finalization test of the same step stands for it) |
+| Incomplete reservations | pending reserve (finished); owner restored behind (escalated) | |
+| Interrupted settlement and cancellation | interrupted finalization; interrupted cancellation | `REVERSE` end to end (classifier unit tests only) |
+| Lost owner acknowledgments | Wallet: deposit, finalization, cancellation, reserve; Ledger: new test | |
+| Partially applied operations | binding held and journal absent (existing); journal held and capture absent (new); real control plane `RealUnfinishedOperationIT` | |
+| Competing financial decisions | competing decision test (loss against a forgotten win; no second decision) | a competing decision in the real control plane |
+| Repeated crashes during recovery | new SIGKILL test (twice, two kill points); simulated interrupted pass; restart in the drill | a kill during the `RESOLVE` transaction itself; a kill of an owner or the control plane during a pass |
+| Repeated restores and reassertions | new test (three restores, three reassertions); second reassertion; the drill's retry | a restore after reassertion began under the same incident |
+| Operations that cannot be resolved safely | owner restored behind, competing decision, partial finalization and payout (all escalated, nothing sent); `RealUnfinishedOperationIT` (freeze refused before and after an operator review, reopening refused) | an escalated operation combined with a real restore and the real control plane in one drill; a reopening with approvals (no binding exists to sign); legacy, quarantined and blocked operations end to end |
+
+D1 to D5 stay open for the owner and the conservative defaults are in force. Nothing here is a production claim.

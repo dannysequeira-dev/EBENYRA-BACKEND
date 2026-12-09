@@ -1,8 +1,10 @@
 # ADR-024 — Recovery of operations that were unfinished at the checkpoint
 
 - Status: **accepted for development implementation by owner mandate of 2026-12-08. This is not G3 approval** and no
-  claim about production use follows from it. Slices H1-A, H1-B and H1-C are built (see [Implementation status](#implementation-status));
-  slice H1-D is not.
+  claim about production use follows from it. Slices H1-A, H1-B, H1-C and H1-D are built (see
+  [Implementation status](#implementation-status)). **H1 is resolved at development level for what the tests of
+  [Slice H1-D as built](#slice-h1-d-as-built) prove, and not beyond it. D1 to D5 are still open for the owner, and the
+  conservative defaults stay in force.**
 - Date: 2026-12-08
 - Owner: Danny Sequeira
 - Affects: S24 Wallet, S25 Transactions, S28 Ledger, S29 Reconciliation, the recovery control plane, the platform
@@ -255,7 +257,7 @@ removes them. Nothing in this slice changes how an operation advances.
 | H1-A | This ADR; `AdmissionMode.RESOLVE` in the platform and the Transactions gate function; read-only receipt endpoints of the Wallet and the Ledger with the narrow permissions and the receipt identity of the Wallet | built, tested (see implementation-progress) |
 | H1-B | Transactions: the resolution service, `restore_operation`, the classification, `RESOLVE` triggers, the new reassertion report | built, tested (see [Slice H1-B as built](#slice-h1-b-as-built) and implementation-progress) |
 | H1-C | Control plane `pass/2`, `operation/1`, the escalation rule of D5; Reconciliation `run/3`; Transactions states `pass/2` and `operation/1` | built, tested (see [Slice H1-C as built](#slice-h1-c-as-built) and implementation-progress) |
-| H1-D | The drill with an unfinished operation (`FullRecoveryScenarioIT`), the runbook and the known-limits row | not built |
+| H1-D | The drill recovers the original checkpoint that holds an unfinished operation (`FullRecoveryScenarioIT`), the matrix tests, the runbook and the known-limits rows | built, tested (see [Slice H1-D as built](#slice-h1-d-as-built) and implementation-progress) |
 
 ## Slice H1-B as built
 
@@ -348,8 +350,9 @@ recovery run was `INCONCLUSIVE` with one wallet in flight, the quarantine was re
 was stuck, so the drill declared a second incident against a later checkpoint. With slice H1-B the operation is
 resolved as `CONFIRMED` and finished while the incident is open, the run is `DISCREPANCIES` (nothing in flight, one
 discrepant wallet), and the quarantine of its finding is kept. The assertions were changed to that, with the comments, and
-nothing else of the drill; the second incident is no longer needed for that reason, but it is still run. The drill is not
-the evidence for the cases that are still escalated; `UnfinishedResolutionIT` is.
+nothing else of the drill. (Superseded by slice H1-D: the second incident was then deleted and the drill recovers the original
+checkpoint. See [Slice H1-D as built](#slice-h1-d-as-built).) The drill is not the evidence for the cases that are still
+escalated; `UnfinishedResolutionIT` is.
 
 ## Slice H1-C as built
 
@@ -447,8 +450,60 @@ a technical value; a late `UNCERTAIN` has to be retried by Transactions, the con
 one; the check that a pending operation of a run is the one that the last pass left is by identifier, and a run that read
 an operation of another scope than its own is not detected beyond the identifier; the real control plane is shown to
 judge a pending deposit that resolves and a finalization that stays escalated, but with a restore that declares nothing
-restored (as `RealQuarantineEvidenceIT` does), and the drill `FullRecoveryScenarioIT` was not redesigned (slice H1-D);
-no test kills a process in the middle of a pass; D1 to D5 stay open for the owner.
+restored (as `RealQuarantineEvidenceIT` does), and the drill `FullRecoveryScenarioIT` was not redesigned (done in slice H1-D);
+no test killed a process in the middle of a pass (done in slice H1-D); D1 to D5 stay open for the owner.
+
+## Slice H1-D as built
+
+What the tests prove about the owner's criterion, and what they do not. Product code was not changed in this slice: the
+tests revealed no defect. All of it is development level on synthetic data; none of it is a production claim.
+
+**The criterion.** `FullRecoveryScenarioIT` recovers the **original** checkpoint, the one that holds the unfinished
+deposit (the Ledger had journaled it, the credit had not reached the Wallet), through one incident and one restore of
+Transactions, with no second incident and no later checkpoint. The reassertion resolves the pending deposit as
+`CONFIRMED` (`WALLET_CREDIT` to `DONE`) while every gate is `REASSERTING`, and it does so in the very pass in which the
+credits cannot be delivered, because resolving sends nothing. Intake keeps answering `503 RECOVERY_IN_PROGRESS` and the
+number of operations does not change. The run of the scope with money is `DISCREPANCIES` with the two
+`UNKNOWN_OPERATION` findings for the deposit that Transactions forgot, the other scope is `PASSED`, the quarantine is
+kept and applied, the incident is frozen, two distinct authorities reopen it, and the routine run after it is `PASSED`.
+The final reads show the ledger equal to wallet plus holds for every wallet, balances unchanged by recovery (the credit
+had been applied by the Wallet before the incident), and one journal, one movement and exactly one terminal outbox
+event for each deposit. The earlier second incident against a later checkpoint was deleted, not kept as a fallback. The
+drill was shown to fail when the resolver is switched off (see implementation-progress).
+
+**The matrix of the owner's mandate**, each item against the test that proves it. The tests are in `tests/financial-e2e`.
+
+| Item | Test | Real or stand-in |
+|---|---|---|
+| Pending deposit | `UnfinishedResolutionIT.aPendingDepositWithALostWalletAcknowledgmentIsFinishedWhileTheKernelStaysFenced`; `RealUnfinishedOperationIT.aRestoreWithAPendingDepositResolves...`; the drill itself | Real services; the first with the stand-in control plane, the second and the drill with the real one |
+| Pending withdrawal (there is no withdrawal type: a reserve with product `CASHIER_WITHDRAWAL`, then a payout confirmation, `FINALIZE_PAYOUT`) | the reserve: `aPendingReserveWhoseHoldTheWalletKeepsIsFinished...`; the payout whose capture the Wallet applied: `aPendingWithdrawalWhoseCaptureTheWalletAppliedIsFinishedAndTheMoneyLeavesOnce` (`SETTLED_PAYOUT`, one journal, one capture); the payout journaled and never captured: `aWithdrawalThatTheLedgerJournaledAndTheWalletNeverCapturedIsEscalatedAtTheCaptureAndNothingIsSent` | Real services, stand-in control plane |
+| Incomplete reservation | `aPendingReserveWhoseHoldTheWalletKeepsIsFinished...` (finished, `RESERVED`); `anOwnerRestoredTogetherWithTransactionsHoldsNoReceipt...` (`MISSING_RECEIPT_UNCERTAIN`, escalated, nothing sent) | Real services |
+| Interrupted settlement and cancellation | `anInterruptedFinalizationIsFinishedFromTheWalletsReceipt`; `anInterruptedCancellationIsFinishedFromTheWalletsReceiptAndTheStakeIsVoided` | Real services |
+| Lost owner acknowledgment | Wallet: the pending deposit test above and the finalization and cancellation tests. Ledger: `aLostLedgerAcknowledgmentInTheCheckpointIsConfirmedFromTheJournalAndTheCreditAndTheDepositFinishesOnce` (a checkpoint taken at `LEDGER_POST`, restored after the deposit finished: confirmed from the journal and the credit, finished `CONFIRMED/FINISHED/LEDGER_POST/DONE`) | Real services |
+| Partially applied operation | binding held, journal absent: `aFinalizationWhoseBindingIsConfirmedButWhoseJournalIsAbsent...` (not duplicated); journal held, capture absent: the payout test above; in the real control plane: `RealUnfinishedOperationIT.anOperationThatCannotBeResolvedKeepsTheIncidentIneligible...` | Real services |
+| Competing financial decisions | `aDecisionThatTheWalletDeniedBecauseAnotherDecisionHoldsTheStakeIsACompetingDecisionAndIsEscalated`: a loss against a stake that a forgotten win decided, escalated as `COMPETING_DECISION`, no journal and no second decision, balance unchanged | Real services |
+| Repeated crashes during recovery | `aTransactionsProcessKilledTwiceInTheMiddleOfAReassertionPassIsReplacedAndEveryOperationEndsOnce`: Transactions runs as its own process and is ended by SIGKILL (the helper asserts exit status 137 and that no shutdown hook ran) twice. First kill: after the Wallet answered the read of a pending deposit, held in the network, before Transactions saw it; nothing had been written. Second kill: in a new process, after it resolved and committed both operations and while it was about to keep the pass, held by a lock on `restore_pass`. A third process resumes with the next pass number and both operations end once (one `restore_operation` row, one terminal event, one journal, one movement each). Also `aReassertionThatStoppedAfterExaminingOperationsResumes...` (simulated stop) and the restart between passes in the drill (a graceful close) | Real process kill; the stand-in control plane |
+| Repeated restores and reassertions | `theSameCheckpointRestoredRepeatedlyAndReassertedRepeatedlyFinishesTheDepositOnceWithNoDuplicateEffect`: one checkpoint restored three times under one incident (the deposit is pending again after each), then reasserted three times: one `restore_operation` row, one terminal event, three step receipts, one journal and one movement; `aSecondReassertionAfterTheResolutionChangesNothingAndStatesNothingNew`; the retry in the drill | Real services |
+| Operation that cannot be resolved safely | the owner restored behind, the competing decision and the partial finalization above (all escalated, none sent); `RealUnfinishedOperationIT.anOperationThatCannotBeResolvedKeepsTheIncidentIneligibleEvenAfterAnOperatorReviewedItsEscalation`: the real control plane refuses the freeze before and after an operator review, refuses the reopening, intake stays `503`, the phase stays `RECONCILING`, no journal is sent | Real services and the real control plane. That test declares nothing restored |
+
+**What is not covered, and not claimed.**
+
+- No test combines a real restore of a database, the real control plane and an operation that stays escalated: the drill
+  recovers a checkpoint whose unfinished operation is fully confirmed, and the escalated cases run either with the
+  stand-in control plane (with a restore) or with the real one (declaring nothing restored).
+- No kill during the `RESOLVE` transaction itself (the kill points are before it and after it; a transaction that did
+  not commit leaves nothing, which the database guarantees and the `AbruptTerminationIT` tests show for the money sagas);
+  no kill of the control plane or the Wallet or the Ledger during a reassertion.
+- A restore of Transactions after reassertion began under the same incident is not tried (the restores are repeated while
+  the incident is `FENCED`, before reassertion).
+- Operation types `REVERSE` and legacy, quarantined and recovery-blocked operations are covered by the classifier unit
+  tests (`UnfinishedClassifierTest`, `UnfinishedOperationResolverTest`), not end to end. A payout whose binding
+  acknowledgment is lost has no test of its own; the finalization test of the same step stands for it.
+- After an operator reviewed an escalation, the reopening can only be shown refused: the incident is never frozen, so no
+  evidence exists for the authorities to sign.
+- D1 to D5 stay open for the owner. The class of an operation is stated by Transactions alone, and the control plane
+  cannot check it against the owners.
+- Timing, load and any production deployment are not measured.
 
 ## Approval
 

@@ -30,6 +30,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -504,6 +505,276 @@ class UnfinishedResolutionIT {
         assertThat(resolutions(deposit, "CONFIRMED")).isOne();
         assertThat(kernel.movementsFor(deposit)).isOne();
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("125.00", "0.00"));
+    }
+
+    // ---- Withdrawals: a reserve and a payout confirmation ----
+
+    private UUID withdrawalReservation(UUID wallet, String amount) {
+        return Kernel.succeeded(kernel.reserve(Kernel.CASHIER, wallet, "CASHIER_WITHDRAWAL", amount, key()))
+                .id("reservationId");
+    }
+
+    @Test
+    void aPendingWithdrawalWhoseCaptureTheWalletAppliedIsFinishedAndTheMoneyLeavesOnce() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        UUID reservation = withdrawalReservation(wallet, "40.00");
+        kernel.walletLink.inject(Mode.RESPONSE_LOST, "/capture");
+        UUID payout = pending(kernel.payout(reservation, key())).id("operationId");
+        assertThat(state(payout)).isEqualTo("PENDING/WALLET_CAPTURE");
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "0.00"));
+        reassertionPhase();
+        long movements = kernel.movementsFor(payout);
+        long journals = kernel.journalsFor(payout);
+
+        Response report = reassert();
+
+        assertThat(flag(report, "settled")).isTrue();
+        assertThat(number(report, "unfinishedAfter")).isZero();
+        assertThat(state(payout)).isEqualTo("SUCCEEDED/DONE");
+        assertThat(reservation(reservation)).isEqualTo("SETTLED_PAYOUT");
+        assertThat(resolutions(payout, "CONFIRMED")).isOne();
+        assertThat(events(payout, "MoneyOperationCommitted")).isOne();
+        // Nothing was sent to an owner: the one journal and the one capture are the ones from before the fence.
+        assertThat(kernel.journalsFor(payout)).isEqualTo(journals).isOne();
+        assertThat(kernel.movementsFor(payout)).isEqualTo(movements).isPositive();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "0.00"));
+        assertThat(standingEscalations(payout)).isZero();
+    }
+
+    @Test
+    void aWithdrawalThatTheLedgerJournaledAndTheWalletNeverCapturedIsEscalatedAtTheCaptureAndNothingIsSent() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        UUID reservation = withdrawalReservation(wallet, "40.00");
+        kernel.ledgerLink.inject(Mode.RESPONSE_LOST, "/journals");
+        UUID payout = pending(kernel.payout(reservation, key())).id("operationId");
+        // The Ledger journaled the payout and Transactions lost the answer: the Wallet holds the binding only.
+        assertThat(kernel.journalsFor(payout)).isOne();
+        assertThat(state(payout)).isEqualTo("PENDING/LEDGER_POST");
+        reassertionPhase();
+
+        Response report = reassert();
+
+        // The journal is a fact at the Ledger and is recorded. The capture is never sent, so the operation stays
+        // unfinished at the capture and a person must decide it.
+        assertThat(state(payout)).isEqualTo("PENDING/WALLET_CAPTURE");
+        assertThat(escalations(payout)).hasSize(1);
+        assertThat(escalations(payout).getFirst()).startsWith("wallet/WALLET_CAPTURE/UNFINISHED_");
+        assertThat(flag(report, "settled")).isTrue();
+        assertThat(number(report, "unfinishedAfter")).isOne();
+        assertThat(standingEscalations(payout)).isOne();
+        assertThat(reservation(reservation)).isEqualTo("FINALIZE_PENDING");
+        assertThat(events(payout, "MoneyOperationCommitted")).isZero();
+        assertThat(kernel.journalsFor(payout)).isOne();
+        assertThat(kernel.movementsFor(payout)).isZero();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));
+        RestoreScenario.pause(1_500);
+        assertThat(state(payout)).isEqualTo("PENDING/WALLET_CAPTURE");
+        assertThat(kernel.movementsFor(payout)).isZero();
+    }
+
+    // ---- A lost Ledger acknowledgment, in a checkpoint, and repeated restores of it ----
+
+    /**
+     * Transactions is checkpointed while a deposit is pending (the Ledger journaled it, Transactions lost the answer),
+     * the deposit then completes, and Transactions is restored to the checkpoint: the owners hold the journal and the
+     * credit, the restored record holds neither.
+     */
+    @Test
+    void aLostLedgerAcknowledgmentInTheCheckpointIsConfirmedFromTheJournalAndTheCreditAndTheDepositFinishesOnce() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        kernel.ledgerLink.inject(Mode.RESPONSE_LOST, "/journals");
+        UUID deposit = pending(kernel.deposit(wallet, "25.00", key())).id("operationId");
+        assertThat(kernel.journalsFor(deposit)).isOne();
+        assertThat(state(deposit)).isEqualTo("PENDING/LEDGER_POST");
+        kernel.transactions.close();
+        Databases.dump("transactions");
+        kernel.ledgerLink.heal();
+        kernel.startTransactions();
+        kernel.awaitStatus(Kernel.CASHIER, deposit, "SUCCEEDED");
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("125.00", "0.00"));
+        scenario.incident();
+        kernel.transactions.close();
+        Databases.dropAndRestore("transactions");
+        kernel.startTransactions();
+        assertThat(state(deposit)).isEqualTo("PENDING/LEDGER_POST");
+        scenario.reasserting();
+
+        Response report = reassert();
+
+        assertThat(flag(report, "settled")).isTrue();
+        assertThat(number(report, "unfinishedAfter")).isZero();
+        assertThat(state(deposit)).isEqualTo("SUCCEEDED/DONE");
+        assertThat(Databases.value(
+                        "transactions",
+                        "SELECT class || '/' || action || '/' || step_before || '/' || step_after"
+                                + " FROM restore_operation WHERE operation_id = ?",
+                        deposit))
+                .isEqualTo("CONFIRMED/FINISHED/LEDGER_POST/DONE");
+        assertThat(events(deposit, "MoneyOperationCommitted")).isOne();
+        assertThat(kernel.journalsFor(deposit)).isOne();
+        assertThat(kernel.movementsFor(deposit)).isOne();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("125.00", "0.00"));
+        assertThat(standingEscalations(deposit)).isZero();
+    }
+
+    /** The same checkpoint is restored three times under one incident, and reasserted three times. */
+    @Test
+    void theSameCheckpointRestoredRepeatedlyAndReassertedRepeatedlyFinishesTheDepositOnceWithNoDuplicateEffect() {
+        UUID wallet = kernel.fundedWallet("100.00");
+        kernel.walletLink.inject(Mode.NOT_DELIVERED, "/credits");
+        UUID deposit = pending(kernel.deposit(wallet, "25.00", key())).id("operationId");
+        assertThat(kernel.journalsFor(deposit)).isOne();
+        kernel.transactions.close();
+        Databases.dump("transactions");
+        kernel.walletLink.heal();
+        kernel.startTransactions();
+        kernel.awaitStatus(Kernel.CASHIER, deposit, "SUCCEEDED");
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("125.00", "0.00"));
+        scenario.incident();
+        for (int restore = 1; restore <= 3; restore++) {
+            kernel.transactions.close();
+            if (restore < 3) {
+                Databases.restoreKeepingTheDump("transactions");
+            } else {
+                Databases.dropAndRestore("transactions");
+            }
+            kernel.startTransactions();
+            // Every restore returns the record to the checkpoint, where the deposit is pending again.
+            assertThat(state(deposit)).as("after restore %s", restore).isEqualTo("PENDING/WALLET_CREDIT");
+            assertThat(events(deposit, "MoneyOperationCommitted")).isZero();
+        }
+        scenario.reasserting();
+
+        Response first = reassert();
+        Response second = reassert();
+        Response third = reassert();
+
+        for (Response report : List.of(first, second, third)) {
+            assertThat(flag(report, "settled")).isTrue();
+            assertThat(number(report, "unfinishedAfter")).isZero();
+        }
+        assertThat(state(deposit)).isEqualTo("SUCCEEDED/DONE");
+        assertThat(resolutions(deposit, "CONFIRMED")).isOne();
+        assertThat(count("SELECT count(*) FROM restore_operation WHERE operation_id = ?", deposit))
+                .isOne();
+        assertThat(events(deposit, "MoneyOperationCommitted")).isOne();
+        assertThat(count("SELECT count(*) FROM step_receipt WHERE operation_id = ?", deposit))
+                .isEqualTo(3);
+        assertThat(kernel.journalsFor(deposit)).isOne();
+        assertThat(kernel.movementsFor(deposit)).isOne();
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("125.00", "0.00"));
+        kernel.assertReconciled(wallet);
+        assertThat(standingEscalations(deposit)).isZero();
+    }
+
+    // ---- A process that is killed in the middle of a reassertion pass ----
+
+    private static final String[] PATIENT_PROCESS = {
+        "--ebenyra.downstream.read-timeout=300s",
+        "--ebenyra.recovery.lease=700s",
+        "--spring.datasource.hikari.data-source-properties.options=-c lock_timeout=120000"
+                + " -c statement_timeout=150000 -c transaction_timeout=150000"
+    };
+
+    /** Waits until the Transactions that is running holds a lease of the reassertion phase and answers a reassertion. */
+    private void awaitReassertionReady() {
+        Kernel.await(
+                () -> kernel.post(
+                                kernel.transactionsUri(),
+                                Kernel.RESTORE_OPERATOR,
+                                "/v1/money/restore/reassertions",
+                                kernel.body("incidentId", UUID.randomUUID()))
+                        .status(),
+                status -> status != 503);
+    }
+
+    private void sendReassertionAndAbandon() {
+        CompletableFuture.supplyAsync(this::reassertOnce).exceptionally(lost -> null);
+    }
+
+    private Response reassertOnce() {
+        return scenario.reassert();
+    }
+
+    @Test
+    void aTransactionsProcessKilledTwiceInTheMiddleOfAReassertionPassIsReplacedAndEveryOperationEndsOnce()
+            throws SQLException {
+        UUID wallet = kernel.fundedWallet("100.00");
+        kernel.walletLink.inject(Mode.RESPONSE_LOST, "/credits");
+        UUID first = pending(kernel.deposit(wallet, "25.00", key())).id("operationId");
+        UUID second = pending(kernel.deposit(wallet, "10.00", key())).id("operationId");
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("135.00", "0.00"));
+        scenario.incident();
+        kernel.walletLink.heal();
+        kernel.ledgerLink.heal();
+        kernel.transactions.close();
+        long movements = kernel.movementsFor(first) + kernel.movementsFor(second);
+
+        // Kill one: the owner has answered the read of a pending deposit, the answer is held in the network, and the
+        // process dies by SIGKILL before it has seen it. Nothing was written for any operation.
+        try (ChildProcess process = kernel.startTransactionsChild(PATIENT_PROCESS)) {
+            scenario.reasserting();
+            awaitReassertionReady();
+            FaultProxy.Hold read = kernel.walletLink.holdAfterOwnerAnswered(":WALLET_CREDIT");
+            sendReassertionAndAbandon();
+            read.awaitArrival();
+            process.kill();
+        }
+        kernel.walletLink.heal();
+        Databases.awaitNoBusySession("transactions");
+        for (UUID operation : List.of(first, second)) {
+            assertThat(state(operation)).isEqualTo("PENDING/WALLET_CREDIT");
+            assertThat(count("SELECT count(*) FROM restore_operation WHERE operation_id = ?", operation))
+                    .isZero();
+            assertThat(events(operation, "MoneyOperationCommitted")).isZero();
+        }
+
+        // Kill two: a new process resolves and commits both operations, and dies when it is about to keep the pass.
+        Databases.Lock keepingThePass = null;
+        try (ChildProcess process = kernel.startTransactionsChild(PATIENT_PROCESS)) {
+            awaitReassertionReady();
+            keepingThePass = Databases.lock("transactions", "LOCK TABLE restore_pass IN SHARE ROW EXCLUSIVE MODE");
+            sendReassertionAndAbandon();
+            Databases.awaitBlockedSessions("transactions", 1);
+            for (UUID operation : List.of(first, second)) {
+                assertThat(state(operation)).isEqualTo("SUCCEEDED/DONE");
+            }
+            assertThat(count("SELECT count(*) FROM restore_pass WHERE incident_id = ?", scenario.incident))
+                    .isZero();
+            process.kill();
+        } finally {
+            if (keepingThePass != null) {
+                keepingThePass.close();
+            }
+        }
+        Databases.awaitNoBusySession("transactions");
+        long examinedBy = count("SELECT max(pass) FROM restore_operation WHERE incident_id = ?", scenario.incident);
+        assertThat(examinedBy).isPositive();
+
+        // A third process, this time in the JVM of the test, resumes: the next pass number, nothing is done twice.
+        kernel.startTransactions();
+        RestoreScenario.pause(1_500);
+        awaitReassertionReady();
+        Response resumed = reassert();
+
+        assertThat(flag(resumed, "settled")).isTrue();
+        assertThat(number(resumed, "unfinishedAfter")).isZero();
+        assertThat(count("SELECT min(pass) FROM restore_pass WHERE incident_id = ?", scenario.incident))
+                .isGreaterThan(examinedBy);
+        for (UUID operation : List.of(first, second)) {
+            assertThat(state(operation)).isEqualTo("SUCCEEDED/DONE");
+            assertThat(resolutions(operation, "CONFIRMED")).isOne();
+            assertThat(count("SELECT count(*) FROM restore_operation WHERE operation_id = ?", operation))
+                    .isOne();
+            assertThat(events(operation, "MoneyOperationCommitted")).isOne();
+            assertThat(events(operation, "MoneyOperationRejected")).isZero();
+            assertThat(kernel.journalsFor(operation)).isOne();
+            assertThat(kernel.movementsFor(operation)).isOne();
+            assertThat(standingEscalations(operation)).isZero();
+        }
+        assertThat(kernel.movementsFor(first) + kernel.movementsFor(second)).isEqualTo(movements);
+        assertThat(kernel.balance(wallet)).isEqualTo(new Balance("135.00", "0.00"));
+        kernel.assertReconciled(wallet);
     }
 
     private void admitted(String admission, String sql) throws SQLException {

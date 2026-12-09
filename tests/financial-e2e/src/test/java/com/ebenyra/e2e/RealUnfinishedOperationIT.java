@@ -289,6 +289,14 @@ class RealUnfinishedOperationIT {
         assertThat(afterReview.text("code")).isEqualTo("EVIDENCE_INCOMPLETE");
         assertThat(afterReview.text("message")).contains("a review never clears it");
         assertThat(state("phase")).isEqualTo("RECONCILING");
+        // The control plane never reopens it: the incident is not frozen for authorization, so there is no evidence
+        // for two authorities to sign, and a reopening is refused. Intake stays refused and the services stay fenced.
+        Response reopened = operate("/incidents/" + incident.id() + "/reopen", Map.of());
+        assertThat(reopened.status()).as(reopened.body().toString()).isGreaterThanOrEqualTo(400);
+        assertThat(state("phase")).isEqualTo("RECONCILING");
+        assertThat(state("intake")).isEqualTo("false");
+        Response intake = kernel.deposit(wallet, "1.00", key());
+        assertThat(intake.status()).as(intake.body().toString()).isEqualTo(503);
         // Nothing was sent to an owner to get here: the stake is still decided and no journal exists.
         assertThat(kernel.journalsFor(win)).isZero();
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("60.00", "40.00"));

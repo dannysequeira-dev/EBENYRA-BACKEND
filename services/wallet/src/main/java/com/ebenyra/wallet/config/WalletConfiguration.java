@@ -13,6 +13,7 @@ import com.ebenyra.wallet.application.WalletCommandService;
 import com.ebenyra.wallet.application.WalletPermissions;
 import com.ebenyra.wallet.application.WalletQueryService;
 import com.ebenyra.wallet.application.port.OperationClaims;
+import com.ebenyra.wallet.application.port.StoredReceipts;
 import com.ebenyra.wallet.application.port.WalletEventPublisher;
 import com.ebenyra.wallet.application.port.WalletHistory;
 import com.ebenyra.wallet.application.port.WalletRepository;
@@ -63,13 +64,15 @@ public class WalletConfiguration {
             WalletEventPublisher events,
             IdempotentCommands commands,
             OperationClaims claims,
+            StoredReceipts receipts,
             UnitOfWork transaction) {
-        return new WalletCommandService(wallets, events, commands, claims, transaction, Clock.systemUTC());
+        return new WalletCommandService(wallets, events, commands, claims, receipts, transaction, Clock.systemUTC());
     }
 
     @Bean
-    WalletQueryService walletQueryService(WalletRepository wallets, WalletHistory history, UnitOfWork transaction) {
-        return new WalletQueryService(wallets, history, transaction, Clock.systemUTC());
+    WalletQueryService walletQueryService(
+            WalletRepository wallets, WalletHistory history, StoredReceipts receipts, UnitOfWork transaction) {
+        return new WalletQueryService(wallets, history, receipts, transaction, Clock.systemUTC());
     }
 
     /**

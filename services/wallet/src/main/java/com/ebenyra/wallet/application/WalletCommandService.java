@@ -10,6 +10,7 @@ import com.ebenyra.platform.core.RequestHash;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.wallet.application.port.OperationClaims;
+import com.ebenyra.wallet.application.port.StoredReceipts;
 import com.ebenyra.wallet.application.port.WalletEventPublisher;
 import com.ebenyra.wallet.application.port.WalletRepository;
 import com.ebenyra.wallet.domain.Amounts;
@@ -41,6 +42,7 @@ public class WalletCommandService {
     private final WalletEventPublisher events;
     private final IdempotentCommands commands;
     private final OperationClaims claims;
+    private final StoredReceipts receipts;
     private final UnitOfWork transaction;
     private final Clock clock;
 
@@ -49,12 +51,14 @@ public class WalletCommandService {
             WalletEventPublisher events,
             IdempotentCommands commands,
             OperationClaims claims,
+            StoredReceipts receipts,
             UnitOfWork transaction,
             Clock clock) {
         this.wallets = wallets;
         this.events = events;
         this.commands = commands;
         this.claims = claims;
+        this.receipts = receipts;
         this.transaction = transaction;
         this.clock = clock;
     }
@@ -200,7 +204,10 @@ public class WalletCommandService {
         OperationClaim claim = new OperationClaim(intentHash);
         return transaction.admittedCall(mode, () -> {
             claim.requireSameIntent(claims.claim(scope, operationId, claim.intentHash()));
-            return commands.execute(scope, commandKey, hash, CommandResult.class, () -> deferred(mode, effect.get()));
+            return commands.execute(scope, commandKey, hash, CommandResult.class, () -> {
+                receipts.identify(scope, commandKey, operationId, claim.intentHash());
+                return deferred(mode, effect.get());
+            });
         });
     }
 

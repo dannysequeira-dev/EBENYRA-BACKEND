@@ -126,4 +126,19 @@ public class JdbcJournalRepository implements JournalRepository {
                 .query((row, n) -> new Posting(row.getObject("id", UUID.class), row.getString("payload_hash")))
                 .optional();
     }
+
+    @Override
+    public Optional<RecordedPosting> findRecordedPosting(Scope scope, String postingKey) {
+        return jdbc.sql("""
+                        SELECT id, operation_id, intent_hash FROM journal
+                        WHERE tenant_id = :tenant AND book_id = :book AND posting_key = :key""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("key", postingKey)
+                .query((row, n) -> new RecordedPosting(
+                        row.getObject("id", UUID.class),
+                        row.getObject("operation_id", UUID.class),
+                        row.getString("intent_hash")))
+                .optional();
+    }
 }

@@ -29,7 +29,7 @@ public record FenceLease(LeaseStatement statement, long expiresNanos) {
             case RECORD, FREEZE, RECONCILE -> true;
             case REGULAR -> phase.equals("LEGACY") || phase.equals("OPEN");
             case INTAKE -> phase.equals("LEGACY") || (phase.equals("OPEN") && statement.intake());
-            case REASSERT -> phase.equals("REASSERTING");
+            case REASSERT, RESOLVE -> phase.equals("REASSERTING");
             case QUARANTINE -> phase.equals("RECONCILING");
         };
     }

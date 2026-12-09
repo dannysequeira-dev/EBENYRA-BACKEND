@@ -5,6 +5,7 @@ import com.ebenyra.money.Money;
 import com.ebenyra.platform.Caller;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.wallet.application.CommandResult;
+import com.ebenyra.wallet.application.OwnerReceipt;
 import com.ebenyra.wallet.application.WalletAudit;
 import com.ebenyra.wallet.application.WalletCommandService;
 import com.ebenyra.wallet.application.WalletHolds;
@@ -146,6 +147,30 @@ public class WalletController {
             @RequestParam UUID bookId) {
         caller.require(WalletPermissions.AUDIT);
         return queries.recoveryEvidence(caller.scope(tenantId, bookId), walletId);
+    }
+
+    /**
+     * Read only and idempotent: what this Wallet recorded under the command key of an original effect, for
+     * the operation and the intent that the caller names (ADR-024). It never writes and it is answered in
+     * every recovery phase. The wallet in the path scopes the question; a receipt is found by its key.
+     */
+    @GetMapping("/{walletId}/receipts/{commandKey}")
+    public OwnerReceipt receipt(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID walletId,
+            @PathVariable String commandKey,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam UUID operationId,
+            @RequestParam String intentHash) {
+        caller.require(WalletPermissions.RECEIPT_READ);
+        if (!intentHash.matches("[0-9a-f]{64}")) {
+            throw Problem.invalid("INVALID_REQUEST", "A well-formed intent fingerprint is required");
+        }
+        if (!commandKey.matches("[A-Za-z0-9._:-]{1,160}")) {
+            throw Problem.invalid("INVALID_COMMAND_KEY", "A well-formed command key is required");
+        }
+        return queries.receipt(caller.scope(tenantId, bookId), walletId, commandKey, operationId, intentHash);
     }
 
     @PostMapping("/{walletId}/freeze")

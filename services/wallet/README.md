@@ -42,3 +42,10 @@ Every change of this service's financial tables is admitted under a gate that fo
 sequence, the status and every operation that has an effect on the wallet with its stored intent
 fingerprint. The effect commands accept the header `Ebenyra-Recovery-Mode: REASSERT`; the Wallet then
 admits them only in the reassertion phase and never stores a denial of them (`REASSERT_DEFERRED`).
+
+
+`GET /internal/v1/wallets/{id}/receipts/{commandKey}?tenantId&bookId&operationId&intentHash`
+(`wallet:receipt:read`, granted to Transactions only, ADR-024) returns, read only and in every recovery
+phase, the receipt stored for the command key, unchanged, when it was recorded for that operation, intent
+and wallet (`identity` `MATCH`). Another operation or intent is `MISMATCH` and an older receipt is
+`UNRECORDED`; both carry no receipt. An unknown key is `404`.

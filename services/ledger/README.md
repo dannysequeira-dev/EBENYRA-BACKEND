@@ -41,3 +41,10 @@ Every change of this service's financial tables is admitted under a gate that fo
 `GET /internal/v1/positions/player-cash/{wallet}/journal-facts` (`ledger:read`) states the identity of
 every journal that moved the wallet: operation, intent fingerprint, reservation and reversal. Post and
 reversal accept the header `Ebenyra-Recovery-Mode: REASSERT`, admitted only in the reassertion phase.
+
+
+`GET /internal/v1/journals/by-posting-key/{key}?tenantId&bookId&operationId&intentHash`
+(`ledger:receipt:read`, granted to Transactions only, ADR-024) returns, read only and in every recovery
+phase, the journal that the posting key created, when it was recorded for that operation and intent
+(`identity` `MATCH`). Another operation or intent is `MISMATCH` and a journal older than intent
+fingerprints is `UNRECORDED`; both carry no journal. An unknown key is `404`.

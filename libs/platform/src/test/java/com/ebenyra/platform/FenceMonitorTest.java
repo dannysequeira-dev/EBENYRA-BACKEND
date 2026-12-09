@@ -293,6 +293,7 @@ class FenceMonitorTest {
         monitor.refresh();
         assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_IN_PROGRESS");
         assertCode(() -> monitor.admit(AdmissionMode.REASSERT), "RECOVERY_IN_PROGRESS");
+        assertCode(() -> monitor.admit(AdmissionMode.RESOLVE), "RECOVERY_IN_PROGRESS");
         assertCode(() -> monitor.admit(AdmissionMode.QUARANTINE), "RECOVERY_IN_PROGRESS");
         assertThat(monitor.admit(AdmissionMode.RECORD)).isNotNull();
         assertThat(monitor.admit(AdmissionMode.FREEZE)).isNotNull();
@@ -301,12 +302,15 @@ class FenceMonitorTest {
         answerWith(1, "REASSERTING");
         monitor.refresh();
         assertThat(monitor.admit(AdmissionMode.REASSERT)).isNotNull();
+        assertThat(monitor.admit(AdmissionMode.RESOLVE)).isNotNull();
         assertCode(() -> monitor.admit(AdmissionMode.REGULAR), "RECOVERY_IN_PROGRESS");
+        assertCode(() -> monitor.admit(AdmissionMode.INTAKE), "RECOVERY_IN_PROGRESS");
 
         answerWith(1, "RECONCILING");
         monitor.refresh();
         assertThat(monitor.admit(AdmissionMode.QUARANTINE)).isNotNull();
         assertCode(() -> monitor.admit(AdmissionMode.REASSERT), "RECOVERY_IN_PROGRESS");
+        assertCode(() -> monitor.admit(AdmissionMode.RESOLVE), "RECOVERY_IN_PROGRESS");
     }
 
     @Test

@@ -55,4 +55,26 @@ public class LedgerQueryService {
             Scope scope, String afterRef, String afterCurrency, int limit) {
         return transaction.readOnly(() -> positions.references(scope, afterRef, afterCurrency, limit));
     }
+
+    /**
+     * Read only: the journal that a posting key created, when it was recorded for the named operation and
+     * intent. It writes nothing, in every recovery phase.
+     */
+    public OwnerReceipt receipt(Scope scope, String postingKey, UUID operationId, String intentHash) {
+        return transaction.snapshot(() -> {
+            JournalRepository.RecordedPosting recorded =
+                    journals.findRecordedPosting(scope, postingKey).orElseThrow(Problem::notFound);
+            if (recorded.intentHash() == null) {
+                return new OwnerReceipt(postingKey, OwnerReceipt.Identity.UNRECORDED, null, null, null);
+            }
+            boolean same = recorded.operationId().equals(operationId)
+                    && recorded.intentHash().equals(intentHash);
+            return new OwnerReceipt(
+                    postingKey,
+                    same ? OwnerReceipt.Identity.MATCH : OwnerReceipt.Identity.MISMATCH,
+                    recorded.operationId(),
+                    recorded.intentHash(),
+                    same ? get(scope, recorded.journalId()) : null);
+        });
+    }
 }

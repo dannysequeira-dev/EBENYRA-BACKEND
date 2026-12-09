@@ -67,6 +67,11 @@ class JournalCommandServiceTest {
         public Optional<Posting> findPosting(Scope scope, String postingKey) {
             return Optional.ofNullable(postings.get(postingKey));
         }
+
+        @Override
+        public Optional<RecordedPosting> findRecordedPosting(Scope scope, String postingKey) {
+            return Optional.empty();
+        }
     };
 
     private final UnitOfWork inline = new UnitOfWork() {

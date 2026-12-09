@@ -3,6 +3,7 @@ package com.ebenyra.wallet.application;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.wallet.application.port.StoredReceipts;
 import com.ebenyra.wallet.application.port.WalletHistory;
 import com.ebenyra.wallet.application.port.WalletRepository;
 import com.ebenyra.wallet.domain.Movement;
@@ -16,12 +17,19 @@ public class WalletQueryService {
 
     private final WalletRepository wallets;
     private final WalletHistory history;
+    private final StoredReceipts receipts;
     private final UnitOfWork transaction;
     private final Clock clock;
 
-    public WalletQueryService(WalletRepository wallets, WalletHistory history, UnitOfWork transaction, Clock clock) {
+    public WalletQueryService(
+            WalletRepository wallets,
+            WalletHistory history,
+            StoredReceipts receipts,
+            UnitOfWork transaction,
+            Clock clock) {
         this.wallets = wallets;
         this.history = history;
+        this.receipts = receipts;
         this.transaction = transaction;
         this.clock = clock;
     }
@@ -88,6 +96,40 @@ public class WalletQueryService {
                     wallet.freezeSequence(),
                     history.operationEffects(scope, walletId));
         });
+    }
+
+    /**
+     * Read only: the receipt that a command key holds, when it was recorded for the named operation, intent
+     * and wallet. It writes nothing, in every recovery phase.
+     */
+    public OwnerReceipt receipt(Scope scope, UUID walletId, String commandKey, UUID operationId, String intentHash) {
+        return transaction.snapshot(() -> {
+            StoredReceipts.Stored stored = receipts.find(scope, commandKey).orElseThrow(Problem::notFound);
+            if (stored.operationId() == null) {
+                return new OwnerReceipt(commandKey, OwnerReceipt.Identity.UNRECORDED, null, null, null);
+            }
+            boolean same = stored.operationId().equals(operationId)
+                    && stored.intentHash().equals(intentHash)
+                    && walletId.equals(stored.walletId());
+            return new OwnerReceipt(
+                    commandKey,
+                    same ? OwnerReceipt.Identity.MATCH : OwnerReceipt.Identity.MISMATCH,
+                    stored.operationId(),
+                    stored.intentHash(),
+                    same ? receiptOf(stored) : null);
+        });
+    }
+
+    private static CommandResult receiptOf(StoredReceipts.Stored stored) {
+        return new CommandResult(
+                CommandResult.Status.valueOf(stored.status()),
+                stored.reason(),
+                stored.walletId(),
+                stored.movementId(),
+                stored.available(),
+                stored.held(),
+                stored.currency(),
+                stored.walletVersion());
     }
 
     private Wallet required(Scope scope, UUID walletId) {

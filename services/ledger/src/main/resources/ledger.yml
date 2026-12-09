@@ -77,5 +77,5 @@ ebenyra:
         all-scopes: true
       transactions:
         token-sha256: ${EBENYRA_CALLER_TRANSACTIONS_SHA256}
-        permissions: ["ledger:post", "ledger:read"]
+        permissions: ["ledger:post", "ledger:read", "ledger:receipt:read"]
         all-scopes: true

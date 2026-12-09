@@ -89,7 +89,8 @@ public final class JdbcAdmissionGate implements AdmissionGate {
         }
         boolean opening = mode == AdmissionMode.REGULAR || mode == AdmissionMode.INTAKE;
         if ((opening && !gate.phase().equals("OPEN"))
-                || (mode == AdmissionMode.REASSERT && !gate.phase().equals("REASSERTING"))) {
+                || ((mode == AdmissionMode.REASSERT || mode == AdmissionMode.RESOLVE)
+                        && !gate.phase().equals("REASSERTING"))) {
             throw unavailable("RECOVERY_IN_PROGRESS", "The gate of this service is not open for this work");
         }
         String phase = lease.statement().phase();

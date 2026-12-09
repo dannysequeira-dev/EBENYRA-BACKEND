@@ -83,7 +83,7 @@ ebenyra:
         scopes: ${EBENYRA_CALLER_RECONCILIATION_FREEZE_SCOPES}
       transactions:
         token-sha256: ${EBENYRA_CALLER_TRANSACTIONS_SHA256}
-        permissions: ["wallet:read", "wallet:write"]
+        permissions: ["wallet:read", "wallet:write", "wallet:receipt:read"]
         all-scopes: true
       # Opens wallets on behalf of S03, which does not exist yet; it can do nothing else.
       player-account:

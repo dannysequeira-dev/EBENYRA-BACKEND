@@ -3,6 +3,7 @@ package com.ebenyra.ledger.adapter.in.web;
 import com.ebenyra.ledger.application.JournalCommandService;
 import com.ebenyra.ledger.application.JournalView;
 import com.ebenyra.ledger.application.LedgerQueryService;
+import com.ebenyra.ledger.application.OwnerReceipt;
 import com.ebenyra.ledger.application.WalletJournals;
 import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.JournalFact;
@@ -95,6 +96,28 @@ public class LedgerController {
             @RequestParam UUID bookId) {
         caller.require("ledger:read");
         return queries.get(caller.scope(tenantId, bookId), journalId);
+    }
+
+    /**
+     * Read only and idempotent: the journal that a posting key created, for the operation and the intent that
+     * the caller names (ADR-024). It never writes and it is answered in every recovery phase.
+     */
+    @GetMapping("/journals/by-posting-key/{postingKey}")
+    public OwnerReceipt receipt(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable String postingKey,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam UUID operationId,
+            @RequestParam String intentHash) {
+        caller.require("ledger:receipt:read");
+        if (!intentHash.matches("[0-9a-f]{64}")) {
+            throw Problem.invalid("INVALID_REQUEST", "A well-formed intent fingerprint is required");
+        }
+        if (!postingKey.matches("[A-Za-z0-9._:-]{1,160}")) {
+            throw Problem.invalid("INVALID_COMMAND_KEY", "A well-formed posting key is required");
+        }
+        return queries.receipt(caller.scope(tenantId, bookId), postingKey, operationId, intentHash);
     }
 
     @GetMapping("/positions/player-cash/{walletId}")

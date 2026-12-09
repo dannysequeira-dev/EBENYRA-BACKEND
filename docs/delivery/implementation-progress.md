@@ -27,6 +27,7 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 19 | Third review, L2 to L4, L6, document overstatements, missing tests; then the image gate | done in the commit that carries this line (same section) |
 | 20 | Fourth review, code: N2, H2-a, N1, H2-b, H2-c, M6 gap, outage as retryable | done in the commit that carries this line ([evidence](#fourth-review-of-commits-9ee8938-to-5f588d2-2026-12-04-synthetic-data)) |
 | 21 | Fourth review: T1 against the real control plane, documents and known limits; then the image gate | done in the commit that carries this line (same section) |
+| H1 | Recovery of a checkpoint that holds unfinished operations (ADR-024). Slice H1-A: ADR, admission mode `RESOLVE`, read-only owner receipt endpoints. Later slices: Transactions resolution logic, control-plane evidence | in progress, ADR-024 (slice H1-A in the working tree, not committed) |
 
 Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
@@ -1002,7 +1003,7 @@ conditions. The reviewer ran nothing; the results below are from the gates of th
 | L1, L2, L3, L4, L5 stale or overclaiming text, a check that could never fail, weak assertions | Fixed; the readability check in `check-images.sh` was shown to fail with a key mounted |
 | L7 a finding added to a committed run | Fixed by `V9` (a `SECURITY DEFINER` trigger that reads only `xmin`; the first one in the repository, **owner to confirm**); `BoundedEvidenceIT` shows it fails without the trigger |
 | L6, L8, L9 | Open, documented as known limits |
-| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **Open, High, design.** Fails closed. Needs an ADR; the reviewer notes that `requireReassertionFinished` accepts a pass while a non-terminal operation exists, which must be traced first |
+| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **In progress, ADR-024.** Fails closed meanwhile. The ADR traces the defect to code (`ReassertionService` replays only operations that have a step receipt); the reviewer noted that `requireReassertionFinished` accepts a pass while a non-terminal operation exists, which must be traced first |
 
 Two timing tests failed once each during gates and passed on the same tree afterwards: `FenceRaceIT.stepOutcomeRecordedWhileFenced`
 and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` (the second after the host ran low on memory). They are treated as

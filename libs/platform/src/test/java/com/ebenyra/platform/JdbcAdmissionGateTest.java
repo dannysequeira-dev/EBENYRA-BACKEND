@@ -150,6 +150,15 @@ class JdbcAdmissionGateTest {
     }
 
     @Test
+    void resolvingIsRefusedWhileTheLeaseIsNotInTheReassertionPhase() {
+        FenceMonitor monitor = monitor(true);
+        gate = new JdbcAdmissionGate.Gate(1, "REASSERTING", null);
+
+        assertCode(() -> gateOf(monitor).admit(AdmissionMode.RESOLVE), "RECOVERY_IN_PROGRESS");
+        assertThat(admissions).isEmpty();
+    }
+
+    @Test
     void admissionOutsideATransactionIsAProgrammingError() {
         TransactionSynchronizationManager.setActualTransactionActive(false);
         JdbcAdmissionGate admission = gateOf(monitor(true));

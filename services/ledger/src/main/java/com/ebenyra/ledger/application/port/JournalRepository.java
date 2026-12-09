@@ -12,6 +12,13 @@ public interface JournalRepository {
     /** The journal that a posting key created, with the hash of the command that created it. */
     record Posting(UUID journalId, String payloadHash) {}
 
+    /**
+     * The identity under which a posting key was recorded.
+     *
+     * @param intentHash absent for a journal older than intent fingerprints
+     */
+    record RecordedPosting(UUID journalId, UUID operationId, String intentHash) {}
+
     /** @param intentHash absent for a journal older than intent fingerprints */
     record RecordedIntent(UUID journalId, String intentHash) {}
 
@@ -27,4 +34,7 @@ public interface JournalRepository {
     Optional<Journal> find(Scope scope, UUID journalId);
 
     Optional<Posting> findPosting(Scope scope, String postingKey);
+
+    /** The identity of the journal that a posting key created. Reads only. */
+    Optional<RecordedPosting> findRecordedPosting(Scope scope, String postingKey);
 }

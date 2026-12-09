@@ -11,6 +11,12 @@ public enum AdmissionMode {
     INTAKE,
     /** An owner effect sent again by Transactions after a restore. */
     REASSERT,
+    /**
+     * Resolving an unfinished operation that a restore found: reading what the owner holds and recording
+     * what Transactions concluded from it (ADR-024). It is admitted in the reassertion phase only, it never
+     * reopens ordinary intake and it never sends a new effect to an owner.
+     */
+    RESOLVE,
     /** Recording the outcome of work that was already sent: a fact, not a new effect. */
     RECORD,
     /** Freezing, which is the safe direction and is never refused for the phase. */

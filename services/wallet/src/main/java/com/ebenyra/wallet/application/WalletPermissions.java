@@ -11,5 +11,8 @@ public final class WalletPermissions {
     public static final String RELEASE_REQUEST = "wallet:unfreeze:request";
     public static final String RELEASE_APPROVE = "wallet:unfreeze:approve";
 
+    /** Reading the receipt of a command key, read only. Only Transactions holds it (ADR-024). */
+    public static final String RECEIPT_READ = "wallet:receipt:read";
+
     private WalletPermissions() {}
 }

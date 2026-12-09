@@ -249,6 +249,21 @@ public final class HttpSagaSteps implements SagaSteps {
     }
 
     private static StepResult walletReceipt(Reply reply) {
+        return walletReceipt(reply, REASSERTING.orElse(false));
+    }
+
+    /** Classifies the answer of a Wallet effect command. Package private so that a test can state each answer. */
+    static StepResult classifyWalletAnswer(int status, JsonNode body, boolean reasserting) {
+        return walletReceipt(new Reply(status, body), reasserting);
+    }
+
+    private static StepResult walletReceipt(Reply reply, boolean reasserting) {
+        // The Wallet answers a denial of a reasserted effect as a deferral and records nothing of it (it never
+        // stores a denial of a reassertion). That is a refusal of the owner, which a person must decide, and not a
+        // missing answer: retrying it would only be denied again.
+        if (reasserting && reply.isDeferredDenial()) {
+            return new StepResult.Refused(reply.deferredReason());
+        }
         if (!reply.isSuccess()) {
             return reply.failure();
         }
@@ -324,6 +339,21 @@ public final class HttpSagaSteps implements SagaSteps {
 
         boolean isSuccess() {
             return status >= 200 && status < 300 && body != null;
+        }
+
+        /** The Wallet's own code for a reasserted effect that it denied and did not record. */
+        boolean isDeferredDenial() {
+            return status == 503 && "REASSERT_DEFERRED".equals(text("code"));
+        }
+
+        /** The reason of the denial when the Wallet states it, otherwise the code itself. */
+        String deferredReason() {
+            String message = text("message");
+            String marker = "denied: ";
+            int at = message == null ? -1 : message.indexOf(marker);
+            String reason =
+                    at < 0 ? "" : message.substring(at + marker.length()).strip();
+            return reason.matches("[A-Za-z0-9._+-]{1,64}") ? reason : "REASSERT_DEFERRED";
         }
 
         String text(String field) {

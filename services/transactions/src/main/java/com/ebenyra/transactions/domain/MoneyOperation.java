@@ -104,6 +104,36 @@ public record MoneyOperation(
                 leaseEpoch);
     }
 
+    /**
+     * The operation as it stands after a resolution moved it to the next step: attempts start again, the journal
+     * stays once it is set, and the last step makes it succeed. Nothing is persisted.
+     */
+    public MoneyOperation resolvedTo(Step next, UUID confirmedJournalId) {
+        return new MoneyOperation(
+                id,
+                scope,
+                caller,
+                type,
+                idempotencyKey,
+                payloadHash,
+                walletId,
+                reservationId,
+                originalOperationId,
+                originalJournalId,
+                product,
+                currency,
+                amountMinor,
+                captureMinor,
+                creditMinor,
+                journalId != null ? journalId : confirmedJournalId,
+                next,
+                next == Step.DONE ? OperationStatus.SUCCEEDED : status,
+                statusReason,
+                recoveryBlocked,
+                0,
+                leaseEpoch + 1);
+    }
+
     public Money amount() {
         return Money.ofMinor(currency, amountMinor);
     }
@@ -123,7 +153,12 @@ public record MoneyOperation(
 
     /** Derived from the operation and step, so every retry of a step is the same command. */
     public String commandKey() {
-        return id + ":" + step;
+        return commandKey(step);
+    }
+
+    /** The key under which an owner holds the effect of a step of this operation, whichever step it stands at. */
+    public String commandKey(Step of) {
+        return id + ":" + of;
     }
 
     public StepCommand command() {

@@ -7,6 +7,7 @@ import com.ebenyra.transactions.domain.Backlog;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.OperationStatus;
 import com.ebenyra.transactions.domain.OperationType;
+import com.ebenyra.transactions.domain.OperationUnderResolution;
 import com.ebenyra.transactions.domain.PendingOperation;
 import com.ebenyra.transactions.domain.Product;
 import com.ebenyra.transactions.domain.RecordedOperation;
@@ -281,6 +282,100 @@ public class JdbcMoneyOperations implements MoneyOperations {
                         FROM money_operation WHERE status = 'PENDING'""")
                 .query((row, n) -> new Backlog(row.getLong("pending"), row.getLong("blocked"), row.getLong("oldest")))
                 .single();
+    }
+
+    private static final String OBSERVED = """
+            WHERE id = :id AND status = 'PENDING' AND step = :current AND attempts = :attempts
+                AND NOT recovery_blocked""";
+
+    @Override
+    public List<OperationUnderResolution> unfinished(Scope scope) {
+        return jdbc.sql("""
+                        SELECT o.*, o.identity_version IS NULL AS legacy,
+                            EXISTS (SELECT 1 FROM recovery_quarantine q
+                                    WHERE (q.category IN ('OPERATION', 'LEGACY') AND q.subject = o.id)
+                                        OR (q.category = 'RESERVATION' AND q.subject = o.reservation_id))
+                                AS quarantined
+                        FROM money_operation o
+                        WHERE o.status = 'PENDING'
+                            AND (CAST(:tenant AS uuid) IS NULL OR o.tenant_id = CAST(:tenant AS uuid))
+                            AND (CAST(:book AS uuid) IS NULL OR o.book_id = CAST(:book AS uuid))
+                        ORDER BY o.id""")
+                .param("tenant", scope == null ? null : scope.tenantId())
+                .param("book", scope == null ? null : scope.bookId())
+                .query((row, n) -> new OperationUnderResolution(
+                        map(row, n), row.getBoolean("legacy"), row.getBoolean("quarantined")))
+                .list();
+    }
+
+    @Override
+    public long countUnfinished(Scope scope) {
+        return jdbc.sql("""
+                        SELECT count(*) FROM money_operation
+                        WHERE status = 'PENDING'
+                            AND (CAST(:tenant AS uuid) IS NULL OR tenant_id = CAST(:tenant AS uuid))
+                            AND (CAST(:book AS uuid) IS NULL OR book_id = CAST(:book AS uuid))""")
+                .param("tenant", scope == null ? null : scope.tenantId())
+                .param("book", scope == null ? null : scope.bookId())
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
+    public boolean resolveHold(MoneyOperation observed) {
+        // A lock, so that a saga that is about to record cannot change the operation under the recovery's record.
+        return jdbc.sql("SELECT id FROM money_operation " + OBSERVED + " FOR UPDATE")
+                .param("id", observed.id())
+                .param("current", observed.step().name())
+                .param("attempts", observed.attempts())
+                .query(UUID.class)
+                .optional()
+                .isPresent();
+    }
+
+    @Override
+    public boolean resolveAdvance(MoneyOperation observed, Step next, UUID journalId) {
+        OperationStatus status = next == Step.DONE ? OperationStatus.SUCCEEDED : OperationStatus.PENDING;
+        return jdbc.sql("""
+                                UPDATE money_operation SET step = :next, status = :status,
+                                    journal_id = coalesce(CAST(:journal AS uuid), journal_id),
+                                    attempts = 0, next_attempt_at = now(), lease_epoch = lease_epoch + 1,
+                                    lease_expires_at = now(), updated_at = now()
+                                """ + OBSERVED)
+                        .param("next", next.name())
+                        .param("status", status.name())
+                        .param("journal", journalId)
+                        .param("id", observed.id())
+                        .param("current", observed.step().name())
+                        .param("attempts", observed.attempts())
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public boolean resolveReject(MoneyOperation observed, String reason) {
+        return jdbc.sql("""
+                                UPDATE money_operation SET status = 'REJECTED', status_reason = :reason,
+                                    lease_epoch = lease_epoch + 1, updated_at = now()
+                                """ + OBSERVED)
+                        .param("reason", reason)
+                        .param("id", observed.id())
+                        .param("current", observed.step().name())
+                        .param("attempts", observed.attempts())
+                        .update()
+                == 1;
+    }
+
+    @Override
+    public void resolveReceipt(UUID operationId, Step step, String reference) {
+        jdbc.sql("""
+                        INSERT INTO step_receipt (operation_id, step, reference, lease_epoch)
+                        SELECT id, :step, :reference, lease_epoch FROM money_operation WHERE id = :id
+                        ON CONFLICT DO NOTHING""")
+                .param("id", operationId)
+                .param("step", step.name())
+                .param("reference", reference)
+                .update();
     }
 
     private static MoneyOperation map(ResultSet row, int rowNumber) throws SQLException {

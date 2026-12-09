@@ -142,6 +142,23 @@ The keys are still generated when the sandbox runs and never stored in the repos
    interrupted, call it again: it resumes with the next pass. Two calls for one incident run one after the other. "A pass
    that applies nothing new" counts a step as applied the first time that an owner acknowledges it in this incident,
    whether the owner newly applied it or already held it.
+
+   Each pass then also **resolves the operations that were unfinished at the checkpoint** ([ADR-024](../adr/ADR-024-unfinished-operation-recovery.md),
+   slice H1-B). It takes the inventory of every operation without a final outcome of the covered scope, reads from the
+   owner of each step, read only, what the owner holds under the original command key, and writes what that proves in one
+   transaction per operation, under a compare-and-set, as the admission mode `RESOLVE`. It sends nothing to an owner: no
+   effect, no hold, no binding. An operation whose steps the owners confirm (a lost acknowledgment) is finished as
+   `SUCCEEDED` with its normal terminal event; a stored refusal of the very first hold or binding, with no other effect
+   of the operation, is rejected by the rule that the saga already applies; everything else is recorded in
+   `restore_operation` and escalated for a person (`UNFINISHED_UNDISPATCHED`, `UNFINISHED_MISSING_RECEIPT_UNCERTAIN`,
+   `UNFINISHED_IDENTITY_CONFLICT`, `UNFINISHED_REFUSAL_AFTER_EFFECT`, `UNFINISHED_COMPETING_DECISION`,
+   `UNFINISHED_LEGACY`). **The absence of a receipt is not proof that an effect did not happen**, for example when an owner
+   was restored to before it: such an operation is escalated, never sent and never rejected. A quarantined or
+   recovery-blocked operation is recorded and left as it is. An owner that cannot be read is retried, and the pass is not
+   settled while any operation was not examined or could not be read. The report adds `inventoryCount`, `examined` and
+   `unfinishedAfter` (of the last pass); an escalated operation is examined and still counted in `unfinishedAfter`, so
+   read it as well as `settled`. A denial of a reasserted step that the Wallet answers as `REASSERT_DEFERRED` is now a refusal that
+   escalates, and is no longer retried for twelve passes.
 7. **Reconcile.** In `RECONCILING`, `POST /v1/reconciliation/recovery-runs` for every scope with the incident and the
    checkpoint. Without a declared scope list (`scopeCoverage` `UNDECLARED`) which scopes are run is the operator's choice, and
    nothing checks that every scope that exists was run (known limit N3 below). With a declared list, a ticket or a run
@@ -356,14 +373,17 @@ What the drill does, in order (the result of the last run of the commit that add
 
 What really happened, including what was not the expected result:
 
-- **A checkpoint that holds unfinished work cannot be recovered to.** The first incident of the drill declares the
-  checkpoint taken while the deposit was unfinished. Transactions is restored with that deposit pending; the Wallet and the
-  Ledger already hold its effects. The reassertion settles, but the recovery run is `INCONCLUSIVE` (one wallet in flight,
-  one discrepant), its findings cannot be quarantined (`QUARANTINE_NOT_KEPT`) and the incident cannot be frozen
-  (`SCOPE_NOT_EXAMINED` for the second declared scope; the first is inconclusive too). The operation stayed `PENDING`
-  while the incident was open. Nothing in this build finishes it before reopening, so the incident has no way forward
-  and the drill declares a second incident (a new epoch) against a later checkpoint taken after the operation had
-  finished. This is a finding and is not fixed (see Known limits, `Unfinished`).
+- **A checkpoint that holds unfinished work could not be recovered to (the finding of ADR-024, partly resolved).** The first
+  incident of the drill declares the checkpoint taken while the deposit was unfinished. Transactions is restored with that
+  deposit pending; the Wallet and the Ledger hold its effects. Before slice H1-B the reassertion settled, but the recovery
+  run was `INCONCLUSIVE` (one wallet in flight, one discrepant), its findings could not be quarantined
+  (`QUARANTINE_NOT_KEPT`), the incident could not be frozen and the operation stayed `PENDING` while the incident was open,
+  so the drill declared a second incident (a new epoch) against a later checkpoint taken after the operation had finished.
+  Since slice H1-B the reassertion reads what the owners hold (read only) and finishes the operation as `SUCCEEDED` while
+  the incident is open; the run of the first incident is `DISCREPANCIES` (nothing in flight, one discrepant wallet) and its
+  quarantine is kept. The drill's assertions were changed to that and the drill was not redesigned; it still declares the
+  second incident, and it does not exercise the operations that stay escalated (see Known limits, `Unfinished`, and
+  ADR-024).
 - After the quarantine and the reopening, the routine run is `PASSED` for three wallets with no discrepancy. The wallet that
   the recovery run froze stays frozen (a new stake is refused `WALLET_BLOCKED`): only the governed release of the Wallet
   unfreezes it, and the drill does not use it. A deposit to a frozen wallet is accepted by design (a freeze stops stakes),
@@ -387,7 +407,7 @@ built it (three runs of the one test, 87 seconds each); that is not a statement 
 | N4 | **Resolved**, as shown by the tests of the implementation progress (S-N4). A submission parses only its own statement and reads what is kept from summary columns; an incident holds at most a number of runs per scope, of bytes and of findings, refused as `EVIDENCE_LIMIT` and counted again by the database. The values are technical limits that need an owner decision. Residual: the summary columns are checked against each other and not against the statements, so the binding that an authority is shown is built from the statements and refused when it does not give the frozen digest; the number of run tickets that an incident issues is not limited; the control log keeps a copy of every kept statement, which the byte limit does not count | Low |
 | N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
 | Runs | A recovery run that a crash left `RUNNING` blocks the next recovery run of its incident and scope (fail closed) until an operator ends it in the Reconciliation database; nothing ends it by itself, and migration V10 of Reconciliation fails while two such runs exist. The summary columns of a run in the control database are checked against each other, not against the statement body: a runtime role that wrote both could make them disagree, and the control plane parses the body again on every read | Low |
-| Unfinished | An operation that was unfinished at the checkpoint is `PENDING` again after a restore of Transactions, and nothing finishes it while the incident is open. Reconciliation counts it as in flight, so the recovery run is `INCONCLUSIVE`, its findings cannot be quarantined and the incident cannot be authorized. Observed in `FullRecoveryScenarioIT`; the mechanism was not traced to a line of code. A way out is a later checkpoint taken after the operation finished (a new incident), which needs that checkpoint to exist and to be restorable | High for an incident that needs that checkpoint. Needs a design decision (ADR), not changed here |
+| Unfinished | **Partly resolved (ADR-024, slice H1-B built; H1-C and H1-D not).** Transactions now resolves, in each reassertion pass and while the kernel stays fenced, an operation that was unfinished at the checkpoint when its owners confirm it: the Wallet's receipt or the Ledger's journal for the original command key is read (read only), the confirmed steps are recorded and the operation finishes `SUCCEEDED`, or is rejected under the existing rule in the one narrow case (D2). What is still **not** resolved: an operation whose owner holds no receipt (an owner restored behind, an effect never delivered, a decision step that was never taken), whose identity conflicts, whose refusal came after an effect, that is legacy, quarantined or recovery-blocked, or that competes with another decision. Those are recorded and escalated, and recovery never sends them, so they stay `PENDING` while the incident is open. The control plane does not yet require the pass to have examined every operation (no `pass/2`, no `operation/1`), so it still accepts a last pass while such an operation is escalated and unfinished, and the existing review of an escalation can clear it (D5 is not enforced); Reconciliation (no `run/3`) still counts a pending operation as in flight, so the run stays `INCONCLUSIVE` and the incident cannot be authorized while one exists. The drill `FullRecoveryScenarioIT` was changed only in its assertions of the old finding and still declares a second incident against a later checkpoint. Outbox events of operations finished in recovery follow D3: one terminal event each, and a consumer must deduplicate by `(aggregate_id, event_type, aggregate_version)` because the event identifier is random | High for an incident that needs a checkpoint with unresolved operations. D1 to D5 stay open for the owner and the conservative defaults are in force |
 | Lift | There is no governed lift of a quarantine: a quarantine is never removed | Medium for a draft pull request. A High release blocker before any real funds |
 | Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
 | Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. Only status 200 with a receipt of the same statement means that it was kept; any other answer is not kept (`UNEXPECTED_<status>`, `UNEXPECTED_RECEIPT`). A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |
@@ -396,7 +416,7 @@ built it (three runs of the one test, 87 seconds each); that is not a statement 
 | DB limits (L6) | The evidence limits of an incident are read by the database trigger from settings that the runtime role can set, so the database limit is a second check of the control plane and not an independent bound | Low |
 | Regression blind spots (L8) | A regression is not seen when the counter that a service reports is 0, and the client latch of a service uses its local gate epoch rather than the epoch of the control plane | Medium |
 | Tickets (L9) | The number of run tickets of a scope is not limited, so a holder of the Reconciliation credential can issue tickets without end and keep the incident ineligible, and fill the table | Low (denial of recovery only, nothing is authorized) |
-| Unfinished checkpoint (H1, ADR needed) | See `Unfinished` above: no ADR yet decides how an operation unfinished at the checkpoint is settled. The reviewer also notes that `EvidenceSet.requireReassertionFinished` accepts a pass while a non-terminal operation exists. This is not traced to a line, so it is recorded here, to be traced before the ADR is written | High design finding, open |
+| Unfinished checkpoint (H1, ADR-024) | The tracing is in the ADR (`ReassertionService` replayed only recorded steps, `settled` ignored operations, `EvidenceSet.lastPass` states no operation count). Slice H1-B fixes the Transactions side as described in `Unfinished` above; the control plane side (`pass/2`, `operation/1`, the review rule of D5, Reconciliation `run/3`) is slice H1-C and is not built | High design finding, partly resolved |
 
 ## Assumptions
 

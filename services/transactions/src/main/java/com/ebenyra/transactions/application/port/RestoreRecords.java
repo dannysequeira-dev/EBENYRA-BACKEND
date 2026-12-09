@@ -3,7 +3,10 @@ package com.ebenyra.transactions.application.port;
 import com.ebenyra.platform.core.Scope;
 import com.ebenyra.transactions.domain.Escalation;
 import com.ebenyra.transactions.domain.EscalationResolution;
+import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.RecordedStep;
+import com.ebenyra.transactions.domain.Step;
+import com.ebenyra.transactions.domain.UnfinishedClassification;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -51,4 +54,29 @@ public interface RestoreRecords {
             long retrying,
             long escalations,
             String digest);
+
+    /**
+     * Keeps what the recovery concluded about one unfinished operation in this pass. It is written in the
+     * transaction that changes the operation, or that finds nothing to change.
+     *
+     * @param action ADVANCED, FINISHED, REJECTED, ESCALATED, RETRY or LEFT_AS_IS
+     * @param evidenceDigest the digest of the owner answers that the conclusion rests on
+     */
+    void recordOperation(
+            UUID incidentId,
+            long epoch,
+            int pass,
+            MoneyOperation operation,
+            Step after,
+            UnfinishedClassification classification,
+            String action,
+            String evidenceDigest);
+
+    /**
+     * Supersedes the escalations of an operation that the recovery raised for it as unfinished and that no pass has
+     * superseded, because a pass finished the operation. The escalations are not deleted.
+     *
+     * @return the escalations that were superseded
+     */
+    int supersedeUnfinished(UUID incidentId, long epoch, int pass, UUID operationId);
 }

@@ -4,8 +4,10 @@ import com.ebenyra.platform.core.Scope;
 import com.ebenyra.transactions.application.port.RestoreRecords;
 import com.ebenyra.transactions.domain.Escalation;
 import com.ebenyra.transactions.domain.EscalationResolution;
+import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.RecordedStep;
 import com.ebenyra.transactions.domain.Step;
+import com.ebenyra.transactions.domain.UnfinishedClassification;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -50,10 +52,11 @@ public class JdbcRestoreRecords implements RestoreRecords {
 
     @Override
     public int nextPass(UUID incidentId) {
-        return jdbc.sql("SELECT coalesce(max(pass), 0) + 1 FROM restore_pass WHERE incident_id = :incident")
-                .param("incident", incidentId)
-                .query(Integer.class)
-                .single();
+        // A pass that was interrupted after it examined operations has no restore_pass yet, but its number is taken.
+        return jdbc.sql("""
+                        SELECT greatest(
+                            (SELECT coalesce(max(pass), 0) FROM restore_pass WHERE incident_id = :incident),
+                            (SELECT coalesce(max(pass), 0) FROM restore_operation WHERE incident_id = :incident)) + 1""").param("incident", incidentId).query(Integer.class).single();
     }
 
     @Override
@@ -163,6 +166,53 @@ public class JdbcRestoreRecords implements RestoreRecords {
                 .param("progressed", progressed)
                 .param("escalations", escalations)
                 .param("digest", digest)
+                .update();
+    }
+
+    @Override
+    public void recordOperation(
+            UUID incidentId,
+            long epoch,
+            int pass,
+            MoneyOperation operation,
+            Step after,
+            UnfinishedClassification classification,
+            String action,
+            String evidenceDigest) {
+        jdbc.sql("""
+                        INSERT INTO restore_operation (incident_id, epoch, pass, operation_id, scope, type,
+                            step_before, step_after, class, action, receipts_digest)
+                        VALUES (:incident, :epoch, :pass, :operation, :scope, :type, :before, :after, :class,
+                            :action, :digest)""")
+                .param("incident", incidentId)
+                .param("epoch", epoch)
+                .param("pass", pass)
+                .param("operation", operation.id())
+                .param(
+                        "scope",
+                        operation.scope().tenantId() + "." + operation.scope().bookId())
+                .param("type", operation.type().name())
+                .param("before", operation.step().name())
+                .param("after", after.name())
+                .param("class", classification.name())
+                .param("action", action)
+                .param("digest", evidenceDigest)
+                .update();
+    }
+
+    @Override
+    public int supersedeUnfinished(UUID incidentId, long epoch, int pass, UUID operationId) {
+        return jdbc.sql("""
+                        INSERT INTO recovery_escalation_resolution (escalation_id, incident_id, epoch, pass)
+                        SELECT e.id, e.incident_id, :epoch, :pass FROM recovery_escalation e
+                        WHERE e.incident_id = :incident AND e.operation_id = :operation
+                            AND e.reason LIKE 'UNFINISHED\\_%'
+                            AND NOT EXISTS (SELECT 1 FROM recovery_escalation_resolution r
+                                            WHERE r.escalation_id = e.id)""")
+                .param("incident", incidentId)
+                .param("epoch", epoch)
+                .param("pass", pass)
+                .param("operation", operationId)
                 .update();
     }
 }

@@ -4,6 +4,7 @@ import com.ebenyra.platform.core.Scope;
 import com.ebenyra.transactions.domain.Backlog;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.OperationType;
+import com.ebenyra.transactions.domain.OperationUnderResolution;
 import com.ebenyra.transactions.domain.PendingOperation;
 import com.ebenyra.transactions.domain.RecordedOperation;
 import com.ebenyra.transactions.domain.Step;
@@ -56,4 +57,35 @@ public interface MoneyOperations {
     List<UUID> reversalIds(Scope scope, UUID walletId);
 
     Backlog backlog();
+
+    /**
+     * Every operation that has no final outcome, whether or not it is blocked, by identifier, with what the recovery
+     * needs to know of it. The caller reads it in one snapshot.
+     *
+     * @param scope the one scope, or null for every scope of the deployment
+     */
+    List<OperationUnderResolution> unfinished(Scope scope);
+
+    /** How many operations have no final outcome. */
+    long countUnfinished(Scope scope);
+
+    /**
+     * Whether the operation is still exactly as the recovery read it: pending, at the same step, with the same
+     * attempts, and not blocked. The write of a recovery that finds nothing to change is conditional on it, as every
+     * other write of a resolution is.
+     */
+    boolean resolveHold(MoneyOperation observed);
+
+    /**
+     * Moves a pending operation to its next step only if it is still as observed (compare-and-set on status, step and
+     * attempts), and takes its lease epoch beyond the one of any saga that was already running, so that a late record
+     * of that saga loses.
+     */
+    boolean resolveAdvance(MoneyOperation observed, Step next, UUID journalId);
+
+    /** Rejects a pending operation under the same compare-and-set. */
+    boolean resolveReject(MoneyOperation observed, String reason);
+
+    /** Records the receipt of a step that an owner confirmed. A receipt that exists is kept. */
+    void resolveReceipt(UUID operationId, Step step, String reference);
 }

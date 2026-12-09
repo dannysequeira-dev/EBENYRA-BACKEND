@@ -27,7 +27,7 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 19 | Third review, L2 to L4, L6, document overstatements, missing tests; then the image gate | done in the commit that carries this line (same section) |
 | 20 | Fourth review, code: N2, H2-a, N1, H2-b, H2-c, M6 gap, outage as retryable | done in the commit that carries this line ([evidence](#fourth-review-of-commits-9ee8938-to-5f588d2-2026-12-04-synthetic-data)) |
 | 21 | Fourth review: T1 against the real control plane, documents and known limits; then the image gate | done in the commit that carries this line (same section) |
-| H1 | Recovery of a checkpoint that holds unfinished operations (ADR-024). Slice H1-A: ADR, admission mode `RESOLVE`, read-only owner receipt endpoints. Later slices: Transactions resolution logic, control-plane evidence | in progress, ADR-024 (slice H1-A in the working tree, not committed) |
+| H1 | Recovery of a checkpoint that holds unfinished operations (ADR-024). Slice H1-A: ADR, admission mode `RESOLVE`, read-only owner receipt endpoints. Later slices: Transactions resolution logic, control-plane evidence | in progress, ADR-024: slice H1-A committed (`5350ac3`); slice H1-B (Transactions resolution, `restore_operation`, `RESOLVE` gate rules, report) in the working tree, not committed ([evidence](#adr-024-slice-h1-b-2026-12-08-synthetic-data)); H1-C and H1-D not built |
 
 Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
@@ -1003,7 +1003,7 @@ conditions. The reviewer ran nothing; the results below are from the gates of th
 | L1, L2, L3, L4, L5 stale or overclaiming text, a check that could never fail, weak assertions | Fixed; the readability check in `check-images.sh` was shown to fail with a key mounted |
 | L7 a finding added to a committed run | Fixed by `V9` (a `SECURITY DEFINER` trigger that reads only `xmin`; the first one in the repository, **owner to confirm**); `BoundedEvidenceIT` shows it fails without the trigger |
 | L6, L8, L9 | Open, documented as known limits |
-| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **In progress, ADR-024.** Fails closed meanwhile. The ADR traces the defect to code (`ReassertionService` replays only operations that have a step receipt); the reviewer noted that `requireReassertionFinished` accepts a pass while a non-terminal operation exists, which must be traced first |
+| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **Partly resolved, ADR-024 (slice H1-B).** Transactions resolves, while the kernel stays fenced, the unfinished operations that their owners confirm, and records and escalates the rest; see the section below for exactly what is and is not resolved. The control plane side (slice H1-C) is not built, so the incident is not yet refused for an unresolved operation |
 
 Two timing tests failed once each during gates and passed on the same tree afterwards: `FenceRaceIT.stepOutcomeRecordedWhileFenced`
 and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` (the second after the host ran low on memory). They are treated as
@@ -1011,3 +1011,38 @@ flakes that were not investigated.
 
 Not built: governed quarantine lift (ADR-021), an authoritative scope source (ADR-022 option 2), the watermark trust anchor
 (ADR-023). G3 and G6 remain pending.
+
+### ADR-024 slice H1-B (2026-12-08, synthetic data)
+
+Transactions only. The control plane evidence kinds and Reconciliation `run/3` are the next slice; the pass statement
+`ebenyra-recovery-reassertion-pass/1` and the escalation statements are unchanged. What is built is described in
+[ADR-024, Slice H1-B as built](../adr/ADR-024-unfinished-operation-recovery.md#slice-h1-b-as-built), which also lists what is
+not. In short: migration `V11` (`restore_operation`, the `RESOLVE` rules, `REASSERT` removed from the update triggers of
+`money_operation`, `reservation`, `step_receipt` and `outbox_event`), the pure `UnfinishedClassifier`, the read-only
+`OwnerReceipts` port with `HttpOwnerReceipts`, `UnfinishedOperationResolver` wired into `ReassertionService`, the report fields
+`inventoryCount`, `examined` and `unfinishedAfter`, and the fix of the second defect (a Wallet denial of a reassertion,
+`503 REASSERT_DEFERRED`, was retried for twelve passes and never escalated).
+
+| Check | Result |
+|---|---|
+| Second defect, shown first | `HttpSagaStepsTest` with the production code unchanged except for a seam that preserved behavior: 2 of 5 failed (`Unknown[HTTP_503_REASSERT_DEFERRED]` instead of a refusal); after the fix 5 of 5 pass |
+| Classifier | `UnfinishedClassifierTest`, 19 tests: every operation type and every owner answer of the table, the steps that are asked and not asked, that an absent receipt is never confirmed, rejected or sent for any type and step, and that a legacy, quarantined and blocked operation is never read |
+| Resolver with fakes | `UnfinishedOperationResolverTest`, 11 tests: the order of the writes of a chain, only `RESOLVE` admission, reads outside a transaction, a lost compare-and-set, a failure between the read and the write followed by a repeat, an unreadable owner, the rejection of the narrow case, a reservation that moved |
+| Reassertion report | `ReassertionServiceTest` (13, four of them new): not settled while an operation was not examined or is uncertain, escalations raised and superseded through the existing mechanism |
+| End to end, real services | `UnfinishedResolutionIT`, 12 tests, all pass: a pending deposit with a lost Wallet acknowledgment finished while the gate stays `REASSERTING` (intake refused with `503 RECOVERY_IN_PROGRESS`, no operation created, no new movement or journal, one terminal event, the table append only); a repeated reassertion changes nothing; a reserve with an owner hold; an interrupted finalization and an interrupted cancellation; a finalization with a confirmed binding and no journal (advanced to the journal and escalated, a late saga record loses, the operation does not move while fenced); an owner restored behind (the Wallet restored to before the hold) escalated as `MISSING_RECEIPT_UNCERTAIN` with nothing sent; a competing decision (the Wallet's stored `HOLD_DECIDED`) escalated; an owner that cannot be read keeps the pass unsettled without an escalation and a later pass finishes the operation; a saga that records between the read and the write makes the resolution lose; a pass interrupted after it examined operations resumes with the next pass and finishes once; the database rules of `RESOLVE` |
+| Existing drill | `FullRecoveryScenarioIT` failed in the first full gate (1 of 338): it asserted the old defect (run `INCONCLUSIVE`, quarantine refused). The unfinished deposit is now resolved, the run is `DISCREPANCIES` and the quarantine is kept. Only those assertions and their comments were changed |
+| Full local gate | `docker compose down`, then `docker compose run --rm test sh /src/scripts/container-verify.sh` (whole reactor): `BUILD SUCCESS`, 13 min 28 s; format, checkstyle, spotbugs, the architecture tests (`ProductionArchitectureTest` 75, `RuleDetectionTest` 45) and 338 integration tests passed. A spotbugs finding for the new collaborator type was fixed by an exact-type entry in `config/spotbugs-exclude.xml`. `docker compose run --rm lint`: 0 issues |
+
+Guards shown to fail, each in a copy of the file that was restored afterwards and compared with `cmp` against the copy taken
+before:
+
+| Guard | Change | Result |
+|---|---|---|
+| Classifier, an absent receipt | an absent receipt classified as `DEFINITIVE_REFUSAL` | `UnfinishedClassifierTest`: 8 of 19 failed |
+| Compare-and-set | `attempts = :attempts` removed from the condition of every resolution write | `UnfinishedResolutionIT` (the saga that records between the read and the write): failed, the operation was examined and finished (`expected: 0 but was: 1`) |
+| `RESOLVE` gate rule | `RESOLVE` removed from `money_operation_update_admitted` in `V11` (after `docker compose down`, so that the migration ran again) | `UnfinishedResolutionIT`: the finished-deposit test and the database-rules test failed; the log shows `RECOVERY_NOT_ADMITTED: mode RESOLVE may not change money_operation` |
+
+Not proven, and not claimed: a process killed in the middle of a pass (the interrupted pass is simulated by calling the
+resolver and restarting Transactions); behavior with more than a handful of operations or with owners that answer slowly;
+anything in the control plane (no `pass/2`, `operation/1` or run/3, so D5 is not enforced); the drill with operations that
+stay escalated (slice H1-D). D1 to D5 stay open for the owner and the conservative defaults are in force.

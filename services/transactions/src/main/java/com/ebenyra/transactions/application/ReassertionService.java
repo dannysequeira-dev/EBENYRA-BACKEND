@@ -36,6 +36,10 @@ import org.slf4j.LoggerFactory;
  * derived identities is always escalated. An escalation that a later pass made unnecessary is superseded by an
  * appended resolution. Every outcome is kept before it is stated, so an interrupted run resumes with the next
  * pass number. Remote calls never happen inside a transaction. Calls for one incident run one at a time.
+ *
+ * <p>Each pass also resolves the operations that were unfinished at the checkpoint ({@link UnfinishedOperationResolver},
+ * ADR-024): it reads what the owners hold for them and records the conclusion, and sends nothing. A pass is settled only
+ * when every operation that it began with was examined and none is left to ask again.
  */
 public class ReassertionService {
 
@@ -56,6 +60,7 @@ public class ReassertionService {
     private final AdmissionGate gate;
     private final UnitOfWork transaction;
     private final IncidentLock lock;
+    private final UnfinishedOperationResolver resolver;
 
     public ReassertionService(
             RestoreRecords records,
@@ -64,7 +69,8 @@ public class ReassertionService {
             RecoveryControlEvidence evidence,
             AdmissionGate gate,
             UnitOfWork transaction,
-            IncidentLock lock) {
+            IncidentLock lock,
+            UnfinishedOperationResolver resolver) {
         this.records = records;
         this.operations = operations;
         this.steps = steps;
@@ -72,16 +78,29 @@ public class ReassertionService {
         this.gate = gate;
         this.transaction = transaction;
         this.lock = lock;
+        this.resolver = resolver;
     }
 
     /**
      * @param passes the passes that this call made
      * @param retrying the steps of the last pass that are still to be retried
      * @param evidenceKept every statement was kept by the control plane
-     * @param settled the last pass applied nothing new and has nothing to retry
+     * @param settled the last pass applied nothing new, moved no operation, has nothing to retry, and examined every
+     *     operation that it began with
+     * @param inventoryCount the operations without a final outcome at the start of the last pass
+     * @param examined how many of them the last pass examined
+     * @param unfinishedAfter how many operations still have no final outcome after the last pass
      */
     public record Report(
-            int passes, long applied, long retrying, int escalations, boolean settled, boolean evidenceKept) {}
+            int passes,
+            long applied,
+            long retrying,
+            int escalations,
+            boolean settled,
+            boolean evidenceKept,
+            int inventoryCount,
+            int examined,
+            long unfinishedAfter) {}
 
     private record Outcome(RecordedStep step, String outcome, String reason) {}
 
@@ -103,6 +122,7 @@ public class ReassertionService {
         long retrying = 0;
         boolean kept = true;
         boolean settled = false;
+        UnfinishedOperationResolver.Result resolution = UnfinishedOperationResolver.Result.none();
         while (made < MAXIMUM_PASSES && !settled) {
             List<Outcome> sent = new ArrayList<>();
             long progressed = 0;
@@ -113,17 +133,29 @@ public class ReassertionService {
                 }
                 sent.add(outcome);
             }
+            // The recorded steps were sent first, so that the owners hold what Transactions recorded; then every
+            // unfinished operation is read against them. Nothing is sent for an unfinished operation.
+            resolution = resolver.resolve(incidentId, epoch, pass, scope);
             List<Outcome> outcomes = conclude(sent, progressed);
             retrying = outcomes.stream()
                     .filter(outcome -> outcome.outcome().equals(RETRY))
                     .count();
-            kept &= settle(incidentId, epoch, pass, covered, outcomes, progressed, retrying);
+            kept &= settle(incidentId, epoch, pass, covered, outcomes, progressed, retrying, resolution);
             total += progressed;
             made++;
             pass++;
-            settled = progressed == 0 && retrying == 0;
+            settled = progressed == 0 && retrying == 0 && resolution.changed() == 0 && resolution.complete();
         }
-        return new Report(made, total, retrying, records.escalations(incidentId).size(), settled, kept);
+        return new Report(
+                made,
+                total,
+                retrying,
+                records.escalations(incidentId).size(),
+                settled,
+                kept,
+                resolution.inventory(),
+                resolution.examined(),
+                resolution.unfinishedAfter());
     }
 
     /**
@@ -167,7 +199,8 @@ public class ReassertionService {
             String covered,
             List<Outcome> outcomes,
             long progressed,
-            long retrying) {
+            long retrying,
+            UnfinishedOperationResolver.Result unfinished) {
         List<Escalation> standing = transaction.admittedCall(AdmissionMode.REASSERT, () -> {
             for (Outcome outcome : outcomes) {
                 records.recordStep(incidentId, epoch, pass, outcome.step(), outcome.outcome());
@@ -185,6 +218,13 @@ public class ReassertionService {
                     // The escalation of this very step, if one stands, is no longer needed.
                     records.resolve(incidentId, epoch, pass, escalation.id());
                 }
+            }
+            // What the resolution of unfinished operations concluded needs a person, or ended an operation.
+            for (Escalation escalation : unfinished.escalations()) {
+                records.raise(escalation);
+            }
+            for (UUID ended : unfinished.ended()) {
+                records.supersedeUnfinished(incidentId, epoch, pass, ended);
             }
             List<Escalation> all = records.escalations(incidentId);
             records.recordPass(incidentId, epoch, pass, covered, progressed, retrying, all.size(), digestOf(all));

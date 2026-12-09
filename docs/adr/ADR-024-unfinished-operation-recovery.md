@@ -1,7 +1,7 @@
 # ADR-024 — Recovery of operations that were unfinished at the checkpoint
 
 - Status: **accepted for development implementation by owner mandate of 2026-12-08. This is not G3 approval** and no
-  claim about production use follows from it. Slice H1-A is built (see [Implementation status](#implementation-status));
+  claim about production use follows from it. Slices H1-A and H1-B are built (see [Implementation status](#implementation-status));
   the other slices are not.
 - Date: 2026-12-08
 - Owner: Danny Sequeira
@@ -160,12 +160,13 @@ This slice changes neither.
   `JdbcAdmissionGate` also requires the gate row of the service to be `REASSERTING`, exactly as for `REASSERT`;
 - in the database: `recovery_assert_admitted()` of Transactions (migration `V10__resolve_admission.sql`) refuses
   `RESOLVE` unless the gate row is `REASSERTING` and the lease phase carried by the admission value is `REASSERTING`.
-  No table names `RESOLVE` yet: the triggers that do come with the table that uses it (slice H1-B), so that no write
-  is admitted by this migration alone.
+  No table names `RESOLVE` in that migration: the triggers that do came with the table that uses it
+  (slice H1-B, migration `V11__resolve_unfinished_operations.sql`), so that no write is admitted by `V10` alone.
 
 `RESOLVE` is not `REGULAR` and not `INTAKE`: it never opens intake, never creates an operation or a reservation, and a
-service in `OPEN` or `RECONCILING` refuses it. In slice H1-B it will be the only mode under which Transactions may
-advance, finish, escalate or record the resolution of an operation during recovery, by these writes only: `step_receipt`
+service in `OPEN` or `RECONCILING` refuses it. Since slice H1-B it is the only recovery mode under which Transactions
+advances, finishes or records the resolution of an operation (the escalation of what is not resolved stays with the
+reassertion mode, see [Slice H1-B as built](#slice-h1-b-as-built)), by these writes only: `step_receipt`
 and `money_operation` advance or finish (only from `PENDING`), the reservation transition of that finish, the terminal
 outbox event, `restore_operation`, and escalations. It sends nothing to an owner except the read probes below.
 
@@ -251,9 +252,102 @@ removes them. Nothing in this slice changes how an operation advances.
 | Slice | Content | State |
 |---|---|---|
 | H1-A | This ADR; `AdmissionMode.RESOLVE` in the platform and the Transactions gate function; read-only receipt endpoints of the Wallet and the Ledger with the narrow permissions and the receipt identity of the Wallet | built, tested (see implementation-progress) |
-| H1-B | Transactions: the resolution service, `restore_operation`, the classification, `RESOLVE` triggers, the new reassertion report | not built |
+| H1-B | Transactions: the resolution service, `restore_operation`, the classification, `RESOLVE` triggers, the new reassertion report | built, tested (see [Slice H1-B as built](#slice-h1-b-as-built) and implementation-progress). The control plane does not use it yet |
 | H1-C | Control plane `pass/2`, `operation/1`, escalation review rule of D5; Reconciliation `run/3` | not built |
 | H1-D | The drill with an unfinished operation (`FullRecoveryScenarioIT`), the runbook and the known-limits row | not built |
+
+## Slice H1-B as built
+
+What the code does, stated from the code and the tests of `services/transactions` and `UnfinishedResolutionIT`. Where it
+differs from the design above, or goes further than the table, the difference is stated here.
+
+- **Classifier.** `UnfinishedClassifier` (domain, pure) walks `SagaPlan` from the step at which the operation stands, asks
+  the owner of each step in turn (at most once per step), goes on past a confirmed step and stops at the first one that
+  is not. The wallet verification of a deposit is not asked: a confirmed later step confirms it, and its receipt is
+  written with the wallet identifier as its reference, as the live saga writes it. The classes are those of the table.
+  The restored record shows an attempt when `attempts` is above zero at the step where the operation stood; with none,
+  an absent receipt is `UNDISPATCHED`, otherwise `MISSING_RECEIPT_UNCERTAIN`. Both are escalated and never sent.
+  `DEFINITIVE_REFUSAL` needs: identity `MATCH`, a stored `DENIED`, the first step of the operation, a hold or a binding
+  (the steps that `SagaPlan.mayReject` names), no confirmed step before it, a derived identity, and, for a finalization
+  or a reversal, the Ledger answering that it holds no journal for the operation. A Ledger journal that exists makes it
+  `REFUSAL_AFTER_EFFECT`; no Ledger answer makes it `UNCERTAIN`. A binding denied `HOLD_DECIDED` is
+  `COMPETING_DECISION`.
+- **Probes.** `OwnerReceipts` (port) and `HttpOwnerReceipts` (adapter) call the two read endpoints of slice H1-A with the
+  credential that Transactions already holds. They send only `GET`, no epoch header and no recovery mode, refuse to run
+  inside a transaction and never throw for a failed exchange: a missing answer is `Unavailable`. Only the owner's own
+  `404 NOT_FOUND` is "not found"; `409 OPERATION_CONFLICT` and `IDEMPOTENCY_CONFLICT` are an identity conflict.
+- **Resolver.** `UnfinishedOperationResolver`, called by `ReassertionService` once per pass after the recorded steps were
+  sent. It takes the inventory (every `PENDING` operation of the covered scope, blocked or not) in one snapshot, reads the
+  owners outside any transaction, and writes the conclusion of each operation in one transaction admitted as `RESOLVE`.
+  It has no `SagaSteps` dependency, so it cannot send an effect, and it never sends a hold or a binding.
+- **Compare-and-set.** Every write is conditional on `status = PENDING`, the observed step, the observed `attempts` and
+  `NOT recovery_blocked`, and a move also takes `lease_epoch` beyond that of any saga that was running, so that a late
+  record of that saga (`RECORD` is admitted in every phase) matches no row. A conclusion that changes nothing is
+  recorded only after a locking read of the same condition. A lost compare-and-set rolls the whole transaction back, the
+  operation is not counted as examined, and the pass is not settled: it is read again in the next pass.
+- **What is written for each class.** `CONFIRMED` to the end of the plan: for each confirmed step in order one move
+  (the database allows only the steps of the plan), its `step_receipt` (`ON CONFLICT DO NOTHING`), then at `DONE` the
+  reservation transition, the normal terminal outbox event once (D3 default) and `restore_operation`.
+  `DEFINITIVE_REFUSAL`: the rejection by the existing rule, the reservation returned as the saga returns it, the normal
+  `MoneyOperationRejected`, and `restore_operation`. **A confirmed prefix is kept even when the walk then stops
+  at a step that is not confirmed** (for example a finalization whose binding the Wallet holds and whose journal is
+  absent is moved to `LEDGER_POST` and escalated there, and a deposit whose journal exists and whose credit does not
+  is moved to `WALLET_CREDIT` and escalated there); this follows "advances along confirmed steps and stops at the first
+  step that is not confirmed", and the table of the task of slice H1-B said that every other class writes only
+  `restore_operation`, so this is the one place where the code goes beyond that text. The row says `ADVANCED` in that
+  case and its class is that of the stop. Every other class writes `restore_operation` only.
+- **Competing reservation.** If the reservation is not in the state that the finishing transition starts from, the
+  transaction is rolled back and `COMPETING_DECISION` is recorded and escalated instead.
+- **Escalations** are not written in the `RESOLVE` transaction. The resolver returns them and `ReassertionService.settle`
+  raises them in its own `REASSERT` transaction, through `RestoreRecords.raise`, so the existing escalation statements
+  and the existing digest are used, and `recovery_escalation` still accepts `REASSERT` only. The reason is
+  `UNFINISHED_<class>`; `LEGACY`, `REFUSAL_AFTER_EFFECT`, `IDENTITY_CONFLICT`, `UNDISPATCHED`,
+  `MISSING_RECEIPT_UNCERTAIN` and `COMPETING_DECISION` are raised. `UNCERTAIN` is retried and not raised.
+  `QUARANTINED` and `RECOVERY_BLOCKED` are recorded and left as they are (D4). A crash between the two transactions
+  loses nothing: the next pass reads the same evidence and raises the same escalation (it is idempotent by its derived
+  identifier). An operation that a pass ends is superseded by an appended resolution of its `UNFINISHED_` escalations
+  only; escalations of recorded steps are never superseded by it.
+- **`restore_operation`** (`V11`): `incident_id`, `epoch`, `pass`, `operation_id`, `scope` (`tenant.book`), `type`,
+  `step_before`, `step_after`, `class`, `action` (`ADVANCED`, `FINISHED`, `REJECTED`, `ESCALATED`, `RETRY`, `LEFT_AS_IS`),
+  `receipts_digest` (SHA-256 of the answers that were read, one line per step) and `recorded_at`; unique
+  `(incident_id, pass, operation_id)`, append only, no truncate, admitted under `RESOLVE` only. `nextPass` is now the
+  largest pass of `restore_pass` **and** `restore_operation`, plus one, so that a pass interrupted after it examined
+  operations resumes with the next number instead of colliding.
+- **Gate.** `V11` lets `RESOLVE` (gate row `REASSERTING` and lease phase `REASSERTING`, from `V10`) update
+  `money_operation` and `reservation` and insert `step_receipt` and `outbox_event`. It inserts no operation, reservation,
+  intent decision or resume request (no insert trigger names it). `REASSERT` was removed from those four tables: nothing
+  in a reassertion changed them (verified by `grep` and by the full gate), and the ADR says that `RESOLVE` is the only
+  recovery mode that advances an operation.
+- **Report.** `POST /v1/money/restore/reassertions` also answers `inventoryCount`, `examined` and `unfinishedAfter` of the
+  **last** pass. `settled` is now: the last pass applied nothing new, had nothing to retry, moved no operation, examined
+  every operation that it began with, and none was `UNCERTAIN`. **An escalated operation does not unsettle a pass**: it
+  is examined and recorded, and `unfinishedAfter` says that it is still unfinished (the existing escalations of recorded
+  steps behave the same). Whether an unfinished operation blocks the incident is slice H1-C (D5). The statement
+  `ebenyra-recovery-reassertion-pass/1` is unchanged.
+- **Second defect, found while tracing.** The Wallet answers a denial of a reasserted effect as `503 REASSERT_DEFERRED` and
+  does not record it. `HttpSagaSteps` classified every `503` as `Unknown`, so such a step was retried for twelve passes
+  and never escalated. It is now a refusal (reason: the Wallet's denial when it states one, else `REASSERT_DEFERRED`),
+  which the existing rule retries while the pass progressed and escalates when it did not. The Wallet still does not
+  record the denial. `HttpSagaStepsTest` failed twice before the change and passes after it.
+
+What slice H1-B does **not** do, and does not claim: the control plane has no `pass/2`, `operation/1` or run/3, so it does
+not yet refuse a last pass whose `examined` differs from the inventory, and an `UNFINISHED_` escalation can still be cleared
+by the existing review of escalations (D5 is not enforced); Reconciliation still counts a pending operation as in flight, as
+before; the drill `FullRecoveryScenarioIT` was changed only as far as its old finding required (see the next paragraph) and
+was not redesigned (slice H1-D); the reservation check for a competing decision is the failed
+finishing transition of Transactions' own reservation and the Wallet's `HOLD_DECIDED`, not a search of the other
+operations of the incident; the journal identifier that a confirmed Ledger step carries is not compared with the one that
+the Wallet recorded in its receipt; and the interrupted-pass test calls the resolver directly and restarts Transactions, it
+does not kill a process in the middle of a pass.
+
+The full gate showed that the drill `FullRecoveryScenarioIT` asserted the defect: the operation that was unfinished at its
+first checkpoint (the Ledger journal exists, the Wallet applied the credit after the checkpoint) stayed `PENDING`, the
+recovery run was `INCONCLUSIVE` with one wallet in flight, the quarantine was refused (`QUARANTINE_NOT_KEPT`) and the incident
+was stuck, so the drill declared a second incident against a later checkpoint. With slice H1-B the operation is
+resolved as `CONFIRMED` and finished while the incident is open, the run is `DISCREPANCIES` (nothing in flight, one
+discrepant wallet), and the quarantine of its finding is kept. The assertions were changed to that, with the comments, and
+nothing else of the drill; the second incident is no longer needed for that reason, but it is still run. The drill is not
+the evidence for the cases that are still escalated; `UnfinishedResolutionIT` is.
 
 ## Approval
 

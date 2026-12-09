@@ -49,6 +49,14 @@ number. It needs the reassertion phase, and it cannot tell an effect that it app
 owner already held. Records without an identity version (older than derived identities) are never
 sent: they are escalated. A step with no answer is retried, a refusal is retried while the pass progressed and escalated by a pass without progress, and an escalation that a later pass made unnecessary is superseded by a resolution. The incident must be the one of the lease, and a call without a scope needs `money:restore:reassert:all`.
 
+Each pass also resolves the operations that were unfinished at the checkpoint (ADR-024, slice H1-B): for every
+operation without a final outcome it reads, read only, the receipt that the Wallet stored or the journal that the Ledger
+created for the original command key of the step (`wallet:receipt:read`, `ledger:receipt:read`), and in one transaction
+admitted as `RESOLVE` it finishes what the owners confirm, rejects only a stored refusal of the first hold or binding
+under the existing rule, and records everything else in `restore_operation` and escalates it (`UNFINISHED_<class>`).
+It sends nothing to an owner, and the absence of a receipt is never read as proof that an effect did not happen. The
+report adds `inventoryCount`, `examined` and `unfinishedAfter` of the last pass.
+
 `POST /v1/money/restore/quarantine` (`money:restore:quarantine`, reconciling phase) takes `incidentId`, the `tenantId`
 and `bookId` of the findings (the credential must cover that scope, otherwise 403, and the control plane requires it to
 be the scope of the run that named the finding) and findings of a recovery run, each with its category (`OPERATION`,

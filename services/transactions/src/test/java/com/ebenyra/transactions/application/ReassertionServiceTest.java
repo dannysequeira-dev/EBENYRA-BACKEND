@@ -79,8 +79,9 @@ class ReassertionServiceTest {
     private final SagaSteps steps = mock(SagaSteps.class);
     private final RecoveryControlEvidence evidence = mock(RecoveryControlEvidence.class);
     private final AdmissionGate gate = mock(AdmissionGate.class);
+    private final UnfinishedOperationResolver resolver = mock(UnfinishedOperationResolver.class);
     private final ReassertionService service =
-            new ReassertionService(records, operations, steps, evidence, gate, INLINE, NO_LOCK);
+            new ReassertionService(records, operations, steps, evidence, gate, INLINE, NO_LOCK, resolver);
 
     private final MoneyOperation operation = MoneyOperation.draft(
             UUID.randomUUID(),
@@ -112,6 +113,7 @@ class ReassertionServiceTest {
         when(records.escalations(INCIDENT)).thenAnswer(call -> List.copyOf(standing));
         when(records.resolutions(INCIDENT)).thenReturn(List.of());
         when(evidence.submit(any(), any())).thenReturn(new RecoveryControlEvidence.Receipt(true, "KEPT"));
+        when(resolver.resolve(any(), anyLong(), anyInt(), any())).thenReturn(UnfinishedOperationResolver.Result.none());
     }
 
     private static StepResult applied() {
@@ -252,5 +254,70 @@ class ReassertionServiceTest {
 
         assertThat(report.escalations()).isOne();
         verify(steps, never()).reassert(any(), any());
+    }
+
+    private static UnfinishedOperationResolver.Result result(int inventory, int examined, int uncertain, int changed) {
+        return new UnfinishedOperationResolver.Result(
+                inventory, examined, inventory - changed, uncertain, changed, List.of(), List.of());
+    }
+
+    @Test
+    void aPassIsNotSettledWhileAnOperationWasNotExaminedAndTheReportSaysHow() {
+        world();
+        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(resolver.resolve(any(), anyLong(), anyInt(), any())).thenReturn(result(3, 2, 0, 0));
+
+        ReassertionService.Report report = service.reassert(INCIDENT, null);
+
+        assertThat(report.settled()).isFalse();
+        assertThat(report.passes()).isEqualTo(12);
+        assertThat(report.inventoryCount()).isEqualTo(3);
+        assertThat(report.examined()).isEqualTo(2);
+        assertThat(report.unfinishedAfter()).isEqualTo(3);
+    }
+
+    @Test
+    void anUncertainOperationKeepsThePassUnsettled() {
+        world();
+        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(resolver.resolve(any(), anyLong(), anyInt(), any())).thenReturn(result(1, 1, 1, 0));
+
+        assertThat(service.reassert(INCIDENT, null).settled()).isFalse();
+    }
+
+    @Test
+    void anOperationThatTheResolutionMovedIsExaminedAgainInTheNextPass() {
+        world();
+        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(resolver.resolve(any(), anyLong(), anyInt(), any())).thenReturn(result(2, 2, 0, 1), result(1, 1, 0, 0));
+
+        ReassertionService.Report report = service.reassert(INCIDENT, null);
+
+        assertThat(report.settled()).isTrue();
+        assertThat(report.inventoryCount()).isOne();
+        assertThat(report.examined()).isOne();
+        assertThat(report.unfinishedAfter()).isOne();
+    }
+
+    @Test
+    void anEscalatedOperationIsRaisedThroughTheEscalationMechanismAndItsEndSupersedesIt() {
+        world();
+        when(steps.reassert(any(), any())).thenReturn(applied());
+        Escalation raised = Escalation.of(
+                INCIDENT,
+                5,
+                "wallet",
+                operation.id(),
+                Step.WALLET_HOLD,
+                UnfinishedOperationResolver.REASON_PREFIX + "UNDISPATCHED");
+        UUID ended = UUID.randomUUID();
+        when(resolver.resolve(any(), anyLong(), anyInt(), any()))
+                .thenReturn(new UnfinishedOperationResolver.Result(2, 2, 1, 0, 0, List.of(raised), List.of(ended)));
+
+        service.reassert(INCIDENT, null);
+
+        verify(records, org.mockito.Mockito.atLeastOnce()).raise(raised);
+        verify(records, org.mockito.Mockito.atLeastOnce())
+                .supersedeUnfinished(eq(INCIDENT), eq(5L), anyInt(), eq(ended));
     }
 }

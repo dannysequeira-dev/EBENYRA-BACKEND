@@ -529,9 +529,9 @@ class FullRecoveryScenarioIT {
         assertThat(kernel.movementsFor(forgotten)).isOne();
         observe("6 Transactions restored to checkpoint " + checkpointOne + "; owners hold deposit " + forgotten);
 
-        // The reassertion settles, and the recovery run of the only scope that has work cannot pass: the operation that
-        // was unfinished at the checkpoint is pending again in the restored Transactions, and nothing advances it
-        // while the incident is open.
+        // The operation that was unfinished at the checkpoint is pending again in the restored Transactions. Since
+        // ADR-024 slice H1-B the reassertion resolves it from what the owners hold, read only: the Wallet holds the
+        // credit that Transactions lost its record of, so the operation is finished while the incident is open.
         advance(incidentOne, "REASSERTING");
         awaitGates(epochOne + "|REASSERTING");
         Response settledOne = reassert(incidentOne);
@@ -545,10 +545,15 @@ class FullRecoveryScenarioIT {
         assertThat(runOne.status()).as(runOne.body().toString()).isEqualTo(200);
         assertThat(runOne.body().get("run").get("status").asString())
                 .as(runOne.body().toString())
-                .isEqualTo("INCONCLUSIVE");
-        assertThat(runOne.body().get("run").get("inFlight").asInt()).isOne();
+                .isEqualTo("DISCREPANCIES");
+        assertThat(runOne.body().get("run").get("inFlight").asInt()).isZero();
         assertThat(runOne.body().get("run").get("discrepant").asInt()).isOne();
-        assertThat(kernel.operation(Kernel.CASHIER, unfinished).text("status")).isEqualTo("PENDING");
+        assertThat(kernel.operation(Kernel.CASHIER, unfinished).text("status")).isEqualTo("SUCCEEDED");
+        assertThat(kernel.count(
+                        "transactions",
+                        "SELECT count(*) FROM restore_operation WHERE operation_id = ? AND class = 'CONFIRMED'",
+                        unfinished))
+                .isOne();
         // Findings of an inconclusive run cannot be quarantined, and the incident cannot be frozen for authorization.
         String runOneId = runOne.body().get("run").get("runId").asString();
         List<JsonNode> findingsOne = kernel.get(
@@ -579,13 +584,17 @@ class FullRecoveryScenarioIT {
                                 "subject", forgotten,
                                 "expectedOperation", forgotten,
                                 "intentHash", intent))));
-        refused(quarantineOne, 409, "QUARANTINE_NOT_KEPT");
+        // The run is no longer inconclusive, so its finding can be quarantined. This storyline is no longer the stuck
+        // incident that it was; the drill was not redesigned for ADR-024 (slice H1-D).
+        assertThat(quarantineOne.status()).as(quarantineOne.body().toString()).isEqualTo(200);
+        assertThat(quarantineOne.body().get("quarantined").asInt()).isOne();
         Response frozenOne = operate("/incidents/" + incidentOne + "/phase", Map.of("phase", "AWAITING_AUTHORIZATION"));
-        // The second declared scope was never run: refused before the first scope's inconclusive run is looked at.
+        // The second declared scope was never run, so the incident cannot be frozen.
         refused(frozenOne, 409, "SCOPE_NOT_EXAMINED");
-        observe("6b incident one is stuck: run INCONCLUSIVE (inFlight 1, discrepant 1), quarantine refused "
-                + quarantineOne.status() + " " + quarantineOne.text("code") + ", authorization refused "
-                + frozenOne.status() + " " + frozenOne.text("code"));
+        observe(
+                "6b incident one: unfinished operation resolved, run DISCREPANCIES (inFlight 0, discrepant 1), quarantine "
+                        + quarantineOne.status() + " " + quarantineOne.text("code") + ", authorization refused "
+                        + frozenOne.status() + " " + frozenOne.text("code"));
 
         // ===== 6c. Incident two, declared against checkpoint two, taken after the operation had finished =====
         // A new incident supersedes the stuck one. Transactions is restored to the later checkpoint.

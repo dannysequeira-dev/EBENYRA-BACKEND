@@ -8,6 +8,7 @@ import com.ebenyra.platform.ServiceAuthProperties;
 import com.ebenyra.platform.TransportPolicy;
 import com.ebenyra.platform.core.AdmissionGate;
 import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.transactions.adapter.out.http.HttpOwnerReceipts;
 import com.ebenyra.transactions.adapter.out.http.HttpRecoveryEvidence;
 import com.ebenyra.transactions.adapter.out.http.HttpSagaSteps;
 import com.ebenyra.transactions.application.MoneyPermissions;
@@ -18,11 +19,13 @@ import com.ebenyra.transactions.application.RecoveryService;
 import com.ebenyra.transactions.application.ReservationExpiryService;
 import com.ebenyra.transactions.application.SagaEngine;
 import com.ebenyra.transactions.application.SagaRecoveryService;
+import com.ebenyra.transactions.application.UnfinishedOperationResolver;
 import com.ebenyra.transactions.application.port.IncidentLock;
 import com.ebenyra.transactions.application.port.IntentDecisions;
 import com.ebenyra.transactions.application.port.MoneyMetrics;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.OperationEvents;
+import com.ebenyra.transactions.application.port.OwnerReceipts;
 import com.ebenyra.transactions.application.port.ProtectionGuard;
 import com.ebenyra.transactions.application.port.Quarantines;
 import com.ebenyra.transactions.application.port.RecoveryControlEvidence;
@@ -65,6 +68,22 @@ public class TransactionsConfiguration {
                 json,
                 transport,
                 fence);
+    }
+
+    /** Read only: the receipts and journals that the owners hold, for the recovery of unfinished operations. */
+    @Bean
+    OwnerReceipts ownerReceipts(
+            DownstreamProperties downstream, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        return new HttpOwnerReceipts(
+                downstream.walletUrl(),
+                downstream.walletToken(),
+                downstream.ledgerUrl(),
+                downstream.ledgerToken(),
+                downstream.connectTimeout(),
+                downstream.readTimeout(),
+                builder,
+                json,
+                transport);
     }
 
     @Bean
@@ -126,6 +145,19 @@ public class TransactionsConfiguration {
     }
 
     @Bean
+    UnfinishedOperationResolver unfinishedOperationResolver(
+            MoneyOperations operations,
+            Reservations reservations,
+            OperationEvents events,
+            OwnerReceipts receipts,
+            RestoreRecords records,
+            MoneyMetrics metrics,
+            UnitOfWork transaction) {
+        return new UnfinishedOperationResolver(
+                operations, reservations, events, receipts, records, metrics, transaction);
+    }
+
+    @Bean
     ReassertionService reassertionService(
             RestoreRecords records,
             MoneyOperations operations,
@@ -133,8 +165,9 @@ public class TransactionsConfiguration {
             RecoveryControlEvidence evidence,
             AdmissionGate gate,
             UnitOfWork transaction,
-            IncidentLock lock) {
-        return new ReassertionService(records, operations, steps, evidence, gate, transaction, lock);
+            IncidentLock lock,
+            UnfinishedOperationResolver resolver) {
+        return new ReassertionService(records, operations, steps, evidence, gate, transaction, lock, resolver);
     }
 
     @Bean

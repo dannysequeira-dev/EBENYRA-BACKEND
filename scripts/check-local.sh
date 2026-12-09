@@ -15,6 +15,20 @@ sh scripts/check-dockerfiles.sh
 for script in $(git ls-files --cached --others --exclude-standard '*.sh'); do
   sh -n "$script" || { echo "Shell syntax error in $script" >&2; exit 1; }
 done
+# A gate that was killed (for example by the host running out of memory) leaves its containers running, and they
+# keep holding memory: remove only the containers of this Compose project before starting a new gate.
+stale=$(docker ps -aq --filter "label=com.docker.compose.project=$(basename "$PWD" | tr "[:upper:]" "[:lower:]")" --filter "label=com.docker.compose.service" 2>/dev/null || :)
+if [ -n "$stale" ]; then
+  echo "Removing $(echo "$stale" | wc -w) leftover container(s) of an earlier gate."
+  docker rm -f $stale >/dev/null 2>&1 || :
+fi
+# The gate needs room for a Maven container (limit 5 GiB) and two databases (1.5 GiB): refuse a Docker VM that is smaller.
+docker_memory=$(docker info --format "{{.MemTotal}}" 2>/dev/null || echo 0)
+min_memory=$((8 * 1024 * 1024 * 1024))
+if [ "$docker_memory" -gt 0 ] && [ "$docker_memory" -lt "$min_memory" ]; then
+  echo "Docker reports $docker_memory bytes of memory; the gate needs at least $min_memory (see docs/engineering/local-quality.md)." >&2
+  exit 1
+fi
 if has_service test; then
   trap 'docker compose down --remove-orphans >/dev/null 2>&1 || :' EXIT
   # A fresh database per run: stale schemas must never make a test pass.

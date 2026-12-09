@@ -28,7 +28,11 @@ services:
       EBENYRA_APP_TRANSACTION_TIMEOUT: "5s"
     volumes:
       - ./deploy/postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
-    tmpfs: ["/var/lib/postgresql"]
+    # The data lives in memory (tmpfs), so it counts against the container limit. The sizes keep a gate from taking
+    # memory that the host needs: see docs/engineering/local-quality.md "Memory profile of the gate".
+    tmpfs: ["/var/lib/postgresql:size=768m"]
+    mem_limit: 1g
+    memswap_limit: 1g
     command: ["postgres", "-c", "max_connections=300"]
     healthcheck:
       # TCP check: the init phase listens on the socket only, so this passes after provisioning.
@@ -46,7 +50,10 @@ services:
       EBENYRA_SERVICES: "control:recovery_control"
     volumes:
       - ./deploy/postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
-    tmpfs: ["/var/lib/postgresql"]
+    # Larger than the other database: the tests of the evidence limits store tens of megabytes of statements.
+    tmpfs: ["/var/lib/postgresql:size=1g"]
+    mem_limit: 1536m
+    memswap_limit: 1536m
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "control_admin"]
       interval: 2s
@@ -63,9 +70,15 @@ services:
     environment:
       EBENYRA_TEST_DB_HOST: test-db
       EBENYRA_TEST_CONTROL_DB_HOST: test-control-db
+      # Every JVM of the gate (Maven, the forked test JVMs and the child services) is bounded, and an out of memory
+      # error ends the JVM at once, so that a gate fails with a clear cause and never swells until the host kills it.
+      JAVA_TOOL_OPTIONS: "-Xmx1280m -XX:MaxMetaspaceSize=320m -XX:+ExitOnOutOfMemoryError"
+      MAVEN_OPTS: "-Xmx512m"
     volumes:
       - .:/src:ro
       - maven-repo:/root/.m2
+    mem_limit: 5g
+    memswap_limit: 5g
     command: ["sh", "/src/scripts/container-verify.sh"]
     security_opt: ["no-new-privileges:true"]
 

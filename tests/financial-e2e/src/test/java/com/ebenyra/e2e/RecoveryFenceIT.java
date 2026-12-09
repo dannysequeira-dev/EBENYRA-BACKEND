@@ -85,12 +85,63 @@ class RecoveryFenceIT {
         }
     }
 
+    /** The services that a deposit passes through, each with the monitor that decides what it admits. */
+    private static Map<String, FenceMonitor> depositPath() {
+        return Map.of(
+                "wallet", kernel.wallet.getBean(FenceMonitor.class),
+                "ledger", kernel.ledger.getBean(FenceMonitor.class),
+                "transactions", kernel.transactions.getBean(FenceMonitor.class));
+    }
+
+    /** Whether a monitor holds a valid lease of this epoch that is OPEN and lets intake in. */
+    private static boolean openWithIntake(FenceMonitor monitor, long epoch) {
+        return monitor.lease()
+                .filter(lease -> lease.epoch() == epoch)
+                .map(lease -> lease.statement().phase().equals("OPEN")
+                        && lease.statement().intake())
+                .orElse(false);
+    }
+
+    /** Wallet, Ledger and Transactions each hold an OPEN lease of this epoch, which is what lets a deposit through. */
+    private static void awaitLeasesOpen(long epoch) {
+        depositPath().forEach((service, monitor) -> Kernel.await(() -> openWithIntake(monitor, epoch), open -> open));
+    }
+
+    /** Each of them holds a lease whose time-to-live is the one that the control plane now states. */
+    private static void awaitLeaseTtl(long millis) {
+        depositPath()
+                .forEach((service, monitor) -> Kernel.await(
+                        () -> monitor.lease()
+                                .map(lease -> lease.statement().leaseTtlMillis())
+                                .orElse(-1L),
+                        ttl -> ttl == millis));
+    }
+
+    /** None of them holds a valid lease: each has run out at its own moment. */
+    private static void awaitNoLeases() {
+        depositPath()
+                .forEach(
+                        (service, monitor) -> Kernel.await(() -> monitor.lease().isPresent(), held -> !held));
+    }
+
+    /**
+     * One deposit once the leases are open, under a key of its own and not a new one per attempt: a 202 is a legitimate
+     * answer that the operation is pending, and it is waited for, not asked again.
+     */
+    private static void depositOnceWhenOpen(UUID wallet) {
+        awaitLeasesOpen(control.epoch());
+        Response deposit = kernel.deposit(wallet, "1.00", Kernel.key());
+        assertThat(deposit.status()).as(deposit.body().toString()).isIn(200, 202);
+        if (deposit.status() == 202) {
+            kernel.awaitStatus(Kernel.CASHIER, deposit.id("operationId"), "SUCCEEDED");
+        }
+    }
+
     /** The two authorities approve; the gates open and intake opens. */
     private static void reopen() {
         control.reopen();
         awaitGates(control.epoch(), "OPEN");
-        UUID wallet = kernel.openWallet();
-        Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 200);
+        depositOnceWhenOpen(kernel.openWallet());
     }
 
     /**
@@ -648,25 +699,25 @@ class RecoveryFenceIT {
     void controlPlaneUnavailableFencesAfterTtl() {
         UUID wallet = funded("20.00");
         control.ttl(1_500);
-        // The new time-to-live reaches the services with their next lease.
-        Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 200);
+        // The new time-to-live reaches the services with their next lease: wait for it where it is held.
+        awaitLeaseTtl(1_500);
+        depositOnceWhenOpen(wallet);
 
         control.reachable(false);
 
-        Response refused = Kernel.await(
-                () -> walletPost(
-                        wallet, "/holds", hold("down-" + UUID.randomUUID(), UUID.randomUUID()), epoch(control.epoch())),
-                response -> response.status() == 503);
+        // The wallet has run out of lease: one hold under one key, which it refuses for that reason.
+        awaitNoLeases();
+        Response refused = walletPost(
+                wallet, "/holds", hold("down-" + UUID.randomUUID(), UUID.randomUUID()), epoch(control.epoch()));
         assertRefused(refused, 503, "RECOVERY_FENCE_UNAVAILABLE");
         // Each service runs out at its own moment, so intake follows within one more lease time.
-        Response intake =
-                Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()), response -> response.status() == 503);
+        Response intake = kernel.deposit(wallet, "1.00", Kernel.key());
         assertRefused(intake, 503, "RECOVERY_FENCE_UNAVAILABLE");
         // The gate of the database is not what refused: the lease ran out.
         assertThat(gate("wallet")).isEqualTo(control.epoch() + "|OPEN");
 
         control.reachable(true);
-        Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 200);
+        depositOnceWhenOpen(wallet);
     }
 
     @Test
@@ -675,18 +726,14 @@ class RecoveryFenceIT {
 
         control.signWithUntrustedKey(true);
 
-        Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 503);
-        // Each service notices at its own next request for a lease, so the Wallet follows within a moment.
-        Response refused = Kernel.await(
-                () -> walletPost(
-                        wallet,
-                        "/holds",
-                        hold("untrusted-" + UUID.randomUUID(), UUID.randomUUID()),
-                        epoch(control.epoch())),
-                response -> response.status() == 503);
+        // Each service notices at its own next request for a lease and loses the one that it held.
+        awaitNoLeases();
+        assertThat(kernel.deposit(wallet, "1.00", Kernel.key()).status()).isEqualTo(503);
+        Response refused = walletPost(
+                wallet, "/holds", hold("untrusted-" + UUID.randomUUID(), UUID.randomUUID()), epoch(control.epoch()));
         assertRefused(refused, 503, "RECOVERY_FENCE_UNAVAILABLE");
         control.signWithUntrustedKey(false);
-        Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 200);
+        depositOnceWhenOpen(wallet);
     }
 
     @Test
@@ -695,9 +742,11 @@ class RecoveryFenceIT {
 
         control.sendOpenStateWithoutProof(true);
 
-        Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 503);
+        awaitNoLeases();
+        Response refused = kernel.deposit(wallet, "1.00", Kernel.key());
+        assertThat(refused.status()).as(refused.body().toString()).isEqualTo(503);
         control.sendOpenStateWithoutProof(false);
-        Kernel.await(() -> kernel.deposit(wallet, "1.00", Kernel.key()).status(), status -> status == 200);
+        depositOnceWhenOpen(wallet);
     }
 
     @Test

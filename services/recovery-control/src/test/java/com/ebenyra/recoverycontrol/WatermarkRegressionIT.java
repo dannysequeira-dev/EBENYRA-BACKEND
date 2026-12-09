@@ -9,6 +9,7 @@ import com.ebenyra.recoverycontrol.application.LeaseService;
 import com.ebenyra.recoverycontrol.domain.WatermarkRegression;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -204,5 +205,91 @@ class WatermarkRegressionIT {
                     .as(change)
                     .hasStackTraceContaining("a watermark regression is never cleared within its epoch");
         }
+    }
+
+    private static final String ROW = " WHERE service = 'wallet' AND floor_epoch = 1";
+
+    @Test
+    void noRoleAndNoCodePathCanLowerOrClearARegressionWithinItsEpochAndOnlyAnotherEpochIsClean() {
+        refused("wallet", 1, 60);
+        refused("wallet", 1, 70);
+        String before = control.value("SELECT concat_ws(' ', regression_count, regression_first_reported,"
+                + " regression_first_at, regression_logged_at) FROM service_watermark" + ROW);
+
+        // The runtime role and the owner role: every way of clearing, lowering or rewriting the history is refused by
+        // the trigger of the table, which binds the owner too (only one who disables the trigger could, which is a
+        // change of the schema, and an event of the cluster that this control plane does not see).
+        List<String> changes = List.of(
+                "regression_count = 0",
+                "regression_count = regression_count - 1",
+                "regression_first_reported = regression_first_reported + 1",
+                "regression_first_at = NULL",
+                "regression_first_at = now() + interval '1 day'",
+                "regression_logged_at = NULL",
+                "regression_logged_at = regression_logged_at - interval '1 minute'",
+                "regression_count = 0, regression_first_reported = NULL, regression_latest_reported = NULL,"
+                        + " regression_first_at = NULL, regression_logged_at = NULL");
+        for (String role : List.of("control_app", "control_owner")) {
+            for (String change : changes) {
+                assertThatThrownBy(() -> control.execute(role, "UPDATE service_watermark SET " + change + ROW))
+                        .as("%s: %s", role, change)
+                        .hasStackTraceContaining("a watermark regression is never cleared within its epoch");
+            }
+            // An upsert is an update of the row, and is bound the same way.
+            assertThatThrownBy(() -> control.execute(
+                            role,
+                            "INSERT INTO service_watermark (service, max_seen, floor_epoch, last_seen)"
+                                    + " VALUES ('wallet', 100, 1, now()) ON CONFLICT (service, floor_epoch)"
+                                    + " DO UPDATE SET regression_count = 0, regression_first_reported = NULL,"
+                                    + " regression_latest_reported = NULL, regression_first_at = NULL,"
+                                    + " regression_logged_at = NULL"))
+                    .as("%s upsert", role)
+                    .hasStackTraceContaining("a watermark regression is never cleared within its epoch");
+        }
+        assertThatThrownBy(() -> control.execute("control_app", "DELETE FROM service_watermark" + ROW))
+                .hasStackTraceContaining("permission denied");
+        assertThatThrownBy(() -> control.execute("control_owner", "DELETE FROM service_watermark" + ROW))
+                .hasStackTraceContaining("append-only");
+        assertThatThrownBy(() -> control.execute("control_app", "TRUNCATE service_watermark"))
+                .hasStackTraceContaining("permission denied");
+        // The runtime role has no grant on the columns that would let it change the epoch or the floor either.
+        assertThatThrownBy(() -> control.execute("control_app", "UPDATE service_watermark SET floor_epoch = 2" + ROW))
+                .hasStackTraceContaining("permission denied");
+        assertThat(control.value("SELECT concat_ws(' ', regression_count, regression_first_reported,"
+                        + " regression_first_at, regression_logged_at) FROM service_watermark" + ROW))
+                .isEqualTo(before);
+
+        // No code path: the port that the application uses can only observe a report and count one more refused
+        // request. It has no operation that clears, lowers or deletes, and no route of the service reaches the table.
+        assertThat(java.util.Arrays.stream(com.ebenyra.recoverycontrol.application.port.Watermarks.class.getMethods())
+                        .map(java.lang.reflect.Method::getName)
+                        .toList())
+                .containsExactlyInAnyOrder("observe", "floor", "seenSince", "regression", "keepRegression");
+        var mappings = control.bean(
+                        org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class)
+                .getHandlerMethods()
+                .keySet();
+        assertThat(mappings)
+                .flatExtracting(info -> info.getMethodsCondition().getMethods())
+                .containsOnly(
+                        org.springframework.web.bind.annotation.RequestMethod.GET,
+                        org.springframework.web.bind.annotation.RequestMethod.POST);
+        assertThat(mappings)
+                .flatExtracting(info -> info.getPathPatternsCondition().getPatternValues())
+                .noneMatch(path -> path.contains("watermark") || path.contains("regression"));
+
+        // Reports that come later, from any value, only count: the history is what it was and grew.
+        refused("wallet", 1, 5_000);
+        assertThat(control.value(
+                        "SELECT regression_count || ' ' || regression_first_reported FROM service_watermark" + ROW))
+                .isEqualTo("3 60");
+
+        // Only a subsequent governed epoch has a clean row: it is another row, reached through a new incident.
+        RecoveryDriver next = new RecoveryDriver(control);
+        next.toOpen();
+        assertThat(next.leased("wallet", 2, "OPEN", 40).watermarkFloor()).isEqualTo(40);
+        assertThat(control.rows("SELECT concat_ws(' ', floor_epoch, regression_count, regression_first_reported)"
+                        + " FROM service_watermark WHERE service = 'wallet' ORDER BY floor_epoch"))
+                .containsExactly("1 3 60", "2 0");
     }
 }

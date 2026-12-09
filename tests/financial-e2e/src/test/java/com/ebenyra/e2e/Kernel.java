@@ -17,14 +17,18 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -197,7 +201,24 @@ final class Kernel implements AutoCloseable {
     /** The superuser of the disposable test cluster, for what only an operator can do. */
     static Connection administrator() throws SQLException {
         return DriverManager.getConnection(
-                "jdbc:postgresql://" + DB_HOST + ":5432/postgres", "sandbox_admin", "sandbox-admin-synthetic");
+                "jdbc:postgresql://" + DB_HOST + ":5432/postgres", bounded("sandbox_admin", "sandbox-admin-synthetic"));
+    }
+
+    /**
+     * Credentials with bounds for a connection that only a test opens: it can not wait for a server or a statement
+     * without end. These are not the settings of the services, whose connections keep the URL and the options that
+     * they are configured with.
+     */
+    private static Properties bounded(String user, String password) {
+        Properties properties = new Properties();
+        properties.setProperty("user", user);
+        properties.setProperty("password", password);
+        // Seconds. The statement is bounded first, so that the server answers with its own error before the socket
+        // does.
+        properties.setProperty("connectTimeout", "10");
+        properties.setProperty("socketTimeout", "120");
+        properties.setProperty("options", "-c statement_timeout=90000");
+        return properties;
     }
 
     /**
@@ -214,7 +235,7 @@ final class Kernel implements AutoCloseable {
     /** Opens a raw connection as the runtime or owner role of a service. */
     static Connection connect(String database, String role) throws SQLException {
         String[] parts = role.split("_", 2);
-        return DriverManager.getConnection(jdbcUrl(database), role, parts[0] + "-" + parts[1] + "-synthetic");
+        return DriverManager.getConnection(jdbcUrl(database), bounded(role, parts[0] + "-" + parts[1] + "-synthetic"));
     }
 
     private static ConfigurableApplicationContext start(
@@ -488,20 +509,81 @@ final class Kernel implements AutoCloseable {
         return await(() -> operation(token, operationId), r -> status.equals(r.text("status")));
     }
 
+    /** How long a condition is waited for. */
+    static final Duration AWAIT = Duration.ofSeconds(30);
+
+    /**
+     * Waits until the value satisfies the condition. The deadline is read from the monotonic clock, and every call of
+     * the supplier is bounded by the time that is left, so that a call that never returns (a socket without an answer, a
+     * lock that is never released) fails the wait at the deadline and not the build much later. A supplier that throws
+     * fails the wait at once with what it threw. The failure says how many times it asked, for how long, and what the
+     * last answer was. Nothing is retried blindly: the condition is the one that the caller states, and it is asked
+     * again only until it holds.
+     */
     static <T> T await(Supplier<T> supplier, java.util.function.Predicate<T> done) {
-        Instant deadline = Instant.now().plusSeconds(30);
-        T last = supplier.get();
-        while (!done.test(last)) {
-            assertThat(Instant.now()).as("timed out; last value %s", last).isBefore(deadline);
+        return await(AWAIT, supplier, done);
+    }
+
+    static <T> T await(Duration timeout, Supplier<T> supplier, java.util.function.Predicate<T> done) {
+        long started = System.nanoTime();
+        long deadline = started + timeout.toNanos();
+        int attempts = 0;
+        T last = null;
+        boolean answered = false;
+        while (true) {
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                throw new AssertionError(timedOut(timeout, attempts, started, answered, last, "the deadline passed"));
+            }
+            attempts++;
+            FutureTask<T> call = new FutureTask<>(supplier::get);
+            Thread.ofVirtual().name("await-" + attempts).start(call);
             try {
-                Thread.sleep(50);
+                last = call.get(remaining, TimeUnit.NANOSECONDS);
+                answered = true;
+            } catch (TimeoutException e) {
+                call.cancel(true);
+                throw new AssertionError(timedOut(
+                        timeout,
+                        attempts,
+                        started,
+                        answered,
+                        last,
+                        "attempt " + attempts + " did not return within the time that was left"));
+            } catch (ExecutionException e) {
+                Throwable failure = e.getCause();
+                if (failure instanceof Error error) {
+                    throw error;
+                }
+                if (failure instanceof RuntimeException runtime) {
+                    throw runtime;
+                }
+                throw new IllegalStateException(failure);
             } catch (InterruptedException e) {
+                call.cancel(true);
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
             }
-            last = supplier.get();
+            if (done.test(last)) {
+                return last;
+            }
+            long pause = Math.min(TimeUnit.MILLISECONDS.toNanos(50), deadline - System.nanoTime());
+            if (pause > 0) {
+                try {
+                    TimeUnit.NANOSECONDS.sleep(pause);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+            }
         }
-        return last;
+    }
+
+    private static String timedOut(
+            Duration timeout, int attempts, long started, boolean answered, Object last, String why) {
+        return "timed out after " + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) + " ms of "
+                + timeout.toMillis() + " ms and " + attempts + " attempts (" + why + "); last value "
+                + (answered ? String.valueOf(last) : "none: no attempt returned");
     }
 
     Balance balance(UUID walletId) {

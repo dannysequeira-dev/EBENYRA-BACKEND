@@ -37,6 +37,7 @@ import com.ebenyra.recoverycontrol.application.port.Watermarks;
 import com.ebenyra.recoverycontrol.domain.ControlIdentity;
 import com.ebenyra.recoverycontrol.domain.FenceTiming;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.boot.flyway.autoconfigure.FlywayConfigurationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -50,6 +51,15 @@ public class RecoveryControlConfiguration {
     @Lazy(false)
     ConfiguredTrustAnchors trustAnchors(RecoveryControlProperties settings) {
         return new ConfiguredTrustAnchors(settings.technicalRootFingerprints(), settings.financialRootFingerprints());
+    }
+
+    /**
+     * The limits of the database are the validated limits of this configuration: the migrations write them into
+     * {@code recovery_limits} as the owner role (the afterMigrate callback), so the runtime role never states them.
+     */
+    @Bean
+    FlywayConfigurationCustomizer recoveryLimitsForMigration(RecoveryControlProperties settings) {
+        return flyway -> flyway.placeholders(settings.migrationPlaceholders());
     }
 
     @Bean
@@ -114,6 +124,7 @@ public class RecoveryControlConfiguration {
             ControlClock clock,
             ApprovalVoiding voiding,
             FenceTiming timing,
+            RecoveryControlProperties settings,
             UnitOfWork transaction) {
         return new IncidentService(
                 context,
@@ -127,6 +138,7 @@ public class RecoveryControlConfiguration {
                 clock,
                 voiding,
                 timing,
+                settings.evidenceLimits(),
                 transaction);
     }
 
@@ -139,6 +151,7 @@ public class RecoveryControlConfiguration {
             IncidentEvidence evidence,
             RunTickets tickets,
             ApprovalVoiding voiding,
+            ControlClock clock,
             UnitOfWork transaction,
             RecoveryControlProperties settings) {
         return new EvidenceService(
@@ -149,7 +162,9 @@ public class RecoveryControlConfiguration {
                 evidence,
                 tickets,
                 voiding,
-                settings.evidence().limits(),
+                settings.evidenceLimits(),
+                settings.ticketLimits(),
+                clock,
                 transaction);
     }
 

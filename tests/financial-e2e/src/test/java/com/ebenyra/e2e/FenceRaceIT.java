@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Response;
+import com.ebenyra.platform.FenceMonitor;
 import com.ebenyra.platform.core.AdmissionMode;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.UnitOfWork;
@@ -82,6 +83,22 @@ class FenceRaceIT {
                             && report.gateEpoch() == epoch
                             && report.gatePhase().equals("FENCED"));
         }
+    }
+
+    /**
+     * Transactions holds, in its own process, a lease of this epoch that is valid and in a phase of the fence, and its
+     * gate is fenced. The control plane has the report of a service when it asks, which is before the service has the
+     * answer; the lease is what an admission reads, so it is the lease that is waited for.
+     */
+    private static void awaitLeaseHeld(long epoch) {
+        FenceMonitor monitor = kernel.transactions.getBean(FenceMonitor.class);
+        Kernel.await(() -> gate("transactions"), gate -> gate.equals(epoch + "|FENCED"));
+        Kernel.await(
+                () -> monitor.lease()
+                        .filter(lease -> lease.epoch() == epoch)
+                        .map(lease -> lease.statement().phase())
+                        .orElse("none"),
+                phase -> phase.equals("FENCING") || phase.equals("FENCED"));
     }
 
     private static UUID funded(String amount) {
@@ -278,12 +295,32 @@ class FenceRaceIT {
 
     @Test
     void stepOutcomeRecordedWhileFenced() {
+        assertStepOutcomeRecordedWhileFenced();
+    }
+
+    /**
+     * The control plane answers every lease half a second after it has recorded the request, which is below the
+     * request timeout of the services. A report is then visible long before the lease that the service asked for: what
+     * made the test above fail when it only waited for the report.
+     */
+    @Test
+    void stepOutcomeRecordedWhileFencedWhenTheControlPlaneAnswersSlowly() {
+        control.delayLeaseAnswers(Duration.ofMillis(500));
+        try {
+            assertStepOutcomeRecordedWhileFenced();
+        } finally {
+            control.delayLeaseAnswers(Duration.ZERO);
+        }
+    }
+
+    private void assertStepOutcomeRecordedWhileFenced() {
         UUID wallet = funded("100.00");
         kernel.ledgerLink.inject(Mode.NOT_DELIVERED, "/journals");
         UUID operation =
                 Kernel.pending(kernel.deposit(wallet, "5.00", Kernel.key())).id("operationId");
         control.incident();
         awaitAcknowledged(control.epoch());
+        awaitLeaseHeld(control.epoch());
         MoneyOperation current = store().require(operation);
         long attempts = current.attempts();
 

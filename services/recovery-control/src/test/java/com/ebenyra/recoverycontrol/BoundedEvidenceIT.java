@@ -7,9 +7,11 @@ import com.ebenyra.platform.core.Actor;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.recoverycontrol.application.EvidenceService;
 import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
+import com.ebenyra.recoverycontrol.config.RecoveryControlProperties;
 import com.ebenyra.recoverycontrol.domain.EvidenceItem;
 import com.ebenyra.recoverycontrol.domain.EvidenceLimits;
 import com.ebenyra.recoverycontrol.domain.SubmittedEvidence;
+import com.ebenyra.recoverycontrol.domain.TicketLimits;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
@@ -199,13 +201,14 @@ class BoundedEvidenceIT {
         driver.run(A, "run-1", 0, "DISCREPANCIES", "finding-1").ok();
         String runKey = control.value("SELECT item_key FROM incident_evidence WHERE kind = 'RUN'");
         // The runtime role writes one more finding for the committed run, in a transaction of its own: the count that
-        // the run states is no longer the count that is recorded, and the database refuses it.
-        assertThatThrownBy(() -> control.execute(
-                        "control_app",
-                        "INSERT INTO run_finding (incident_id, run_key, finding_id, finding_kind, proposal) VALUES ('"
-                                + driver.incident + "', '" + runKey + "', 'finding-late', 'KIND', '-')"))
-                .hasStackTraceContaining(
-                        "a finding is written with its run: the run " + runKey + " is already committed");
+        // the run states is no longer the count that is recorded, and the database refuses it, in the slot after the
+        // last one and in the slot that is taken.
+        String late = "INSERT INTO run_finding (incident_id, run_key, finding_id, finding_kind, proposal, ordinal)"
+                + " VALUES ('" + driver.incident + "', '" + runKey + "', 'finding-late', 'KIND', '-', ";
+        assertThatThrownBy(() -> control.execute("control_app", late + "2)"))
+                .hasStackTraceContaining("the run " + runKey + " states 1 findings and has no slot 2");
+        assertThatThrownBy(() -> control.execute("control_app", late + "1)"))
+                .hasStackTraceContaining("run_finding_slot");
         assertThat(count("run_finding")).isEqualTo("1");
         driver.run(A, "run-2", 0, "PASSED").ok();
         driver.advance("AWAITING_AUTHORIZATION").ok();
@@ -287,6 +290,169 @@ class BoundedEvidenceIT {
                 .isInstanceOfSatisfying(
                         Problem.class, problem -> assertThat(problem.code()).isEqualTo("INVALID_EVIDENCE"));
         assertThat(count("incident_evidence WHERE kind = 'RUN'")).isEqualTo("0");
+    }
+
+    // ---- Limits that the runtime role cannot change, and what happens when one is reached ----
+
+    private String limitsRow() {
+        return control.value("SELECT concat_ws(' ', max_runs_per_scope, max_bytes_per_incident,"
+                + " max_findings_per_incident, max_outstanding_tickets, max_tickets_per_scope) FROM recovery_limits");
+    }
+
+    private String applied() {
+        RecoveryControlProperties settings = control.bean(RecoveryControlProperties.class);
+        EvidenceLimits evidence = settings.evidenceLimits();
+        TicketLimits tickets = settings.ticketLimits();
+        return String.join(
+                " ",
+                Long.toString(evidence.maxRunsPerScope()),
+                Long.toString(evidence.maxBytesPerIncident()),
+                Long.toString(evidence.maxFindingsPerIncident()),
+                Long.toString(tickets.maxOutstandingPerScope()),
+                Long.toString(tickets.maxPerScope()));
+    }
+
+    @Test
+    void theLimitsOfTheDatabaseAreTheLimitsOfTheApplicationAtEveryStartAndTheCeilingsAreTheSame() {
+        start("db_it_bounded_consistent");
+        // The defaults that the owner approved, in the application and in the table.
+        assertThat(applied()).isEqualTo("20 67108864 200000 5 100");
+        assertThat(limitsRow()).isEqualTo(applied());
+
+        // Another configuration is written by the owner role when the service starts, and the table follows it back.
+        control.restart(new ControlHarness.Options(
+                true,
+                false,
+                List.of(
+                        "--EBENYRA_RECOVERY_EVIDENCE_MAX_RUNS_PER_SCOPE=3",
+                        "--EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT=2097152",
+                        "--EBENYRA_RECOVERY_EVIDENCE_MAX_FINDINGS_PER_INCIDENT=77",
+                        "--EBENYRA_RECOVERY_TICKETS_MAX_OUTSTANDING_PER_SCOPE=2",
+                        "--EBENYRA_RECOVERY_TICKETS_MAX_PER_SCOPE=9")));
+        assertThat(applied()).isEqualTo("3 2097152 77 2 9");
+        assertThat(limitsRow()).isEqualTo("3 2097152 77 2 9");
+        control.restart(ControlHarness.Options.DEFAULT);
+        assertThat(limitsRow()).isEqualTo("20 67108864 200000 5 100");
+
+        // The hard ceilings of the application are the ceilings of the table: the owner can state each exactly, and not
+        // one more.
+        String set = "UPDATE recovery_limits SET ";
+        control.execute(
+                "control_owner",
+                set + "max_runs_per_scope = " + EvidenceLimits.CEILING_RUNS_PER_SCOPE + ", max_bytes_per_incident = "
+                        + EvidenceLimits.CEILING_BYTES_PER_INCIDENT + ", max_findings_per_incident = "
+                        + EvidenceLimits.CEILING_FINDINGS_PER_INCIDENT + ", max_outstanding_tickets = "
+                        + TicketLimits.CEILING_OUTSTANDING_PER_SCOPE + ", max_tickets_per_scope = "
+                        + TicketLimits.CEILING_PER_SCOPE);
+        for (String above : List.of(
+                "max_runs_per_scope = " + (EvidenceLimits.CEILING_RUNS_PER_SCOPE + 1),
+                "max_bytes_per_incident = " + (EvidenceLimits.CEILING_BYTES_PER_INCIDENT + 1),
+                "max_findings_per_incident = " + (EvidenceLimits.CEILING_FINDINGS_PER_INCIDENT + 1),
+                "max_outstanding_tickets = " + (TicketLimits.CEILING_OUTSTANDING_PER_SCOPE + 1),
+                "max_tickets_per_scope = " + (TicketLimits.CEILING_PER_SCOPE + 1))) {
+            assertThatThrownBy(() -> control.execute("control_owner", set + above))
+                    .as(above)
+                    .hasStackTraceContaining("violates check constraint");
+        }
+        // The same bounds, from the side of the application: the limits record refuses what the table would.
+        assertThatThrownBy(() -> new EvidenceLimits(EvidenceLimits.CEILING_RUNS_PER_SCOPE + 1, 1_048_576, 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new EvidenceLimits(1, EvidenceLimits.CEILING_BYTES_PER_INCIDENT + 1, 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new EvidenceLimits(1, 1_048_576, EvidenceLimits.CEILING_FINDINGS_PER_INCIDENT + 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TicketLimits(TicketLimits.CEILING_OUTSTANDING_PER_SCOPE + 1, 500))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TicketLimits(1, TicketLimits.CEILING_PER_SCOPE + 1))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void theControlLogCopyOfTheStatementsIsBoundedByTheSameBytesAndARefusalCopiesNothing() {
+        start("db_it_bounded_log_copy", "--EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT=" + 1_048_576);
+        driver.toReconciling(0);
+        driver.run(A, "run-1", 0, "DISCREPANCIES", findings(7000)).ok();
+        long evidenceBytes = Long.parseLong(control.value("SELECT sum(body_bytes) FROM incident_evidence"));
+        // Every statement is in the control log once, whole: the log holds exactly the bytes that the limit counts.
+        assertThat(control.value("SELECT sum(octet_length(body)) FROM control_log WHERE kind = 'EVIDENCE_KEPT'"))
+                .isEqualTo(Long.toString(evidenceBytes));
+        long copies = Long.parseLong(count("control_log WHERE kind = 'EVIDENCE_KEPT'"));
+        assertThat(copies).isEqualTo(Long.parseLong(count("incident_evidence")));
+        // The same statement again keeps nothing and copies nothing.
+        driver.transactions(driver.evidence().pass(1, 0)).ok();
+        assertThat(count("control_log WHERE kind = 'EVIDENCE_KEPT'")).isEqualTo(Long.toString(copies));
+
+        // A submission over the limit is not kept, and its refusal is a small entry with a digest and no statement.
+        driver.run(B, "run-1", 0, "DISCREPANCIES", findings("other-", 7000)).refused(409, "EVIDENCE_LIMIT");
+        assertThat(count("control_log WHERE kind = 'EVIDENCE_KEPT'")).isEqualTo(Long.toString(copies));
+        assertThat(Long.parseLong(
+                        control.value("SELECT max(octet_length(body)) FROM control_log WHERE kind = 'EVIDENCE_LIMIT'")))
+                .isLessThan(1024);
+        // The log copy does not count in the limit: the limit is the bytes of the evidence, and the log holds the same
+        // number again, so the storage of an incident is at most twice the limit plus its small entries.
+        assertThat(evidenceBytes).isLessThanOrEqualTo(1_048_576L);
+    }
+
+    /** Decodes every statement of a binding, and checks that its Base64 is exactly that of its bytes. */
+    private static long decodedBytes(ControlHarness.Answer binding) {
+        long bytes = 0;
+        for (var item : binding.body().get("items")) {
+            String text = item.get("statement").asString();
+            int decoded = java.util.Base64.getDecoder().decode(text).length;
+            assertThat(text.length()).isEqualTo(4 * ((decoded + 2) / 3));
+            bytes += decoded;
+        }
+        return bytes;
+    }
+
+    @Test
+    void theBindingOfAnIncidentAtItsCapIsServedWithinTheBound() {
+        start("db_it_bounded_binding", "--EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT=" + 1_048_576);
+        driver.toReconciling(0);
+        // Most of the cap in one incident: one run of many findings, then the run that passes.
+        driver.run(A, "run-1", 0, "DISCREPANCIES", findings(7000)).ok();
+        driver.run(A, "run-2", 0, "PASSED").ok();
+        long kept = Long.parseLong(control.value("SELECT sum(body_bytes) FROM incident_evidence"));
+        assertThat(kept).isBetween(500_000L, 1_048_576L);
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+
+        ControlHarness.Answer binding = driver.binding().ok();
+        // The response holds exactly the kept bytes, in Base64: a third more, and a document of a few hundred bytes for
+        // each run. Nothing grows beyond what the limit lets an incident keep.
+        assertThat(decodedBytes(binding)).isEqualTo(kept);
+        assertThat(binding.body().get("items").size()).isEqualTo(Integer.parseInt(count("incident_evidence")));
+        assertThat(binding.body().get("evidenceDocument").asString().length()).isLessThan(16 * 1024);
+    }
+
+    @Test
+    void aBindingIsRefusedNeverCutShortWhenTheLimitWasLoweredBelowWhatIsKeptAndNothingIsDeleted() {
+        start("db_it_bounded_binding_lowered");
+        driver.toReconciling(0);
+        driver.run(A, "run-1", 0, "DISCREPANCIES", findings(7000)).ok();
+        driver.run(B, "run-1", 0, "DISCREPANCIES", findings("other-", 7000)).ok();
+        driver.run(A, "run-2", 0, "PASSED").ok();
+        driver.run(B, "run-2", 0, "PASSED").ok();
+        long kept = Long.parseLong(control.value("SELECT sum(body_bytes) FROM incident_evidence"));
+        assertThat(kept).isGreaterThan(1_048_576L);
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+        assertThat(decodedBytes(driver.binding().ok())).isEqualTo(kept);
+
+        // An operator lowers the limit to its smallest value and restarts: more is kept than the limit allows.
+        control.restart(new ControlHarness.Options(
+                true, false, List.of("--EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT=" + 1_048_576)));
+        assertThat(limitsRow()).startsWith("20 1048576 ");
+        driver.binding().refused(409, "BINDING_TOO_LARGE");
+        // New evidence is refused too, and nothing that was kept is deleted or changed.
+        driver.run(A, "run-3", 0, "PASSED").refused(409, "EVIDENCE_LIMIT");
+        assertThat(control.value("SELECT sum(body_bytes) FROM incident_evidence"))
+                .isEqualTo(Long.toString(kept));
+        // The incident stays what it was: it can be authorized no further, and a new incident starts clean.
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_LIMIT");
+        RecoveryDriver next = new RecoveryDriver(control);
+        next.toReconciling(0);
+        next.run(A, "run-1", 0, "PASSED").ok();
+        next.advance("AWAITING_AUTHORIZATION").ok();
+        assertThat(decodedBytes(next.binding().ok())).isLessThan(1_048_576L);
     }
 
     private static String[] findings(int count) {

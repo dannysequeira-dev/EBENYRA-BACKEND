@@ -999,15 +999,16 @@ conditions. The reviewer ran nothing; the results below are from the gates of th
 |---|---|
 | M1 eligibility ignored run tickets issued after the newest kept run | Fixed: `EvidenceSet.requireNoRunOutstanding()` at the freeze and at the reopen; a ticket issued while frozen unfreezes and voids the approvals (the owner may prefer a refusal). `RunOutstandingIT` (4), `EvidenceSetTest`; the guard was disabled once and those tests failed |
 | M2 proposed ADRs partly implemented | ADR-022 and ADR-023 status lines and the ADR-020 table now say what was built and that the decision is pending the owner |
-| M3 a watermark regression has no governed clearing | Open, owner decision before any release |
+| M3 a watermark regression has no governed clearing | Decided by the owner (sticky until a subsequent governed recovery epoch, no clear endpoint), tested in [the sixth hardening slice](#sixth-hardening-slice-v9-replaced-tickets-limits-m3-and-the-flaky-tests-2026-12-09-synthetic-data) |
 | L1, L2, L3, L4, L5 stale or overclaiming text, a check that could never fail, weak assertions | Fixed; the readability check in `check-images.sh` was shown to fail with a key mounted |
-| L7 a finding added to a committed run | Fixed by `V9` (a `SECURITY DEFINER` trigger that reads only `xmin`; the first one in the repository, **owner to confirm**); `BoundedEvidenceIT` shows it fails without the trigger |
-| L6, L8, L9 | Open, documented as known limits |
+| L7 a finding added to a committed run | Fixed by `V9`, then replaced by `V11` on the owner decision not to make `SECURITY DEFINER` a general pattern (slots and an invoker-rights trigger; see the sixth hardening slice) |
+| L6, L9 | Mitigated as far as the tests prove (sixth hardening slice); L8 stays open |
 | H1 a checkpoint that holds an unfinished operation cannot be recovered to | **Resolved in the code at development level, ADR-024 (slices H1-B and H1-C).** Transactions resolves, while the kernel stays fenced, the unfinished operations that their owners confirm, and records and escalates the rest (slice H1-B); since slice H1-C the control plane refuses to end reassertion without evidence that every unfinished operation was examined, and refuses to freeze an incident that has an unfinished operation (D5); see the two sections below for exactly what is and is not resolved. Slice H1-D (2026-12-09): the drill recovers the original checkpoint with one incident, and the matrix tests are in [the H1-D section](#adr-024-slice-h1-d-2026-12-09-synthetic-data) |
 
 Two timing tests failed once each during gates and passed on the same tree afterwards: `FenceRaceIT.stepOutcomeRecordedWhileFenced`
-and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` (the second after the host ran low on memory). They are treated as
-flakes that were not investigated.
+and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` (the second after the host ran low on memory). They were first
+treated as flakes that were not investigated; a later review analysed them, and the sixth hardening slice below fixes both
+causes.
 
 Not built: governed quarantine lift (ADR-021), an authoritative scope source (ADR-022 option 2), the watermark trust anchor
 (ADR-023). G3 and G6 remain pending.
@@ -1176,3 +1177,95 @@ Matrix of the owner's mandate against the tests, and what is not covered:
 | Operations that cannot be resolved safely | owner restored behind, competing decision, partial finalization and payout (all escalated, nothing sent); `RealUnfinishedOperationIT` (freeze refused before and after an operator review, reopening refused) | an escalated operation combined with a real restore and the real control plane in one drill; a reopening with approvals (no binding exists to sign); legacy, quarantined and blocked operations end to end |
 
 D1 to D5 stay open for the owner and the conservative defaults are in force. Nothing here is a production claim.
+
+### Sixth hardening slice: V9 replaced, tickets, limits, M3 and the flaky tests (2026-12-09, synthetic data)
+
+Owner decisions that this slice carries out: `SECURITY DEFINER` is not a general pattern and the mechanism must not rely on
+`xmin` or elevated privileges (V9); a ticket issued while the evidence awaits authorization returns the incident to
+reconciling and voids the approvals, with bounded handling of abandoned tickets; the provisional limits are approved
+(20 runs per scope and incident, 64 MiB, 200,000 findings, 1 MiB per statement); a watermark regression stays until a
+subsequent governed epoch. Nothing here is a production claim, and the owner still decides the values.
+
+What changed:
+
+- **V11, finding slots.** Drops the trigger and the `SECURITY DEFINER` function of V9. `run_finding.ordinal` (unique
+  per run, at least 1, backfilled in the order of the finding identifiers, with a stop if a run has other findings than it
+  states), and the trigger `guard_run_finding_slot` (invoker rights, `search_path = pg_catalog, pg_temp`, every name
+  qualified, `EXECUTE` revoked from `PUBLIC`, default `EXECUTE` of `PUBLIC` revoked for later functions of the owner). A finding is
+  refused for a run that its transaction cannot see (`RF001`, fail closed), a run whose row is not version 2 (`RF002`; a `run/3`
+  is version 2 as well, its pending columns are what tell it apart) and a slot outside 1 to the stated count (`RF003`); a taken
+  slot is refused by the unique constraint (`23505`). With the deferred check of V7 (a committed run has all its findings), every
+  slot of a committed run is taken. `JdbcIncidentEvidence` inserts with `unnest ... WITH ORDINALITY`.
+- **V12, limits and tickets.** `recovery_limits` (one row, owner-written, `SELECT` only for the runtime role, CHECK
+  constraints for the hard ceilings, no delete or truncate), filled by the `afterMigrate` callback from placeholders that
+  `RecoveryControlConfiguration` sets from the validated properties (plain integers, never raw text). The trigger of the
+  evidence limits reads the table, not a setting. `guard_run_ticket` also bounds outstanding tickets and the total of a
+  scope (`RT001`, `RT002`). `run_ticket_refusal` records the refusals that reached the control log.
+- **Application.** `EvidenceLimits` and the new `TicketLimits` have hard ceilings and refuse what is not positive or is above
+  them (the start stops); `EvidenceService.issueRunTicket` states a reason and the superseded ticket in the `RUN_TICKET` entry,
+  voids with the reason `RUN_TICKET_ISSUED`, refuses beyond a bound with `RUN_TICKET_LIMIT` (409) and enters the refusal in the
+  log at most once in 15 minutes for a scope; `IncidentService.binding` refuses with `BINDING_TOO_LARGE` when more is kept
+  than the configured byte limit.
+- **Tests that are not production code.** `Kernel.await` has a deadline on the monotonic clock, bounds each call of the
+  supplier by the time that is left and says in its failure how many attempts, how long and what the last value was; the raw
+  JDBC connections of the tests (`Kernel.connect`, `Kernel.administrator`, not the URL of the services) have a connect
+  timeout, a socket timeout and a statement timeout; `junit-platform.properties` sets a default timeout of 15 minutes as a
+  backstop; `TestControlPlane.delayLeaseAnswers` delays each lease answer.
+
+Tests added or changed (what each shows is in its name):
+
+| Test | Shows |
+|---|---|
+| `FindingSlotIT` (11) | late slot N+1 refused (`RF003`), taken slots `23505` by their slot and by their identifier, slot 0 and below refused, zero-finding run takes none, a legacy run and a missing run are refused, a `run/3` is stored as version 2 and slotted like a `run/2`, a short run is refused at commit, two connections (an uncommitted run refuses another transaction's finding at once, two transactions that keep the same run wait for each other and the second gets `23505` after the commit), savepoint released kept and rolled back refused, the privileges of `control_app` (`has_table_privilege`, `has_column_privilege`, `has_schema_privilege`, `has_database_privilege`, `SET session_replication_role`, `ALTER TABLE ... DISABLE TRIGGER`, `DROP TRIGGER`, `CREATE` of a table, a temporary table and a function), and the catalog (no function of `public` has `prosecdef`, the guard has a fixed search path and no `xmin`, no right to execute for `PUBLIC`, a function that the owner adds later is not executable by `PUBLIC`) |
+| `ControlDatabaseIT` (31, +2) | limits table read only, a session setting no longer lifts a limit, ceilings, outstanding and total ticket bounds in the trigger |
+| `LegacyRunMigrationIT` (2, +1) | V10 rows get their slots and the limits table is filled; V11 stops, changing nothing, when a run has other findings than it states |
+| `TicketHardeningIT` (10) | only the Reconciliation credential (seven credentials, five tries each, nothing written, no entry), phases, reason and superseded ticket in the entry, the void with audit entries, stale approvals can not reopen (replay and a fresh nonce), twelve concurrent requests give exactly five gapless tickets and one refusal entry, the cap and the way on, refusal entries once per 15 minutes and scope (and append only), the total ceiling, the trigger around the application, twelve configurations that stop the start |
+| `BoundedEvidenceIT` (14, +4) | application and database limits compared after each start and restart, ceilings stated exactly and one more, the control log copy equals the evidence bytes and a refusal copies nothing, the binding at a 1 MiB cap is exactly the kept bytes in Base64, `BINDING_TOO_LARGE` when the limit was lowered below what is kept, nothing deleted |
+| `WatermarkRegressionIT` (9, +1) | no role (updates and upserts, runtime and owner), no port operation and no HTTP route clears or lowers a regression; only a later epoch has a clean row |
+| `RecoveryControlPropertiesTest`, `TicketLimitsTest`, `EvidenceLimitsTest` | validation, ceilings, the placeholders, the rate of the refusal entries |
+| `FenceRaceIT` (6, +1), `RecoveryFenceIT` (18) | the flaky tests, below |
+
+The flaky tests, analysed against the code:
+
+- `FenceRaceIT.stepOutcomeRecordedWhileFenced`: the control plane has a service's report when the service asks, before the
+  service has the answer, so `awaitAcknowledged` did not mean that the monitor in the process of Transactions held a lease,
+  and the admission of `RECORD` needs one. The test now also waits (`awaitLeaseHeld`) until the gate of Transactions is
+  `epoch|FENCED` and its `FenceMonitor` holds a valid lease of that epoch in phase `FENCING` or `FENCED`; no retry, the assertions
+  are unchanged. `stepOutcomeRecordedWhileFencedWhenTheControlPlaneAnswersSlowly` runs the same body with every lease answer
+  delayed by 500 ms (below the 1 s request timeout). **Shown to fail before the fix:** with the wait removed (the mutation was run
+  once and restored), the delayed test failed with `Problem: No valid recovery lease is held` at the `admittedRun`; with the wait it
+  passes. The undelayed test passed in that mutated run, which is why the delay is needed to show the old failure at will.
+- `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` and the same pattern in `reopen()`, `controlPlaneUntrustedKeyFences` and
+  `anOpenStateWithoutItsProofFences`: each poll created a new deposit under a fresh key and waited for exactly 200, but 202 is a
+  legitimate pending answer. The tests now wait for what they mean (Wallet, Ledger and Transactions each hold an OPEN lease of the
+  epoch with intake, a lease with the stated time-to-live, or no lease at all) and send one request under one key, accepting 200 or
+  202 and waiting for `SUCCEEDED` on 202.
+- `Kernel.await`: the supplier ran in the calling thread, so a call that never returned could outlast the deadline (and the
+  deadline came from `Instant.now()`). Now a monotonic deadline bounds every call. Not shown by a test of its own; the proof is
+  that the two classes above pass and that no test waits without end.
+
+Mutation runs (each run once and restored in the working tree):
+
+| Mutation | Result |
+|---|---|
+| `CREATE TRIGGER run_finding_slot` removed from V11 | `FindingSlotIT` 8 of 11 failed and `BoundedEvidenceIT.aFindingCanNotBeAddedToARunThatIsAlreadyCommitted` failed (the other three do not depend on the trigger: a short run is refused at commit, the two-writer wait on the key, and the catalog check) |
+| V12 trigger without the outstanding check, and `UPDATE` granted on `recovery_limits` | `TicketHardeningIT.theDatabaseRefuses...`, `ControlDatabaseIT.ticketsOfAScopeAreBounded...` and `ControlDatabaseIT.theRuntimeRoleCanNeitherChangeTheLimits...` failed |
+| `awaitLeaseHeld` removed with the delay | see above |
+
+Not covered, and not claimed: the memory of the process that builds a binding of a full incident (the 64 MiB default would give a
+response of about 86 MB in Base64; nothing measured it); a ticket flood from the Reconciliation credential below the bound
+(it can hold an incident ineligible, never authorize one); the owner role (it can change the limits within the ceilings, disable
+a trigger or write rows); a restore of the control database; every test of the Reconciliation service, which still asks a new
+ticket for every run and does not state a run under the newest ticket after the bound is reached (the operator's way on is a new
+incident); the effect of the timeouts and of `Kernel.await` on the other end-to-end classes beyond the full gate below.
+
+Full gate (`docker compose down`, then `docker compose run --rm test`, 2026-12-09): `BUILD SUCCESS` in 16 minutes 3 seconds after
+two earlier full runs that failed for reasons of this slice, listed because they were real. Unit tests: money 18, platform 87,
+wallet 15, ledger 19, transactions 79, reconciliation 90, recovery control 107; integration tests: recovery control 167,
+architecture 120, financial end to end 346; 0 failures, 0 skipped. The failures of the earlier runs: `ReopenIT.newEvidenceVoidsApprovals`
+(a run's ticket now voids the approvals with the reason `RUN_TICKET_ISSUED`, so the expectation changed);
+`IncidentLifecycleIT.ticketsAndSubmissionsThatRaceAreOrderedByTheControlPlane` (it asked twelve tickets at once, more than the
+default bound of five, so it now states the ceiling of 20); and the ArchUnit rule "the composition root only wires"
+(`RecoveryControlProperties.migrationPlaceholders` called the limit records of the domain; it now reads the resolved values of
+the configuration itself). The rule was not frozen or excluded. `docker compose run --rm lint` found 0 issues in 166 files.
+

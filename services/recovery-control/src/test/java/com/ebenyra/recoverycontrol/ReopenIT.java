@@ -564,7 +564,8 @@ class ReopenIT {
 
         driver.run(EvidenceFixtures.SCOPE_A, "run-2", 0, "FAILED").ok();
 
-        assertThat(approvals()).containsExactly("alice VOID EVIDENCE_CHANGED", "bob VOID EVIDENCE_CHANGED");
+        // A run takes its ticket first, and the ticket is what unfreezes the evidence and voids the approvals.
+        assertThat(approvals()).containsExactly("alice VOID RUN_TICKET_ISSUED", "bob VOID RUN_TICKET_ISSUED");
         driver.reopen().refused(409, "EVIDENCE_INCOMPLETE");
         // The failed validation also blocks a new freeze until a later run passes.
         driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");

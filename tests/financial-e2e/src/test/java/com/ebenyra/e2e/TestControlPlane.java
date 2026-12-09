@@ -78,6 +78,7 @@ final class TestControlPlane {
     private final List<String> ticketRequests = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<byte[]> evidence = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile long ttlMillis = 3_000;
+    private volatile long leaseAnswerDelayMillis;
     private volatile KeyPair signer = stateKey;
     private volatile boolean withProof = true;
     private volatile Opening opening;
@@ -255,6 +256,15 @@ final class TestControlPlane {
         ttlMillis = millis;
     }
 
+    /**
+     * Test only: answers every lease request this long after it was recorded, as a control plane that is slow does.
+     * What a service reported is visible at once, and the lease that it asked for only after the delay. Keep it below
+     * the request timeout of the services (1 s), or the service sees no answer at all.
+     */
+    void delayLeaseAnswers(java.time.Duration delay) {
+        leaseAnswerDelayMillis = delay.toMillis();
+    }
+
     /** The statements that services handed to the evidence endpoint, in order. */
     List<byte[]> evidenceStatements() {
         return List.copyOf(evidence);
@@ -379,6 +389,15 @@ final class TestControlPlane {
                             request.get("gateEpoch").longValue(),
                             request.get("gatePhase").asString(),
                             request.get("watermark").longValue()));
+            long delay = leaseAnswerDelayMillis;
+            if (delay > 0) {
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
             respond(exchange, 200, answer(service, request.get("challenge").asString()));
         }
     }

@@ -3,6 +3,7 @@ package com.ebenyra.recoverycontrol.application;
 import com.ebenyra.platform.core.Actor;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.recoverycontrol.application.port.ControlClock;
 import com.ebenyra.recoverycontrol.application.port.ControlHeads;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
@@ -15,17 +16,33 @@ import com.ebenyra.recoverycontrol.domain.EvidenceLimits;
 import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import com.ebenyra.recoverycontrol.domain.RecoveryIncident;
 import com.ebenyra.recoverycontrol.domain.RecoveryPhase;
+import com.ebenyra.recoverycontrol.domain.RunTicketLimitExceeded;
 import com.ebenyra.recoverycontrol.domain.SubmittedEvidence;
+import com.ebenyra.recoverycontrol.domain.TicketLimits;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Keeps the evidence of the current incident. Each service states only its own kind of evidence, and
  * only an operator reviews an escalation.
  */
 public class EvidenceService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(EvidenceService.class);
+
+    /** The reasons that a ticket states: why it was issued, and what it supersedes. */
+    public static final String TICKET_NEW_RUN = "NEW_RUN";
+
+    public static final String TICKET_SUPERSEDES_OUTSTANDING = "SUPERSEDES_OUTSTANDING";
+    public static final String TICKET_SUPERSEDES_AWAITING = "SUPERSEDES_AWAITING";
+
+    /** Why approvals are voided by a ticket: distinct from new evidence, so that the audit says which it was. */
+    public static final String TICKET_VOIDS_APPROVALS = "RUN_TICKET_ISSUED";
 
     private final RecoveryContext context;
     private final ControlHeads heads;
@@ -35,6 +52,8 @@ public class EvidenceService {
     private final RunTickets tickets;
     private final ApprovalVoiding voiding;
     private final EvidenceLimits limits;
+    private final TicketLimits ticketLimits;
+    private final ControlClock clock;
     private final UnitOfWork transaction;
 
     public EvidenceService(
@@ -46,6 +65,8 @@ public class EvidenceService {
             RunTickets tickets,
             ApprovalVoiding voiding,
             EvidenceLimits limits,
+            TicketLimits ticketLimits,
+            ControlClock clock,
             UnitOfWork transaction) {
         this.context = context;
         this.heads = heads;
@@ -55,6 +76,8 @@ public class EvidenceService {
         this.tickets = tickets;
         this.voiding = voiding;
         this.limits = limits;
+        this.ticketLimits = ticketLimits;
+        this.clock = clock;
         this.transaction = transaction;
     }
 
@@ -101,7 +124,7 @@ public class EvidenceService {
         }
         requireWithinLimits(incidentId, submitted);
         long sequence = log.enter("EVIDENCE_KEPT", statement, actor.name());
-        evidence.keep(submitted, sequence, limits);
+        evidence.keep(submitted, sequence);
         if (incident.phase() != RecoveryPhase.AWAITING_AUTHORIZATION) {
             return receipt(submitted, incident.phase());
         }
@@ -162,8 +185,19 @@ public class EvidenceService {
      * Orders the runs of one scope. The ticket is issued before the run reads anything, so that a run that began
      * later holds a higher ticket, whatever order the statements arrive in. Each request takes a new sequence.
      *
-     * <p>A ticket issued while the evidence is frozen unfreezes it and voids the pending approvals, as new evidence
-     * does, and the incident is not eligible again until the run that holds the ticket is kept.
+     * <p>Only Reconciliation's credential may ask, only while the incident reconciles or awaits authorization, and
+     * every request is serialized under the lock of the head. A ticket supersedes the outstanding one before it: a
+     * ticket that has no kept run never counts as resolved, and the incident is not eligible until a run is kept under
+     * the newest ticket. The log entry says why the ticket was issued (the reason) and which ticket it superseded.
+     *
+     * <p>A ticket issued while the evidence is frozen unfreezes it and voids the pending approvals, each with a log
+     * entry, as new evidence does: an approval that was given for the evidence as it stood can never reopen the
+     * environment again.
+     *
+     * <p>The tickets of a scope are bounded ({@link TicketLimits}), so that neither a run that crashes again and again
+     * nor a stream of requests grows them without end: a request beyond a bound is refused with
+     * {@code RUN_TICKET_LIMIT} (409), and entered in the control log at most once in a quarter of an hour for a scope.
+     * A refusal changes nothing else: it neither makes the incident eligible nor unfreezes it.
      */
     public RunTicket issueRunTicket(UUID incidentId, UUID tenantId, UUID bookId, Actor actor) {
         if (!actor.has(RecoveryPermissions.EVIDENCE) || !"reconciliation".equals(actor.name())) {
@@ -173,30 +207,87 @@ public class EvidenceService {
             throw Problem.invalid("INVALID_REQUEST", "A run ticket names a tenant and a book");
         }
         String scope = tenantId + "." + bookId;
-        return transaction.call(() -> {
-            ControlHead head = context.lockedHead();
-            RecoveryIncident incident = context.current(head, incidentId);
-            incident.requireAcceptsRunTicket();
-            incident.requireScopeDeclared(scope);
-            long sequence = tickets.next(incidentId, scope);
-            long logged = log.enter(
-                    "RUN_TICKET",
-                    LogEntries.of(
-                            "run-ticket",
-                            LogEntries.field("incident", incidentId.toString()),
-                            LogEntries.field(
-                                    "epoch", Long.toString(incident.epoch().value())),
-                            LogEntries.field("scope", scope),
-                            LogEntries.field("run-sequence", Long.toString(sequence))),
-                    actor.name());
-            tickets.issue(incidentId, scope, sequence, logged);
-            // A ticket is a run that has begun and is not kept: until it is, the incident is not eligible, so what the
-            // authorities were shown no longer covers what there is. Like new evidence it unfreezes and voids.
-            if (incident.phase() == RecoveryPhase.AWAITING_AUTHORIZATION) {
-                unfreeze(incident, logged, actor.name());
-            }
-            return new RunTicket(incidentId, scope, sequence);
-        });
+        try {
+            return transaction.call(() -> issue(incidentId, scope, actor));
+        } catch (RunTicketLimitExceeded refused) {
+            recordTicketRefusal(incidentId, scope, refused, actor);
+            throw refused;
+        }
+    }
+
+    private RunTicket issue(UUID incidentId, String scope, Actor actor) {
+        ControlHead head = context.lockedHead();
+        RecoveryIncident incident = context.current(head, incidentId);
+        incident.requireAcceptsRunTicket();
+        incident.requireScopeDeclared(scope);
+        RunTickets.Standing standing = tickets.standing(incidentId, scope);
+        if (standing.highest() >= ticketLimits.maxPerScope()) {
+            throw new RunTicketLimitExceeded(
+                    RunTicketLimitExceeded.Limit.TICKETS_PER_SCOPE,
+                    standing.highest(),
+                    "The scope has taken " + standing.highest() + " tickets, the most that an incident allows");
+        }
+        if (standing.outstanding() >= ticketLimits.maxOutstandingPerScope()) {
+            throw new RunTicketLimitExceeded(
+                    RunTicketLimitExceeded.Limit.OUTSTANDING_TICKETS,
+                    standing.highest(),
+                    "The scope has " + standing.outstanding() + " outstanding tickets, the most that an incident"
+                            + " allows: keep a run under the newest ticket, " + standing.highest());
+        }
+        long sequence = standing.highest() + 1;
+        boolean awaiting = incident.phase() == RecoveryPhase.AWAITING_AUTHORIZATION;
+        boolean supersedes = standing.outstanding() > 0;
+        String reason =
+                awaiting ? TICKET_SUPERSEDES_AWAITING : supersedes ? TICKET_SUPERSEDES_OUTSTANDING : TICKET_NEW_RUN;
+        long logged = log.enter(
+                "RUN_TICKET",
+                LogEntries.of(
+                        "run-ticket",
+                        LogEntries.field("incident", incidentId.toString()),
+                        LogEntries.field("epoch", Long.toString(incident.epoch().value())),
+                        LogEntries.field("scope", scope),
+                        LogEntries.field("run-sequence", Long.toString(sequence)),
+                        LogEntries.field("reason", reason),
+                        LogEntries.field("supersedes", supersedes ? Long.toString(standing.highest()) : "-")),
+                actor.name());
+        tickets.issue(incidentId, scope, sequence, logged);
+        // A ticket is a run that has begun and is not kept: until it is, the incident is not eligible, so what the
+        // authorities were shown no longer covers what there is. Like new evidence it unfreezes and voids.
+        if (awaiting) {
+            unfreeze(incident, logged, actor.name(), TICKET_VOIDS_APPROVALS);
+        }
+        return new RunTicket(incidentId, scope, sequence);
+    }
+
+    /**
+     * In a transaction of its own, because the one that was refused is rolled back. Never fails the refusal: the
+     * incident is ineligible because of its tickets, not because of this entry.
+     */
+    private void recordTicketRefusal(UUID incidentId, String scope, RunTicketLimitExceeded refused, Actor actor) {
+        try {
+            transaction.run(() -> {
+                context.lockedHead();
+                Instant now = clock.now();
+                if (!TicketLimits.refusalLogDue(
+                        tickets.lastRefusalLogged(incidentId, scope).orElse(null), now)) {
+                    return;
+                }
+                long highest = tickets.highest(incidentId, scope).orElse(0);
+                long sequence = log.enter(
+                        "RUN_TICKET_REFUSED",
+                        LogEntries.of(
+                                "run-ticket-refused",
+                                LogEntries.field("incident", incidentId.toString()),
+                                LogEntries.field("scope", scope),
+                                LogEntries.field("limit", refused.limit().name()),
+                                LogEntries.field("highest-ticket", Long.toString(highest))),
+                        actor.name());
+                tickets.recordRefusal(
+                        incidentId, scope, sequence, refused.limit().name(), highest, now);
+            });
+        } catch (RuntimeException unrecorded) {
+            LOG.error("A refused run ticket for {} could not be entered in the control log", scope, unrecorded);
+        }
     }
 
     /** Only the run that holds the highest ticket of its scope is kept: a run that began earlier is superseded. */
@@ -224,10 +315,12 @@ public class EvidenceService {
     }
 
     private RecoveryIncident unfreeze(RecoveryIncident incident, long sequence, String actor) {
+        return unfreeze(incident, sequence, actor, "EVIDENCE_CHANGED");
+    }
+
+    private RecoveryIncident unfreeze(RecoveryIncident incident, long sequence, String actor, String voidReason) {
         voiding.voidPending(
-                approval -> approval.approval().statement().incident().equals(incident.id()),
-                "EVIDENCE_CHANGED",
-                actor);
+                approval -> approval.approval().statement().incident().equals(incident.id()), voidReason, actor);
         RecoveryIncident reconciling = incident.unfreeze();
         // Written first: the database clears frozen evidence only while the head still awaits.
         incidents.keepFreeze(reconciling);

@@ -41,6 +41,8 @@ class ControlDatabaseIT {
             "incident_finding",
             "run_finding",
             "evidence_limit_breach",
+            "recovery_limits",
+            "run_ticket_refusal",
             "approval",
             "service_watermark",
             "lease_ack");
@@ -613,9 +615,10 @@ class ControlDatabaseIT {
         if (!findings.matches("[1-9][0-9]*")) {
             return insert;
         }
-        return "WITH kept AS (" + insert + " RETURNING incident_id, item_key) INSERT INTO run_finding (incident_id,"
-                + " run_key, finding_id, finding_kind, proposal) SELECT incident_id, item_key, 'f-' || n, 'KIND',"
-                + " '-' FROM kept, generate_series(1, " + findings + ") AS n";
+        // The run row first and its findings after it, in the same transaction: a finding needs a run that is visible.
+        return insert + "; INSERT INTO run_finding (incident_id, run_key, finding_id, finding_kind, proposal, ordinal)"
+                + " SELECT " + INCIDENT_ID + ", '" + scope + "/" + key + "', 'f-' || n, 'KIND', '-', n"
+                + " FROM generate_series(1, " + findings + ") AS n";
     }
 
     private static List<String> ticketed(String... then) {
@@ -755,8 +758,24 @@ class ControlDatabaseIT {
         }
     }
 
-    private static String limit(String setting, String value) {
-        return "SELECT set_config('ebenyra." + setting + "', '" + value + "', true)";
+    /**
+     * Sets a limit of the database the way that only the owner role can, runs the check and puts the default back.
+     * The runtime role cannot do this: the limits are a table that it can only read.
+     */
+    private static void withLimit(String column, long value, Runnable check) {
+        try (Connection connection = ControlCluster.connect(OWNER);
+                Statement statement = connection.createStatement()) {
+            statement.execute("UPDATE recovery_limits SET " + column + " = " + value);
+            try {
+                check.run();
+            } finally {
+                statement.execute("UPDATE recovery_limits SET max_runs_per_scope = 20,"
+                        + " max_bytes_per_incident = 67108864, max_findings_per_incident = 200000,"
+                        + " max_outstanding_tickets = 5, max_tickets_per_scope = 100");
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** An escalation review of the given size, which is a row whose summary and body are about nothing else. */
@@ -785,56 +804,131 @@ class ControlDatabaseIT {
         otherScope.add(ticket("t", 1));
         otherScope.add(run("r1", "t", "'PASSED'", "1", "0", "0", "0", "0"));
         assertAccepted(APP, otherScope);
-        assertRejected(
-                APP,
-                "runs kept for one scope",
-                statements(
-                        List.of(INCIDENT, limit("evidence_max_runs_per_scope", "2"), ticket("s", 1)),
-                        run("r1", "s", "'PASSED'", "1", "0", "0", "0", "0"),
-                        ticket("s", 2),
-                        run("r2", "s", "'PASSED'", "2", "0", "0", "0", "0"),
-                        ticket("s", 3),
-                        run("r3", "s", "'PASSED'", "3", "0", "0", "0", "0")));
+        withLimit(
+                "max_runs_per_scope",
+                2,
+                () -> assertRejected(
+                        APP,
+                        "runs kept for one scope",
+                        statements(
+                                List.of(INCIDENT, ticket("s", 1)),
+                                run("r1", "s", "'PASSED'", "1", "0", "0", "0", "0"),
+                                ticket("s", 2),
+                                run("r2", "s", "'PASSED'", "2", "0", "0", "0", "0"),
+                                ticket("s", 3),
+                                run("r3", "s", "'PASSED'", "3", "0", "0", "0", "0"))));
     }
 
     @Test
     void theDatabaseCountsTheBytesAndTheFindingsOfOneIncidentFromTheSummary() {
-        assertAccepted(
-                APP, List.of(INCIDENT, limit("evidence_max_bytes_per_incident", "1048576"), review("a", 600000)));
-        assertRejected(
-                APP,
-                "bytes kept for an incident",
-                List.of(
-                        INCIDENT,
-                        limit("evidence_max_bytes_per_incident", "1048576"),
-                        review("a", 600000),
-                        review("b", 600000)));
+        withLimit("max_bytes_per_incident", 1048576, () -> {
+            assertAccepted(APP, List.of(INCIDENT, review("a", 600000)));
+            assertRejected(
+                    APP, "bytes kept for an incident", List.of(INCIDENT, review("a", 600000), review("b", 600000)));
+        });
         // The size of one statement is the one of the parser, whatever limit the incident has.
-        assertAccepted(
-                APP, List.of(INCIDENT, limit("evidence_max_bytes_per_incident", "999999999"), review("a", 1048576)));
-        assertRejected(
-                APP,
-                "incident_evidence_body_bytes",
-                List.of(INCIDENT, limit("evidence_max_bytes_per_incident", "999999999"), review("a", 1048577)));
+        withLimit("max_bytes_per_incident", 268435456, () -> {
+            assertAccepted(APP, List.of(INCIDENT, review("a", 1048576)));
+            assertRejected(APP, "incident_evidence_body_bytes", List.of(INCIDENT, review("a", 1048577)));
+        });
         // A row whose size is not the size of its body is refused.
         assertRejected(
                 APP,
                 "incident_evidence_body_bytes",
                 List.of(INCIDENT, review("a", 10).replace("repeat('x', 10)", "repeat('x', 11)")));
 
+        withLimit("max_findings_per_incident", 5, () -> {
+            assertAccepted(
+                    APP,
+                    statements(
+                            List.of(INCIDENT, ticket("s", 1)),
+                            run("r1", "s", "'DISCREPANCIES'", "1", "0", "3", "0", "3")));
+            assertRejected(
+                    APP,
+                    "findings stated in an incident",
+                    statements(
+                            List.of(INCIDENT, ticket("s", 1)),
+                            run("r1", "s", "'DISCREPANCIES'", "1", "0", "3", "0", "3"),
+                            ticket("s", 2),
+                            run("r2", "s", "'DISCREPANCIES'", "2", "0", "3", "0", "3")));
+        });
+    }
+
+    @Test
+    void theRuntimeRoleCanNeitherChangeTheLimitsNorLiftThemWithASessionSetting() throws SQLException {
+        // The limits are a row that the runtime role can read and nothing else.
+        assertRejected(APP, "permission denied", List.of("UPDATE recovery_limits SET max_runs_per_scope = 100"));
+        assertRejected(
+                APP, "permission denied", List.of("INSERT INTO recovery_limits (max_runs_per_scope) VALUES (1)"));
+        assertRejected(APP, "permission denied", List.of("DELETE FROM recovery_limits"));
+        assertRejected(APP, "permission denied", List.of("TRUNCATE recovery_limits"));
+        assertRejected(OWNER, "append-only", List.of("DELETE FROM recovery_limits"));
+        assertRejected(OWNER, "append-only", List.of("TRUNCATE recovery_limits"));
+        assertThat(value("SELECT has_table_privilege('control_app', 'public.recovery_limits', 'SELECT')::text"))
+                .isEqualTo("true");
+        assertThat(value("SELECT has_any_column_privilege('control_app', 'public.recovery_limits', 'UPDATE')::text"))
+                .isEqualTo("false");
+        // The settings that V7 read are no longer read: three runs are refused although the session asks for 100.
+        List<String> asked = new ArrayList<>(List.of(INCIDENT));
+        asked.add("SELECT set_config('ebenyra.evidence_max_runs_per_scope', '100', true)");
+        withLimit("max_runs_per_scope", 2, () -> {
+            asked.addAll(List.of(
+                    ticket("s", 1),
+                    run("r1", "s", "'PASSED'", "1", "0", "0", "0", "0"),
+                    ticket("s", 2),
+                    run("r2", "s", "'PASSED'", "2", "0", "0", "0", "0"),
+                    ticket("s", 3),
+                    run("r3", "s", "'PASSED'", "3", "0", "0", "0", "0")));
+            assertRejected(APP, "runs kept for one scope", asked);
+        });
+        // A value above its hard ceiling, or at zero or below, is refused by the table whoever writes it.
+        for (String change : List.of(
+                "max_runs_per_scope = 101",
+                "max_runs_per_scope = 0",
+                "max_bytes_per_incident = 268435457",
+                "max_bytes_per_incident = 1048575",
+                "max_findings_per_incident = 1000001",
+                "max_findings_per_incident = -1",
+                "max_outstanding_tickets = 21",
+                "max_outstanding_tickets = 0",
+                "max_tickets_per_scope = 501",
+                "max_tickets_per_scope = 4, max_outstanding_tickets = 5")) {
+            assertRejected(OWNER, "violates check constraint", List.of("UPDATE recovery_limits SET " + change));
+        }
+        assertThat(value("SELECT count(*) FROM recovery_limits")).isEqualTo("1");
+    }
+
+    @Test
+    void ticketsOfAScopeAreBoundedByTheOutstandingOnesAndByTheirTotal() {
+        // Five outstanding tickets are allowed, the sixth is refused with the code that the application maps to 409.
+        List<String> five = new ArrayList<>(List.of(INCIDENT));
+        for (int n = 1; n <= 5; n++) {
+            five.add(ticket("s", n));
+        }
+        assertAccepted(APP, five);
+        assertRejected(APP, "outstanding tickets of one scope", statements(five, ticket("s", 6)));
+        // Another scope has its own count.
+        assertAccepted(APP, statements(five, ticket("t", 1)));
+        // A kept run under the newest ticket resolves them: the count starts again above it.
         assertAccepted(
                 APP,
-                statements(
-                        List.of(INCIDENT, limit("evidence_max_findings_per_incident", "5"), ticket("s", 1)),
-                        run("r1", "s", "'DISCREPANCIES'", "1", "0", "3", "0", "3")));
-        assertRejected(
-                APP,
-                "findings stated in an incident",
-                statements(
-                        List.of(INCIDENT, limit("evidence_max_findings_per_incident", "5"), ticket("s", 1)),
-                        run("r1", "s", "'DISCREPANCIES'", "1", "0", "3", "0", "3"),
-                        ticket("s", 2),
-                        run("r2", "s", "'DISCREPANCIES'", "2", "0", "3", "0", "3")));
+                statements(five, run("r5", "s", "'PASSED'", "5", "0", "0", "0", "0"), ticket("s", 6), ticket("s", 7)));
+        // A run kept under an older ticket than the newest is refused, so the tickets above it stay outstanding.
+        assertRejected(APP, "highest ticket", statements(five, run("r3", "s", "'PASSED'", "3", "0", "0", "0", "0")));
+        // The total that a scope may ever take.
+        withLimit("max_tickets_per_scope", 7, () -> {
+            List<String> seven = new ArrayList<>(List.of(INCIDENT));
+            for (int n = 1; n <= 7; n++) {
+                seven.add(ticket("s", n));
+                if (n % 3 == 0) {
+                    seven.add(run("r" + n, "s", "'PASSED'", Integer.toString(n), "0", "0", "0", "0"));
+                }
+            }
+            assertAccepted(APP, seven);
+            assertRejected(APP, "tickets that one scope of an incident takes", statements(seven, ticket("s", 8)));
+        });
+        // The gapless rule still comes first.
+        assertRejected(APP, "exactly one above", statements(five, ticket("s", 7)));
     }
 
     @Test

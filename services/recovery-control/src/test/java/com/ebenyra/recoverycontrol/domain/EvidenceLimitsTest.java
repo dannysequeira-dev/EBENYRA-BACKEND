@@ -27,4 +27,22 @@ class EvidenceLimitsTest {
         assertThat(new EvidenceLimits(1, EvidenceLimits.MAX_STATEMENT_BYTES, 1).maxRunsPerScope())
                 .isEqualTo(1);
     }
+
+    @Test
+    void aLimitAboveItsHardCeilingIsNotALimitEitherBecauseItCouldSwitchTheProtectionOff() {
+        assertThat(new EvidenceLimits(
+                                EvidenceLimits.CEILING_RUNS_PER_SCOPE,
+                                EvidenceLimits.CEILING_BYTES_PER_INCIDENT,
+                                EvidenceLimits.CEILING_FINDINGS_PER_INCIDENT)
+                        .maxRunsPerScope())
+                .isEqualTo(100);
+        assertThatThrownBy(() -> new EvidenceLimits(EvidenceLimits.CEILING_RUNS_PER_SCOPE + 1, 1L << 26, 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new EvidenceLimits(1, EvidenceLimits.CEILING_BYTES_PER_INCIDENT + 1, 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new EvidenceLimits(1, 1L << 26, EvidenceLimits.CEILING_FINDINGS_PER_INCIDENT + 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new EvidenceLimits(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

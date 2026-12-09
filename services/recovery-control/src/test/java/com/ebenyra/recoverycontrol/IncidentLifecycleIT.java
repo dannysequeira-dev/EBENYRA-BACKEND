@@ -533,6 +533,9 @@ class IncidentLifecycleIT {
 
     @Test
     void ticketsAndSubmissionsThatRaceAreOrderedByTheControlPlane() {
+        // Twelve outstanding tickets at once are more than the default bound of five, so this test states the ceiling.
+        control.restart(new ControlHarness.Options(
+                true, false, List.of("--EBENYRA_RECOVERY_TICKETS_MAX_OUTSTANDING_PER_SCOPE=20")));
         driver.toReconciling(0);
         // Many tickets of one scope asked at once are all different and have no gap.
         List<CompletableFuture<Long>> asked = new java.util.ArrayList<>();

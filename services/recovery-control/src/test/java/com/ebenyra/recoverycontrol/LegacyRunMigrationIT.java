@@ -44,7 +44,15 @@ class LegacyRunMigrationIT {
     private static Flyway flyway(String target) {
         var configuration = Flyway.configure()
                 .dataSource(url(), "control_owner", "control-owner-synthetic")
-                .locations("classpath:db/recovery-control");
+                .locations("classpath:db/recovery-control")
+                // What the control plane sets from its validated configuration; the callback of the location needs
+                // them.
+                .placeholders(java.util.Map.of(
+                        "evidenceMaxRunsPerScope", "20",
+                        "evidenceMaxBytesPerIncident", "67108864",
+                        "evidenceMaxFindingsPerIncident", "200000",
+                        "ticketsMaxOutstandingPerScope", "5",
+                        "ticketsMaxPerScope", "100"));
         return (target == null ? configuration : configuration.target(target)).load();
     }
 
@@ -138,6 +146,31 @@ class LegacyRunMigrationIT {
         }
 
         flyway(null).migrate();
+
+        // V11: every finding that was recorded has the slot of its place, from 1, in the order of its identifier.
+        try (Connection connection = ControlCluster.connect(DATABASE, "control_owner");
+                Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery(
+                        "SELECT run_key, string_agg(finding_id || '=' || ordinal, ',' ORDER BY ordinal) FROM run_finding"
+                                + " GROUP BY run_key ORDER BY run_key")) {
+            List<String> slots = new ArrayList<>();
+            while (rows.next()) {
+                slots.add(rows.getString(1) + " " + rows.getString(2));
+            }
+            assertThat(slots)
+                    .contains(
+                            EvidenceFixtures.SCOPE_A + "/run-2 finding-1=1",
+                            EvidenceFixtures.SCOPE_B + "/run-3 finding-7=1,finding-8=2");
+        }
+        // V12: the limits are the ones that the migration was given, and the legacy rows are untouched by them.
+        try (Connection connection = ControlCluster.connect(DATABASE, "control_app");
+                Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery("SELECT max_runs_per_scope || ' ' || max_bytes_per_incident"
+                        + " || ' ' || max_findings_per_incident || ' ' || max_outstanding_tickets || ' '"
+                        + " || max_tickets_per_scope FROM recovery_limits")) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString(1)).isEqualTo("20 67108864 200000 5 100");
+        }
 
         try (Connection connection = ControlCluster.connect(DATABASE, "control_owner");
                 Statement statement = connection.createStatement();
@@ -241,10 +274,7 @@ class LegacyRunMigrationIT {
                 "UNDISPATCHED");
         long next = 20;
         for (byte[] body : List.of(examinedPass, examinedOperation)) {
-            evidence.keep(
-                    SubmittedEvidence.parse(body),
-                    next++,
-                    com.ebenyra.recoverycontrol.domain.EvidenceLimits.defaults());
+            evidence.keep(SubmittedEvidence.parse(body), next++);
         }
         assertThat(evidence.summary(INCIDENT).entries().stream()
                         .skip(3 + keptByV6.size())
@@ -285,5 +315,39 @@ class LegacyRunMigrationIT {
                 run.counters(),
                 run.findingCount(),
                 List.of());
+    }
+
+    @Test
+    void theMigrationThatNumbersTheFindingsStopsWhenARunStatesOtherFindingsThanItHas() throws Exception {
+        ControlCluster.fresh(DATABASE);
+        flyway("5").migrate();
+        try (Connection connection = ControlCluster.connect(DATABASE, "control_owner");
+                Statement statement = connection.createStatement()) {
+            statement.execute("INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by) VALUES ('"
+                    + INCIDENT + "', 1, 'test', 'test')");
+        }
+        flyway("6").migrate();
+        byte[] run = STATE.run2(1, EvidenceFixtures.SCOPE_A, "run-1", 0, "DISCREPANCIES", "finding-1", "finding-2");
+        try (Connection connection = ControlCluster.connect(DATABASE, "control_owner")) {
+            insertRun2(connection, run, 1);
+        }
+        flyway("10").migrate();
+        // Whoever lifts the guard can leave a run with fewer findings than it states; nothing can be numbered then.
+        try (Connection connection = ControlCluster.connect(DATABASE, "control_owner");
+                Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE run_finding DISABLE TRIGGER run_finding_append_only");
+            statement.execute("DELETE FROM run_finding WHERE finding_id = 'finding-2'");
+            statement.execute("ALTER TABLE run_finding ENABLE TRIGGER run_finding_append_only");
+        }
+        assertThatThrownBy(() -> flyway(null).migrate())
+                .hasStackTraceContaining("states 2 findings and 1 are recorded: the findings cannot be numbered");
+        // Nothing of V11 was applied: the table has no slot column and the old trigger is still there.
+        try (Connection connection = ControlCluster.connect(DATABASE, "control_owner");
+                Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery("SELECT count(*) FROM information_schema.columns"
+                        + " WHERE table_name = 'run_finding' AND column_name = 'ordinal'")) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getLong(1)).isZero();
+        }
     }
 }

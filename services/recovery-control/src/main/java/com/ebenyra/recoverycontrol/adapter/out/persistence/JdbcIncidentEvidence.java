@@ -5,7 +5,6 @@ import com.ebenyra.recoverycontrol.domain.CheckpointSequence;
 import com.ebenyra.recoverycontrol.domain.EvidenceEntry;
 import com.ebenyra.recoverycontrol.domain.EvidenceItem;
 import com.ebenyra.recoverycontrol.domain.EvidenceLimitExceeded;
-import com.ebenyra.recoverycontrol.domain.EvidenceLimits;
 import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import com.ebenyra.recoverycontrol.domain.RecoveryEpoch;
 import com.ebenyra.recoverycontrol.domain.RunFindings;
@@ -188,7 +187,7 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
     }
 
     @Override
-    public void keep(SubmittedEvidence evidence, long logSequence, EvidenceLimits limits) {
+    public void keep(SubmittedEvidence evidence, long logSequence) {
         // The summary columns are what the database checks. They say what the statement says; a CHECK binds the
         // columns to each other, not to the body, so the binding shown to an authority is built from the statements.
         EvidenceItem item = evidence.item();
@@ -212,16 +211,6 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                         ? Integer.valueOf(operationItem.pass())
                         : resolution != null ? Integer.valueOf(resolution.pass()) : null;
         try {
-            // For this transaction only. The trigger counts the same limits again, from the summary.
-            jdbc.sql("""
-                            SELECT set_config('ebenyra.evidence_max_runs_per_scope', :runs, true),
-                                   set_config('ebenyra.evidence_max_bytes_per_incident', :bytes, true),
-                                   set_config('ebenyra.evidence_max_findings_per_incident', :findings, true)""")
-                    .param("runs", Long.toString(limits.maxRunsPerScope()))
-                    .param("bytes", Long.toString(limits.maxBytesPerIncident()))
-                    .param("findings", Long.toString(limits.maxFindingsPerIncident()))
-                    .query((row, n) -> 1)
-                    .list();
             jdbc.sql("""
                             INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq,
                                 item_type, body_bytes, statement_epoch,
@@ -362,11 +351,13 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                 run.findings().stream().map(EvidenceItem.Run.Finding::kind).collect(Collectors.joining(","));
         String proposals =
                 run.findings().stream().map(EvidenceItem.Run.Finding::proposal).collect(Collectors.joining(","));
+        // The slot of a finding is its place in the statement, from 1: the database refuses a slot that the run does
+        // not state, and a slot that is taken, so that a finding of a committed run can not be added.
         jdbc.sql("""
-                        INSERT INTO run_finding (incident_id, run_key, finding_id, finding_kind, proposal)
-                        SELECT :incident, :key, f.id, f.kind, f.proposal
+                        INSERT INTO run_finding (incident_id, run_key, finding_id, finding_kind, proposal, ordinal)
+                        SELECT :incident, :key, f.id, f.kind, f.proposal, f.ordinal
                         FROM unnest(string_to_array(:ids, ','), string_to_array(:kinds, ','),
-                                    string_to_array(:proposals, ',')) AS f(id, kind, proposal)""")
+                                    string_to_array(:proposals, ',')) WITH ORDINALITY AS f(id, kind, proposal, ordinal)""")
                 .param("incident", evidence.incident())
                 .param("key", run.key())
                 .param("ids", ids)

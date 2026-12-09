@@ -102,13 +102,20 @@ ebenyra:
     # Technical sandbox defaults, not approved service levels.
     lease-ttl: ${EBENYRA_RECOVERY_LEASE_TTL:10s}
     transaction-timeout: ${EBENYRA_RECOVERY_TRANSACTION_TIMEOUT:5s}
-    # Technical limits on the evidence of one incident, NOT approved values: they need an owner decision. A breach is
-    # refused with EVIDENCE_LIMIT, entered in the control log, and the incident can no longer be authorized. The
-    # database counts the same limits again; its defaults are these.
+    # Limits on the evidence of one incident. The defaults are the provisional values that the owner approved;
+    # they are not service levels. A value that is not positive, or above its hard ceiling (100 runs, 256 MiB,
+    # 1,000,000 findings), stops the start. A breach is refused with EVIDENCE_LIMIT, entered in the control log, and the
+    # incident can no longer be authorized. The database counts the same limits again, from a table that the owner role
+    # writes at migration time from these values and that the runtime role can only read.
     evidence:
       max-runs-per-scope: ${EBENYRA_RECOVERY_EVIDENCE_MAX_RUNS_PER_SCOPE:20}
       max-bytes-per-incident: ${EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT:67108864}
       max-findings-per-incident: ${EBENYRA_RECOVERY_EVIDENCE_MAX_FINDINGS_PER_INCIDENT:200000}
+    # Run tickets of one scope of one incident. Hard ceilings: 20 outstanding, 500 in all. A refused ticket is 409
+    # RUN_TICKET_LIMIT.
+    tickets:
+      max-outstanding-per-scope: ${EBENYRA_RECOVERY_TICKETS_MAX_OUTSTANDING_PER_SCOPE:5}
+      max-per-scope: ${EBENYRA_RECOVERY_TICKETS_MAX_PER_SCOPE:100}
     deadline-worker:
       enabled: ${EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED:true}
       interval: 1s

@@ -15,6 +15,7 @@ import com.ebenyra.recoverycontrol.domain.CheckpointSequence;
 import com.ebenyra.recoverycontrol.domain.ControlHead;
 import com.ebenyra.recoverycontrol.domain.EvidenceEntry;
 import com.ebenyra.recoverycontrol.domain.EvidenceFreeze;
+import com.ebenyra.recoverycontrol.domain.EvidenceLimits;
 import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import com.ebenyra.recoverycontrol.domain.FenceTiming;
 import com.ebenyra.recoverycontrol.domain.GateReport;
@@ -52,6 +53,7 @@ public class IncidentService {
     private final ControlClock clock;
     private final ApprovalVoiding voiding;
     private final FenceTiming timing;
+    private final EvidenceLimits limits;
     private final UnitOfWork transaction;
 
     public IncidentService(
@@ -66,6 +68,7 @@ public class IncidentService {
             ControlClock clock,
             ApprovalVoiding voiding,
             FenceTiming timing,
+            EvidenceLimits limits,
             UnitOfWork transaction) {
         this.context = context;
         this.heads = heads;
@@ -78,6 +81,7 @@ public class IncidentService {
         this.clock = clock;
         this.voiding = voiding;
         this.timing = timing;
+        this.limits = limits;
         this.transaction = transaction;
     }
 
@@ -226,6 +230,11 @@ public class IncidentService {
      * authority recomputes the digest from them; the document is built from the statements themselves and must equal
      * what the control plane froze from the summary. A summary that disagrees with its statements is refused, so a
      * runtime role that wrote a summary of its own cannot make an authority sign evidence that is not there.
+     *
+     * <p>The response is bounded: the statements are at most the bytes that an incident may keep (at most 256 MiB, the
+     * ceiling of that limit, 64 MiB by default), in Base64 a third more, and the document that the digest covers
+     * has a line for each run and a digest for each other kind, so it stays small beside the statements. It is
+     * refused with {@code BINDING_TOO_LARGE} (409) when more is kept than the configured limit allows.
      */
     public IncidentBinding binding(UUID id) {
         return transaction.call(() -> {
@@ -234,6 +243,16 @@ public class IncidentService {
             EvidenceFreeze freeze = incident.freeze()
                     .orElseThrow(() -> Problem.conflict("EVIDENCE_INCOMPLETE", "The evidence is not frozen"));
             RestoreDeclaration declared = incident.declared();
+            // The response holds every statement in Base64, so its size is bounded by what an incident may keep. The
+            // kept bytes are read from the summary, before any statement is read. They exceed the limit only if the
+            // limit was lowered after the evidence was kept: the response is then refused, never cut short.
+            long kept = evidence.usage(id, null).bytes();
+            if (kept > limits.maxBytesPerIncident()) {
+                throw Problem.conflict(
+                        "BINDING_TOO_LARGE",
+                        "The incident keeps " + kept + " bytes of evidence and the limit is "
+                                + limits.maxBytesPerIncident() + ": the binding is not served");
+            }
             List<SubmittedEvidence> statements = evidence.statements(id);
             AtomicLong position = new AtomicLong();
             EvidenceSet items = new EvidenceSet(statements.stream()

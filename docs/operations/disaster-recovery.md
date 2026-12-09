@@ -73,6 +73,14 @@ keys; that rests on the custody of the keys, which is not decided.
   only protects and must never wait for a recovery. A freeze that lands in a database just before the restore replaces
   it is lost with the replaced data. The recovery run finds that (`FREEZE_REGRESSION`) and applies the freeze again. This
   is a known limit.
+- **What a compromised role can and cannot do.** The runtime role of the control plane can do what its grants and the triggers
+  allow: insert evidence, tickets and log entries within the rules, update the few columns that it holds. It can not change
+  the limits, add a finding to a committed run, update or delete evidence, clear a watermark regression, create an object,
+  disable a trigger or set `session_replication_role` (`FindingSlotIT`, `ControlDatabaseIT`, `WatermarkRegressionIT` assert
+  the privileges and try each of these). The owner role, and the superuser of the cluster, can do what those roles can do:
+  change the limits within their ceilings, disable a trigger, rewrite or delete rows, read every table. Nothing here
+  prevents that, and no test claims otherwise. A holder of a service credential can do what that credential allows and no
+  more; the Reconciliation credential can hold an incident ineligible, never authorize one.
 - **Owner role.** The owner role of each database runs migrations. The guards of the fence (admission triggers,
   refusal of truncation, the gate triggers) stop mistakes and statements that were not meant; the owner can still drop or
   disable a trigger. That is not prevented here.
@@ -336,31 +344,110 @@ done), and the disposition of an escalation review.
 ### Evidence limits
 
 An incident cannot grow without bound. The control plane refuses evidence that would exceed one of these limits, and the
-database counts the same limits again in a trigger (migration V7). **These are technical limits chosen to bound the work of
-the control plane. They are not business rules and the values are not approved: the owner must sign off the values before
-any real use.**
+database counts the same limits again in a trigger (migrations V7 and V12). **These are technical limits that bound the
+work and the storage of the control plane. They are not business rules. The owner approved the defaults below as
+provisional values; they are not service levels, and the owner still decides them before any real use.**
 
-| Limit | Default | Setting | What it counts |
-|---|---|---|---|
-| Runs kept per incident and scope | 20 | `EBENYRA_RECOVERY_EVIDENCE_MAX_RUNS_PER_SCOPE` | `run/2` and `run/3` statements of one scope, superseded runs included |
-| Operations of one pass, pending operations of one run | 100,000 | not configurable (`EvidenceLimits.MAX_OPERATIONS`) | each operation is a statement of its own and also counts against the bytes of the incident; a run that read more is `FAILED` |
-| Bytes kept per incident | 64 MiB | `EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT` (at least 1 MiB) | the bytes of every kept statement |
-| Findings stated per incident | 200,000 | `EBENYRA_RECOVERY_EVIDENCE_MAX_FINDINGS_PER_INCIDENT` | the findings of every kept run, a finding that several runs state counted once for each |
-| One statement | 1 MiB | fixed | the parser, the database (`body_bytes`) and the endpoint (Base64 text of at most 1,398,104 characters) |
+| Limit | Default | Hard ceiling | Setting | What it counts |
+|---|---|---|---|---|
+| Runs kept per incident and scope | 20 | 100 | `EBENYRA_RECOVERY_EVIDENCE_MAX_RUNS_PER_SCOPE` | `run/2` and `run/3` statements of one scope, superseded runs included |
+| Bytes kept per incident | 64 MiB | 256 MiB | `EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT` (at least 1 MiB) | the bytes of every kept statement |
+| Findings stated per incident | 200,000 | 1,000,000 | `EBENYRA_RECOVERY_EVIDENCE_MAX_FINDINGS_PER_INCIDENT` | the findings of every kept run, a finding that several runs state counted once for each |
+| One statement | 1 MiB | 1 MiB | fixed | the parser, the database (`body_bytes`) and the endpoint (Base64 text of at most 1,398,104 characters) |
+| Operations of one pass, pending operations of one run | 100,000 | 100,000 | not configurable (`EvidenceLimits.MAX_OPERATIONS`) | each operation is a statement of its own and also counts against the bytes of the incident; a run that read more is `FAILED` |
+| Outstanding tickets of one scope | 5 | 20 | `EBENYRA_RECOVERY_TICKETS_MAX_OUTSTANDING_PER_SCOPE` | tickets above the newest kept run of the scope (see [Run tickets](#run-tickets-and-abandoned-tickets)) |
+| Tickets one scope of one incident ever takes | 100 | 500 | `EBENYRA_RECOVERY_TICKETS_MAX_PER_SCOPE` | every ticket, kept or not |
 
-A submission that would exceed one of them is refused with `EVIDENCE_LIMIT` (409), is not kept, and is entered in the
-control log (`EVIDENCE_LIMIT`, with the incident, the limit, the scope and the digest of what was submitted) and in the table
-`evidence_limit_breach`. The incident can then never be frozen or reopened: eligibility refuses it with `EVIDENCE_LIMIT`.
-This is deliberate. A run that Reconciliation stated and the control plane refused is not in the evidence, so without this
-an older passed run could stand as the newest and the incident could become eligible although a later run found a
-discrepancy. Recovery then needs a new incident. A submission that was already kept is recognised again and is never
-refused.
+**Where the database reads them.** Not from a setting that the runtime role can change. Since migration V12 the limits are
+the one row of the table `recovery_limits`, which the owner role owns and the runtime role (`control_app`) can only read
+(`SELECT`; no insert, update, delete or truncate: `ControlDatabaseIT.theRuntimeRoleCanNeitherChangeTheLimitsNorLiftThemWithASessionSetting`).
+The earlier session settings (`ebenyra.evidence_max_*`) are no longer read at all: a test sets one to 100 and the trigger
+still refuses the third run of a scope limited to two. The row is written by the owner role when the migrations run (the
+`afterMigrate` callback of the migration location) from the configuration that the control plane validated on start, so
+that the application and the database hold the same numbers at every start (`BoundedEvidenceIT.theLimitsOfTheDatabaseAre...`
+changes the configuration, restarts, and compares the table with the application's own limits).
 
-The values need a decision: 20 runs of a scope may be too few for an operator who runs again after every repair, and 64
-MiB is far above what 20 runs of 5,000 findings need (19 such runs were 12.7 MB in the test, see the implementation progress).
-Until this build the endpoint accepted at most 100,000 characters of Base64 (about 75 KB) for every request, which made a
-run of more than a few hundred findings impossible to state; evidence now accepts the Base64 text of 1 MiB and the exact
-size of a statement is checked when it is read.
+**Configuration that could switch a protection off stops the start.** A value that is not a positive integer, a value above
+its hard ceiling, a byte limit below the largest statement (1 MiB) and more outstanding tickets than the total are all
+refused by the application before it migrates anything (`RecoveryControlPropertiesTest`, `TicketHardeningIT.aConfiguration...`
+starts the service with twelve such values and each fails), and the table refuses them again with CHECK constraints
+whoever writes them, the owner included. The ceilings are the same numbers in code and in the table, and a test states each
+exactly and one more.
+
+**What a breach does.** A submission that would exceed one of the evidence limits is refused with `EVIDENCE_LIMIT` (409),
+is not kept, and is entered in the control log (`EVIDENCE_LIMIT`, with the incident, the limit, the scope and the digest of
+what was submitted, and no statement) and in the table `evidence_limit_breach`. The incident can then never be frozen or
+reopened: eligibility refuses it with `EVIDENCE_LIMIT`. This is deliberate. A run that Reconciliation stated and the control
+plane refused is not in the evidence, so without this an older passed run could stand as the newest and the incident could
+become eligible although a later run found a discrepancy. A submission that was already kept is recognised again and is
+never refused.
+
+**What an operator does when a limit is reached.** Nothing deletes evidence, and nothing lifts a limit for an incident that
+reached it: no endpoint and no setting makes it eligible again.
+
+1. Do not raise the limit to get past it. Raising a limit and restarting does not clear the breach: the incident stays
+   ineligible, because the refused evidence is not in it.
+2. Read the entry `EVIDENCE_LIMIT` of the control log (which limit, which scope) and decide why the incident grew: a
+   repair loop that ran again after every change (runs), runs of very large scopes (bytes, findings), or a fault.
+3. Start a new incident (a new epoch) from the registered checkpoint that suits, and run the recovery from there. The old
+   incident and its evidence stay as they are, as the record.
+4. If the limits are too small for the real workload, change the configuration deliberately (a decision of the owner, within
+   the ceilings), restart the control plane, and start the new incident under it. A lowered limit never reduces what an
+   earlier incident holds.
+
+**Storage of an incident.** Every kept statement is also in the control log, whole, once (`EVIDENCE_KEPT`). That copy is
+bounded one to one by the same byte limit, because it is written in the transaction that keeps the statement and a refused
+or repeated statement writes none: the log of an incident holds as many bytes of statements as `incident_evidence` does
+(`BoundedEvidenceIT.theControlLogCopyOfTheStatementsIsBounded...` compares the sums and shows that a refusal copies nothing
+and that its own entry is under 1 KiB). The byte limit counts the evidence rows and not the log copy, so an incident takes at
+most twice its byte limit (128 MiB by default, 512 MiB at the ceiling) plus small entries (tickets, refusals, approvals).
+
+**The binding that an authority is shown** holds every statement in Base64, so it is at most a third larger than the bytes
+that an incident keeps, plus a document of a few hundred bytes for each run. It is bounded by the byte limit. If the limit was
+lowered below what an incident holds, the binding is refused with `BINDING_TOO_LARGE` (409) and never cut short
+(`BoundedEvidenceIT`: an incident with most of a 1 MiB limit is served and its response is exactly the kept bytes in Base64;
+an incident of 1.8 MB under a limit of 1 MiB is refused, still holds all its rows, and refuses new evidence). The response is
+built in memory, so the memory of the process bounds it as well; nothing here measured that.
+
+**Not covered.** Whoever holds the owner role of the control database can change the row of limits (within the ceilings),
+and can disable a trigger; a compromised runtime role can not. The evidence limits and the bytes of the control log are
+bounded; the rest of the control log (approvals, leases refused, watermark entries) is bounded by other means or not at all.
+A pass or a run that is `FAILED` over the operation limit blocks the incident like any other failed run.
+
+### Run tickets and abandoned tickets
+
+A run takes a ticket before it reads anything, and the newest ticket of a scope is the only one whose run can be kept. A
+ticket above the newest kept run of its scope is **outstanding**: a run that began and is not kept (running, crashed,
+refused, or lost). It is superseded by the next ticket and never counts as resolved. The incident is not eligible, at the
+freeze or at the reopening, until a run is kept under the newest ticket of every scope (`EVIDENCE_INCOMPLETE`, "a run is
+still outstanding for scope X").
+
+- **Who and when.** Only the Reconciliation credential may ask (any other credential, and an unknown one, is refused with
+  401 or 403 before anything is read or written, so a stream of such requests changes nothing and holds no lock), and only
+  while the incident reconciles or awaits authorization (`RECOVERY_PHASE_BLOCKED` otherwise). Every request is serialized
+  under the lock of the head.
+- **A ticket while the authorities are asked.** It returns the incident from `AWAITING_AUTHORIZATION` to `RECONCILING`, voids
+  every pending approval of the incident (each with an `APPROVAL_VOIDED` entry, reason `RUN_TICKET_ISSUED`), and the old
+  approvals can never reopen it: the same signed statements are refused afterwards (`TicketHardeningIT`).
+- **What the log says.** The `RUN_TICKET` entry carries the incident, epoch, scope, sequence, a reason (`NEW_RUN`,
+  `SUPERSEDES_OUTSTANDING` or `SUPERSEDES_AWAITING`) and the sequence of the outstanding ticket that it supersedes.
+- **Bounds.** At most 5 outstanding tickets of one scope and 100 tickets in all (settings and ceilings above). The
+  application refuses a request beyond a bound with `RUN_TICKET_LIMIT` (409) and the database refuses it again in a trigger
+  (`RT001`, `RT002`). A refusal issues nothing, makes nothing eligible and unfreezes nothing. It is entered in the control log
+  (`RUN_TICKET_REFUSED`) the first time for a scope of an incident and then at most once in 15 minutes, and in
+  `run_ticket_refusal`, so a stream of refused requests cannot grow the log.
+- **If a run crashed.** The incident stays ineligible, which is correct. Run reconciliation for the scope again: while the
+  scope is under its bound, the run asks a new ticket, which supersedes the lost one, and the run that is kept under it ends
+  the wait and resets the count of outstanding tickets. When the bound is reached, a new run is refused its ticket
+  (`RUN_TICKET_LIMIT`, whose message names the newest ticket): Reconciliation records it as a `FAILED` run with the receipt
+  `NO_TICKET` and states nothing, so the incident can not go on and **a new incident from the registered checkpoint is the
+  way out**. The control plane would accept a statement under the newest ticket (a test states one directly), but no tool of
+  this repository states a run under a ticket that it did not just take, so do not rely on that path. Nothing skips an
+  outstanding ticket and nothing marks one resolved.
+- **Not covered.** An approval is not re-checked against the tickets when it is submitted (only the freeze and the reopening
+  are); the Reconciliation credential can still make an incident ineligible by holding its tickets outstanding up to the
+  bound, which is a denial of recovery for that incident and authorizes nothing; whoever holds the owner role can insert
+  tickets within the bound as well.
 
 ### Drill evidence
 
@@ -421,7 +508,7 @@ not a statement about flakiness elsewhere.
 | Id | Limit | Severity |
 |---|---|---|
 | N3 | **Open, partly mitigated.** Nothing compares the scopes that have a run with the scopes that exist, because no authoritative scope source exists (ADR-022 is proposed, not approved). The restore declaration may carry a scope list (ADR-022 option 1): with it, every listed scope needs a counting newest run, an unlisted scope is refused, and both authorities attest the list. The operator still chooses the list, and a restore without one is `UNDECLARED` and behaves as before. The expected scopes in the backup manifest (option 2) are not built | Medium. The authorities are told to judge it |
-| N4 | **Resolved**, as shown by the tests of the implementation progress (S-N4). A submission parses only its own statement and reads what is kept from summary columns; an incident holds at most a number of runs per scope, of bytes and of findings, refused as `EVIDENCE_LIMIT` and counted again by the database. The values are technical limits that need an owner decision. Residual: the summary columns are checked against each other and not against the statements, so the binding that an authority is shown is built from the statements and refused when it does not give the frozen digest; the number of run tickets that an incident issues is not limited; the control log keeps a copy of every kept statement, which the byte limit does not count | Low |
+| N4 | **Resolved**, as shown by the tests of the implementation progress (S-N4). A submission parses only its own statement and reads what is kept from summary columns; an incident holds at most a number of runs per scope, of bytes and of findings, refused as `EVIDENCE_LIMIT` and counted again by the database. The values are technical limits that need an owner decision. Residual: the summary columns are checked against each other and not against the statements, so the binding that an authority is shown is built from the statements and refused when it does not give the frozen digest; the control log keeps a copy of every kept statement, which is bounded one to one by the same byte limit and is not counted in it (see [Evidence limits](#evidence-limits)); run tickets are bounded (see Tickets L9 below) | Low |
 | N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
 | Runs | A recovery run that a crash left `RUNNING` blocks the next recovery run of its incident and scope (fail closed) until an operator ends it in the Reconciliation database; nothing ends it by itself, and migration V10 of Reconciliation fails while two such runs exist. The summary columns of a run in the control database are checked against each other, not against the statement body: a runtime role that wrote both could make them disagree, and the control plane parses the body again on every read | Low |
 | Unfinished | **Resolved at development level for what the tests prove (ADR-024, slices H1-A to H1-D built): the original checkpoint that holds an unfinished operation is recovered by the drill; what is escalated stays escalated and blocks the incident.** Transactions resolves, in each reassertion pass and while the kernel stays fenced, an operation that was unfinished at the checkpoint when its owners confirm it: the Wallet's receipt or the Ledger's journal for the original command key is read (read only), the confirmed steps are recorded and the operation finishes `SUCCEEDED`, or is rejected under the existing rule in the one narrow case (D2). What is **not** resolved: an operation whose owner holds no receipt (an owner restored behind, an effect never delivered, a decision step that was never taken), whose identity conflicts, whose refusal came after an effect, that is legacy, quarantined or recovery-blocked, or that competes with another decision. Those are recorded and escalated, and recovery never sends them, so they stay `PENDING` while the incident is open. The control plane now requires evidence that the last pass examined every operation (`pass/2`, `operation/1`) and that the newest run of each scope read exactly the pending operations that the pass left (`run/3`), and it never lets a review clear the escalation of an unfinished operation (D5): such an incident cannot be frozen for authorization, and only a new incident from another checkpoint, or a later pass that finishes the operation, leads out of it. A `pass/1` or a `run/2` never counts for an incident with a declared restore. The drill `FullRecoveryScenarioIT` recovers the original checkpoint with one incident (the second incident against a later checkpoint was deleted); the real control plane judges a resolved deposit and an escalated finalization in `RealUnfinishedOperationIT`, with a restore that declares nothing restored, and refuses to reopen an incident whose escalated operation an operator reviewed. The matrix of cases (pending deposit, reserve and payout, reservation, settlement, cancellation, lost Wallet and Ledger acknowledgments, partial operations, competing decisions, two SIGKILLs of Transactions in the middle of a pass, repeated restores and reassertions, operations that cannot be resolved) is in [ADR-024, Slice H1-D as built](../adr/ADR-024-unfinished-operation-recovery.md#slice-h1-d-as-built), test by test, with what is not covered. Outbox events of operations finished in recovery follow D3: one terminal event each, and a consumer must deduplicate by `(aggregate_id, event_type, aggregate_version)` because the event identifier is random | High for an incident that needs a checkpoint with unresolved operations (it cannot be authorized). D1 to D5 stay open for the owner and the conservative defaults are in force |
@@ -429,10 +516,10 @@ not a statement about flakiness elsewhere.
 | Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
 | Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. Only status 200 with a receipt of the same statement means that it was kept; any other answer is not kept (`UNEXPECTED_<status>`, `UNEXPECTED_RECEIPT`). A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |
 | Outstanding | A run ticket above the newest kept run of its scope (a run begun and not kept: still running, crashed, refused, or refused over a limit whose breach record failed to write) makes the incident ineligible at the freeze and again at the reopening (`EVIDENCE_INCOMPLETE`, "a run is still outstanding for scope X"). A ticket issued while the evidence is frozen unfreezes it and voids the pending approvals, as new evidence does. Not covered: a non-run item refused over a limit whose breach record fails to write leaves no ticket to show it, and an approval is not re-checked against the tickets (only the freeze and the reopening are) | Medium |
-| Regression clearing (M3) | A recorded watermark regression is sticky within its epoch and no governed step clears it. A governed clearing needs an owner decision before any release | Medium for a draft pull request. A release blocker until decided |
-| DB limits (L6) | The evidence limits of an incident are read by the database trigger from settings that the runtime role can set, so the database limit is a second check of the control plane and not an independent bound | Low |
+| Regression clearing (M3) | **Decided by the owner, built as far as the tests prove.** A recorded watermark regression is sticky within its epoch until a subsequent governed recovery epoch, whose row starts clean. The trigger of the table refuses clearing, lowering or rewriting for the runtime role and for the owner role (`WatermarkRegressionIT.noRoleAndNoCodePathCanLowerOrClear...`: updates and upserts of both roles, delete and truncate); the port that the application uses has no operation that clears, and no HTTP route reaches the table (all routes are GET or POST and none names a watermark or a regression). There is no clear endpoint and none is to be built. A governed clearing within an epoch is not built. Not covered: whoever disables the trigger as owner, and a restore of the control database | Low for a draft pull request |
+| DB limits (L6) | **Mitigated as far as the tests prove.** The database reads the limits from the table `recovery_limits`, which the runtime role can only read, written by the owner role when the migrations run from the validated configuration; configuration that is not positive or is above a hard ceiling stops the start, and the table refuses it again; a test compares the application's limits with the table after each start. Not covered: the owner role can change the row within the ceilings, and the control log of the change is not written (the row has a time of the last update) | Low |
 | Regression blind spots (L8) | A regression is not seen when the counter that a service reports is 0, and the client latch of a service uses its local gate epoch rather than the epoch of the control plane | Medium |
-| Tickets (L9) | The number of run tickets of a scope is not limited, so a holder of the Reconciliation credential can issue tickets without end and keep the incident ineligible, and fill the table | Low (denial of recovery only, nothing is authorized) |
+| Tickets (L9) | **Mitigated as far as the tests prove.** A scope of an incident takes at most 5 outstanding tickets and 100 in all by default (ceilings 20 and 500), checked by the application (`RUN_TICKET_LIMIT`, 409) and by a trigger; a refusal is entered in the control log at most once in 15 minutes for a scope. Only the Reconciliation credential may issue one and every request is serialized under the lock of the head. The holder of that credential can still hold an incident ineligible by leaving tickets outstanding up to the bound, and at the bound only a new incident leads on (see [Run tickets](#run-tickets-and-abandoned-tickets)) | Low (denial of recovery for one incident only, nothing is authorized) |
 | Unfinished checkpoint (H1, ADR-024) | The tracing is in the ADR (`ReassertionService` replayed only recorded steps, `settled` ignored operations, `EvidenceSet.lastPass` states no operation count). Slice H1-B fixes the Transactions side as described in `Unfinished` above; slice H1-C builds the control plane side (`pass/2`, `operation/1`, the review rule of D5, Reconciliation `run/3`); slice H1-D recovers the original checkpoint in the drill and adds the matrix tests. Open: a drill that combines a real restore, the real control plane and an operation that stays escalated (the tests that exist cover each part separately), a kill during the resolving transaction itself, a second restore after reassertion began, the owner decisions D1 to D5, and what the control plane cannot check (the class of an operation comes from Transactions alone) | High design finding, resolved at development level for what the tests prove (slice H1-D); not a production claim |
 
 ## Assumptions

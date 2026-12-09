@@ -1,7 +1,6 @@
 package com.ebenyra.recoverycontrol.application.port;
 
 import com.ebenyra.recoverycontrol.domain.EvidenceItem;
-import com.ebenyra.recoverycontrol.domain.EvidenceLimits;
 import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import com.ebenyra.recoverycontrol.domain.SubmittedEvidence;
 import java.util.Collection;
@@ -40,11 +39,12 @@ public interface IncidentEvidence {
 
     /**
      * Keeps the evidence. A run also records its findings and the identifiers of its findings, each with the scope of
-     * the run, in the same transaction. The database counts the limits again.
+     * the run, in the same transaction. The database counts the limits again, against {@code recovery_limits}, which
+     * the runtime role can read and cannot change.
      *
      * @throws com.ebenyra.platform.core.Problem {@code EVIDENCE_LIMIT} (409) when the database refuses a limit
      */
-    void keep(SubmittedEvidence evidence, long logSequence, EvidenceLimits limits);
+    void keep(SubmittedEvidence evidence, long logSequence);
 
     /** The scope in which each of these finding identifiers was first kept in this incident. */
     Map<String, String> findingScopes(UUID incident, Collection<String> findingIds);

@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.e2e.Kernel.Response;
 import com.ebenyra.recoverycontrol.domain.EvidenceItem;
+import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import com.ebenyra.recoverycontrol.domain.SubmittedEvidence;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -96,8 +97,10 @@ class RecoveryEvidenceIT {
             assertThat(parsed.item()).isInstanceOf(EvidenceItem.Run.class);
             EvidenceItem.Run stated = (EvidenceItem.Run) parsed.item();
             assertThat(stated.status()).isEqualTo(EvidenceItem.RunStatus.PASSED);
-            // A run/2: it states the ticket that it asked for before it read anything, and what it counted.
+            // A run/3: it states the ticket that it asked for before it read anything, what it counted, and the
+            // pending operations that it read (none: the wallets of this test have no unfinished operation).
             assertThat(stated.legacy()).isFalse();
+            assertThat(stated.pending()).isEqualTo(new EvidenceItem.Run.Pending(0, EvidenceSet.EMPTY_DIGEST));
             assertThat(stated.runSequence()).isPositive();
             assertThat(stated.counters().unexamined()).isZero();
             assertThat(stated.counters().consistent()).isPositive();

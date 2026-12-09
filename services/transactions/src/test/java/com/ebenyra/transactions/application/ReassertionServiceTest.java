@@ -30,6 +30,7 @@ import com.ebenyra.transactions.domain.Product;
 import com.ebenyra.transactions.domain.RecordedStep;
 import com.ebenyra.transactions.domain.Step;
 import com.ebenyra.transactions.domain.StepResult;
+import com.ebenyra.transactions.domain.UnfinishedClassification;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -319,5 +320,127 @@ class ReassertionServiceTest {
         verify(records, org.mockito.Mockito.atLeastOnce()).raise(raised);
         verify(records, org.mockito.Mockito.atLeastOnce())
                 .supersedeUnfinished(eq(INCIDENT), eq(5L), anyInt(), eq(ended));
+    }
+
+    // ---- ADR-024 slice H1-C: what the pass states to the control plane about the operations ----
+
+    private UnfinishedOperationResolver.ExaminedOperation examined(
+            UUID id, Step before, Step after, UnfinishedClassification classification) {
+        return new UnfinishedOperationResolver.ExaminedOperation(
+                id, SCOPE.tenantId() + "." + SCOPE.bookId(), "DEPOSIT", before, after, classification, "c".repeat(64));
+    }
+
+    private List<String> statedTexts() {
+        ArgumentCaptor<byte[]> statements = ArgumentCaptor.forClass(byte[].class);
+        verify(evidence, org.mockito.Mockito.atLeastOnce()).submit(eq(INCIDENT), statements.capture());
+        return statements.getAllValues().stream()
+                .map(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .toList();
+    }
+
+    @Test
+    void everyPassIsStatedAsAPassOfVersionTwoAfterTheOperationsItExaminedAndTheyRecomputeItsInventoryDigest() {
+        world();
+        when(steps.reassert(any(), any())).thenReturn(applied());
+        UUID stuck = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
+        UUID left = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+        UnfinishedOperationResolver.ExaminedOperation first =
+                examined(stuck, Step.LEDGER_POST, Step.LEDGER_POST, UnfinishedClassification.UNDISPATCHED);
+        UnfinishedOperationResolver.ExaminedOperation second =
+                examined(left, Step.WALLET_CREDIT, Step.WALLET_CREDIT, UnfinishedClassification.QUARANTINED);
+        when(resolver.resolve(any(), anyLong(), anyInt(), any()))
+                .thenReturn(new UnfinishedOperationResolver.Result(
+                        2, 2, 2, 0, 0, List.of(), List.of(), List.of(first, second)));
+
+        ReassertionService.Report report = service.reassert(INCIDENT, null);
+
+        assertThat(report.settled()).isTrue();
+        List<String> texts = statedTexts();
+        // The pass/1 of earlier versions is no longer stated.
+        assertThat(texts).noneMatch(text -> text.startsWith("ebenyra-recovery-reassertion-pass/1\n"));
+        List<String> operations = texts.stream()
+                .filter(text -> text.startsWith("ebenyra-recovery-operation/1\n"))
+                .toList();
+        assertThat(operations).hasSize(2 * report.passes());
+        assertThat(operations.getFirst())
+                .contains("pass=1\n")
+                .contains("operation=" + stuck + "\n")
+                .contains("scope=" + SCOPE.tenantId() + "." + SCOPE.bookId() + "\n")
+                .contains("type=DEPOSIT\n")
+                .contains("step-before=LEDGER_POST\n")
+                .contains("step-after=LEDGER_POST\n")
+                .contains("class=UNDISPATCHED\n")
+                .contains("receipts-digest=" + "c".repeat(64) + "\n");
+        String lastPass = texts.stream()
+                .filter(text -> text.startsWith("ebenyra-recovery-reassertion-pass/2\n"))
+                .reduce((earlier, later) -> later)
+                .orElseThrow();
+        String expected =
+                com.ebenyra.platform.core.Digests.sha256Hex(java.util.stream.Stream.of(first.line(), second.line())
+                        .sorted()
+                        .collect(java.util.stream.Collectors.joining("\n")));
+        assertThat(lastPass)
+                .contains("inventory-count=2\n")
+                .contains("inventory-digest=" + expected + "\n")
+                .contains("unfinished-after=2\n")
+                .contains("examined=2\n")
+                .contains("retrying=0\n");
+        // The operations of a pass come before the pass that states how many it examined.
+        assertThat(texts.indexOf(operations.getFirst())).isLessThan(texts.indexOf(lastPass));
+        // The line is the one that the control plane computes: operation:stepBefore:class:stepAfter.
+        assertThat(first.line()).isEqualTo(stuck + ":LEDGER_POST:UNDISPATCHED:LEDGER_POST");
+    }
+
+    @Test
+    void anOperationThatMustBeReadAgainCountsAsAStepToRetryInTheStatementSoThatNoFinishedPassHidesIt() {
+        world();
+        when(steps.reassert(any(), any())).thenReturn(applied());
+        UUID read = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+        UnfinishedOperationResolver.ExaminedOperation one =
+                examined(read, Step.LEDGER_POST, Step.LEDGER_POST, UnfinishedClassification.UNCERTAIN);
+        // Three operations began the pass; one was examined and was uncertain; one was lost to a competing change.
+        when(resolver.resolve(any(), anyLong(), anyInt(), any()))
+                .thenReturn(
+                        new UnfinishedOperationResolver.Result(3, 2, 3, 1, 0, List.of(), List.of(), List.of(one, one)));
+
+        service.reassert(INCIDENT, null);
+
+        String pass = statedTexts().stream()
+                .filter(text -> text.startsWith("ebenyra-recovery-reassertion-pass/2\n"))
+                .findFirst()
+                .orElseThrow();
+        // The retrying of the statement: no step to send again, one operation not examined, one without an answer.
+        assertThat(pass)
+                .contains("retrying=2\n")
+                .contains("inventory-count=3\n")
+                .contains("examined=2\n")
+                .contains("unfinished-after=3\n");
+    }
+
+    @Test
+    void aPassWithNoUnfinishedOperationStatesAnEmptyInventoryWithTheDigestOfNothing() {
+        world();
+        when(steps.reassert(any(), any())).thenReturn(applied());
+
+        service.reassert(INCIDENT, null);
+
+        assertThat(statedTexts())
+                .anyMatch(text -> text.startsWith("ebenyra-recovery-reassertion-pass/2\n")
+                        && text.contains("inventory-count=0\n")
+                        && text.contains("inventory-digest=" + com.ebenyra.platform.core.Digests.sha256Hex("") + "\n")
+                        && text.contains("examined=0\n"));
+        assertThat(statedTexts()).noneMatch(text -> text.startsWith("ebenyra-recovery-operation/1\n"));
+    }
+
+    @Test
+    void statingAPassAgainStatesTheSameBytes() {
+        UUID id = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+        UnfinishedOperationResolver.ExaminedOperation operationOne =
+                examined(id, Step.LEDGER_POST, Step.LEDGER_POST, UnfinishedClassification.UNDISPATCHED);
+        assertThat(RecoveryStatements.operation(INCIDENT, 5, 2, operationOne))
+                .isEqualTo(RecoveryStatements.operation(INCIDENT, 5, 2, operationOne));
+        assertThat(RecoveryStatements.pass(INCIDENT, 5, 2, "ALL", 0, 0, 1, "d".repeat(64), 1, "e".repeat(64), 1, 1))
+                .isEqualTo(RecoveryStatements.pass(
+                        INCIDENT, 5, 2, "ALL", 0, 0, 1, "d".repeat(64), 1, "e".repeat(64), 1, 1));
     }
 }

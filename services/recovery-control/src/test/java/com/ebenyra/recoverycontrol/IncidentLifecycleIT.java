@@ -575,4 +575,163 @@ class IncidentLifecycleIT {
                         + " AND t.run_sequence > e.run_sequence AND t.log_seq < e.log_seq)"))
                 .isEqualTo("0");
     }
+
+    // ---- ADR-024 slice H1-C: reassertion is complete only when every unfinished operation was examined ----
+
+    private static final String OP = "00000000-0000-4000-8000-00000000000a";
+    private static final String SCOPE = EvidenceFixtures.SCOPE_A;
+
+    private static String stuckLine(String operationClass) {
+        return EvidenceFixtures.line(OP, "LEDGER_POST", operationClass, "LEDGER_POST");
+    }
+
+    /** A pass/2 that began with, and examined, the one operation and left it where it was. */
+    private byte[] quietPassOver(int pass, String operationClass, String... escalations) {
+        return driver.evidence()
+                .pass(
+                        pass,
+                        "ALL",
+                        0,
+                        0,
+                        1,
+                        EvidenceFixtures.inventoryDigest(stuckLine(operationClass)),
+                        1,
+                        1,
+                        escalations);
+    }
+
+    private byte[] stuck(int pass, String operationClass) {
+        return driver.evidence().operation(pass, OP, SCOPE, "DEPOSIT", "LEDGER_POST", "LEDGER_POST", operationClass);
+    }
+
+    @Test
+    void aPassOfVersionOneNeverEndsReassertionOfAnIncidentWithADeclaredRestore() {
+        driver.toReasserting(0);
+        driver.transactions(driver.evidence().legacyPass(1, 0)).ok();
+        driver.advance("RECONCILING").refused(409, "EVIDENCE_INCOMPLETE");
+        driver.transactions(driver.evidence().pass(2, 0)).ok();
+        driver.advance("RECONCILING").ok();
+    }
+
+    @Test
+    void aRunOfVersionTwoNeverCountsForAnIncidentWithADeclaredRestore() {
+        driver.toReconciling(0);
+        long sequence = driver.ticketSequence(SCOPE);
+        driver.reconciliation(driver.evidence().run2(sequence, SCOPE, "run-" + sequence, 0, "PASSED"))
+                .ok();
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
+        // The run/3 that states what it read is the run that counts.
+        driver.run(SCOPE, "run-9", 0, "PASSED").ok();
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+    }
+
+    @Test
+    void aPassIsNotFinishedUntilItsOperationsRecomputeItsInventory() {
+        driver.toReasserting(0);
+        driver.transactions(stuck(1, "UNDISPATCHED")).ok();
+        // The pass states a digest over another class than the operation was kept with.
+        driver.transactions(quietPassOver(1, "IDENTITY_CONFLICT", "e-a")).ok();
+        driver.transactions(driver.evidence().escalation("e-a", "wallet", OP, "LEDGER_POST", "UNFINISHED_UNDISPATCHED"))
+                .ok();
+        driver.advance("RECONCILING").refused(409, "EVIDENCE_INCOMPLETE");
+        // A pass that applied nothing, retries nothing and examined fewer operations than it began with is refused.
+        driver.transactions(driver.evidence().pass(2, "ALL", 0, 0, 1, EvidenceFixtures.inventoryDigest("x"), 1, 0))
+                .refused(400, "INVALID_EVIDENCE");
+    }
+
+    @Test
+    void anOperationIsAcceptedOnlyFromTransactionsAndOnlyWhileTheIncidentReasserts() {
+        driver.toReasserting(0);
+        byte[] operation = stuck(1, "UNDISPATCHED");
+        driver.reconciliation(operation).refused(403, "FORBIDDEN");
+        driver.operator(operation).refused(403, "FORBIDDEN");
+        driver.submit(ControlCluster.serviceToken("wallet"), operation).refused(403, "FORBIDDEN");
+        driver.transactions(operation).ok();
+        // Stated again it changes nothing; the same key with other content is refused.
+        String entries = control.value("SELECT count(*) FROM control_log");
+        driver.transactions(operation).ok();
+        assertThat(control.value("SELECT count(*) FROM control_log")).isEqualTo(entries);
+        driver.transactions(stuck(1, "IDENTITY_CONFLICT")).refused(409, "EVIDENCE_CONFLICT");
+        // Bound to another epoch than the incident's.
+        driver.transactions(new EvidenceFixtures(driver.incident, driver.epoch() + 1)
+                        .operation(2, OP, SCOPE, "DEPOSIT", "LEDGER_POST", "LEDGER_POST", "UNDISPATCHED"))
+                .refused(400, "INVALID_EVIDENCE");
+        driver.transactions(driver.evidence().pass(1, 0)).ok();
+        driver.advance("RECONCILING").refused(409, "EVIDENCE_INCOMPLETE");
+        driver.transactions(quietPassOver(2, "UNDISPATCHED", "e-a")).ok();
+    }
+
+    @Test
+    void anEscalatedUnfinishedOperationKeepsTheIncidentIneligibleEvenAfterAnOperatorReviewedIt() {
+        driver.toReasserting(0);
+        driver.transactions(stuck(1, "UNDISPATCHED")).ok();
+        driver.transactions(driver.evidence().escalation("e-a", "wallet", OP, "LEDGER_POST", "UNFINISHED_UNDISPATCHED"))
+                .ok();
+        driver.transactions(quietPassOver(1, "UNDISPATCHED", "e-a")).ok();
+        // Nothing but a pass that ended the operation supersedes its escalation: a resolution without that is refused.
+        driver.transactions(driver.evidence().resolution("e-a", 1)).refused(409, "ESCALATION_NOT_RESOLVED");
+        driver.advance("RECONCILING").ok();
+
+        // The run read the operation as pending, exactly as the pass left it, and found nothing else.
+        driver.runReading(SCOPE, "run-1", 0, "INCONCLUSIVE", List.of(OP)).ok();
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
+        driver.operator(driver.evidence().review("e-a")).ok();
+        driver.advance("AWAITING_AUTHORIZATION").refused(409, "EVIDENCE_INCOMPLETE");
+        // Even with a run that passed (which a pending operation cannot give) the review does not clear it.
+        driver.runReading(SCOPE, "run-2", 0, "PASSED", List.of(OP)).ok();
+        ControlHarness.Answer refused = driver.advance("AWAITING_AUTHORIZATION");
+        refused.refused(409, "EVIDENCE_INCOMPLETE");
+        assertThat(refused.text("message")).contains("a review never clears it");
+        assertThat(driver.phase()).isEqualTo("RECONCILING");
+    }
+
+    @Test
+    void anOperationThatALaterPassFinishedLetsTheIncidentBeAuthorized() {
+        driver.toReasserting(0);
+        driver.transactions(stuck(1, "UNDISPATCHED")).ok();
+        driver.transactions(driver.evidence().escalation("e-a", "wallet", OP, "LEDGER_POST", "UNFINISHED_UNDISPATCHED"))
+                .ok();
+        driver.transactions(quietPassOver(1, "UNDISPATCHED", "e-a")).ok();
+        // Pass 2: the owner now confirms the operation to the end, and Transactions finishes it.
+        driver.transactions(driver.evidence().operation(2, OP, SCOPE, "DEPOSIT", "LEDGER_POST", "DONE", "CONFIRMED"))
+                .ok();
+        driver.transactions(driver.evidence().resolution("e-a", 2)).ok();
+        driver.transactions(driver.evidence()
+                        .pass(
+                                2,
+                                "ALL",
+                                0,
+                                0,
+                                1,
+                                EvidenceFixtures.inventoryDigest(
+                                        EvidenceFixtures.line(OP, "LEDGER_POST", "CONFIRMED", "DONE")),
+                                0,
+                                1))
+                .ok();
+        // That pass moved an operation, so it is not the pass that ends reassertion.
+        driver.advance("RECONCILING").refused(409, "EVIDENCE_INCOMPLETE");
+        driver.transactions(driver.evidence().pass(3, 0)).ok();
+        driver.advance("RECONCILING").ok();
+
+        driver.run(SCOPE, "run-1", 0, "PASSED").ok();
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+        // The incident is eligible as it always was: the evidence names the operations that it rests on.
+        String document = driver.binding().ok().body().get("evidenceDocument").asString();
+        assertThat(document).contains("\npass-inventories=").contains("\noperations=2:");
+        driver.approveBoth();
+        driver.reopen().ok();
+    }
+
+    @Test
+    void aRunThatReadOtherPendingOperationsThanThePassLeftUnfinishedIsIncomplete() {
+        driver.toReconciling(0);
+        // The pass left nothing unfinished and the run read an operation as pending: one appeared, or was lost.
+        driver.runReading(SCOPE, "run-1", 0, "PASSED", List.of(OP)).ok();
+        ControlHarness.Answer refused = driver.advance("AWAITING_AUTHORIZATION");
+        refused.refused(409, "EVIDENCE_INCOMPLETE");
+        assertThat(refused.text("message")).contains("read 1 pending operations and the last pass left 0");
+        // The newest run of the scope decides: a later run that read none is the one that counts.
+        driver.run(SCOPE, "run-2", 0, "PASSED").ok();
+        driver.advance("AWAITING_AUTHORIZATION").ok();
+    }
 }

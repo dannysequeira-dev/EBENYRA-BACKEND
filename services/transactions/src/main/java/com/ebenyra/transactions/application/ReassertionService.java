@@ -201,6 +201,10 @@ public class ReassertionService {
             long progressed,
             long retrying,
             UnfinishedOperationResolver.Result unfinished) {
+        // An operation that must be read again counts as a step to retry, so that a pass that retries nothing is one
+        // that
+        // examined every operation that it began with and heard from every owner it asked.
+        long statedRetrying = retrying + (unfinished.inventory() - unfinished.examined()) + unfinished.uncertain();
         List<Escalation> standing = transaction.admittedCall(AdmissionMode.REASSERT, () -> {
             for (Outcome outcome : outcomes) {
                 records.recordStep(incidentId, epoch, pass, outcome.step(), outcome.outcome());
@@ -227,10 +231,14 @@ public class ReassertionService {
                 records.supersedeUnfinished(incidentId, epoch, pass, ended);
             }
             List<Escalation> all = records.escalations(incidentId);
-            records.recordPass(incidentId, epoch, pass, covered, progressed, retrying, all.size(), digestOf(all));
+            records.recordPass(incidentId, epoch, pass, covered, progressed, statedRetrying, all.size(), digestOf(all));
             return all;
         });
         boolean kept = true;
+        // What the pass concluded about each unfinished operation, before the escalations and the pass that cite them.
+        for (UnfinishedOperationResolver.ExaminedOperation examined : unfinished.operations()) {
+            kept &= submit(incidentId, RecoveryStatements.operation(incidentId, epoch, pass, examined));
+        }
         for (Outcome outcome : outcomes) {
             kept &= submit(
                     incidentId,
@@ -253,7 +261,18 @@ public class ReassertionService {
         kept &= submit(
                 incidentId,
                 RecoveryStatements.pass(
-                        incidentId, epoch, pass, covered, progressed, retrying, standing.size(), digestOf(standing)));
+                        incidentId,
+                        epoch,
+                        pass,
+                        covered,
+                        progressed,
+                        statedRetrying,
+                        standing.size(),
+                        digestOf(standing),
+                        unfinished.inventory(),
+                        unfinished.inventoryDigest(),
+                        unfinished.unfinishedAfter(),
+                        unfinished.examined()));
         return kept;
     }
 

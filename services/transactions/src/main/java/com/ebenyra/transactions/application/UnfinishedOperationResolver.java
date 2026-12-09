@@ -63,6 +63,8 @@ public class UnfinishedOperationResolver {
      * @param changed how many operations the pass moved: advanced, finished or rejected
      * @param escalations what must be escalated for a person
      * @param ended the operations that the pass finished or rejected
+     * @param operations what the pass concluded about each operation that it examined, to be stated to the control
+     *     plane
      */
     public record Result(
             int inventory,
@@ -71,11 +73,33 @@ public class UnfinishedOperationResolver {
             int uncertain,
             int changed,
             List<Escalation> escalations,
-            List<UUID> ended) {
+            List<UUID> ended,
+            List<ExaminedOperation> operations) {
 
         public Result {
             escalations = List.copyOf(escalations);
             ended = List.copyOf(ended);
+            operations = List.copyOf(operations);
+        }
+
+        /** A result that states no operation. */
+        public Result(
+                int inventory,
+                int examined,
+                long unfinishedAfter,
+                int uncertain,
+                int changed,
+                List<Escalation> escalations,
+                List<UUID> ended) {
+            this(inventory, examined, unfinishedAfter, uncertain, changed, escalations, ended, List.of());
+        }
+
+        /** SHA-256 of the sorted lines of the operations that the pass examined; of nothing when there were none. */
+        public String inventoryDigest() {
+            return Digests.sha256Hex(operations.stream()
+                    .map(ExaminedOperation::line)
+                    .sorted()
+                    .collect(java.util.stream.Collectors.joining("\n")));
         }
 
         /** Every operation of the inventory was examined and none is left to ask again. */
@@ -84,7 +108,27 @@ public class UnfinishedOperationResolver {
         }
 
         public static Result none() {
-            return new Result(0, 0, 0, 0, 0, List.of(), List.of());
+            return new Result(0, 0, 0, 0, 0, List.of(), List.of(), List.of());
+        }
+    }
+
+    /**
+     * One examined operation as it is stated to the control plane. The line is what the inventory digest covers.
+     *
+     * @param scope tenant.book
+     * @param receiptsDigest the digest of the owner answers that the conclusion rests on
+     */
+    public record ExaminedOperation(
+            UUID operationId,
+            String scope,
+            String type,
+            Step before,
+            Step after,
+            UnfinishedClassification classification,
+            String receiptsDigest) {
+
+        public String line() {
+            return operationId + ":" + before + ":" + classification + ":" + after;
         }
     }
 
@@ -129,6 +173,7 @@ public class UnfinishedOperationResolver {
         int changed = 0;
         List<Escalation> escalations = new ArrayList<>();
         List<UUID> ended = new ArrayList<>();
+        List<ExaminedOperation> stated = new ArrayList<>();
         for (OperationUnderResolution item : inventory) {
             MoneyOperation operation = item.operation();
             UnfinishedResolution resolution = classify(item);
@@ -160,6 +205,14 @@ public class UnfinishedOperationResolver {
                 continue;
             }
             examined++;
+            stated.add(new ExaminedOperation(
+                    operation.id(),
+                    operation.scope().tenantId() + "." + operation.scope().bookId(),
+                    operation.type().name(),
+                    operation.step(),
+                    resolution.after(),
+                    recorded,
+                    Digests.sha256Hex(resolution.evidence())));
             if (recorded == UnfinishedClassification.UNCERTAIN) {
                 uncertain++;
             }
@@ -177,7 +230,7 @@ public class UnfinishedOperationResolver {
             }
         }
         long after = transaction.snapshot(() -> operations.countUnfinished(scope));
-        return new Result(inventory.size(), examined, after, uncertain, changed, escalations, ended);
+        return new Result(inventory.size(), examined, after, uncertain, changed, escalations, ended, stated);
     }
 
     private static String owner(Step step) {

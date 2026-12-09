@@ -19,6 +19,7 @@ import com.ebenyra.reconciliation.domain.Discrepancy;
 import com.ebenyra.reconciliation.domain.Evaluator;
 import com.ebenyra.reconciliation.domain.HoldCheck;
 import com.ebenyra.reconciliation.domain.JournalFact;
+import com.ebenyra.reconciliation.domain.OpenOperations;
 import com.ebenyra.reconciliation.domain.Orphan;
 import com.ebenyra.reconciliation.domain.Orphans;
 import com.ebenyra.reconciliation.domain.PlayerCashAccount;
@@ -156,6 +157,8 @@ public class ReconciliationService {
         private final AtomicInteger uncertain = new AtomicInteger();
         /** One {@code KIND:identifier} per finding that was recorded. */
         private final ConcurrentLinkedQueue<String> found = new ConcurrentLinkedQueue<>();
+        /** The pending operations that the readings of the run listed, from the reading each wallet was judged by. */
+        private final java.util.Set<UUID> pending = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
         private RunTotals totals() {
             return new RunTotals(
@@ -225,7 +228,8 @@ public class ReconciliationService {
                 executed.runSequence(),
                 executed.status(),
                 totals,
-                statedFindings(executed.status(), executed.tally()));
+                statedFindings(executed.status(), executed.tally()),
+                statedPending(executed.status(), executed.tally()));
         RecoveryControlEvidence.Receipt receipt = evidence.submit(incidentId, stated.statement());
         return new RecoveryRunResult(
                 executed.run(),
@@ -278,6 +282,9 @@ public class ReconciliationService {
             Set<UUID> listed = new HashSet<>(walletIds);
             for (UUID unknown : recorded) {
                 if (!listed.contains(unknown)) {
+                    // Its pending operations are read too: the Wallet forgot the wallet, not Transactions its
+                    // operations.
+                    tally.pending.addAll(pending(operations.open(scope, unknown)));
                     reportUnknownWallet(runId, scope, unknown, tally);
                 }
             }
@@ -293,6 +300,13 @@ public class ReconciliationService {
         if (binding != null && status != RunStatus.FAILED && !stillInEpoch(binding)) {
             // Evidence of another epoch is no evidence of this one.
             LOG.error("The recovery epoch changed during run {}", runId);
+            status = RunStatus.FAILED;
+        }
+        if (binding != null && status != RunStatus.FAILED && RecoveryRunEvidence.tooManyPending(tally.pending.size())) {
+            LOG.error(
+                    "Run {} read {} pending operations, more than one statement can carry",
+                    runId,
+                    tally.pending.size());
             status = RunStatus.FAILED;
         }
         if (binding != null && status != RunStatus.FAILED && RecoveryRunEvidence.tooMany(tally.found.size())) {
@@ -311,6 +325,13 @@ public class ReconciliationService {
         return status == RunStatus.FAILED && RecoveryRunEvidence.tooMany(tally.found.size())
                 ? List.of()
                 : List.copyOf(tally.found);
+    }
+
+    /** A run that failed because it read more pending operations than a statement can carry states none of them. */
+    private static List<UUID> statedPending(RunStatus status, Tally tally) {
+        return status == RunStatus.FAILED && RecoveryRunEvidence.tooManyPending(tally.pending.size())
+                ? List.of()
+                : List.copyOf(tally.pending);
     }
 
     private boolean stillInEpoch(Binding binding) {
@@ -440,7 +461,8 @@ public class ReconciliationService {
                                                 runSequence,
                                                 status,
                                                 totals,
-                                                statedFindings(status, tally))
+                                                statedFindings(status, tally),
+                                                statedPending(status, tally))
                                         .digest());
             }
             events.runFinished(scope, runId, status, totals);
@@ -452,7 +474,8 @@ public class ReconciliationService {
      * @param inFlight unfinished work that still advances; in a routine run this includes blocked work
      * @param uncertain blocked work, counted apart in a recovery run
      */
-    private record Checked(List<Evaluator.Finding> findings, boolean inFlight, boolean uncertain) {}
+    private record Checked(
+            List<Evaluator.Finding> findings, boolean inFlight, boolean uncertain, java.util.Set<UUID> pending) {}
 
     private record Evaluation(CurrencyUnit currency, Optional<Checked> checked) {}
 
@@ -463,6 +486,8 @@ public class ReconciliationService {
             return first.currency();
         }
         Checked result = first.checked().get();
+        // The pending operations of the reading that the verdict of this wallet rests on.
+        tally.pending.addAll(result.pending());
         if (!result.findings().isEmpty()) {
             // A freeze stops the player, so the drift must reproduce on a second reading.
             Optional<Checked> second =
@@ -470,6 +495,7 @@ public class ReconciliationService {
             if (second.isEmpty() || second.get().findings().isEmpty()) {
                 tally.inconclusive.incrementAndGet();
             } else {
+                tally.pending.addAll(second.get().pending());
                 report(runId, scope, walletId, second.get().findings(), tally);
                 tally.discrepant.incrementAndGet();
             }
@@ -598,13 +624,14 @@ public class ReconciliationService {
                             return new Evaluation(
                                     currency,
                                     Optional.of(new Checked(
-                                            findings, advancing, !open.blocked().isEmpty())));
+                                            findings, advancing, !open.blocked().isEmpty(), pending(open))));
                         }
                         // Blocked work with nothing yet to contradict it is uncertain, not agreement.
                         boolean unfinished = money.inFlight()
                                 || !open.blocked().isEmpty()
                                 || !open.advancing().isEmpty();
-                        return new Evaluation(currency, Optional.of(new Checked(findings, unfinished, false)));
+                        return new Evaluation(
+                                currency, Optional.of(new Checked(findings, unfinished, false, pending(open))));
                     }
                 }
             }
@@ -613,6 +640,13 @@ public class ReconciliationService {
             }
         }
         return new Evaluation(currency, Optional.empty());
+    }
+
+    /** Every operation that Transactions lists as pending for the wallet: those that advance and those that wait. */
+    private static java.util.Set<UUID> pending(OpenOperations open) {
+        java.util.Set<UUID> all = new HashSet<>(open.advancing());
+        all.addAll(open.blocked());
+        return all;
     }
 
     private static void pause(Duration delay) {

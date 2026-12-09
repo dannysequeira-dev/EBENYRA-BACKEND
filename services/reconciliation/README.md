@@ -83,7 +83,9 @@ evidence (a database check). An unreadable source ends it `FAILED`; a changed ep
 (`POST /v1/recovery-control/incidents/{id}/runs`); a run that gets none is `FAILED`, states nothing and
 never passes. Only one recovery run of an incident and a scope can be `RUNNING` (a partial unique index; a second
 is refused with `RECOVERY_RUN_IN_PROGRESS`, and a run that a crash left `RUNNING` blocks the next until an operator
-ends it). The run states its evidence as an `ebenyra-recovery-run/2` statement (its ticket and its counters) and
+ends it). The run states its evidence as an `ebenyra-recovery-run/3` statement (its ticket, its counters, and the count and
+digest of the pending operations that Transactions listed for the scope, those that advance and those that wait, read
+also for a wallet that the Wallet forgot; ADR-024) and
 hands it to the control plane with this service's own credential. The answer carries `evidenceKept` and
 `evidenceReceipt`: a refusal or an outage is reported, and the run stays what it was.
 

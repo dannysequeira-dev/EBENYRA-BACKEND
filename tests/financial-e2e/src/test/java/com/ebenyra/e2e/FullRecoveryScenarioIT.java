@@ -199,11 +199,11 @@ class FullRecoveryScenarioIT {
                 Map.of("statement", Base64.getEncoder().encodeToString(quarantine.bytes())));
     }
 
-    /** A run statement as Reconciliation would send it, for a ticket that the caller chooses. */
+    /** A run/3 statement as Reconciliation would send it, for a ticket that the caller chooses. */
     private static Response stateRunAsReconciliation(
             UUID incident, long epoch, long checkpoint, String scope, long ticket) {
         CanonicalStatement run = new CanonicalStatement(
-                "ebenyra-recovery-run/2",
+                "ebenyra-recovery-run/3",
                 List.of(
                         new CanonicalStatement.Field("incident", incident.toString()),
                         new CanonicalStatement.Field("epoch", Long.toString(epoch)),
@@ -220,7 +220,11 @@ class FullRecoveryScenarioIT {
                         new CanonicalStatement.Field("inconclusive", "0"),
                         new CanonicalStatement.Field("discrepant", "0"),
                         new CanonicalStatement.Field("orphans", "0"),
-                        new CanonicalStatement.Field("finding-count", "0")));
+                        new CanonicalStatement.Field("finding-count", "0"),
+                        // The scope has no unfinished operation, and a run/3 states that it read none. A run/2 states
+                        // nothing of them and never counts for an incident with a declared restore (ADR-024).
+                        new CanonicalStatement.Field("pending-operations", "0"),
+                        new CanonicalStatement.Field("pending-operations-digest", Digests.sha256Hex(""))));
         return as(
                 RealControlPlane.token("recovery-reconciliation"),
                 "/incidents/" + incident + "/evidence",

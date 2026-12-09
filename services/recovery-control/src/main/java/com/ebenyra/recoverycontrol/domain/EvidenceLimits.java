@@ -19,6 +19,13 @@ public record EvidenceLimits(long maxRunsPerScope, long maxBytesPerIncident, lon
     /** The bytes of one statement. Fixed: it is also the limit that the parser and the database apply. */
     public static final int MAX_STATEMENT_BYTES = 1_048_576;
 
+    /**
+     * The operations that one pass names, and the pending operations that one run reads. A technical bound of the
+     * control plane that needs an owner decision: each operation of a pass is a statement of its own, so the bytes of
+     * the incident bound the total as well.
+     */
+    public static final int MAX_OPERATIONS = 100_000;
+
     public EvidenceLimits {
         if (maxRunsPerScope < 1 || maxBytesPerIncident < MAX_STATEMENT_BYTES || maxFindingsPerIncident < 1) {
             throw new IllegalArgumentException(

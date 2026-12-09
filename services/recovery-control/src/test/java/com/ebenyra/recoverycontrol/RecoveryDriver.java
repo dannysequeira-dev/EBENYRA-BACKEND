@@ -181,6 +181,15 @@ final class RecoveryDriver {
         return reconciliation(evidence().run(sequence, scope, runId, checkpoint, status, findings));
     }
 
+    /** A run/3 that read these pending operations in its scope, under a ticket that it takes first. */
+    ControlHarness.Answer runReading(
+            String scope, String runId, long checkpoint, String status, List<String> pending, String... findings) {
+        long sequence = ticketSequence(scope);
+        // The run identifier names its ticket in the fixtures; the statement states the one that it holds.
+        return reconciliation(
+                evidence().runReadingPending(sequence, scope, runId, checkpoint, status, pending, findings));
+    }
+
     ControlHarness.Answer operator(byte[] statement) {
         return submit(ControlCluster.RECOVERY_OPERATOR, statement);
     }

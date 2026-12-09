@@ -124,7 +124,7 @@ public record RecoveryIncident(
 
     public RecoveryIncident startReconciliation(EvidenceSet evidence) {
         require(RecoveryPhase.REASSERTING, "Reconciliation follows reassertion");
-        evidence.requireReassertionFinished();
+        evidence.requireReassertionFinished(declaration.orElse(null));
         return moved(RecoveryPhase.RECONCILING, declaration, freeze);
     }
 

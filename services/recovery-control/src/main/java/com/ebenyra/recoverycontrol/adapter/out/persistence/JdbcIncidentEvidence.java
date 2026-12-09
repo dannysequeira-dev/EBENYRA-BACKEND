@@ -44,7 +44,9 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
             run_checkpoint, consistent, in_flight, uncertain, inconclusive, finding_id, proposal, q_category,
             q_subject, q_expected_operation, q_intent_hash, q_scope, cmd_owner, cmd_operation, cmd_step,
             step_outcome, escalation_id, escalation_reason, review_disposition, pass_no, pass_scope, progressed,
-            retrying, escalations_stated, escalations_digest""";
+            retrying, escalations_stated, escalations_digest, run_pending_count, run_pending_digest,
+            pass_inventory_count, pass_inventory_digest, pass_unfinished_after, pass_examined, op_scope, op_type,
+            op_step_before, op_step_after, op_class, op_receipts_digest""";
 
     private final JdbcClient jdbc;
 
@@ -78,8 +80,20 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
         Map<String, EvidenceEntry> needed = new LinkedHashMap<>();
         switch (item) {
             case EvidenceItem.EscalationReview review -> escalation(incident, review.escalationId(), needed);
-            case EvidenceItem.EscalationResolution resolution ->
+            case EvidenceItem.EscalationResolution resolution -> {
                 escalation(incident, resolution.escalationId(), needed);
+                // An unfinished operation is superseded only by a pass that records it ended: that record.
+                jdbc.sql("SELECT " + SUMMARY + " FROM incident_evidence"
+                                + " WHERE incident_id = :i AND item_type = 'REASSERTION_OPERATION'"
+                                + " AND pass_no = :pass AND cmd_operation IN (SELECT cmd_operation FROM incident_evidence"
+                                + " WHERE incident_id = :i AND kind = 'ESCALATION' AND item_key = :id)")
+                        .param("i", incident)
+                        .param("pass", resolution.pass())
+                        .param("id", resolution.escalationId())
+                        .query((row, n) -> entry(row))
+                        .list()
+                        .forEach(entry -> add(needed, Optional.of(entry)));
+            }
             case EvidenceItem.QuarantineApplied applied ->
                 add(needed, one(incident, "QUARANTINE", applied.findingId()));
             case EvidenceItem.Quarantine quarantine -> forQuarantine(incident, quarantine, needed);
@@ -184,13 +198,19 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
         EvidenceItem.QuarantineApplied applied = item instanceof EvidenceItem.QuarantineApplied kept ? kept : null;
         EvidenceItem.ReassertionStep step = item instanceof EvidenceItem.ReassertionStep kept ? kept : null;
         EvidenceItem.ReassertionPass pass = item instanceof EvidenceItem.ReassertionPass kept ? kept : null;
+        EvidenceItem.ReassertionPass.Examination examination = pass == null ? null : pass.examination();
+        EvidenceItem.ReassertionOperation operationItem =
+                item instanceof EvidenceItem.ReassertionOperation kept ? kept : null;
+        EvidenceItem.Run.Pending pending = run == null ? null : run.pending();
         EvidenceItem.Escalation escalation = item instanceof EvidenceItem.Escalation kept ? kept : null;
         EvidenceItem.EscalationResolution resolution =
                 item instanceof EvidenceItem.EscalationResolution kept ? kept : null;
         EvidenceItem.EscalationReview review = item instanceof EvidenceItem.EscalationReview kept ? kept : null;
         Integer passNumber = pass != null
                 ? Integer.valueOf(pass.pass())
-                : resolution != null ? Integer.valueOf(resolution.pass()) : null;
+                : operationItem != null
+                        ? Integer.valueOf(operationItem.pass())
+                        : resolution != null ? Integer.valueOf(resolution.pass()) : null;
         try {
             // For this transaction only. The trigger counts the same limits again, from the summary.
             jdbc.sql("""
@@ -210,7 +230,10 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                                 uncertain, inconclusive, finding_id, proposal, q_category, q_subject,
                                 q_expected_operation, q_intent_hash, q_scope, cmd_owner, cmd_operation, cmd_step,
                                 step_outcome, escalation_id, escalation_reason, review_disposition, pass_no,
-                                pass_scope, progressed, retrying, escalations_stated, escalations_digest)
+                                pass_scope, progressed, retrying, escalations_stated, escalations_digest,
+                                run_pending_count, run_pending_digest, pass_inventory_count, pass_inventory_digest,
+                                pass_unfinished_after, pass_examined, op_scope, op_type, op_step_before,
+                                op_step_after, op_class, op_receipts_digest)
                             VALUES (:incident, :kind, :key, :digest, :body, :sequence,
                                 :type, :bytes, :epoch,
                                 :version, :scope, :status, :runSequence, :unexamined, :discrepant,
@@ -218,7 +241,10 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                                 :uncertain, :inconclusive, :findingId, :proposal, :category, :subject,
                                 :expectedOperation, :intentHash, :quarantineScope, :owner, :operation, :step,
                                 :outcome, :escalationId, :reason, :disposition, :passNo,
-                                :passScope, :progressed, :retrying, :escalationsStated, :escalationsDigest)""")
+                                :passScope, :progressed, :retrying, :escalationsStated, :escalationsDigest,
+                                :pendingCount, :pendingDigest, :inventoryCount, :inventoryDigest,
+                                :unfinishedAfter, :examined, :opScope, :opType, :opBefore, :opAfter, :opClass,
+                                :opReceipts)""")
                     .param("incident", evidence.incident())
                     .param("kind", item.kind().name())
                     .param("key", item.key())
@@ -268,7 +294,11 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                             Types.VARCHAR)
                     .param(
                             "operation",
-                            step != null ? step.operation() : escalation != null ? escalation.operation() : null,
+                            step != null
+                                    ? step.operation()
+                                    : escalation != null
+                                            ? escalation.operation()
+                                            : operationItem != null ? operationItem.operation() : null,
                             Types.VARCHAR)
                     .param(
                             "step",
@@ -291,6 +321,23 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                     .param("retrying", pass == null ? null : pass.retrying(), Types.BIGINT)
                     .param("escalationsStated", pass == null ? null : pass.escalations(), Types.BIGINT)
                     .param("escalationsDigest", pass == null ? null : pass.escalationsDigest(), Types.CHAR)
+                    .param("pendingCount", pending == null ? null : pending.count(), Types.BIGINT)
+                    .param("pendingDigest", pending == null ? null : pending.digest(), Types.CHAR)
+                    .param("inventoryCount", examination == null ? null : examination.inventoryCount(), Types.BIGINT)
+                    .param("inventoryDigest", examination == null ? null : examination.inventoryDigest(), Types.CHAR)
+                    .param("unfinishedAfter", examination == null ? null : examination.unfinishedAfter(), Types.BIGINT)
+                    .param("examined", examination == null ? null : examination.examined(), Types.BIGINT)
+                    .param("opScope", operationItem == null ? null : operationItem.scope(), Types.VARCHAR)
+                    .param("opType", operationItem == null ? null : operationItem.type(), Types.VARCHAR)
+                    .param("opBefore", operationItem == null ? null : operationItem.stepBefore(), Types.VARCHAR)
+                    .param("opAfter", operationItem == null ? null : operationItem.stepAfter(), Types.VARCHAR)
+                    .param(
+                            "opClass",
+                            operationItem == null
+                                    ? null
+                                    : operationItem.operationClass().name(),
+                            Types.VARCHAR)
+                    .param("opReceipts", operationItem == null ? null : operationItem.receiptsDigest(), Types.CHAR)
                     .update();
             if (run != null) {
                 keepFindings(evidence, run);
@@ -463,6 +510,7 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
             case EvidenceItem.QuarantineApplied applied -> "QUARANTINE_APPLIED";
             case EvidenceItem.ReassertionStep step -> "REASSERTION_STEP";
             case EvidenceItem.ReassertionPass pass -> "REASSERTION_PASS";
+            case EvidenceItem.ReassertionOperation operation -> "REASSERTION_OPERATION";
             case EvidenceItem.Escalation escalation -> "ESCALATION";
             case EvidenceItem.EscalationResolution resolution -> "ESCALATION_RESOLUTION";
             case EvidenceItem.EscalationReview review -> "ESCALATION_REVIEW";
@@ -497,7 +545,25 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                         row.getLong("progressed"),
                         row.getLong("retrying"),
                         row.getLong("escalations_stated"),
-                        row.getString("escalations_digest"));
+                        row.getString("escalations_digest"),
+                        // A pass/1 states no inventory, and its row has none: it is never read as one.
+                        row.getObject("pass_inventory_count") == null
+                                ? null
+                                : new EvidenceItem.ReassertionPass.Examination(
+                                        row.getLong("pass_inventory_count"),
+                                        row.getString("pass_inventory_digest"),
+                                        row.getLong("pass_unfinished_after"),
+                                        row.getLong("pass_examined")));
+            case "REASSERTION_OPERATION" ->
+                new EvidenceItem.ReassertionOperation(
+                        row.getInt("pass_no"),
+                        row.getString("cmd_operation"),
+                        row.getString("op_scope"),
+                        row.getString("op_type"),
+                        row.getString("op_step_before"),
+                        row.getString("op_step_after"),
+                        EvidenceItem.ReassertionOperation.OperationClass.valueOf(row.getString("op_class")),
+                        row.getString("op_receipts_digest"));
             case "ESCALATION" ->
                 new EvidenceItem.Escalation(
                         row.getString("escalation_id"),
@@ -541,6 +607,11 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                 row.getString("run_digest"),
                 counters,
                 row.getLong("finding_count"),
-                List.of());
+                List.of(),
+                // A run/2 states no pending operations, and its row has none: it is never read as having read them.
+                row.getObject("run_pending_count") == null
+                        ? null
+                        : new EvidenceItem.Run.Pending(
+                                row.getLong("run_pending_count"), row.getString("run_pending_digest")));
     }
 }

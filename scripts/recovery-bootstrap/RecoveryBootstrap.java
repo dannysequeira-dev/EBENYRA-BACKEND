@@ -390,9 +390,14 @@ public final class RecoveryBootstrap {
                 pass.put("retrying", "0");
                 pass.put("escalations", "0");
                 pass.put("escalations-digest", empty);
+                // The pass examined an inventory of no operation: the sandbox holds none.
+                pass.put("inventory-count", "0");
+                pass.put("inventory-digest", empty);
+                pass.put("unfinished-after", "0");
+                pass.put("examined", "0");
                 require(
                         call("POST", "/incidents/" + incident + "/evidence", "recovery-transactions",
-                                json(Map.of("statement", base64(statement("ebenyra-recovery-reassertion-pass/1", pass))))),
+                                json(Map.of("statement", base64(statement("ebenyra-recovery-reassertion-pass/2", pass))))),
                         "the reassertion pass is stated (sandbox stand-in for Transactions)");
             }
             case "run" -> {
@@ -423,9 +428,12 @@ public final class RecoveryBootstrap {
                 run.put("discrepant", "0");
                 run.put("orphans", "0");
                 run.put("finding-count", "0");
+                // It read no pending operation in its scope.
+                run.put("pending-operations", "0");
+                run.put("pending-operations-digest", empty);
                 require(
                         call("POST", "/incidents/" + incident + "/evidence", "recovery-reconciliation",
-                                json(Map.of("statement", base64(statement("ebenyra-recovery-run/2", run))))),
+                                json(Map.of("statement", base64(statement("ebenyra-recovery-run/3", run))))),
                         "a passed reconciliation run is stated (sandbox stand-in for Reconciliation)");
             }
             default -> throw new IllegalArgumentException(which);

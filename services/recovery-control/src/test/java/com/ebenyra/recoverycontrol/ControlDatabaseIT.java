@@ -915,4 +915,207 @@ class ControlDatabaseIT {
             }
         }
     }
+
+    // ---- ADR-024 slice H1-C: the summary of a pass/2, an operation/1 and a run/3 ----
+
+    private static final String EMPTY_DIGEST = "'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'";
+    private static final String SOME_DIGEST = "repeat('a', 64)";
+
+    /** A pass/2 row as the control plane writes it, with the inventory columns as given. */
+    private static String pass2(
+            String number,
+            String progressed,
+            String retrying,
+            String count,
+            String digest,
+            String after,
+            String examined) {
+        return "INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type,"
+                + " body_bytes, statement_epoch, pass_no, pass_scope, progressed, retrying, escalations_stated,"
+                + " escalations_digest, pass_inventory_count, pass_inventory_digest, pass_unfinished_after,"
+                + " pass_examined) VALUES (" + INCIDENT_ID + ", 'REASSERTION', 'pass/" + number
+                + "', repeat('0', 64), 'x'::bytea, 1, 'REASSERTION_PASS', 1, 1, " + number + ", 'ALL', " + progressed
+                + ", " + retrying + ", 0, repeat('0', 64), " + count + ", " + digest + ", " + after + ", " + examined
+                + ")";
+    }
+
+    /** An operation/1 row as the control plane writes it. */
+    private static String operation(String pass, String id, String operationClass, String before, String after) {
+        return "INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type,"
+                + " body_bytes, statement_epoch, pass_no, cmd_operation, op_scope, op_type, op_step_before,"
+                + " op_step_after, op_class, op_receipts_digest) VALUES (" + INCIDENT_ID
+                + ", 'REASSERTION', 'operation/" + pass + "/" + id + "', repeat('0', 64), 'x'::bytea, 1,"
+                + " 'REASSERTION_OPERATION', 1, 1, " + pass + ", '" + id + "', 'a.b', 'DEPOSIT', " + before + ", "
+                + after + ", " + operationClass + ", repeat('c', 64))";
+    }
+
+    /** A run/3 row that read the pending operations as given. */
+    private static String run3(String count, String digest) {
+        return "INSERT INTO incident_evidence (incident_id, kind, item_key, digest, body, log_seq, item_type, body_bytes,"
+                + " statement_epoch, statement_version, run_scope, run_status, run_sequence, unexamined, discrepant,"
+                + " orphans, finding_count, run_id, run_digest, run_checkpoint, consistent, in_flight, uncertain,"
+                + " inconclusive, run_pending_count, run_pending_digest) VALUES (" + INCIDENT_ID
+                + ", 'RUN', 's/r1', repeat('0', 64), 'x'::bytea, 1, 'RUN', 1, 1, 2, 's', 'PASSED', 1, 0, 0, 0,"
+                + " 0, 'r1', repeat('0', 64), 0, 0, 0, 0, 0, " + count + ", " + digest + ")";
+    }
+
+    @Test
+    void aPassOfVersionTwoAndAnOperationAreKeptOnlyWithTheirSummaryColumnsConsistent() {
+        // What the checks accept.
+        assertAccepted(APP, List.of(INCIDENT, pass2("1", "0", "0", "0", EMPTY_DIGEST, "0", "0")));
+        assertAccepted(APP, List.of(INCIDENT, pass2("1", "0", "0", "2", SOME_DIGEST, "2", "2")));
+        // A pass that is not finished may examine fewer, or none.
+        assertAccepted(APP, List.of(INCIDENT, pass2("1", "1", "0", "2", SOME_DIGEST, "2", "1")));
+        assertAccepted(APP, List.of(INCIDENT, pass2("1", "0", "1", "2", SOME_DIGEST, "2", "0")));
+        assertAccepted(
+                APP, List.of(INCIDENT, operation("1", "op-1", "'UNDISPATCHED'", "'LEDGER_POST'", "'LEDGER_POST'")));
+        assertAccepted(APP, List.of(INCIDENT, operation("1", "op-1", "'CONFIRMED'", "'WALLET_CREDIT'", "'DONE'")));
+
+        // Never more examined than began, and the inventory is stated whole.
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(INCIDENT, pass2("1", "1", "1", "2", SOME_DIGEST, "2", "3")));
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(INCIDENT, pass2("1", "0", "0", "0", SOME_DIGEST, "0", "0")));
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(INCIDENT, pass2("1", "1", "0", "100001", SOME_DIGEST, "0", "0")));
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(INCIDENT, pass2("1", "0", "0", "1", SOME_DIGEST, "100001", "1")));
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(INCIDENT, pass2("1", "0", "0", "1", "'XYZ'", "1", "1")));
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(INCIDENT, pass2("1", "0", "0", "1", "NULL", "1", "1")));
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(INCIDENT, pass2("1", "0", "0", "1", SOME_DIGEST, "NULL", "1")));
+        // A pass/1 states none of it: a part of it alone is refused.
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(INCIDENT, pass2("1", "0", "0", "NULL", SOME_DIGEST, "NULL", "NULL")));
+        // The inventory belongs to a pass, and to nothing else.
+        assertRejected(
+                APP,
+                "incident_evidence_pass_inventory",
+                List.of(
+                        INCIDENT,
+                        review("e-1", 5)
+                                .replace(
+                                        "review_disposition)",
+                                        "review_disposition, pass_inventory_count,"
+                                                + " pass_inventory_digest, pass_unfinished_after, pass_examined)")
+                                .replace("'ACCEPTED')", "'ACCEPTED', 0, " + EMPTY_DIGEST + ", 0, 0)")));
+
+        // A pass that applied nothing and has nothing to retry examined every operation that it began with.
+        assertRejected(
+                APP,
+                "incident_evidence_pass_finished_examined",
+                List.of(INCIDENT, pass2("1", "0", "0", "2", SOME_DIGEST, "2", "1")));
+        assertRejected(
+                APP,
+                "incident_evidence_pass_finished_examined",
+                List.of(INCIDENT, pass2("1", "0", "0", "2", SOME_DIGEST, "2", "0")));
+
+        // An operation is at DONE exactly when it is CONFIRMED, in a known class, at known steps.
+        assertRejected(
+                APP,
+                "incident_evidence_operation",
+                List.of(INCIDENT, operation("1", "op-1", "'CONFIRMED'", "'LEDGER_POST'", "'LEDGER_POST'")));
+        assertRejected(
+                APP,
+                "incident_evidence_operation",
+                List.of(INCIDENT, operation("1", "op-1", "'UNDISPATCHED'", "'LEDGER_POST'", "'DONE'")));
+        assertRejected(
+                APP,
+                "incident_evidence_operation",
+                List.of(INCIDENT, operation("1", "op-1", "'SOMETHING'", "'LEDGER_POST'", "'LEDGER_POST'")));
+        assertRejected(
+                APP,
+                "incident_evidence_operation",
+                List.of(INCIDENT, operation("1", "op-1", "'UNDISPATCHED'", "'NOWHERE'", "'LEDGER_POST'")));
+        assertRejected(
+                APP,
+                "incident_evidence_operation",
+                List.of(INCIDENT, operation("1", "op-1", "'UNDISPATCHED'", "'LEDGER_POST'", "'NOWHERE'")));
+        assertRejected(
+                APP,
+                "incident_evidence_operation",
+                List.of(INCIDENT, operation("1", "op-1", "NULL", "'LEDGER_POST'", "'LEDGER_POST'")));
+        assertRejected(
+                APP,
+                "incident_evidence_operation",
+                List.of(INCIDENT, operation("0", "op-1", "'UNDISPATCHED'", "'LEDGER_POST'", "'LEDGER_POST'")));
+        // The columns of an operation belong to an operation: a pass that holds one is refused.
+        assertRejected(
+                APP,
+                "incident_evidence_operation",
+                List.of(
+                        INCIDENT,
+                        pass2("1", "0", "0", "0", EMPTY_DIGEST, "0", "0")
+                                .replace("pass_examined)", "pass_examined, op_class)")
+                                .replace(", 0, 0)", ", 0, 0, 'CONFIRMED')")));
+        // An operation is stated once for a pass, whatever key it is kept under.
+        assertRejected(
+                APP,
+                "incident_evidence_operation_once",
+                List.of(
+                        INCIDENT,
+                        operation("1", "op-1", "'UNDISPATCHED'", "'LEDGER_POST'", "'LEDGER_POST'"),
+                        operation("1", "op-1", "'UNDISPATCHED'", "'LEDGER_POST'", "'LEDGER_POST'")
+                                .replace("'operation/1/op-1'", "'operation/1/op-1/again'")));
+        assertAccepted(
+                APP,
+                List.of(
+                        INCIDENT,
+                        operation("1", "op-1", "'UNDISPATCHED'", "'LEDGER_POST'", "'LEDGER_POST'"),
+                        operation("2", "op-1", "'UNDISPATCHED'", "'LEDGER_POST'", "'LEDGER_POST'")));
+    }
+
+    @Test
+    void anItemTypeThatNoCheckKnowsIsRefusedAndARunStatesItsPendingOperationsWholeOrNotAtAll() {
+        assertRejected(
+                APP,
+                "violates check constraint",
+                List.of(INCIDENT, review("e-1", 5).replace("'ESCALATION_REVIEW'", "'REASSERTION_OTHER'")));
+        // A run/3 reads a bounded number of pending operations, and none is the digest of nothing.
+        assertAccepted(APP, ticketed(run3("0", EMPTY_DIGEST)));
+        assertAccepted(APP, ticketed(run3("2", SOME_DIGEST)));
+        assertRejected(APP, "incident_evidence_run_pending", ticketed(run3("0", SOME_DIGEST)));
+        assertRejected(APP, "incident_evidence_run_pending", ticketed(run3("100001", SOME_DIGEST)));
+        assertRejected(APP, "incident_evidence_run_pending", ticketed(run3("-1", SOME_DIGEST)));
+        assertRejected(APP, "incident_evidence_run_pending", ticketed(run3("1", "'XYZ'")));
+        assertRejected(APP, "incident_evidence_run_pending", ticketed(run3("NULL", SOME_DIGEST)));
+        assertRejected(APP, "incident_evidence_run_pending", ticketed(run3("1", "NULL")));
+        // A row that is no run states none.
+        assertRejected(
+                APP,
+                "incident_evidence_run_pending",
+                List.of(
+                        INCIDENT,
+                        review("e-1", 5)
+                                .replace(
+                                        "review_disposition)",
+                                        "review_disposition, run_pending_count, run_pending_digest)")
+                                .replace("'ACCEPTED')", "'ACCEPTED', 0, " + EMPTY_DIGEST + ")")));
+        // The rows stay append only for the runtime role and the owner, whatever they hold.
+        List<String> kept = List.of(INCIDENT, pass2("1", "0", "0", "0", EMPTY_DIGEST, "0", "0"));
+        for (String change : List.of(
+                "UPDATE incident_evidence SET pass_examined = 0 WHERE item_type = 'REASSERTION_PASS'",
+                "DELETE FROM incident_evidence WHERE item_type = 'REASSERTION_PASS'")) {
+            assertRejected(APP, "permission denied", statements(kept, change));
+            assertRejected(OWNER, "append-only", statements(kept, change));
+        }
+    }
 }

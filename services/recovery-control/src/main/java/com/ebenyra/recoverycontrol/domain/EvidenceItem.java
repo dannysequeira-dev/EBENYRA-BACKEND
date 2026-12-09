@@ -40,6 +40,8 @@ public sealed interface EvidenceItem {
      *     0 for a legacy {@code run/1} statement, which has none
      * @param checkpoint the declared checkpoint that the run checked
      * @param counters what the run counted; {@code null} for a legacy statement, which states none
+     * @param pending what the run read as pending operations of its scope; {@code null} for a {@code run/2}, which
+     *     states none and so never says that pending operations were examined (it is never read as a {@code run/3})
      * @param findingCount how many findings the statement names
      * @param findings what it found, each with the one quarantine that may stand for it. Empty when the run was read
      *     from its summary, which names only their number: the findings are then read from the database one run at a
@@ -54,8 +56,41 @@ public sealed interface EvidenceItem {
             String runDigest,
             Counters counters,
             long findingCount,
-            List<Finding> findings)
+            List<Finding> findings,
+            Pending pending)
             implements EvidenceItem {
+
+        /** A run of the second version: it states no pending operations. */
+        public Run(
+                String scope,
+                String runId,
+                long runSequence,
+                CheckpointSequence checkpoint,
+                RunStatus status,
+                String runDigest,
+                Counters counters,
+                long findingCount,
+                List<Finding> findings) {
+            this(scope, runId, runSequence, checkpoint, status, runDigest, counters, findingCount, findings, null);
+        }
+
+        /**
+         * The pending operations that a run read for its scope.
+         *
+         * @param count how many
+         * @param digest SHA-256 of their sorted identifiers, one per line; of nothing when there are none
+         */
+        public record Pending(long count, String digest) {
+
+            public Pending {
+                if (count < 0 || count > EvidenceLimits.MAX_OPERATIONS || digest == null) {
+                    throw invalid("A run reads a bounded number of pending operations");
+                }
+                if (count == 0 && !EvidenceSet.EMPTY_DIGEST.equals(digest)) {
+                    throw invalid("A run that read no pending operation states the digest of nothing");
+                }
+            }
+        }
 
         /**
          * What a run counted. {@code unexamined} is every wallet that was neither shown to agree nor to disagree.
@@ -93,6 +128,9 @@ public sealed interface EvidenceItem {
             }
             if ((runSequence == 0) != (counters == null) || runSequence < 0) {
                 throw invalid("A run states its sequence and its counters together, or neither");
+            }
+            if (pending != null && counters == null) {
+                throw invalid("Only a run with counters states its pending operations");
             }
             if (counters != null) {
                 // The counters must say what the status says, so that a status never outruns what was counted.
@@ -264,13 +302,57 @@ public sealed interface EvidenceItem {
      * @param retrying how many steps are still to be sent again
      * @param escalations how many escalations stood when the pass ended
      * @param escalationsDigest over their sorted identifiers
+     * @param examination what the pass says of the operations that were unfinished; {@code null} for a {@code pass/1},
+     *     which says nothing of them and so is never read as a pass that examined them
      */
     record ReassertionPass(
-            int pass, String scope, long progressed, long retrying, long escalations, String escalationsDigest)
+            int pass,
+            String scope,
+            long progressed,
+            long retrying,
+            long escalations,
+            String escalationsDigest,
+            Examination examination)
             implements EvidenceItem {
 
         /** The scope of a pass that covered every scope of the deployment. */
         public static final String ALL = "ALL";
+
+        /** A pass of the first version. */
+        public ReassertionPass(
+                int pass, String scope, long progressed, long retrying, long escalations, String escalationsDigest) {
+            this(pass, scope, progressed, retrying, escalations, escalationsDigest, null);
+        }
+
+        /**
+         * @param inventoryCount the operations without a final outcome that the pass began with
+         * @param inventoryDigest SHA-256 of the sorted lines {@code operation:stepBefore:class:stepAfter} of the
+         *     operations that the pass examined; of nothing when there were none
+         * @param unfinishedAfter how many operations still had no final outcome when the pass ended
+         * @param examined how many of the inventory the pass examined
+         */
+        public record Examination(long inventoryCount, String inventoryDigest, long unfinishedAfter, long examined) {
+
+            public Examination {
+                if (inventoryCount < 0
+                        || inventoryCount > EvidenceLimits.MAX_OPERATIONS
+                        || unfinishedAfter < 0
+                        || unfinishedAfter > EvidenceLimits.MAX_OPERATIONS
+                        || examined < 0
+                        || examined > inventoryCount
+                        || inventoryDigest == null) {
+                    throw invalid("A pass examines no more operations than it began with, within the bound");
+                }
+                if (inventoryCount == 0 && !EvidenceSet.EMPTY_DIGEST.equals(inventoryDigest)) {
+                    throw invalid("A pass that began with no operation states the digest of nothing");
+                }
+            }
+
+            /** Every operation that the pass began with was examined. */
+            public boolean complete() {
+                return examined == inventoryCount;
+            }
+        }
 
         @Override
         public EvidenceKind kind() {
@@ -280,6 +362,100 @@ public sealed interface EvidenceItem {
         @Override
         public String key() {
             return "pass/" + pass;
+        }
+
+        @Override
+        public Submitter submitter() {
+            return Submitter.TRANSACTIONS;
+        }
+
+        @Override
+        public boolean acceptedIn(RecoveryPhase phase) {
+            return phase == RecoveryPhase.REASSERTING;
+        }
+    }
+
+    /**
+     * What one pass concluded about one unfinished operation: where it stood, where the owners' evidence led it, and
+     * the class of the conclusion. The digest of the owner answers records what the conclusion rests on.
+     *
+     * @param scope {@code tenant.book} of the operation
+     * @param type the type of the operation, as Transactions names it
+     * @param stepBefore the step at which it was examined
+     * @param stepAfter where the confirmed evidence led it; {@code DONE} only for a finished operation
+     * @param operationClass the class of the conclusion
+     */
+    record ReassertionOperation(
+            int pass,
+            String operation,
+            String scope,
+            String type,
+            String stepBefore,
+            String stepAfter,
+            OperationClass operationClass,
+            String receiptsDigest)
+            implements EvidenceItem {
+
+        /** The step that ends an operation. */
+        public static final String DONE = "DONE";
+
+        /** The classes of ADR-024. */
+        public enum OperationClass {
+            CONFIRMED,
+            DEFINITIVE_REFUSAL,
+            REFUSAL_AFTER_EFFECT,
+            IDENTITY_CONFLICT,
+            UNCERTAIN,
+            UNDISPATCHED,
+            MISSING_RECEIPT_UNCERTAIN,
+            COMPETING_DECISION,
+            LEGACY,
+            QUARANTINED,
+            RECOVERY_BLOCKED;
+
+            /** The classes that Transactions raises as an escalation for a person. */
+            public boolean escalates() {
+                return switch (this) {
+                    case REFUSAL_AFTER_EFFECT,
+                            IDENTITY_CONFLICT,
+                            UNDISPATCHED,
+                            MISSING_RECEIPT_UNCERTAIN,
+                            COMPETING_DECISION,
+                            LEGACY -> true;
+                    default -> false;
+                };
+            }
+        }
+
+        public ReassertionOperation {
+            // Only a finished operation stands at DONE, and an operation that the owners confirmed to the end is
+            // finished: the two never part.
+            if ((operationClass == OperationClass.CONFIRMED) != DONE.equals(stepAfter)) {
+                throw invalid("An operation is at DONE exactly when its class is CONFIRMED");
+            }
+        }
+
+        /** The line that the inventory digest is computed over. */
+        public String line() {
+            return operation + ":" + stepBefore + ":" + operationClass + ":" + stepAfter;
+        }
+
+        /**
+         * Whether the operation has a final outcome: finished (confirmed to the end) or rejected under the existing
+         * rule. Anything else is still unfinished.
+         */
+        public boolean terminal() {
+            return operationClass == OperationClass.CONFIRMED || operationClass == OperationClass.DEFINITIVE_REFUSAL;
+        }
+
+        @Override
+        public EvidenceKind kind() {
+            return EvidenceKind.REASSERTION;
+        }
+
+        @Override
+        public String key() {
+            return "operation/" + pass + "/" + operation;
         }
 
         @Override

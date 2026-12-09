@@ -23,17 +23,21 @@ public record RecoveryRunEvidence(
         long runSequence,
         RunStatus status,
         RunTotals totals,
-        List<String> findings) {
+        List<String> findings,
+        List<UUID> pendingOperations) {
 
     public static final String MODE = "RECOVERY";
-    private static final String DIGEST_TYPE = "ebenyra-recovery-run-digest/2";
-    private static final String STATEMENT_TYPE = "ebenyra-recovery-run/2";
+    private static final String DIGEST_TYPE = "ebenyra-recovery-run-digest/3";
+    private static final String STATEMENT_TYPE = "ebenyra-recovery-run/3";
 
     /**
      * @param runSequence the ticket that the control plane issued for this run before it read anything; the control
      *     plane keeps a run only while it holds the highest ticket of its scope
      * @param findings one {@code KIND:discrepancyId:proposal} per finding, where the proposal is the text of
      *     the {@link QuarantineProposal} that may stand for it, or {@link QuarantineProposal#NONE}
+     * @param pendingOperations the operations that Transactions listed as pending in the scope of the run, in the
+     *     reading that the run judged each wallet by; the control plane compares them with what the last pass of the
+     *     reassertion left unfinished
      */
     public RecoveryRunEvidence {
         if (status == RunStatus.RUNNING) {
@@ -55,6 +59,40 @@ public record RecoveryRunEvidence(
             throw new IllegalArgumentException("A finding states its kind, its identifier and its proposal");
         }
         findings = List.copyOf(findings.stream().sorted().toList());
+        // One identifier once, in the one order that the digest and the control plane use.
+        if (pendingOperations.size() > MAX_PENDING_OPERATIONS) {
+            throw new IllegalArgumentException(
+                    "A run states at most " + MAX_PENDING_OPERATIONS + " pending operations");
+        }
+        pendingOperations = List.copyOf(pendingOperations.stream()
+                .map(UUID::toString)
+                .distinct()
+                .sorted()
+                .map(UUID::fromString)
+                .toList());
+    }
+
+    /** A run without pending operations. */
+    public RecoveryRunEvidence(
+            UUID incidentId,
+            long epoch,
+            long checkpointSequence,
+            String scope,
+            UUID runId,
+            long runSequence,
+            RunStatus status,
+            RunTotals totals,
+            List<String> findings) {
+        this(incidentId, epoch, checkpointSequence, scope, runId, runSequence, status, totals, findings, List.of());
+    }
+
+    /** The most pending operations that one statement carries; the control plane bounds the same number. */
+    public static final int MAX_PENDING_OPERATIONS = 100_000;
+
+    /** The sorted identifiers as the control plane compares them: one per line, the digest of nothing for none. */
+    public String pendingDigest() {
+        return Digests.sha256Hex(
+                pendingOperations.stream().map(UUID::toString).collect(java.util.stream.Collectors.joining("\n")));
     }
 
     /**
@@ -65,6 +103,10 @@ public record RecoveryRunEvidence(
 
     public static boolean tooMany(int findings) {
         return findings > MAX_FINDINGS;
+    }
+
+    public static boolean tooManyPending(int pending) {
+        return pending > MAX_PENDING_OPERATIONS;
     }
 
     public static String scopeOf(Scope scope) {
@@ -88,6 +130,8 @@ public record RecoveryRunEvidence(
         line(text, "inconclusive", Integer.toString(totals.inconclusive()));
         line(text, "discrepant", Integer.toString(totals.discrepant()));
         line(text, "orphans", Integer.toString(totals.orphans()));
+        line(text, "pending-operations", Integer.toString(pendingOperations.size()));
+        line(text, "pending-operations-digest", pendingDigest());
         findings.forEach(finding -> line(text, "finding", finding));
         return Digests.sha256Hex(text.toString());
     }
@@ -111,6 +155,8 @@ public record RecoveryRunEvidence(
         fields.add(new CanonicalStatement.Field("discrepant", Integer.toString(totals.discrepant())));
         fields.add(new CanonicalStatement.Field("orphans", Integer.toString(totals.orphans())));
         fields.add(new CanonicalStatement.Field("finding-count", Integer.toString(findings.size())));
+        fields.add(new CanonicalStatement.Field("pending-operations", Integer.toString(pendingOperations.size())));
+        fields.add(new CanonicalStatement.Field("pending-operations-digest", pendingDigest()));
         // Each finding is three fields in this order: its identifier, its kind and the quarantine proposal. The
         // control plane compares a quarantine with the proposal and nothing else.
         findings.forEach(finding -> {

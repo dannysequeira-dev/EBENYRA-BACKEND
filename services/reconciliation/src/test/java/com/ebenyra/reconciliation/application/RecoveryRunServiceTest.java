@@ -139,7 +139,7 @@ class RecoveryRunServiceTest {
         ArgumentCaptor<byte[]> statement = ArgumentCaptor.forClass(byte[].class);
         verify(control).submit(eq(INCIDENT), statement.capture());
         assertThat(new String(statement.getValue(), StandardCharsets.UTF_8))
-                .startsWith("ebenyra-recovery-run/2\nincident=" + INCIDENT + "\nepoch=6\n")
+                .startsWith("ebenyra-recovery-run/3\nincident=" + INCIDENT + "\nepoch=6\n")
                 .contains("checkpoint-sequence=3\nstatus=PASSED\nrun-digest=" + digest.getValue() + "\n"
                         + "run-sequence=7\nconsistent=1\nin-flight=0\nuncertain=0\ninconclusive=0\n"
                         + "discrepant=0\norphans=0\nfinding-count=0\n");
@@ -259,6 +259,7 @@ class RecoveryRunServiceTest {
         UUID forgotten = UUID.randomUUID();
         when(wallets.walletIds(SCOPE)).thenReturn(List.of());
         when(sources.recordedWallets(SCOPE)).thenReturn(List.of(forgotten));
+        when(operations.open(SCOPE, forgotten)).thenReturn(new OpenOperations(Set.of(), Set.of()));
 
         var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
@@ -280,6 +281,7 @@ class RecoveryRunServiceTest {
     void aDiscrepantWalletBesideAnUnexaminedOneMakesTheRunInconclusiveNotDiscrepancies() {
         UUID forgotten = UUID.randomUUID();
         when(sources.recordedWallets(SCOPE)).thenReturn(List.of(forgotten));
+        when(operations.open(SCOPE, forgotten)).thenReturn(new OpenOperations(Set.of(), Set.of()));
         when(operations.open(SCOPE, WALLET)).thenReturn(new OpenOperations(Set.of(UUID.randomUUID()), Set.of()));
 
         var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
@@ -399,5 +401,76 @@ class RecoveryRunServiceTest {
         verify(freezer).freeze(eq(SCOPE), eq(WALLET), any());
         verify(runs).finish(any(), eq(RunStatus.DISCREPANCIES), any());
         verify(runs, never()).recordFreeze(any(), any(), any(), anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    // ---- ADR-024 slice H1-C: the pending operations that the run read ----
+
+    private String statedStatement() {
+        ArgumentCaptor<byte[]> statement = ArgumentCaptor.forClass(byte[].class);
+        verify(control).submit(eq(INCIDENT), statement.capture());
+        return new String(statement.getValue(), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void theRunStatesTheSortedPendingOperationsItReadForTheScopeThoseThatAdvanceAndThoseThatWait() {
+        UUID advancing = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
+        UUID waiting = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+        when(operations.open(SCOPE, WALLET)).thenReturn(new OpenOperations(Set.of(advancing), Set.of(waiting)));
+
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        assertThat(statedStatement())
+                .contains("pending-operations=2\npending-operations-digest="
+                        + com.ebenyra.platform.core.Digests.sha256Hex(waiting + "\n" + advancing) + "\n");
+    }
+
+    @Test
+    void thePendingOperationsOfAWalletThatTheWalletForgotAreReadToo() {
+        UUID forgotten = UUID.randomUUID();
+        UUID pending = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+        when(wallets.walletIds(SCOPE)).thenReturn(List.of());
+        when(sources.recordedWallets(SCOPE)).thenReturn(List.of(forgotten));
+        when(operations.open(SCOPE, forgotten)).thenReturn(new OpenOperations(Set.of(pending), Set.of()));
+
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        assertThat(statedStatement())
+                .contains("pending-operations=1\npending-operations-digest="
+                        + com.ebenyra.platform.core.Digests.sha256Hex(pending.toString()) + "\n");
+    }
+
+    @Test
+    void aRunThatReadMorePendingOperationsThanAStatementCarriesFailsAndStatesNone() {
+        Set<UUID> many = new java.util.HashSet<>();
+        for (int n = 0; n <= com.ebenyra.reconciliation.domain.RecoveryRunEvidence.MAX_PENDING_OPERATIONS; n++) {
+            many.add(new UUID(0, n));
+        }
+        when(operations.open(SCOPE, WALLET)).thenReturn(new OpenOperations(many, Set.of()));
+
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), eq(TICKET), any());
+        assertThat(statedStatement()).contains("status=FAILED\n").contains("pending-operations=0\n");
+    }
+
+    @Test
+    void aWalletThatDisagreedIsJudgedByTwoReadingsAndTheRunStatesThePendingOperationsOfBoth() {
+        UUID first = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+        UUID second = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
+        when(runs.recordedFreezeSequence(SCOPE, WALLET)).thenReturn(2L);
+        when(sources.walletEvidence(SCOPE, WALLET))
+                .thenReturn(
+                        new WalletEvidence(1, "ACTIVE", 0, List.of()),
+                        new WalletEvidence(1, "ACTIVE", 0, List.of()),
+                        new WalletEvidence(1, "FROZEN", 1, List.of()));
+        // Transactions lists one operation at the first reading and another at the reproduction of the drift.
+        when(operations.open(SCOPE, WALLET))
+                .thenReturn(new OpenOperations(Set.of(first), Set.of()), new OpenOperations(Set.of(second), Set.of()));
+
+        service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        assertThat(statedStatement())
+                .contains("pending-operations=2\npending-operations-digest="
+                        + com.ebenyra.platform.core.Digests.sha256Hex(first + "\n" + second) + "\n");
     }
 }

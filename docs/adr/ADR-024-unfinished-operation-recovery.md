@@ -1,8 +1,8 @@
 # ADR-024 — Recovery of operations that were unfinished at the checkpoint
 
 - Status: **accepted for development implementation by owner mandate of 2026-12-08. This is not G3 approval** and no
-  claim about production use follows from it. Slices H1-A and H1-B are built (see [Implementation status](#implementation-status));
-  the other slices are not.
+  claim about production use follows from it. Slices H1-A, H1-B and H1-C are built (see [Implementation status](#implementation-status));
+  slice H1-D is not.
 - Date: 2026-12-08
 - Owner: Danny Sequeira
 - Affects: S24 Wallet, S25 Transactions, S28 Ledger, S29 Reconciliation, the recovery control plane, the platform
@@ -127,7 +127,7 @@ Any operation that is `LEGACY`, `QUARANTINED` or `RECOVERY_BLOCKED` is read in n
 | D2 | What becomes of a stored owner `DENIED` receipt? | **Escalated, not turned into `REJECTED`, except in the one case where the existing rule applies with no new decision.** That case: identity `MATCH`, status `DENIED`, the step is the first step of the operation and is `WALLET_HOLD` or `WALLET_BIND` (the steps `SagaPlan.mayReject` names), the operation has no other owner effect (the Ledger holds no journal for it), and it has a derived identity. The live saga, given the same owner answer, rejects the operation by the same rule (`MoneyOperation.decide`, `SagaPlan.mayReject`), and the owner states that no balance changed. Recovery then reaches the outcome that the operation would have reached without the restore, which is no new financial rule. Every other denial is escalated. The owner may choose to escalate this case as well; that is a one-line change of the class table |
 | D3 | Outbox events of operations finished in recovery | See the finding below. **Default: a finished operation appends its normal terminal event once, in the transaction that finishes it.** Open before a broker exists |
 | D4 | Operations that were recovery-blocked before the incident | **Never unblocked by recovery.** They are recorded and left as they are. Unblocking stays with the governed resume of ADR-019 |
-| D5 | Does an escalation of an unfinished operation keep the incident ineligible? | **Yes.** An escalated operation is unresolved. The control plane will not count a review of an `OPERATION_UNRESOLVED` escalation as resolving it, so the incident stays ineligible until a later pass finishes the operation, or a new incident is started from another checkpoint. Today an escalation can be cleared by a review of the authorities; for operations this slice-level default is stricter and is built in slice H1-C |
+| D5 | Does an escalation of an unfinished operation keep the incident ineligible? | **Yes.** An escalated operation is unresolved. The control plane does not count a review of an escalation whose reason starts with `UNFINISHED_` as resolving it, so the incident stays ineligible until a later pass finishes the operation, or a new incident is started from another checkpoint. An ordinary escalation can still be cleared by a review; for operations this default is stricter. Built in slice H1-C (see [Slice H1-C as built](#slice-h1-c-as-built)) |
 
 ### Finding for D3: outbox events and idempotent consumers
 
@@ -202,26 +202,27 @@ incident, epoch, pass, operation id, the step at which the operation was examine
 and the time. It has the append-only trigger (`reject_mutation`), a no-truncate trigger, and an admission trigger that
 accepts `RESOLVE` only. Nothing is updated or deleted; a later pass appends a new row.
 
-## Completeness rule (slices H1-B and H1-C, designed here)
+## Completeness rule (designed here, built in slice H1-C)
 
-A pass is evidence that every pending operation was examined, not only that the recorded steps are quiet:
+A pass is evidence that every pending operation was examined, not only that the recorded steps are quiet. This is the
+design; [Slice H1-C as built](#slice-h1-c-as-built) states the exact fields and rules, and where they differ from this
+text (the inventory digest covers the lines `operation:stepBefore:class:stepAfter`, not only the identifiers, and an
+operation statement carries no action):
 
-- **`pass/2`** (`ebenyra-recovery-reassertion-pass/2`) adds three fields to `pass/1`: `inventory-count`, the number of
-  `PENDING` operations of the covered scope that Transactions held when the pass began; `inventory-digest`, the SHA-256
-  of their sorted identifiers; and `examined`, how many of them have a row in `restore_operation` for this pass. The
-  control plane refuses a last pass whose `examined` differs from `inventory-count`.
-- **`operation/1`** (`ebenyra-recovery-operation/1`) states, for one operation of one pass: incident, epoch, pass,
-  operation id, class, action and the digest of the owner answer. The control plane refuses a pass for which it does not
-  hold exactly one `operation/1` per identifier of the inventory (it receives the identifiers through the same
-  statements; the digest is checked, not trusted), and it counts each class other than `CONFIRMED`-and-finished as an
-  escalation (D5).
-- **Reconciliation `run/3`** (`ebenyra-recovery-run/3`) adds the `pending-operations-digest`: the digest of the
-  identifiers of the operations that Transactions lists as pending in the scope when the run reads it. The control
-  plane compares it with the set that the last pass left unresolved. The existing rule is unchanged: a pending operation
-  makes the run `INCONCLUSIVE` (`RecoveryRunEvidence.java:47-52`); the digest only shows that no operation appeared or
-  disappeared between the pass and the run.
+- **`pass/2`** (`ebenyra-recovery-reassertion-pass/2`) adds four fields to `pass/1`: `inventory-count`, the number of
+  `PENDING` operations of the covered scope that Transactions held when the pass began; `inventory-digest`;
+  `unfinished-after`; and `examined`, how many of them have a row in `restore_operation` for this pass. The control
+  plane refuses a last pass whose `examined` differs from `inventory-count`.
+- **`operation/1`** (`ebenyra-recovery-operation/1`) states, for one operation of one pass, where it stood, where the
+  evidence led it, its class and the digest of the owner answers. The control plane refuses a pass for which it does not
+  hold exactly the `operation/1` statements that recompute the inventory digest (the digest is checked, not trusted).
+- **Reconciliation `run/3`** (`ebenyra-recovery-run/3`) adds `pending-operations` and `pending-operations-digest`: the
+  count and the digest of the identifiers of the operations that Transactions lists as pending in the scope when the run
+  reads it. The control plane compares them with the set that the last pass left unresolved. The existing rule is
+  unchanged: a pending operation makes the run `INCONCLUSIVE` (`RecoveryRunEvidence.java:47-52`) unless a discrepancy
+  was found; the digest shows that no operation appeared or disappeared between the pass and the run.
 - A `pass/1` and a `run/2` are legacy statements for this purpose: as for `run/1` before them, they never end
-  reassertion of an incident that needs these checks.
+  reassertion, and never count at the freeze, of an incident with a declared restore.
 
 ## Consequences
 
@@ -252,8 +253,8 @@ removes them. Nothing in this slice changes how an operation advances.
 | Slice | Content | State |
 |---|---|---|
 | H1-A | This ADR; `AdmissionMode.RESOLVE` in the platform and the Transactions gate function; read-only receipt endpoints of the Wallet and the Ledger with the narrow permissions and the receipt identity of the Wallet | built, tested (see implementation-progress) |
-| H1-B | Transactions: the resolution service, `restore_operation`, the classification, `RESOLVE` triggers, the new reassertion report | built, tested (see [Slice H1-B as built](#slice-h1-b-as-built) and implementation-progress). The control plane does not use it yet |
-| H1-C | Control plane `pass/2`, `operation/1`, escalation review rule of D5; Reconciliation `run/3` | not built |
+| H1-B | Transactions: the resolution service, `restore_operation`, the classification, `RESOLVE` triggers, the new reassertion report | built, tested (see [Slice H1-B as built](#slice-h1-b-as-built) and implementation-progress) |
+| H1-C | Control plane `pass/2`, `operation/1`, the escalation rule of D5; Reconciliation `run/3`; Transactions states `pass/2` and `operation/1` | built, tested (see [Slice H1-C as built](#slice-h1-c-as-built) and implementation-progress) |
 | H1-D | The drill with an unfinished operation (`FullRecoveryScenarioIT`), the runbook and the known-limits row | not built |
 
 ## Slice H1-B as built
@@ -330,7 +331,8 @@ differs from the design above, or goes further than the table, the difference is
   which the existing rule retries while the pass progressed and escalates when it did not. The Wallet still does not
   record the denial. `HttpSagaStepsTest` failed twice before the change and passes after it.
 
-What slice H1-B does **not** do, and does not claim: the control plane has no `pass/2`, `operation/1` or run/3, so it does
+What slice H1-B did **not** do, and did not claim (as of that slice; the control plane, D5 and Reconciliation items below
+are built in slice H1-C, see the next section): the control plane has no `pass/2`, `operation/1` or run/3, so it does
 not yet refuse a last pass whose `examined` differs from the inventory, and an `UNFINISHED_` escalation can still be cleared
 by the existing review of escalations (D5 is not enforced); Reconciliation still counts a pending operation as in flight, as
 before; the drill `FullRecoveryScenarioIT` was changed only as far as its old finding required (see the next paragraph) and
@@ -348,6 +350,105 @@ resolved as `CONFIRMED` and finished while the incident is open, the run is `DIS
 discrepant wallet), and the quarantine of its finding is kept. The assertions were changed to that, with the comments, and
 nothing else of the drill; the second incident is no longer needed for that reason, but it is still run. The drill is not
 the evidence for the cases that are still escalated; `UnfinishedResolutionIT` is.
+
+## Slice H1-C as built
+
+What the code does, stated from the code and the tests of `services/recovery-control`, `services/transactions`,
+`services/reconciliation` and the real-control-plane test `RealUnfinishedOperationIT`. Where it differs from the design
+above, the difference is stated here. The migration is `V10__examined_operations.sql` of the control plane (its last was
+`V9`; the `V10` and `V11` of Transactions are another service's).
+
+**The statements.** All are canonical statements bound to the incident and the epoch, submitted by Transactions or
+Reconciliation with their own credential, parsed strictly (exact field names in exact order, numbers without sign or
+leading zero, 64 lowercase hexadecimal digests, names of `[A-Za-z0-9._+-]{1,64}`), and kept under a key that their
+content fixes. Two bounds are technical and need an owner decision: at most 100,000 operations in the inventory of a
+pass, `unfinished-after` and `pending-operations` (`EvidenceLimits.MAX_OPERATIONS`); and the existing limits on the
+bytes of an incident (each operation is a statement of its own, about 450 bytes).
+
+| Statement | Fields after `incident` and `epoch` | Kept under | Accepted in |
+|---|---|---|---|
+| `ebenyra-recovery-reassertion-pass/2` | the six of `pass/1`, then `inventory-count`, `inventory-digest`, `unfinished-after`, `examined` | `pass/<n>` (as `pass/1`) | `REASSERTING` |
+| `ebenyra-recovery-operation/1` | `pass`, `operation`, `scope`, `type`, `step-before`, `step-after`, `class`, `receipts-digest` | `operation/<pass>/<operation>` | `REASSERTING`, from Transactions only |
+| `ebenyra-recovery-run/3` | the fields of `run/2`, then `pending-operations`, `pending-operations-digest`, then the findings | `scope/run-id` (as `run/2`) | `RECONCILING` and awaiting, from Reconciliation only |
+
+`inventory-digest` is the SHA-256 of the lines `operation:stepBefore:class:stepAfter` of the operations that the pass
+examined, sorted and joined by line feeds; `pending-operations-digest` is the SHA-256 of the sorted operation
+identifiers, a line each. The digest of nothing (SHA-256 of the empty string) is the only digest of a count of zero. An
+operation is at `DONE` exactly when its class is `CONFIRMED`; it is **terminal** when `CONFIRMED` or
+`DEFINITIVE_REFUSAL`. The statement carries no action: terminal and class say what the action was. A `pass/2` that
+applied nothing and has nothing to retry must have examined every operation that it began with (refused at the
+submission, and by a CHECK). To make that true for the real statements, Transactions counts in `retrying` of the
+statement, besides the steps to send again, every operation that it must read again (not examined, or without an
+answer); its own `ReassertionService.Report.retrying` is unchanged.
+
+**The summary and the migration.** `V10` adds nullable summary columns to `incident_evidence`: `run_pending_count`,
+`run_pending_digest`; `pass_inventory_count`, `pass_inventory_digest`, `pass_unfinished_after`, `pass_examined`;
+`op_scope`, `op_type`, `op_step_before`, `op_step_after`, `op_class`, `op_receipts_digest` (the operation and its pass
+reuse `cmd_operation` and `pass_no`). A kept `pass/1` and a kept `run/2` keep NULL in them and are read as they always
+were: a `pass/1` has no examination and a `run/2` has no pending operations. The version column of a run stays 2 for a
+`run/3` (it says that the run holds a ticket and states counters); its pending columns say that it is a `run/3`.
+CHECKs: the pending columns are both null or both set, bounded and the digest of nothing for a count of zero; the
+inventory columns are null together and belong to a pass, with `examined` not above the inventory, and a pass with
+`progressed = 0` and `retrying = 0` examined all of it; an operation states every field, a known class and known steps,
+and is at `DONE` exactly when `CONFIRMED`; one `operation/1` per incident, pass and operation (unique index); and the
+item type check now refuses a type that it does not know (the earlier one had no case for it and let it pass). The
+CHECKs bind the columns to each other, not to the body, as in `V6` and `V7`; no decision parses a body again.
+
+**The completeness rule, as built** (`EvidenceSet`). With a declared restore, which in practice is every incident that
+reaches reassertion (`RecoveryIncident` carries a declaration from `RESTORING` on; "declared" is a declaration that is
+present, and one that names nothing restored counts):
+
+1. `requireReassertionFinished` (to leave `REASSERTING`), and again the freeze, require that the last pass is a `pass/2`
+   with `examined` equal to `inventory-count`; that the kept `operation/1` statements of that pass are as many as the
+   inventory and recompute its digest; that none is `UNCERTAIN`; that none is terminal or moved (`step-after` other
+   than `step-before`), because a pass that changed something is followed by one that finds it quiet; that
+   `unfinished-after` is the number of operations left; and that every operation of a class that Transactions escalates
+   (`REFUSAL_AFTER_EFFECT`, `IDENTITY_CONFLICT`, `UNDISPATCHED`, `MISSING_RECEIPT_UNCERTAIN`, `COMPETING_DECISION`,
+   `LEGACY`) has an escalation that stands for that operation. An operation that is left as it is (`QUARANTINED`,
+   `RECOVERY_BLOCKED`) is not escalated by Transactions (D4) and needs none.
+2. **`pass/1` is refused with a declared restore** (`EVIDENCE_INCOMPLETE`, naming `pass/1`), never read as a pass that
+   examined operations. Without a declaration (only a unit of the domain can build one) it is read as before.
+3. At the freeze, for every scope that has a newest run or in which the last pass left an operation unfinished, the
+   newest run must be a `run/3` whose pending count and digest are those of the operations that the last pass left
+   unfinished in that scope (empty when none); a `run/2`, a run that read others, and a scope with unfinished operations
+   and no run are `EVIDENCE_INCOMPLETE`. **Decision on `run/2`:** it stays a valid, readable statement and a submission
+   of it is still kept (additive, so that nothing that was kept is unreadable and nothing is reinterpreted), but with a
+   declared restore it never counts at the freeze, because it says nothing of pending operations. That breaks no flow of
+   the services: Reconciliation states `run/3` only, and a run that an earlier version stated is replaced by a new run
+   (a new ticket), as a stale run always was. The fixtures of the tests state `run/3` by default.
+4. **D5.** An escalation whose reason starts with `UNFINISHED_` is never cleared by an `escalation-review` (the review is
+   kept, as a record that a person looked, and counts for nothing here). It stops standing only when a later pass
+   records the operation as terminal: an `escalation-resolution` for it is kept only when the control plane holds an
+   `operation/1` of that pass for that operation that is terminal (`ESCALATION_NOT_RESOLVED`, 409, otherwise). While one
+   stands the incident is ineligible. Because an escalation keeps the reason of its first raising (its identifier does
+   not contain it), the same block applies without the reason: an operation that the last pass left unfinished keeps the
+   incident ineligible, escalated or not, reviewed or not. A pending operation also keeps its run `INCONCLUSIVE`, so the
+   rule and the run agree, and either alone would stop the incident.
+
+The evidence document keeps its type `ebenyra-recovery-evidence/1`. It gains a line `pass-inventories=<n>:<digest>` and a
+line `operations=<n>:<digest>` only when a `pass/2` or an `operation/1` was kept, so the document of an incident
+without them is byte for byte as before. The run lines are unchanged: the digest of a `run/3` covers its pending
+operations (`ebenyra-recovery-run-digest/3`), and the `items` line covers every statement.
+
+**Transactions.** `UnfinishedOperationResolver.Result` carries what each pass concluded for each examined operation.
+`ReassertionService` states, for each pass, the `operation/1` of every examined operation first, then the steps, the
+escalations and the resolutions as before, then the `pass/2`. Stating a pass again is idempotent: the statements are
+deterministic and the control plane keeps the same bytes once. A pass that was interrupted is not restated; the next
+pass has a new number and states the operations that are still unfinished.
+
+**Reconciliation.** A recovery run records, from the reading that it judged each wallet by (and from the second reading
+of a wallet that disagreed), the operations that Transactions lists as pending for that wallet, those that advance and
+those that are blocked. It also reads them for a wallet that Transactions records and the Wallet no longer lists. A run
+that read more than 100,000 states `FAILED` and none. The status of the run is unchanged.
+
+What slice H1-C does **not** do, and does not claim: the control plane takes the class and the receipts digest of an
+operation from Transactions and cannot check them against the owners (one credential states them); the 100,000 bound is
+a technical value; a late `UNCERTAIN` has to be retried by Transactions, the control plane only refuses to finish with
+one; the check that a pending operation of a run is the one that the last pass left is by identifier, and a run that read
+an operation of another scope than its own is not detected beyond the identifier; the real control plane is shown to
+judge a pending deposit that resolves and a finalization that stays escalated, but with a restore that declares nothing
+restored (as `RealQuarantineEvidenceIT` does), and the drill `FullRecoveryScenarioIT` was not redesigned (slice H1-D);
+no test kills a process in the middle of a pass; D1 to D5 stay open for the owner.
 
 ## Approval
 

@@ -38,6 +38,12 @@ public record EvidenceSet(
      */
     public static final String TYPE = "ebenyra-recovery-evidence/1";
 
+    /** The digest of no line at all: of a pass that began with no operation, and of a run that read none. */
+    public static final String EMPTY_DIGEST = Digests.sha256Hex("");
+
+    /** The reason of an escalation of an unfinished operation starts with this (ADR-024, D5). */
+    public static final String UNFINISHED_PREFIX = "UNFINISHED_";
+
     public EvidenceSet {
         entries = List.copyOf(entries.stream()
                 .sorted(Comparator.comparingLong(EvidenceEntry::logSequence))
@@ -143,6 +149,27 @@ public record EvidenceSet(
                         .noneMatch(escalation -> escalation.id().equals(named))) {
             throw EvidenceItem.invalid("There is no such escalation");
         }
+        // The escalation of an unfinished operation stops standing only when a later pass records the operation as
+        // ended: a resolution is kept only with that record, so that nothing else can clear it (ADR-024, D5).
+        if (item instanceof EvidenceItem.EscalationResolution resolution) {
+            items(EvidenceItem.Escalation.class)
+                    .filter(escalation -> escalation.id().equals(resolution.escalationId()))
+                    .filter(escalation -> escalation.reason().startsWith(UNFINISHED_PREFIX))
+                    .findFirst()
+                    .ifPresent(escalation -> {
+                        boolean ended = items(EvidenceItem.ReassertionOperation.class)
+                                .anyMatch(operation -> operation.operation().equals(escalation.operation())
+                                        && operation.pass() == resolution.pass()
+                                        && operation.terminal());
+                        if (!ended) {
+                            throw Problem.conflict(
+                                    "ESCALATION_NOT_RESOLVED",
+                                    "The escalation of the unfinished operation " + escalation.operation()
+                                            + " is superseded only by a pass that records the operation as finished"
+                                            + " or rejected");
+                        }
+                    });
+        }
     }
 
     /** The escalations that were raised and that no later pass superseded. */
@@ -163,9 +190,18 @@ public record EvidenceSet(
     }
 
     /**
-     * Reassertion ends with a pass that applied nothing and lists exactly the escalations that stand.
+     * Reassertion ends with a pass that applied nothing and lists exactly the escalations that stand. Without a
+     * declared restore no operation is required to have been examined.
      */
     public void requireReassertionFinished() {
+        requireReassertionFinished(null);
+    }
+
+    /**
+     * Reassertion is not finished merely because no recorded step remains: with a declared restore the last pass must
+     * also show that every operation that was unfinished was examined (see {@link #requireExamined}).
+     */
+    public void requireReassertionFinished(RestoreDeclaration declared) {
         EvidenceItem.ReassertionPass last = lastPass();
         List<String> raised =
                 standing().stream().map(EvidenceItem.Escalation::id).sorted().toList();
@@ -173,6 +209,161 @@ public record EvidenceSet(
             throw incomplete("The last pass does not list the escalations that were raised");
         }
         requireEveryRefusalEscalated();
+        if (declared != null) {
+            requireExamined(last);
+        }
+    }
+
+    /**
+     * The last pass is a {@code pass/2} that examined every operation it began with, and its kept
+     * {@code operation/1} statements are exactly those: they recompute the inventory digest, none is uncertain, none
+     * disagrees with the count of operations that are left, and every operation that Transactions raises an escalation
+     * for has one standing. A {@code pass/1} says nothing of operations: it is refused here, never read as a pass
+     * that examined them.
+     */
+    private void requireExamined(EvidenceItem.ReassertionPass last) {
+        EvidenceItem.ReassertionPass.Examination examination = last.examination();
+        if (examination == null) {
+            throw incomplete("The last pass is ebenyra-recovery-reassertion-pass/1, which states no inventory of the"
+                    + " operations that were unfinished: with a declared restore it is incomplete, and it is never"
+                    + " read as a pass that examined them");
+        }
+        if (!examination.complete()) {
+            throw incomplete("The last pass examined " + examination.examined() + " of the "
+                    + examination.inventoryCount() + " operations that it began with");
+        }
+        List<EvidenceItem.ReassertionOperation> operations = operationsOf(last);
+        if (operations.size() != examination.inventoryCount()) {
+            throw incomplete("The last pass states an inventory of " + examination.inventoryCount()
+                    + " operations and the control plane holds " + operations.size() + " statements of them");
+        }
+        String recomputed = digestOfLines(
+                operations.stream().map(EvidenceItem.ReassertionOperation::line).sorted());
+        if (!recomputed.equals(examination.inventoryDigest())) {
+            throw incomplete("The operations that the last pass states do not recompute its inventory digest");
+        }
+        operations.stream()
+                .filter(operation ->
+                        operation.operationClass() == EvidenceItem.ReassertionOperation.OperationClass.UNCERTAIN)
+                .findFirst()
+                .ifPresent(operation -> {
+                    throw incomplete("The operation " + operation.operation()
+                            + " is still uncertain: its owner gave no answer in the last pass");
+                });
+        // A pass that finished, rejected or advanced an operation changed something, so it is not the quiet pass that
+        // ends reassertion: the pass that follows it states the operations as they now stand.
+        operations.stream()
+                .filter(operation ->
+                        operation.terminal() || !operation.stepAfter().equals(operation.stepBefore()))
+                .map(EvidenceItem.ReassertionOperation::operation)
+                .sorted()
+                .findFirst()
+                .ifPresent(operation -> {
+                    throw incomplete("The last pass still moved the operation " + operation
+                            + ": a pass that changed something is followed by one that finds it quiet");
+                });
+        long unfinished =
+                operations.stream().filter(operation -> !operation.terminal()).count();
+        if (examination.unfinishedAfter() != unfinished) {
+            throw incomplete("The last pass states " + examination.unfinishedAfter()
+                    + " operations left unfinished and its operations leave " + unfinished);
+        }
+        Set<String> escalated =
+                standing().stream().map(EvidenceItem.Escalation::operation).collect(Collectors.toSet());
+        operations.stream()
+                .filter(operation ->
+                        !operation.terminal() && operation.operationClass().escalates())
+                .filter(operation -> !escalated.contains(operation.operation()))
+                .findFirst()
+                .ifPresent(operation -> {
+                    throw incomplete("The unfinished operation " + operation.operation() + " ("
+                            + operation.operationClass() + ") has no escalation that stands");
+                });
+    }
+
+    private List<EvidenceItem.ReassertionOperation> operationsOf(EvidenceItem.ReassertionPass pass) {
+        return items(EvidenceItem.ReassertionOperation.class)
+                .filter(operation -> operation.pass() == pass.pass())
+                .toList();
+    }
+
+    /**
+     * The operations that the last pass left unfinished, by scope, as the sorted identifiers. Empty for a
+     * {@code pass/1}, which says nothing of operations.
+     */
+    private Map<String, List<String>> unfinishedByScope(EvidenceItem.ReassertionPass last) {
+        if (last.examination() == null) {
+            return Map.of();
+        }
+        return operationsOf(last).stream()
+                .filter(operation -> !operation.terminal())
+                .collect(Collectors.groupingBy(
+                        EvidenceItem.ReassertionOperation::scope,
+                        TreeMap::new,
+                        Collectors.collectingAndThen(
+                                Collectors.mapping(EvidenceItem.ReassertionOperation::operation, Collectors.toList()),
+                                ids -> ids.stream().sorted().toList())));
+    }
+
+    /**
+     * For every scope, the newest run read exactly the pending operations that the last pass left unfinished in it:
+     * a run that read others, or none that it states, or that is a {@code run/2} (which states none), is incomplete.
+     * A scope that the last pass left operations in and that no run covers is incomplete too.
+     */
+    private void requireRunsReadThePendingOperations(
+            EvidenceItem.ReassertionPass last, Map<String, EvidenceItem.Run> newestOfScope) {
+        Map<String, List<String>> unfinished = unfinishedByScope(last);
+        Set<String> scopes = new java.util.TreeSet<>(newestOfScope.keySet());
+        scopes.addAll(unfinished.keySet());
+        for (String scope : scopes) {
+            List<String> expected = unfinished.getOrDefault(scope, List.of());
+            EvidenceItem.Run run = newestOfScope.get(scope);
+            if (run == null) {
+                throw incomplete("No run covers the scope " + scope + ", in which the last pass left " + expected.size()
+                        + " operations unfinished");
+            }
+            if (run.pending() == null) {
+                throw incomplete("The newest run of the scope " + scope + " is ebenyra-recovery-run/2, which states no"
+                        + " pending operations: with a declared restore it is incomplete, and it is never read as a"
+                        + " run that read them");
+            }
+            if (run.pending().count() != expected.size()
+                    || !run.pending().digest().equals(digestOfLines(expected.stream()))) {
+                throw incomplete("The newest run of the scope " + scope + " read "
+                        + run.pending().count()
+                        + " pending operations and the last pass left " + expected.size() + " unfinished in it, or"
+                        + " they are not the same operations");
+            }
+        }
+    }
+
+    /**
+     * The escalation of an unfinished operation is never cleared by a review (ADR-024, D5): it stops standing only
+     * when a later pass records the operation as ended.
+     */
+    private void requireNoUnfinishedEscalation() {
+        standing().stream()
+                .filter(escalation -> escalation.reason().startsWith(UNFINISHED_PREFIX))
+                .sorted(Comparator.comparing(EvidenceItem.Escalation::id))
+                .findFirst()
+                .ifPresent(escalation -> {
+                    throw incomplete("The operation " + escalation.operation() + " is escalated as unfinished ("
+                            + escalation.reason() + "): a review never clears it, only a later pass that records it"
+                            + " finished or rejected");
+                });
+    }
+
+    /** An operation that the last pass left unfinished keeps the incident from being authorized, however reviewed. */
+    private void requireNoOperationUnfinished(EvidenceItem.ReassertionPass last) {
+        // The same when the escalation of the operation was raised under another reason first, and when the operation
+        // is left as it is (quarantined or blocked), which Transactions does not escalate.
+        unfinishedByScope(last).values().stream()
+                .flatMap(List::stream)
+                .sorted()
+                .findFirst()
+                .ifPresent(operation -> {
+                    throw incomplete("The last pass left the operation " + operation + " unfinished");
+                });
     }
 
     /**
@@ -204,8 +395,12 @@ public record EvidenceSet(
                     "A limit on the evidence of this incident was exceeded and the refused evidence is not kept: the"
                             + " incident cannot be authorized, start a new incident");
         }
-        lastPass();
+        EvidenceItem.ReassertionPass last = lastPass();
+        if (declared != null) {
+            requireExamined(last);
+        }
         requireEveryRefusalEscalated();
+        requireNoUnfinishedEscalation();
         Set<String> reviewed = items(EvidenceItem.EscalationReview.class)
                 .map(EvidenceItem.EscalationReview::escalationId)
                 .collect(Collectors.toSet());
@@ -229,6 +424,10 @@ public record EvidenceSet(
                         + ", and a legacy run never counts");
             }
         }
+        if (declared != null) {
+            requireRunsReadThePendingOperations(last, newestOfScope);
+        }
+        requireNoOperationUnfinished(last);
         Map<String, EvidenceItem.Quarantine> quarantined = items(EvidenceItem.Quarantine.class)
                 .collect(Collectors.toMap(
                         EvidenceItem.Quarantine::findingId, Function.identity(), (first, second) -> first));
@@ -470,6 +669,37 @@ public record EvidenceSet(
                 digestOfLines(items(EvidenceItem.EscalationResolution.class)
                         .map(EvidenceItem.EscalationResolution::escalationId)
                         .sorted()));
+        // Only when such statements exist, so that the document of an incident without them is byte for byte as before.
+        List<String> inventories = items(EvidenceItem.ReassertionPass.class)
+                .filter(pass -> pass.examination() != null)
+                .map(pass -> String.join(
+                        ":",
+                        Integer.toString(pass.pass()),
+                        Long.toString(pass.examination().inventoryCount()),
+                        pass.examination().inventoryDigest(),
+                        Long.toString(pass.examination().unfinishedAfter()),
+                        Long.toString(pass.examination().examined())))
+                .sorted()
+                .toList();
+        if (!inventories.isEmpty()) {
+            line(text, "pass-inventories", inventories.size() + ":" + digestOfLines(inventories.stream()));
+        }
+        List<String> operations = items(EvidenceItem.ReassertionOperation.class)
+                .map(operation -> String.join(
+                        ":",
+                        Integer.toString(operation.pass()),
+                        operation.operation(),
+                        operation.scope(),
+                        operation.type(),
+                        operation.stepBefore(),
+                        operation.stepAfter(),
+                        operation.operationClass().name(),
+                        operation.receiptsDigest()))
+                .sorted()
+                .toList();
+        if (!operations.isEmpty()) {
+            line(text, "operations", operations.size() + ":" + digestOfLines(operations.stream()));
+        }
         line(
                 text,
                 "items",

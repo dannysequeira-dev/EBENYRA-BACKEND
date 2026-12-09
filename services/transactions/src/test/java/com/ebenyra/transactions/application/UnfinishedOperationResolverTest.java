@@ -160,6 +160,20 @@ class UnfinishedOperationResolverTest {
         assertThat(result.changed()).isOne();
         assertThat(result.ended()).containsExactly(operation.id());
         assertThat(result.escalations()).isEmpty();
+        // What is stated to the control plane is what was recorded: where it stood, where it went and the class.
+        assertThat(result.operations()).singleElement().satisfies(stated -> {
+            assertThat(stated.operationId()).isEqualTo(operation.id());
+            assertThat(stated.scope()).isEqualTo(SCOPE.tenantId() + "." + SCOPE.bookId());
+            assertThat(stated.type()).isEqualTo("DEPOSIT");
+            assertThat(stated.before()).isEqualTo(Step.WALLET_CREDIT);
+            assertThat(stated.after()).isEqualTo(Step.DONE);
+            assertThat(stated.classification()).isEqualTo(UnfinishedClassification.CONFIRMED);
+            assertThat(stated.receiptsDigest()).matches("[0-9a-f]{64}");
+            assertThat(stated.line()).isEqualTo(operation.id() + ":WALLET_CREDIT:CONFIRMED:DONE");
+        });
+        assertThat(result.inventoryDigest())
+                .isEqualTo(
+                        com.ebenyra.platform.core.Digests.sha256Hex(operation.id() + ":WALLET_CREDIT:CONFIRMED:DONE"));
         InOrder order = inOrder(operations, events, records);
         order.verify(operations).resolveAdvance(operation, Step.DONE, null);
         order.verify(operations).resolveReceipt(operation.id(), Step.WALLET_CREDIT, "movement");
@@ -221,6 +235,12 @@ class UnfinishedOperationResolverTest {
         assertThat(result.escalations())
                 .extracting(Escalation::reason)
                 .containsExactly("UNFINISHED_MISSING_RECEIPT_UNCERTAIN");
+        // Stated where it stood, as unfinished: nothing moved it.
+        assertThat(result.operations()).singleElement().satisfies(stated -> {
+            assertThat(stated.before()).isEqualTo(Step.WALLET_HOLD);
+            assertThat(stated.after()).isEqualTo(Step.WALLET_HOLD);
+            assertThat(stated.classification()).isEqualTo(UnfinishedClassification.MISSING_RECEIPT_UNCERTAIN);
+        });
         verify(operations, never()).resolveAdvance(any(), any(), any());
         verify(operations, never()).resolveReject(any(), any());
         verify(operations, never()).resolveReceipt(any(), any(), any());
@@ -250,6 +270,9 @@ class UnfinishedOperationResolverTest {
         assertThat(result.complete()).isFalse();
         assertThat(result.ended()).isEmpty();
         assertThat(result.escalations()).isEmpty();
+        // An operation that was not examined is not stated as examined.
+        assertThat(result.operations()).isEmpty();
+        assertThat(result.inventoryDigest()).isEqualTo(com.ebenyra.platform.core.Digests.sha256Hex(""));
         assertThat(transaction.rolledBack).isOne();
         verify(records, never()).recordOperation(any(), anyLong(), anyInt(), any(), any(), any(), any(), any());
         verify(events, never()).publish(any(), any(), any());
@@ -375,6 +398,12 @@ class UnfinishedOperationResolverTest {
                         eq("ESCALATED"),
                         anyString());
         assertThat(recorded.getValue()).isEqualTo(UnfinishedClassification.COMPETING_DECISION);
+        // The statement says what was recorded: a competing decision at the step it stood, never a confirmed finish.
+        assertThat(result.operations()).singleElement().satisfies(stated -> {
+            assertThat(stated.classification()).isEqualTo(UnfinishedClassification.COMPETING_DECISION);
+            assertThat(stated.before()).isEqualTo(Step.WALLET_HOLD);
+            assertThat(stated.after()).isEqualTo(Step.WALLET_HOLD);
+        });
         verify(events, never()).publish(any(), any(), any());
         verify(metrics, never()).operationFinished(any(), any());
     }

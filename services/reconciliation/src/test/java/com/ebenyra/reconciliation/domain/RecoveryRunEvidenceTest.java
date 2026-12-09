@@ -28,7 +28,7 @@ class RecoveryRunEvidenceTest {
 
         assertThat(text.lines().toList())
                 .startsWith(
-                        "ebenyra-recovery-run/2",
+                        "ebenyra-recovery-run/3",
                         "incident=" + INCIDENT,
                         "epoch=4",
                         "scope=tenant.book",
@@ -47,7 +47,9 @@ class RecoveryRunEvidenceTest {
                         "inconclusive=0",
                         "discrepant=0",
                         "orphans=0",
-                        "finding-count=0");
+                        "finding-count=0",
+                        "pending-operations=0",
+                        "pending-operations-digest=" + com.ebenyra.platform.core.Digests.sha256Hex(""));
     }
 
     @Test
@@ -142,7 +144,7 @@ class RecoveryRunEvidenceTest {
     void theStatementIsOneThatTheCanonicalParserReadsBack() {
         byte[] bytes = evidence(RunStatus.PASSED, CLEAN, List.of()).statement();
 
-        assertThat(CanonicalStatement.lines(bytes)).first().isEqualTo("ebenyra-recovery-run/2");
+        assertThat(CanonicalStatement.lines(bytes)).first().isEqualTo("ebenyra-recovery-run/3");
     }
 
     @Test
@@ -202,5 +204,59 @@ class RecoveryRunEvidenceTest {
         assertThatThrownBy(() -> new RecoveryRunEvidence(
                         INCIDENT, 4, 7, "tenant.book", RUN, 0, RunStatus.PASSED, CLEAN, List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ---- ADR-024 slice H1-C: the pending operations that the run read ----
+
+    private static final UUID PENDING_B = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
+    private static final UUID PENDING_A = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+
+    private static RecoveryRunEvidence reading(List<UUID> pending) {
+        return new RecoveryRunEvidence(
+                INCIDENT, 4, 7, "tenant.book", RUN, 5, RunStatus.PASSED, CLEAN, List.of(), pending);
+    }
+
+    @Test
+    void theStatementStatesTheCountAndTheDigestOfTheSortedPendingOperationsItRead() {
+        RecoveryRunEvidence read = reading(List.of(PENDING_B, PENDING_A, PENDING_B));
+        String text = new String(read.statement(), StandardCharsets.UTF_8);
+
+        // Each identifier once, in the one order that the control plane compares: the sorted identifiers, a line each.
+        assertThat(read.pendingOperations()).containsExactly(PENDING_A, PENDING_B);
+        assertThat(text.lines().toList())
+                .containsSequence(
+                        "finding-count=0",
+                        "pending-operations=2",
+                        "pending-operations-digest="
+                                + com.ebenyra.platform.core.Digests.sha256Hex(PENDING_A + "\n" + PENDING_B));
+        // None read: the digest of nothing.
+        assertThat(new String(reading(List.of()).statement(), StandardCharsets.UTF_8))
+                .contains("pending-operations=0\npending-operations-digest="
+                        + com.ebenyra.platform.core.Digests.sha256Hex("") + "\n");
+    }
+
+    @Test
+    void thePendingOperationsChangeTheDigestSoNoneCanAppearOrDisappearUnnoticed() {
+        String none = reading(List.of()).digest();
+        assertThat(reading(List.of(PENDING_A)).digest()).isNotEqualTo(none);
+        assertThat(reading(List.of(PENDING_A)).digest())
+                .isNotEqualTo(reading(List.of(PENDING_B)).digest());
+        assertThat(reading(List.of(PENDING_A, PENDING_B)).digest())
+                .isEqualTo(reading(List.of(PENDING_B, PENDING_A)).digest());
+        // A run of nothing read is the run that the nine-argument form states.
+        assertThat(evidence(RunStatus.PASSED, CLEAN, List.of()).digest()).isEqualTo(none);
+    }
+
+    @Test
+    void aRunStatesAtMostAsManyPendingOperationsAsTheControlPlaneKeeps() {
+        assertThat(RecoveryRunEvidence.tooManyPending(RecoveryRunEvidence.MAX_PENDING_OPERATIONS))
+                .isFalse();
+        assertThat(RecoveryRunEvidence.tooManyPending(RecoveryRunEvidence.MAX_PENDING_OPERATIONS + 1))
+                .isTrue();
+        List<UUID> many = new java.util.ArrayList<>();
+        for (int n = 0; n <= RecoveryRunEvidence.MAX_PENDING_OPERATIONS; n++) {
+            many.add(new UUID(0, n));
+        }
+        assertThatThrownBy(() -> reading(many)).isInstanceOf(IllegalArgumentException.class);
     }
 }

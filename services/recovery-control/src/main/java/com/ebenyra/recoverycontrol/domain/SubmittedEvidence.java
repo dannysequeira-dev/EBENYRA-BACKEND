@@ -37,6 +37,16 @@ public record SubmittedEvidence(
     private static final Pattern PROPOSAL = Pattern.compile("-|[0-9a-f]{64}");
 
     private static final List<String> OWNERS = List.of("wallet", "ledger");
+    private static final List<String> STEPS = List.of(
+            "WALLET_VERIFY",
+            "WALLET_HOLD",
+            "WALLET_BIND",
+            "LEDGER_POST",
+            "LEDGER_REVERSE",
+            "WALLET_CAPTURE",
+            "WALLET_CREDIT",
+            "WALLET_RELEASE",
+            "DONE");
     private static final String RUN_MODE = "RECOVERY";
 
     /** Reads one statement that is being submitted. The type line says what it is. A {@code run/1} is refused. */
@@ -59,6 +69,8 @@ public record SubmittedEvidence(
         List<String> lines = CanonicalStatement.lines(bytes);
         String type = lines.getFirst();
         return switch (type) {
+            case PREFIX + "run/3" -> run(bytes, lines, 3);
+            // Version 2 states no pending operations: it is kept and read, and never counts as having read them.
             case PREFIX + "run/2" -> run(bytes, lines, 2);
             // Version 1 stated no run sequence and no counters, so nothing orders its runs and nothing says what
             // it left unexamined. A submission of it is refused; one that was kept is read, and never counts.
@@ -111,6 +123,46 @@ public record SubmittedEvidence(
                                 number(fields, "retrying"),
                                 number(fields, "escalations"),
                                 digest(fields, "escalations-digest")));
+            // Version 2 adds the inventory of unfinished operations. Version 1 says nothing of them; it is read as it
+            // always was and it is never read as a pass that examined operations.
+            case PREFIX + "reassertion-pass/2" ->
+                read(
+                        bytes,
+                        type,
+                        List.of(
+                                "pass",
+                                "scope",
+                                "progressed",
+                                "retrying",
+                                "escalations",
+                                "escalations-digest",
+                                "inventory-count",
+                                "inventory-digest",
+                                "unfinished-after",
+                                "examined"),
+                        SubmittedEvidence::inventoryPass);
+            case PREFIX + "operation/1" ->
+                read(
+                        bytes,
+                        type,
+                        List.of(
+                                "pass",
+                                "operation",
+                                "scope",
+                                "type",
+                                "step-before",
+                                "step-after",
+                                "class",
+                                "receipts-digest"),
+                        fields -> new EvidenceItem.ReassertionOperation(
+                                Math.toIntExact(number(fields, "pass")),
+                                name(fields, "operation"),
+                                scope(fields),
+                                kind(fields, "type"),
+                                step(fields, "step-before"),
+                                step(fields, "step-after"),
+                                choice(fields, "class", EvidenceItem.ReassertionOperation.OperationClass.values()),
+                                digest(fields, "receipts-digest")));
             case PREFIX + "escalation-resolution/1" ->
                 read(
                         bytes,
@@ -146,9 +198,13 @@ public record SubmittedEvidence(
     private static SubmittedEvidence run(byte[] bytes, List<String> lines, int version) {
         List<String> names =
                 new ArrayList<>(List.of("scope", "run-id", "mode", "checkpoint-sequence", "status", "run-digest"));
-        if (version == 2) {
+        if (version >= 2) {
             names.add("run-sequence");
             names.addAll(COUNTERS);
+        }
+        if (version == 3) {
+            names.add("pending-operations");
+            names.add("pending-operations-digest");
         }
         // The type line, the binding and the fixed fields come first; every further line belongs to a finding,
         // which is three lines: its identifier, its kind and its quarantine proposal.
@@ -172,7 +228,8 @@ public record SubmittedEvidence(
             List<EvidenceItem.Run.Finding> findings = findings(fields);
             long sequence = 0;
             EvidenceItem.Run.Counters counters = null;
-            if (version == 2) {
+            EvidenceItem.Run.Pending pending = null;
+            if (version >= 2) {
                 sequence = number(fields, "run-sequence");
                 if (sequence < 1) {
                     throw EvidenceItem.invalid("A run sequence is a ticket and starts at 1");
@@ -187,6 +244,10 @@ public record SubmittedEvidence(
                 if (number(fields, "finding-count") != findings.size()) {
                     throw EvidenceItem.invalid("The finding count is not the number of findings");
                 }
+                if (version == 3) {
+                    pending = new EvidenceItem.Run.Pending(
+                            number(fields, "pending-operations"), digest(fields, "pending-operations-digest"));
+                }
             }
             return new EvidenceItem.Run(
                     scope,
@@ -197,7 +258,8 @@ public record SubmittedEvidence(
                     digest(fields, "run-digest"),
                     counters,
                     findings.size(),
-                    findings);
+                    findings,
+                    pending);
         });
     }
 
@@ -220,6 +282,33 @@ public record SubmittedEvidence(
             findings.add(new EvidenceItem.Run.Finding(id, kind, proposal));
         }
         return findings;
+    }
+
+    /**
+     * A pass/2. A pass that applied nothing and has nothing to retry is a finished pass, and a finished pass examined
+     * every operation that it began with: the database checks the same. Transactions counts an operation that it must
+     * read again as a step to retry.
+     */
+    private static EvidenceItem inventoryPass(CanonicalStatement fields) {
+        EvidenceItem.ReassertionPass pass = new EvidenceItem.ReassertionPass(
+                Math.toIntExact(number(fields, "pass")),
+                passScope(fields),
+                number(fields, "progressed"),
+                number(fields, "retrying"),
+                number(fields, "escalations"),
+                digest(fields, "escalations-digest"),
+                new EvidenceItem.ReassertionPass.Examination(
+                        number(fields, "inventory-count"),
+                        digest(fields, "inventory-digest"),
+                        number(fields, "unfinished-after"),
+                        number(fields, "examined")));
+        if (pass.progressed() == 0
+                && pass.retrying() == 0
+                && !pass.examination().complete()) {
+            throw EvidenceItem.invalid(
+                    "A pass that applied nothing and retries nothing examined every operation that it began with");
+        }
+        return pass;
     }
 
     private interface Reader {
@@ -286,6 +375,24 @@ public record SubmittedEvidence(
         if (!value.equals(EvidenceItem.ReassertionPass.ALL)
                 && !SCOPE.matcher(value).matches()) {
             throw EvidenceItem.invalid("A pass covers ALL or one scope");
+        }
+        return value;
+    }
+
+    /** A type of an operation, in the form of a finding kind: capital letters and underscores. */
+    private static String kind(CanonicalStatement statement, String name) {
+        String value = statement.value(name);
+        if (!KIND.matcher(value).matches()) {
+            throw EvidenceItem.invalid("A type is up to 40 capital letters and underscores");
+        }
+        return value;
+    }
+
+    /** A step of the saga of Transactions, or {@code DONE}. */
+    private static String step(CanonicalStatement statement, String name) {
+        String value = statement.value(name);
+        if (!STEPS.contains(value)) {
+            throw EvidenceItem.invalid("An operation is at a step of its saga");
         }
         return value;
     }

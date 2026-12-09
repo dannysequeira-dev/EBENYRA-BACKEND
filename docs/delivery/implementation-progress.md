@@ -1003,7 +1003,7 @@ conditions. The reviewer ran nothing; the results below are from the gates of th
 | L1, L2, L3, L4, L5 stale or overclaiming text, a check that could never fail, weak assertions | Fixed; the readability check in `check-images.sh` was shown to fail with a key mounted |
 | L7 a finding added to a committed run | Fixed by `V9` (a `SECURITY DEFINER` trigger that reads only `xmin`; the first one in the repository, **owner to confirm**); `BoundedEvidenceIT` shows it fails without the trigger |
 | L6, L8, L9 | Open, documented as known limits |
-| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **Partly resolved, ADR-024 (slice H1-B).** Transactions resolves, while the kernel stays fenced, the unfinished operations that their owners confirm, and records and escalates the rest; see the section below for exactly what is and is not resolved. The control plane side (slice H1-C) is not built, so the incident is not yet refused for an unresolved operation |
+| H1 a checkpoint that holds an unfinished operation cannot be recovered to | **Resolved in the code at development level, ADR-024 (slices H1-B and H1-C).** Transactions resolves, while the kernel stays fenced, the unfinished operations that their owners confirm, and records and escalates the rest (slice H1-B); since slice H1-C the control plane refuses to end reassertion without evidence that every unfinished operation was examined, and refuses to freeze an incident that has an unfinished operation (D5); see the two sections below for exactly what is and is not resolved. The drill with an operation that stays escalated is slice H1-D |
 
 Two timing tests failed once each during gates and passed on the same tree afterwards: `FenceRaceIT.stepOutcomeRecordedWhileFenced`
 and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` (the second after the host ran low on memory). They are treated as
@@ -1046,3 +1046,84 @@ Not proven, and not claimed: a process killed in the middle of a pass (the inter
 resolver and restarting Transactions); behavior with more than a handful of operations or with owners that answer slowly;
 anything in the control plane (no `pass/2`, `operation/1` or run/3, so D5 is not enforced); the drill with operations that
 stay escalated (slice H1-D). D1 to D5 stay open for the owner and the conservative defaults are in force.
+
+### ADR-024 slice H1-C (2026-12-09, synthetic data)
+
+The control plane now judges whether the reassertion examined every unfinished operation, Reconciliation states what it read
+as pending, and Transactions states what its passes concluded. What is built is described in
+[ADR-024, Slice H1-C as built](../adr/ADR-024-unfinished-operation-recovery.md#slice-h1-c-as-built), which also lists what is
+not. In short: `ebenyra-recovery-reassertion-pass/2` and `ebenyra-recovery-operation/1` (Transactions to the control plane),
+`ebenyra-recovery-run/3` with `pending-operations` (Reconciliation to the control plane), migration `V10` of the control
+plane (the task named `V11`; the control plane's last was `V9`), `EvidenceSet.requireReassertionFinished` and the freeze
+rules, the D5 rule, and the evidence document lines that appear only when the new statements exist.
+
+Decisions taken, each stated in the ADR: with a declared restore a `pass/1` is refused as incomplete and never read as a pass
+that examined operations; a `run/2` stays valid and readable (additive) but never counts at the freeze (Reconciliation states
+only `run/3`, so no flow of the services breaks); an escalation of an unfinished operation is never cleared by a review, and
+an operation that the last pass left unfinished blocks the incident even when its escalation was raised under another
+reason; a `retrying` of the pass statement counts the operations that must be read again, so a pass that retries nothing
+examined all of its inventory; a resolution (`escalation-resolution`) of an `UNFINISHED_` escalation is kept only with the
+terminal `operation/1` of that pass.
+
+| Check | Result |
+|---|---|
+| Control plane domain | `SubmittedEvidenceTest` 15 (7 new: parse, round trip, every rejection of the three statements), `EvidenceSetTest` 42 (12 new: `pass/1` refused with a declared restore and read without one, inventory digest and count mismatch, `UNCERTAIN`, `unfinished-after`, a pass that moved an operation, the escalation presence, D5 with a reviewed escalation, resolution by a later pass, the per-scope pending digest, the document lines), `RecoveryIncidentTest` 11: 68 of 68 pass |
+| Control plane database and HTTP | `ControlDatabaseIT` 29 (2 new: the CHECKs of the three summaries as `control_app`, the unique operation per pass, append only), `IncidentLifecycleIT` 33 (7 new, over HTTP: `pass/1` and `run/2` never end an incident with a declared restore, operations accepted only from Transactions and only while reasserting, idempotent restatement, a resolution without its terminal operation refused, an escalated operation ineligible after a review, a later pass that finishes the operation reaching eligibility and reopening, a run that read other pending operations), `LegacyRunMigrationIT` (a database at `V5` and `V6` with `pass/1` and `run/2` rows migrated to the end: the rows read as before with no inventory and no pending operations, and a `pass/2` and an `operation/1` are kept beside them) |
+| Transactions | `ReassertionServiceTest` 17 (4 new: `pass/2` and `operation/1` stated in order, the inventory digest recomputed from the lines, an unread operation counted as a step to retry, the empty inventory), `UnfinishedOperationResolverTest` 11 (assertions that what is stated is what was recorded) |
+| Reconciliation | `RecoveryRunEvidenceTest` 15 (3 new), `RecoveryRunServiceTest` 24 (4 new: the sorted pending operations of advancing and waiting work, those of a wallet that the Wallet forgot, the union of the two readings of a wallet that disagreed, a run that read too many is `FAILED` and states none) |
+| Real control plane, real services | `RealUnfinishedOperationIT`, 2 tests, both pass in their first run: a pending deposit with a lost Wallet acknowledgment is finished by Transactions during reassertion, the real control plane keeps `pass/2`, `operation/1` (class `CONFIRMED`, `WALLET_CREDIT` to `DONE`) and `run/3`, the run is `PASSED` and the incident is frozen for authorization (the evidence document has the new lines); a finalization whose binding the Wallet holds and whose journal is absent is escalated (`UNFINISHED_UNDISPATCHED`), the run is `INCONCLUSIVE`, the freeze is refused `EVIDENCE_INCOMPLETE`, and after an operator reviewed the escalation it is still refused with "a review never clears it" (nothing sent: no journal, the stake still decided). The restore declares nothing restored, as `RealQuarantineEvidenceIT` does; it is not evidence about the restore of a database |
+| Existing drill | The first full gate failed 1 of 340 tests: `FullRecoveryScenarioIT` timed out waiting for `AWAITING_AUTHORIZATION`. Cause: the drill hands the control plane a hand-built `run/2` for a spare ticket, and a `run/2` never counts for an incident with a declared restore, which is the rule. Only that statement was changed (a `run/3` that read no pending operation, with a comment); the drill then passed alone in 88 s. The drill was not otherwise changed or redesigned |
+| Full local gate | `docker compose down`, then `docker compose run --rm test sh /src/scripts/container-verify.sh` (whole reactor, run after the last source change): `BUILD SUCCESS`, 15 min 17 s; format, checkstyle, spotbugs, the architecture tests (`ProductionArchitectureTest` 75, `RuleDetectionTest` 45) and 340 integration tests of the financial kernel pass, the control plane module 68 unit and 138 integration tests, and the 2 new real-control-plane tests among the 340. The first full gate, taken before the drill statement was changed, failed as the previous row says |
+
+Guards shown to fail. Each change was made to one file, the tests that name it were run in the container (format, checkstyle
+and spotbugs skipped for these runs, because a mutated line is not formatted), the file was restored from a copy taken before and
+compared with `cmp` (identical every time). `docker compose down` preceded each database run so that the migration ran
+again. Failures are listed by the first tests that failed.
+
+| Guard | Change | Result |
+|---|---|---|
+| A `pass/1` is refused with a declared restore, leaving reassertion | the refusal replaced by an early return | `EvidenceSetTest` 1 failed (`aPassOfVersionOneIsRefusedAsTheLastPass...`) |
+| The same, at the freeze | `requireExamined` no longer called by `requireEligible` | 2 failed (the same test and `anUncertainOperationIsNeverAFinishedReassertion`) |
+| The same, when leaving `REASSERTING` | `requireExamined` no longer called by `requireReassertionFinished` | 7 failed |
+| Through the incident | `RecoveryIncident.startReconciliation` passes no declaration | `IncidentLifecycleIT` 4 failed over HTTP |
+| Examined equals inventory | `!examination.complete()` made false | `EvidenceSetTest` 1 failed |
+| Operations as many as the inventory | the count comparison made false | 1 failed |
+| Inventory digest recomputed | the digest comparison made false | 1 failed |
+| No operation uncertain | the `UNCERTAIN` filter made impossible | 1 failed |
+| `unfinished-after` is what the operations leave | comparison made false | 1 failed |
+| The last pass moved nothing | the moved or terminal filter made false | 1 failed |
+| Escalated operations have a standing escalation | the missing-escalation filter made false | 1 failed |
+| D5, an `UNFINISHED_` escalation is not cleared by a review | `requireNoUnfinishedEscalation()` removed | 1 failed (`anEscalationOfAnUnfinishedOperationIsNeverClearedByAReview`) |
+| An unfinished operation blocks the incident however escalated | `requireNoOperationUnfinished` removed | 2 failed |
+| A `run/2` never counts with a declared restore | the refusal replaced by a skip | 1 failed |
+| The newest run read the operations that the pass left | the digest comparison made false | 1 failed |
+| A resolution needs the terminal operation of that pass | the `ended` check made false | 1 failed (`ESCALATION_NOT_RESOLVED` not raised) |
+| The same, over HTTP | the database query that loads the operations of the pass made empty | `IncidentLifecycleIT` 1 failed (a legitimate resolution refused) |
+| A finished pass examined all of its inventory (submission) | the parse rule made false | `SubmittedEvidenceTest` 1 failed |
+| The pending operations of a `run/3` are read | the parse ignores them | 4 failed (2 `EvidenceSetTest`, 2 `SubmittedEvidenceTest`) |
+| CHECK, a pass that applied nothing examined all | `OR true` | `ControlDatabaseIT` 1 failed |
+| CHECK, an operation is at `DONE` exactly when `CONFIRMED` | the clause removed | 1 failed |
+| CHECK, examined not above the inventory | `BETWEEN` weakened | 1 failed |
+| CHECK, a count of zero is the digest of nothing | the clause removed | 1 failed |
+| One operation statement per pass and operation | the unique index made non-unique | 1 failed |
+| CHECK, pending columns only on a ticketed run | `coalesce` removed | 1 failed. The test found a hole in the first version of `V10`: a CHECK that evaluates to NULL passes, so a row that was no run could state pending operations; fixed with `coalesce` before the gates below |
+| Transactions, retrying counts operations to read again | `statedRetrying = retrying` | `ReassertionServiceTest` 1 failed |
+| Transactions, operations are stated | the statement loop removed | 1 failed |
+| Transactions, inventory digest sorted | `.sorted()` removed | 1 failed |
+| Transactions, `examined` stated | `inventory` stated in its place | 1 failed |
+| Resolver, what is stated is what was recorded | `step-after` stated as the step before | `UnfinishedOperationResolverTest` 1 failed |
+| Reconciliation, the pending of the accepted reading | its `addAll` removed | `RecoveryRunServiceTest` 2 failed |
+| Reconciliation, a wallet that the Wallet forgot | its read removed | 1 failed |
+| Reconciliation, the second reading | its `addAll` removed | 1 failed |
+| Reconciliation, too many pending | the `FAILED` condition made false | 1 error (the statement constructor refuses it) |
+| Reconciliation, sorted and distinct, covered by the digest, stated | each removed in turn | `RecoveryRunEvidenceTest` 2, 1 and `RecoveryRunServiceTest` 2 plus `RecoveryRunEvidenceTest` 1 failed |
+
+One mutation did not fail any test and is recorded as equivalent: stating `resolution.classification()` instead of the
+recorded class in the resolver, because after a competing decision the code reassigns `resolution` to the competing
+resolution, so both are the same value.
+
+Not proven, and not claimed: a process killed in the middle of a pass; behavior with the bound of 100,000 operations (the
+bound is parsed, checked by the database and tested at its edge in the unit tests, and no run reaches it); a real restore of a
+database with the real control plane and an operation that stays escalated (slice H1-D; `RealUnfinishedOperationIT` declares
+nothing restored); that Transactions' class of an operation is true (the control plane cannot check it); anything about a
+production deployment. D1 to D5 stay open for the owner.

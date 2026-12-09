@@ -98,7 +98,7 @@ class LegacyRunMigrationIT {
 
         byte[] legacyPassed = STATE.legacyRun(EvidenceFixtures.SCOPE_A, "run-1", 0, "PASSED");
         byte[] legacyDiscrepant = STATE.legacyRun(EvidenceFixtures.SCOPE_A, "run-2", 0, "DISCREPANCIES", "finding-1");
-        byte[] pass = STATE.pass(1, 0);
+        byte[] pass = STATE.legacyPass(1, 0);
         try (Connection connection = ControlCluster.connect(DATABASE, "control_owner");
                 Statement statement = connection.createStatement()) {
             statement.execute("INSERT INTO recovery_incident (incident_id, epoch, reason, initiated_by) VALUES ('"
@@ -111,11 +111,11 @@ class LegacyRunMigrationIT {
         // What a control plane of version V6 kept besides: a run/2 with findings and every other kind of statement.
         flyway("6").migrate();
         List<byte[]> keptByV6 = List.of(
-                STATE.run(1, EvidenceFixtures.SCOPE_B, "run-3", 0, "DISCREPANCIES", "finding-7", "finding-8!"),
+                STATE.run2(1, EvidenceFixtures.SCOPE_B, "run-3", 0, "DISCREPANCIES", "finding-7", "finding-8!"),
                 STATE.quarantine("finding-7"),
                 STATE.applied("finding-7"),
                 STATE.step("wallet", "operation-1", "APPLIED"),
-                STATE.pass(2, "ALL", 0, 0, "escalation-1", "escalation-2"),
+                STATE.legacyPass(2, "ALL", 0, 0, "escalation-1", "escalation-2"),
                 STATE.escalation("escalation-1", "ledger", "operation-2"),
                 STATE.resolution("escalation-1", 2),
                 STATE.review("escalation-2"));
@@ -205,6 +205,53 @@ class LegacyRunMigrationIT {
                         .toList())
                 .containsExactlyElementsOf(
                         kept.entries().stream().map(EvidenceEntry::digest).toList());
+
+        // V10: what a control plane of an earlier version kept states no inventory and no pending operation, and it is
+        // never read as if it had: a pass/1 has no examination and a run/2 has no pending operations.
+        assertThat(kept.entries().stream()
+                        .map(EvidenceEntry::item)
+                        .filter(EvidenceItem.ReassertionPass.class::isInstance)
+                        .map(EvidenceItem.ReassertionPass.class::cast))
+                .hasSize(2)
+                .allSatisfy(oldPass -> assertThat(oldPass.examination()).isNull());
+        assertThat(kept.entries().stream()
+                        .map(EvidenceEntry::item)
+                        .filter(EvidenceItem.Run.class::isInstance)
+                        .map(EvidenceItem.Run.class::cast)
+                        .filter(run -> !run.legacy()))
+                .singleElement()
+                .satisfies(oldRun -> assertThat(oldRun.pending()).isNull());
+        try (Connection connection = ControlCluster.connect(DATABASE, "control_owner");
+                Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery(
+                        "SELECT count(*) FROM incident_evidence WHERE"
+                                + " run_pending_count IS NOT NULL OR pass_inventory_count IS NOT NULL OR op_class IS NOT NULL")) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getLong(1)).isZero();
+        }
+        // The migrated incident goes on: a pass/2 and an operation/1 are kept beside the old statements, and read back.
+        byte[] examinedPass = STATE.pass(3, "ALL", 0, 0, 0, EvidenceSet.EMPTY_DIGEST, 0, 0);
+        byte[] examinedOperation = STATE.operation(
+                3,
+                "00000000-0000-4000-8000-00000000000a",
+                EvidenceFixtures.SCOPE_A,
+                "DEPOSIT",
+                "LEDGER_POST",
+                "LEDGER_POST",
+                "UNDISPATCHED");
+        long next = 20;
+        for (byte[] body : List.of(examinedPass, examinedOperation)) {
+            evidence.keep(
+                    SubmittedEvidence.parse(body),
+                    next++,
+                    com.ebenyra.recoverycontrol.domain.EvidenceLimits.defaults());
+        }
+        assertThat(evidence.summary(INCIDENT).entries().stream()
+                        .skip(3 + keptByV6.size())
+                        .map(EvidenceEntry::item))
+                .containsExactly(
+                        SubmittedEvidence.parse(examinedPass).item(),
+                        SubmittedEvidence.parse(examinedOperation).item());
 
         // The incident is still readable, and the legacy runs never count.
         assertThatThrownBy(kept::requireEligible)

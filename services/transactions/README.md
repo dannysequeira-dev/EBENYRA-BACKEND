@@ -57,6 +57,13 @@ under the existing rule, and records everything else in `restore_operation` and 
 It sends nothing to an owner, and the absence of a receipt is never read as proof that an effect did not happen. The
 report adds `inventoryCount`, `examined` and `unfinishedAfter` of the last pass.
 
+Since slice H1-C each pass is stated to the control plane as `ebenyra-recovery-reassertion-pass/2` (its inventory of
+unfinished operations, the digest of their lines, how many were examined and how many are left) and as one
+`ebenyra-recovery-operation/1` per examined operation (class, step before and after, digest of the owner answers), the
+operations first. An operation that must be read again counts as a step to retry in the statement, so that a pass that
+retries nothing examined every operation it began with. The control plane does not accept the end of reassertion
+without them (ADR-024).
+
 `POST /v1/money/restore/quarantine` (`money:restore:quarantine`, reconciling phase) takes `incidentId`, the `tenantId`
 and `bookId` of the findings (the credential must cover that scope, otherwise 403, and the control plane requires it to
 be the scope of the run that named the finding) and findings of a recovery run, each with its category (`OPERATION`,

@@ -34,10 +34,18 @@ final class RecoveryStatements {
     }
 
     /**
-     * The end of one pass.
+     * The end of one pass, as ebenyra-recovery-reassertion-pass/2: the steps that it applied and the inventory of the
+     * operations that were unfinished (ADR-024). The pass/1 of earlier versions says nothing of operations and is no
+     * longer stated.
      *
      * @param scope {@code ALL} or {@code tenant.book}: what the pass covered
-     * @param retrying how many steps could not be answered or were refused while something still progressed
+     * @param retrying how many steps could not be answered or were refused while something still progressed, plus
+     *     the operations that must be read again (not examined, or without an answer), so that a pass that retries
+     *     nothing examined every operation that it began with
+     * @param inventoryCount the operations without a final outcome that the pass began with
+     * @param inventoryDigest SHA-256 of the sorted lines operation:stepBefore:class:stepAfter of those it examined
+     * @param unfinishedAfter the operations still without a final outcome when the pass ended
+     * @param examined how many of the inventory the pass examined
      */
     static byte[] pass(
             UUID incident,
@@ -47,7 +55,11 @@ final class RecoveryStatements {
             long progressed,
             long retrying,
             long escalations,
-            String escalationsDigest) {
+            String escalationsDigest,
+            long inventoryCount,
+            String inventoryDigest,
+            long unfinishedAfter,
+            long examined) {
         List<CanonicalStatement.Field> fields = binding(incident, epoch);
         fields.add(field("pass", Integer.toString(pass)));
         fields.add(field("scope", scope));
@@ -55,7 +67,26 @@ final class RecoveryStatements {
         fields.add(field("retrying", Long.toString(retrying)));
         fields.add(field("escalations", Long.toString(escalations)));
         fields.add(field("escalations-digest", escalationsDigest));
-        return new CanonicalStatement("ebenyra-recovery-reassertion-pass/1", fields).bytes();
+        fields.add(field("inventory-count", Long.toString(inventoryCount)));
+        fields.add(field("inventory-digest", inventoryDigest));
+        fields.add(field("unfinished-after", Long.toString(unfinishedAfter)));
+        fields.add(field("examined", Long.toString(examined)));
+        return new CanonicalStatement("ebenyra-recovery-reassertion-pass/2", fields).bytes();
+    }
+
+    /** What one pass concluded about one unfinished operation: ebenyra-recovery-operation/1. */
+    static byte[] operation(
+            UUID incident, long epoch, int pass, UnfinishedOperationResolver.ExaminedOperation operation) {
+        List<CanonicalStatement.Field> fields = binding(incident, epoch);
+        fields.add(field("pass", Integer.toString(pass)));
+        fields.add(field("operation", operation.operationId().toString()));
+        fields.add(field("scope", operation.scope()));
+        fields.add(field("type", operation.type()));
+        fields.add(field("step-before", operation.before().name()));
+        fields.add(field("step-after", operation.after().name()));
+        fields.add(field("class", operation.classification().name()));
+        fields.add(field("receipts-digest", operation.receiptsDigest()));
+        return new CanonicalStatement("ebenyra-recovery-operation/1", fields).bytes();
     }
 
     static byte[] escalation(Escalation escalation) {

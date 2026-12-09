@@ -477,7 +477,7 @@ class EvidenceSetTest {
                 good.replace("status=PASSED", "status=DISCREPANCIES"),
                 good.replace("epoch=3", "epoch=03"),
                 good.replace("scope=" + EvidenceFixtures.SCOPE_A, "scope=a:b"),
-                good.replace("ebenyra-recovery-run/2", "ebenyra-recovery-run/3"),
+                good.replace("ebenyra-recovery-run/3", "ebenyra-recovery-run/4"),
                 good.replace(INCIDENT.toString(), "1-2-3-4-5"),
                 "")) {
             assertThatThrownBy(() -> SubmittedEvidence.parse(bad.getBytes(StandardCharsets.UTF_8)))
@@ -641,6 +641,8 @@ class EvidenceSetTest {
         List<String> quarantines = new ArrayList<>();
         List<String> steps = new ArrayList<>();
         List<String> escalations = new ArrayList<>();
+        List<String> inventories = new ArrayList<>();
+        List<String> operations = new ArrayList<>();
         List<String> resolved = new ArrayList<>();
         List<String> items = new ArrayList<>();
         for (byte[] statement : statements) {
@@ -682,7 +684,32 @@ class EvidenceSetTest {
                     items.add("REASSERTION:" + field.get("owner") + "/" + field.get("operation") + "/"
                             + field.get("step") + "/" + field.get("outcome") + ":" + digest);
                 }
-                case "reassertion-pass" -> items.add("REASSERTION:pass/" + field.get("pass") + ":" + digest);
+                case "reassertion-pass" -> {
+                    if (field.containsKey("inventory-count")) {
+                        inventories.add(String.join(
+                                ":",
+                                field.get("pass"),
+                                field.get("inventory-count"),
+                                field.get("inventory-digest"),
+                                field.get("unfinished-after"),
+                                field.get("examined")));
+                    }
+                    items.add("REASSERTION:pass/" + field.get("pass") + ":" + digest);
+                }
+                case "operation" -> {
+                    operations.add(String.join(
+                            ":",
+                            field.get("pass"),
+                            field.get("operation"),
+                            field.get("scope"),
+                            field.get("type"),
+                            field.get("step-before"),
+                            field.get("step-after"),
+                            field.get("class"),
+                            field.get("receipts-digest")));
+                    items.add(
+                            "REASSERTION:operation/" + field.get("pass") + "/" + field.get("operation") + ":" + digest);
+                }
                 case "escalation" -> {
                     escalations.add(field.get("escalation-id") + ":" + field.get("owner") + ":" + field.get("operation")
                             + ":" + field.get("step") + ":" + field.get("reason"));
@@ -729,6 +756,20 @@ class EvidenceSetTest {
         text.append("resolved-escalations=")
                 .append(EvidenceSet.digestOfLines(resolved.stream().sorted()))
                 .append('\n');
+        if (!inventories.isEmpty()) {
+            text.append("pass-inventories=")
+                    .append(inventories.size())
+                    .append(':')
+                    .append(EvidenceSet.digestOfLines(inventories.stream().sorted()))
+                    .append('\n');
+        }
+        if (!operations.isEmpty()) {
+            text.append("operations=")
+                    .append(operations.size())
+                    .append(':')
+                    .append(EvidenceSet.digestOfLines(operations.stream().sorted()))
+                    .append('\n');
+        }
         text.append("items=")
                 .append(EvidenceSet.digestOfLines(items.stream().sorted()))
                 .append('\n');
@@ -782,7 +823,8 @@ class EvidenceSetTest {
                         run.runDigest(),
                         run.counters(),
                         run.findingCount(),
-                        List.of()),
+                        List.of(),
+                        run.pending()),
                 entry.digest(),
                 entry.epoch(),
                 entry.logSequence());
@@ -847,5 +889,310 @@ class EvidenceSetTest {
                 "QUARANTINE_WITHOUT_FINDING",
                 () -> missing.requireQuarantinable(
                         SubmittedEvidence.parse(STATE.quarantine("finding-1")).item()));
+    }
+
+    // ---- ADR-024 slice H1-C: the evidence that every unfinished operation was examined ----
+
+    private static final String OP_A = "00000000-0000-4000-8000-00000000000a";
+    private static final String OP_B = "00000000-0000-4000-8000-00000000000b";
+    private static final String SCOPE_A = EvidenceFixtures.SCOPE_A;
+
+    /** An operation/1 of pass {@code pass} in scope A, examined at LEDGER_POST and left there unless said otherwise. */
+    private static byte[] stuck(int pass, String operation, String operationClass) {
+        return STATE.operation(pass, operation, SCOPE_A, "DEPOSIT", "LEDGER_POST", "LEDGER_POST", operationClass);
+    }
+
+    private static String stuckLine(String operation, String operationClass) {
+        return EvidenceFixtures.line(operation, "LEDGER_POST", operationClass, "LEDGER_POST");
+    }
+
+    /** A pass/2 that began with, and examined, the operations whose lines are given, and left them unfinished. */
+    private static byte[] quietPass(int pass, long unfinished, String[] lines, String... escalations) {
+        return STATE.pass(
+                pass,
+                "ALL",
+                0,
+                0,
+                lines.length,
+                EvidenceFixtures.inventoryDigest(lines),
+                unfinished,
+                lines.length,
+                escalations);
+    }
+
+    private static byte[] readingPending(String runId, String status, List<String> pending, String... findings) {
+        return STATE.runReadingPending(SCOPE_A, runId, 1, status, pending, findings);
+    }
+
+    private static final byte[] ESCALATION_A = new EvidenceFixtures(INCIDENT, 3)
+            .escalation("e-a", "wallet", OP_A, "LEDGER_POST", "UNFINISHED_UNDISPATCHED");
+
+    @Test
+    void aPassOfVersionOneIsRefusedAsTheLastPassOfAnIncidentWithADeclaredRestoreAndStillReadWithoutOne() {
+        byte[] legacy = STATE.legacyPass(1, 0);
+        // As before for an incident without a declared restore: nothing is said of operations and none is required.
+        assertThatCode(() -> set(legacy, PASSED).requireEligible()).doesNotThrowAnyException();
+        assertThatCode(() -> set(legacy).requireReassertionFinished()).doesNotThrowAnyException();
+        // Never reinterpreted as a pass that examined operations: with a declared restore it is incomplete.
+        assertIncomplete("pass/1", () -> set(legacy).requireReassertionFinished(declaring()));
+        assertIncomplete("pass/1", () -> set(legacy, PASSED).requireEligible(declaring(), EPOCH));
+        assertIncomplete(
+                "never read as a pass that examined", () -> set(legacy).requireReassertionFinished(declaring()));
+        // The same statement as a pass/2 with an empty inventory is complete.
+        assertThatCode(() -> set(DONE).requireReassertionFinished(declaring())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aPassThatExaminedFewerOperationsThanItBeganWithIsNotAFinishedPass() {
+        // The statement of such a pass is refused where it is kept (it applied nothing and retries nothing, so it
+        // claims to
+        // be finished); a set built from the item still never counts it.
+        String[] lines = {stuckLine(OP_A, "UNDISPATCHED"), stuckLine(OP_B, "UNDISPATCHED")};
+        EvidenceItem.ReassertionPass fewer = new EvidenceItem.ReassertionPass(
+                1,
+                "ALL",
+                0,
+                0,
+                0,
+                EvidenceSet.digestOfLines(java.util.stream.Stream.empty()),
+                new EvidenceItem.ReassertionPass.Examination(2, EvidenceFixtures.inventoryDigest(lines), 2, 1));
+        EvidenceSet counted = new EvidenceSet(List.of(
+                new EvidenceEntry(fewer, "d", EPOCH, 1),
+                EvidenceEntry.of(SubmittedEvidence.parse(stuck(1, OP_A, "UNDISPATCHED")), 2)));
+        assertIncomplete("examined 1 of the 2", () -> counted.requireReassertionFinished(declaring()));
+    }
+
+    @Test
+    void theOperationsOfThePassMustRecomputeTheInventoryDigestAndItsCount() {
+        String[] lines = {stuckLine(OP_A, "MISSING_RECEIPT_UNCERTAIN"), stuckLine(OP_B, "UNDISPATCHED")};
+        byte[] a = stuck(1, OP_A, "MISSING_RECEIPT_UNCERTAIN");
+        byte[] b = stuck(1, OP_B, "UNDISPATCHED");
+        byte[] ea = STATE.escalation("e-a", "wallet", OP_A, "LEDGER_POST", "UNFINISHED_MISSING_RECEIPT_UNCERTAIN");
+        byte[] eb = STATE.escalation("e-b", "wallet", OP_B, "LEDGER_POST", "UNFINISHED_UNDISPATCHED");
+        byte[] pass = quietPass(1, 2, lines, "e-a", "e-b");
+        assertThatCode(() -> set(a, b, ea, eb, pass).requireReassertionFinished(declaring()))
+                .doesNotThrowAnyException();
+        // An operation that the pass states and the control plane does not hold.
+        assertIncomplete(
+                "2 operations and the control plane holds 1",
+                () -> set(a, ea, eb, pass).requireReassertionFinished(declaring()));
+        // The same operation with another class than the digest was computed over.
+        byte[] relabelled = stuck(1, OP_B, "IDENTITY_CONFLICT");
+        assertIncomplete(
+                "do not recompute its inventory digest",
+                () -> set(a, relabelled, ea, eb, pass).requireReassertionFinished(declaring()));
+        // Another operation than the one the digest names.
+        byte[] other = stuck(1, "00000000-0000-4000-8000-0000000000ff", "UNDISPATCHED");
+        assertIncomplete(
+                "do not recompute its inventory digest",
+                () -> set(a, other, ea, eb, pass).requireReassertionFinished(declaring()));
+        // An operation of another pass is not one of this pass.
+        assertIncomplete(
+                "2 operations and the control plane holds 1",
+                () -> set(a, stuck(2, OP_B, "UNDISPATCHED"), ea, eb, pass).requireReassertionFinished(declaring()));
+    }
+
+    @Test
+    void anUncertainOperationIsNeverAFinishedReassertion() {
+        String[] lines = {stuckLine(OP_A, "UNCERTAIN")};
+        // Transactions counts it as a step to retry; a pass that states nothing to retry anyway is refused.
+        assertIncomplete(
+                "still uncertain",
+                () -> set(stuck(1, OP_A, "UNCERTAIN"), quietPass(1, 1, lines)).requireReassertionFinished(declaring()));
+        assertIncomplete(
+                "still uncertain",
+                () -> set(stuck(1, OP_A, "UNCERTAIN"), quietPass(1, 1, lines), PASSED)
+                        .requireEligible(declaring(), EPOCH));
+    }
+
+    @Test
+    void aPassThatLeavesAnotherNumberUnfinishedThanItsOperationsLeaveIsRefused() {
+        String[] lines = {stuckLine(OP_A, "UNDISPATCHED")};
+        assertIncomplete(
+                "states 0 operations left unfinished",
+                () -> set(stuck(1, OP_A, "UNDISPATCHED"), ESCALATION_A, quietPass(1, 0, lines, "e-a"))
+                        .requireReassertionFinished(declaring()));
+    }
+
+    @Test
+    void aPassThatMovedAnOperationIsNotTheQuietPassThatEndsReassertion() {
+        byte[] finished = STATE.operation(1, OP_A, SCOPE_A, "DEPOSIT", "WALLET_CREDIT", "DONE", "CONFIRMED");
+        String[] lines = {EvidenceFixtures.line(OP_A, "WALLET_CREDIT", "CONFIRMED", "DONE")};
+        assertIncomplete(
+                "still moved the operation",
+                () -> set(finished, quietPass(1, 0, lines)).requireReassertionFinished(declaring()));
+        byte[] advanced = STATE.operation(1, OP_B, SCOPE_A, "DEPOSIT", "LEDGER_POST", "WALLET_CREDIT", "UNDISPATCHED");
+        String[] advancedLines = {EvidenceFixtures.line(OP_B, "LEDGER_POST", "UNDISPATCHED", "WALLET_CREDIT")};
+        assertIncomplete(
+                "still moved the operation",
+                () -> set(advanced, quietPass(1, 1, advancedLines)).requireReassertionFinished(declaring()));
+    }
+
+    @Test
+    void everyUnfinishedOperationThatTransactionsEscalatesNeedsAnEscalationThatStands() {
+        String[] lines = {stuckLine(OP_A, "UNDISPATCHED")};
+        byte[] a = stuck(1, OP_A, "UNDISPATCHED");
+        assertIncomplete(
+                "has no escalation that stands",
+                () -> set(a, quietPass(1, 1, lines)).requireReassertionFinished(declaring()));
+        assertThatCode(() ->
+                        set(a, ESCALATION_A, quietPass(1, 1, lines, "e-a")).requireReassertionFinished(declaring()))
+                .doesNotThrowAnyException();
+        // An escalation of another operation is not one of this operation.
+        byte[] elsewhere = STATE.escalation("e-b", "wallet", OP_B, "LEDGER_POST", "UNFINISHED_UNDISPATCHED");
+        assertIncomplete(
+                "has no escalation that stands",
+                () -> set(a, elsewhere, quietPass(1, 1, lines, "e-b")).requireReassertionFinished(declaring()));
+        // An operation that is left as it is (quarantined, blocked) is not escalated by Transactions and needs none.
+        String[] left = {stuckLine(OP_A, "QUARANTINED")};
+        assertThatCode(() -> set(stuck(1, OP_A, "QUARANTINED"), quietPass(1, 1, left))
+                        .requireReassertionFinished(declaring()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void anEscalationOfAnUnfinishedOperationIsNeverClearedByAReview() {
+        String[] lines = {stuckLine(OP_A, "UNDISPATCHED")};
+        EvidenceSet reviewed = set(
+                stuck(1, OP_A, "UNDISPATCHED"),
+                ESCALATION_A,
+                quietPass(1, 1, lines, "e-a"),
+                STATE.review("e-a"),
+                readingPending("run-1", "DISCREPANCIES", List.of(OP_A), "finding-1"),
+                STATE.quarantine("finding-1"),
+                STATE.applied("finding-1"));
+        // D5: reviewed, with a run that read exactly this operation as pending and a quarantined finding. Still not.
+        assertIncomplete("a review never clears it", () -> reviewed.requireEligible(declaring(), EPOCH));
+        assertIncomplete("a review never clears it", () -> reviewed.requireEligible());
+        // An ordinary escalation that a person reviewed does clear, as before.
+        assertThatCode(() -> set(STATE.escalation("e-1", "wallet", "op-1"), DONE, PASSED, STATE.review("e-1"))
+                        .requireEligible(declaring(), EPOCH))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void anOperationThatIsStillUnfinishedKeepsTheIncidentIneligibleEvenWhenNoEscalationStandsForIt() {
+        // The escalation of the operation was raised under another reason first and was reviewed: the last pass still
+        // lists the operation as unfinished, and that alone keeps the incident from being authorized.
+        byte[] first = STATE.escalation("e-a", "wallet", OP_A, "LEDGER_POST", "REFUSED");
+        String[] lines = {stuckLine(OP_A, "UNDISPATCHED")};
+        EvidenceSet set = set(
+                stuck(1, OP_A, "UNDISPATCHED"),
+                first,
+                quietPass(1, 1, lines, "e-a"),
+                STATE.review("e-a"),
+                readingPending("run-1", "PASSED", List.of(OP_A)));
+        assertIncomplete("left the operation " + OP_A + " unfinished", () -> set.requireEligible(declaring(), EPOCH));
+    }
+
+    @Test
+    void theEscalationOfAnUnfinishedOperationStopsStandingOnlyWhenALaterPassRecordsItEnded() {
+        String[] lines = {stuckLine(OP_A, "UNDISPATCHED")};
+        byte[] stuckOne = stuck(1, OP_A, "UNDISPATCHED");
+        byte[] first = quietPass(1, 1, lines, "e-a");
+        // A resolution without the record of an ended operation is refused where it is kept.
+        assertCode(
+                "ESCALATION_NOT_RESOLVED",
+                () -> set(stuckOne, ESCALATION_A, first)
+                        .requireReviewable(SubmittedEvidence.parse(STATE.resolution("e-a", 2))
+                                .item()));
+        byte[] finished = STATE.operation(2, OP_A, SCOPE_A, "DEPOSIT", "LEDGER_POST", "DONE", "CONFIRMED");
+        assertCode(
+                "ESCALATION_NOT_RESOLVED",
+                () -> set(stuckOne, ESCALATION_A, first, finished)
+                        .requireReviewable(SubmittedEvidence.parse(STATE.resolution("e-a", 3))
+                                .item()));
+        assertThatCode(() -> set(stuckOne, ESCALATION_A, first, finished)
+                        .requireReviewable(SubmittedEvidence.parse(STATE.resolution("e-a", 2))
+                                .item()))
+                .doesNotThrowAnyException();
+        // With the record, the escalation is superseded, pass 3 finds nothing left, and the incident is eligible.
+        byte[] resolved = STATE.resolution("e-a", 2);
+        byte[] quiet = STATE.pass(3, 0);
+        assertThatCode(() -> set(
+                                stuckOne,
+                                ESCALATION_A,
+                                first,
+                                finished,
+                                resolved,
+                                STATE.pass(
+                                        2,
+                                        "ALL",
+                                        1,
+                                        0,
+                                        1,
+                                        EvidenceFixtures.inventoryDigest(
+                                                EvidenceFixtures.line(OP_A, "LEDGER_POST", "CONFIRMED", "DONE")),
+                                        0,
+                                        1),
+                                quiet,
+                                PASSED)
+                        .requireEligible(declaring(), EPOCH))
+                .doesNotThrowAnyException();
+        // Without the resolution the escalation stands, and the last pass does not list it.
+        assertIncomplete(
+                "does not list the escalations",
+                () -> set(stuckOne, ESCALATION_A, first, finished, quiet).requireReassertionFinished(declaring()));
+    }
+
+    @Test
+    void theNewestRunOfEveryScopeMustHaveReadExactlyThePendingOperationsThatTheLastPassLeftUnfinished() {
+        String[] lines = {stuckLine(OP_A, "QUARANTINED")};
+        byte[] a = stuck(1, OP_A, "QUARANTINED");
+        byte[] pass = quietPass(1, 1, lines);
+        // A run that read nothing, or another operation, or a run/2 that states none: incomplete, and says which.
+        assertIncomplete("read 0 pending operations", () -> set(a, pass, PASSED).requireEligible(declaring(), EPOCH));
+        assertIncomplete(
+                "not the same operations",
+                () -> set(a, pass, readingPending("run-1", "PASSED", List.of(OP_B)))
+                        .requireEligible(declaring(), EPOCH));
+        assertIncomplete(
+                "ebenyra-recovery-run/2",
+                () -> set(a, pass, STATE.run2(SCOPE_A, "run-1", 1, "PASSED")).requireEligible(declaring(), EPOCH));
+        // The same set of operations: the digests agree, and then the operation itself still blocks.
+        assertIncomplete(
+                "left the operation " + OP_A + " unfinished",
+                () -> set(a, pass, readingPending("run-1", "PASSED", List.of(OP_A)))
+                        .requireEligible(declaring(), EPOCH));
+        // A scope with no run at all, in which the last pass left an operation unfinished.
+        assertIncomplete(
+                "No run covers the scope " + SCOPE_A,
+                () -> set(a, pass, STATE.run(EvidenceFixtures.SCOPE_B, "run-2", 1, "PASSED"))
+                        .requireEligible(declaring(), EPOCH));
+        // A run that read a pending operation when the last pass left none: an operation appeared or was lost.
+        assertIncomplete(
+                "read 1 pending operations and the last pass left 0",
+                () -> set(DONE, readingPending("run-1", "PASSED", List.of(OP_A)))
+                        .requireEligible(declaring(), EPOCH));
+        // A run/2 is still read, and still counts for an incident without a declared restore, as it always did.
+        assertThatCode(() ->
+                        set(DONE, STATE.run2(SCOPE_A, "run-1", 1, "PASSED")).requireEligible())
+                .doesNotThrowAnyException();
+        assertIncomplete(
+                "ebenyra-recovery-run/2",
+                () -> set(DONE, STATE.run2(SCOPE_A, "run-1", 1, "PASSED")).requireEligible(declaring(), EPOCH));
+    }
+
+    @Test
+    void theDocumentNamesTheNewItemsOnlyWhenTheyArePresent() {
+        String head = "7:" + "b".repeat(64);
+        // An incident whose passes are of version 1 has the document that it always had.
+        String legacy = set(STATE.legacyPass(1, 0), PASSED).document(INCIDENT, EPOCH, declaring(), head);
+        assertThat(legacy).doesNotContain("pass-inventories=").doesNotContain("operations=");
+        String[] lines = {stuckLine(OP_A, "QUARANTINED")};
+        String with = set(stuck(1, OP_A, "QUARANTINED"), quietPass(1, 1, lines), PASSED)
+                .document(INCIDENT, EPOCH, declaring(), head);
+        assertThat(with)
+                .contains("\npass-inventories=1:")
+                .contains("\noperations=1:")
+                .startsWith("ebenyra-recovery-evidence/1\n");
+        // Removing the two lines leaves exactly the lines of the rest of the document.
+        assertThat(with.lines()
+                        .filter(line -> !line.startsWith("pass-inventories=") && !line.startsWith("operations=")))
+                .contains("restored-services=wallet", "control-head-at-freeze=" + head);
+        assertThat(set(stuck(1, OP_A, "QUARANTINED"), quietPass(1, 1, lines), PASSED)
+                        .digest(INCIDENT, EPOCH, declaring(), head))
+                .isNotEqualTo(set(stuck(1, OP_A, "UNDISPATCHED"), quietPass(1, 1, lines), PASSED)
+                        .digest(INCIDENT, EPOCH, declaring(), head));
     }
 }

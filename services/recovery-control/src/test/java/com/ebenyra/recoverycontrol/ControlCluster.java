@@ -56,13 +56,14 @@ final class ControlCluster {
                 statement.execute("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
                 statement.execute("CREATE DATABASE " + database + " OWNER control_owner");
                 statement.execute("REVOKE CONNECT, TEMPORARY ON DATABASE " + database + " FROM PUBLIC");
-                statement.execute("GRANT CONNECT ON DATABASE " + database + " TO control_app");
+                statement.execute(
+                        "GRANT CONNECT ON DATABASE " + database + " TO control_app, control_backup, control_ro");
             }
             try (Connection connection = connect(database, "control_admin");
                     Statement statement = connection.createStatement()) {
                 statement.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC");
                 statement.execute("GRANT USAGE, CREATE ON SCHEMA public TO control_owner");
-                statement.execute("GRANT USAGE ON SCHEMA public TO control_app");
+                statement.execute("GRANT USAGE ON SCHEMA public TO control_app, control_backup, control_ro");
             }
             return database;
         } catch (SQLException e) {

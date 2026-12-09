@@ -603,8 +603,9 @@ class RecoveryFenceIT {
         long fenced = control.epoch();
         control.reachable(false);
 
-        // The runtime role writes an open gate row with a digest of its own.
-        try (Connection connection = Kernel.connect("wallet", "wallet_app")) {
+        // The runtime role cannot write the gate at all (DatabasePrivilegesIT). The gate role, whose credential a
+        // compromised service process would hold, writes an open gate row with a digest of its own.
+        try (Connection connection = Kernel.connect("wallet", "wallet_gate")) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
                 // The head stays what it is: a gate never goes back to an earlier one, forged or not.
@@ -805,11 +806,19 @@ class RecoveryFenceIT {
         JdbcClient jdbc = JdbcClient.create(database);
         FenceMonitor monitor = FenceSupport.monitor(service, new JdbcGateView(jdbc));
         DataSourceTransactionManager manager = new DataSourceTransactionManager(database);
+        // The coordinator moves the gate through the gate role, as a service does through its own pool.
+        DriverManagerDataSource gateDatabase =
+                new DriverManagerDataSource(Kernel.jdbcUrl(service), service + "_gate", service + "-gate-synthetic");
+        gateDatabase.setConnectionProperties(patient);
         return new Racer(
                 monitor,
                 new TransactionTemplate(manager),
                 new JdbcAdmissionGate(jdbc, monitor),
-                new FenceCoordinator(monitor, jdbc, manager, FenceSupport.properties(service)));
+                new FenceCoordinator(
+                        monitor,
+                        JdbcClient.create(gateDatabase),
+                        new DataSourceTransactionManager(gateDatabase),
+                        FenceSupport.properties(service)));
     }
 
     /** Waits until a session of the database is blocked on a lock in the update of the gate row. */
@@ -915,7 +924,7 @@ class RecoveryFenceIT {
     @Test
     void theDatabaseRefusesAGateThatGoesBackToAnEarlierControlHead() {
         String head = "'1:" + "0".repeat(64) + "'";
-        for (String role : List.of("wallet_app", "wallet_owner")) {
+        for (String role : List.of("wallet_gate", "wallet_owner")) {
             assertThatThrownBy(() -> writeGate(
                             role,
                             "INSERT INTO recovery_gate_event (epoch, phase, authorization_digest, control_head)"

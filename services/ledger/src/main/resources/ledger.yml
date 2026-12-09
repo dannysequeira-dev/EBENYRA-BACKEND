@@ -51,6 +51,13 @@ logging:
       console: ecs
 
 ebenyra:
+  gate-db:
+    # The only runtime role that may move the recovery gate, on a pool of its own. There is no default:
+    # without these values the service does not start, and it never falls back to the runtime role.
+    url: ${EBENYRA_DB_URL}
+    username: ledger_gate
+    password: ${EBENYRA_DB_GATE_PASSWORD}
+    max-pool-size: 2
   fence:
     # Everything here comes from deployment configuration, never from a database. There is no setting
     # that disables the fence: a service without it does not start.

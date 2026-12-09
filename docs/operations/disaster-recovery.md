@@ -84,10 +84,119 @@ keys; that rests on the custody of the keys, which is not decided.
 - **Owner role.** The owner role of each database runs migrations. The guards of the fence (admission triggers,
   refusal of truncation, the gate triggers) stop mistakes and statements that were not meant; the owner can still drop or
   disable a trigger. That is not prevented here.
+  The roles that are not the owner, and what the separation does and does not stop, are in
+  [Database roles and threat model](#database-roles-and-threat-model).
+
+## Database roles and threat model
+
+Status: sandbox only, synthetic credentials, tested with the real roles in the sandbox cluster. Provisioned by
+`deploy/postgres/init-service-dbs.sh`; the grants are in one migration per service (`wallet` V10, `ledger` V6,
+`transactions` V12, `reconciliation` V11, `recovery-control` V13). Decision record: [ADR-020](../adr/ADR-020-recovery-control-plane.md),
+section "Database roles and the gate pool".
+
+### Roles
+
+| Role (per database) | Used by | May | May not |
+|---|---|---|---|
+| `<svc>_owner` | Flyway, when a service starts | Create, alter and drop objects, grant, disable triggers, write any row | Nothing is enforced against it (see below) |
+| `<svc>_app` | The runtime pool of the service | The reads and writes of its money tables that the grants and the triggers allow; read both gate tables; take the row lock of admission | Update the gate row, insert a gate event, truncate, alter, create (even temporary tables), disable a trigger, set `session_replication_role` |
+| `<svc>_gate` (the four financial services only) | The gate pool, which only `FenceCoordinator` uses | Read the gate, update its five state columns, insert gate events | Read, write or lock any other table or sequence, delete or truncate the gate, change an event, create or alter anything |
+| `<svc>_backup` | `pg_dump` in `scripts/dr`, and every read of a scratch copy | Connect, `SELECT` on every table and sequence, today and for tables that the owner creates later | Write anything, advance a sequence |
+| `<svc>_ro` | Read-only operations (the scripts read the live gate phase and an operation count with it) | Connect, `SELECT` on every table; its default is a read-only transaction | Write anything, read a sequence |
+| `dr_restore` (one role of the cluster of the four financial databases) | Restores a dump into a scratch database | `CREATEDB`; `SET ROLE` to each owner role without inheriting its rights, so a restore can create the objects as the owner | Connect to a live database, create a role, replace a live database while a session is open |
+| `sandbox_admin` | Break-glass only: the swap of a live database during a restore, and the test harness | Everything (it is a superuser) | Nothing |
+
+No role except `sandbox_admin` is a superuser, and none has `CREATEROLE`, `REPLICATION` or `BYPASSRLS`; only `dr_restore`
+has `CREATEDB`. Nobody can connect to another service's database: `PUBLIC` has no `CONNECT`, and a role has it only on its
+own database. The control plane has no `_gate` and no restore role: it is a separate cluster that the scripts never
+restore, and it moves its state in the same transaction as its log entry, which two pools cannot split (migration V13).
+The control plane has `control_backup` and `control_ro`.
+
+The gate role exists because the recovery gate is the one row that a compromised runtime pool must not be able to move:
+before this change the runtime role could write an open gate row and its event, and with the admission value that it can
+state itself it could then write money tables during an incident. The services now move the gate through a second pool
+(`ebenyra.gate-db.*`, `EBENYRA_DB_GATE_PASSWORD`) with no default: a service without the gate credential does not start,
+and a service whose gate role is its runtime role does not start (`DatabasePrivilegesIT`).
+
+One detail that cannot be removed: PostgreSQL requires `UPDATE` on at least one column of a table for `SELECT ... FOR
+SHARE`, which admission uses to conflict with a change of the gate. The runtime role therefore holds `UPDATE` on the key
+column `singleton` of the gate only, and a trigger refuses any update of the gate by a role that cannot update its real
+columns. The grant is a lock and not a write; the test shows both the grant and the refusal.
+
+### What the separation stops
+
+- **SQL injection or a coding mistake in the runtime pool.** A statement that reaches the database through `<svc>_app`
+  cannot move the gate, so the `FENCED` gate of an incident cannot be reopened by it, and the modes that need an open or a
+  reasserting gate (`REGULAR`, `INTAKE`, `REASSERT`, `RESOLVE`) cannot be claimed into effect by hand while the gate is
+  `FENCED`. It cannot write a gate event, truncate or alter a table, create a function or a temporary table that shadows a
+  gate table, or turn off a trigger. Not covered by the gate: the modes that the triggers admit in every phase
+  (`FREEZE`, `RECORD`, `RECONCILE`, `QUARANTINE`) can still be claimed by hand, for the tables whose triggers list them.
+- **A mistake in the gate code.** The gate role cannot touch a money table or a sequence, so a faulty coordinator cannot
+  change a balance.
+- **A mistake in a backup or an operational query.** `_backup` and `_ro` cannot write, and the read-only role starts every
+  transaction read-only (a default that a session can reset, so the refusal that matters is the missing right).
+- **A function that runs with another role's rights.** No function of any service schema is `SECURITY DEFINER`, and a
+  catalog test fails if one appears. The audit of every migration, test and script found one `SECURITY DEFINER` function
+  in the history, the trigger of recovery-control V9, which V11 replaced by an invoker-rights trigger with a fixed search
+  path; Reconciliation V9 (the freeze baseline) defines no function with it, and neither does any other migration. A future exception needs an
+  entry in the test with a pinned `search_path`, no `EXECUTE` for `PUBLIC` and a test of its own. The owner prefers invoker
+  rights, and none is justified now.
+
+### What it does not stop
+
+- **Code execution inside a service process.** The process holds the runtime credential and the gate credential, and it also
+  holds the owner credential, because Flyway runs inside it at start-up (`EBENYRA_DB_OWNER_PASSWORD`). Whoever runs code
+  there can do everything any of the three roles can. A migration job apart from the service, so that the process would hold
+  no owner credential, is not built.
+- **The admission value.** `ebenyra.admission` is a custom setting that any session can set, so the runtime role can state
+  an admission itself. The gate row, which it cannot change, decides what that claim is worth while the gate is not
+  `OPEN`; while the gate is `OPEN` the runtime role can write what its grants and triggers allow, with or without admission. The admission triggers
+  stop a path that was forgotten, not a hostile runtime role.
+- **Resetting session settings.** The runtime role can reset `transaction_timeout`, `statement_timeout` and
+  `lock_timeout` in its session. A session can hold the row lock of the gate for longer than 5 seconds and so keep the
+  gate role's update waiting (it fails after its own lock timeout of 3 seconds). That denies a change of the gate; the
+  lease still ends admissions of the service's own code. This role boundary does not defend against the availability of
+  the gate.
+- **Owners.** The owner role can disable or drop triggers, rewrite or delete rows of append-only tables after doing so,
+  grant itself or others anything, and move the gate. The guards stop mistakes and statements that were not meant.
+- **A superuser** (the sandbox administrator). It bypasses every privilege and trigger (`session_replication_role`,
+  `ALTER TABLE ... DISABLE TRIGGER`), runs programs on the database server (`COPY ... TO PROGRAM`, which the test harness
+  uses), reads and writes any file the server can, and creates roles. Nothing here limits it.
+- **The restore role.** `dr_restore` cannot connect to a live database or replace one that has sessions, but it may become
+  an owner role (`SET ROLE`, without inheritance), and as an owner it can drop a live database that nobody is connected to,
+  which is the state during a restore. Its separation is that nothing uses it by accident, not a boundary against its
+  holder.
+- **A fully compromised database administrator.** No claim is made against one. The superuser can alter every guard in
+  this document, the dumps are not encrypted or signed, and the manifest is verified by the same cluster.
+- **Authentication.** The sandbox image trusts local connections, so the scripts and tests exercise the privileges of the
+  roles and not their passwords. The credentials are synthetic and public. A deployment would need password or certificate
+  authentication, a `pg_hba` policy, and credentials held by their workloads; none of that is built.
+- **Confidentiality.** `_backup` and `_ro` read every row. There is no column masking, and the dumps are plaintext.
+- **One cluster for four databases.** The four financial databases share a cluster, a superuser and the restore role, as
+  before. A private database per service is per database, not per cluster.
+
+### Backup and restore with these roles
+
+| Step | Role | Superuser needed? |
+|---|---|---|
+| Dump of one database | `<svc>_backup` | No (`pg_dump`, `--format=custom`, tested) |
+| Create a scratch database | `dr_restore` (`CREATE DATABASE ... OWNER <svc>_owner`) | No |
+| Restore the dump into it | `dr_restore`, `pg_restore --role=<svc>_owner --exit-on-error` | No |
+| Read every fact of a copy | `<svc>_backup`, which also shows that the restored grants let it read every table | No |
+| Drop a scratch database | `dr_restore` after `SET ROLE <svc>_owner`, without `FORCE` (which needs the right to end other roles' sessions), waiting for the last read to end | No |
+| Replace the live database with a checked copy (`DROP DATABASE`, `RENAME`, the `CONNECT` grants) | `sandbox_admin` | **Yes, break-glass** |
+
+The swap needs a role that may end the sessions of the runtime roles, rename databases and grant `CONNECT`, and no
+narrower role of this design may. The scripts say so where they do it. The control plane database is dumped by
+`control_backup` in `ControlRolesIT` and restored there by its administrator, because the control cluster provisions no
+restore role; no script restores it (ADR-023 is not built).
 
 ## Scripts
 
 All scripts are in `scripts/dr/`. They use the synthetic credentials of the sandbox and hold no key.
+Dumps are made by the `<svc>_backup` roles, scratch copies by `dr_restore`, every read of a copy by `<svc>_backup`, and
+the live gate phase is read by `<svc>_ro`; only the replacement of a live database during a restore uses the sandbox
+superuser, as a break-glass step (see [Database roles and threat model](#database-roles-and-threat-model)).
 
 | Script | What it does |
 |---|---|

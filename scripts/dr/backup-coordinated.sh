@@ -5,7 +5,8 @@
 #
 # usage: sh scripts/dr/backup-coordinated.sh <compose project> <output directory> [created by]
 #
-# It never changes the recovery epoch and never touches the control plane. What it proves is limited:
+# It never changes the recovery epoch and never touches the control plane. It holds no superuser credential: each
+# dump is made by the backup role of its service, each scratch copy by the restore role, each read by the backup role. What it proves is limited:
 # the dumps restore, and the facts in the manifest are those of the restored copies. The services keep
 # running, so the dumps are not of one instant. That is why the order matters and why the manifest
 # states which owner operations the later Transactions dump does not cover. This is not a point in
@@ -39,9 +40,10 @@ separator=""
 epochs=""
 
 for db in $DR_ORDER; do
-  lsn_before=$(dr_psql postgres -c "SELECT pg_current_wal_lsn()")
-  dr_compose exec -T postgres pg_dump -U sandbox_admin --format=custom --file="/tmp/dr_$db.dump" "db_$db"
-  lsn_after=$(dr_psql postgres -c "SELECT pg_current_wal_lsn()")
+  # The dump is made by the backup role of the service, which can read the database and write nothing.
+  lsn_before=$(dr_psql_as "${db}_backup" "db_$db" -c "SELECT pg_current_wal_lsn()")
+  dr_compose exec -T postgres pg_dump -U "${db}_backup" --format=custom --file="/tmp/dr_$db.dump" "db_$db"
+  lsn_after=$(dr_psql_as "${db}_backup" "db_$db" -c "SELECT pg_current_wal_lsn()")
   dr_compose cp "postgres:/tmp/dr_$db.dump" "$out/$db.dump" >/dev/null
   dr_compose exec -T postgres rm -f "/tmp/dr_$db.dump"
 

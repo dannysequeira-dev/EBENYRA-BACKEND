@@ -68,7 +68,7 @@ esac
 
 cleanup() {
   for db in $DR_ORDER; do
-    dr_psql postgres -c "DROP DATABASE IF EXISTS restore_$db WITH (FORCE)" >/dev/null 2>&1 || :
+    dr_drop_database "$db" "restore_$db" 2>/dev/null || :
   done
   dr_compose exec -T postgres sh -c 'rm -f /tmp/dr_restore_*.dump' >/dev/null 2>&1 || :
 }
@@ -84,11 +84,13 @@ for db in "$@"; do
     [ "$(dr_manifest_field "$manifest" "$db" "$field")" = "$value" ] \
       || dr_fail "the restored copy of $db shows $field=$value and the manifest states another; db_$db was not replaced"
   done
+  # Break-glass, superuser: replacing a live database needs a role that may end the sessions of the runtime roles and
+  # rename databases. The restore role may not, and nothing here narrows what this credential can do. Everything
+  # before this line, including the restore of the dump and every fact read from the copy, needed no superuser.
   dr_psql postgres -c "DROP DATABASE db_$db WITH (FORCE)" >/dev/null
   dr_psql postgres -c "ALTER DATABASE restore_$db RENAME TO db_$db" >/dev/null
   # Database privileges live outside a single-database dump and are applied again by the procedure.
-  dr_psql postgres -c "REVOKE CONNECT, TEMPORARY ON DATABASE db_$db FROM PUBLIC" \
-    -c "GRANT CONNECT ON DATABASE db_$db TO ${db}_app" >/dev/null
+  dr_connect_grants "$db" "db_$db"
   dr_pass "restored db_$db from $dir, checked against the manifest first"
 done
 dr_compose up --detach --wait --wait-timeout 180 wallet ledger transactions reconciliation >/dev/null 2>&1 \
@@ -101,7 +103,7 @@ if [ "${EBENYRA_DR_ALLOW_OPEN:-}" != yes ]; then
   while :; do
     open=""
     for db in $DR_ORDER; do
-      [ "$(dr_psql "db_$db" -c "SELECT phase FROM recovery_gate")" = OPEN ] && open="$open $db"
+      [ "$(dr_psql_as "${db}_ro" "db_$db" -c "SELECT phase FROM recovery_gate")" = OPEN ] && open="$open $db"
     done
     [ -z "$open" ] && break
     tries=$((tries + 1))

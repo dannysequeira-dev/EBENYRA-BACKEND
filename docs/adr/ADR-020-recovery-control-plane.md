@@ -322,6 +322,46 @@ The approved design left these open or could not be built as written.
 | Unexpected failures | A use case that audits refusals also records an unexpected runtime failure with the code `UNEXPECTED_FAILURE`. It does not say whether the work committed |
 | Revocation scope | One key version. Revoking a person for `PERSONNEL` also needs a trust document that drops the other keys of that principal |
 
+### Database roles and the gate pool
+
+Owner decision (2026-12-09): review the role boundaries of the four financial databases and of the control database,
+separate what can be separated, test the real privileges, and do not claim protection against a compromised database
+administrator. Details, the full role table and the threat model are in the
+[runbook](../operations/disaster-recovery.md#database-roles-and-threat-model); the decision is this:
+
+- **Roles per database**: `<svc>_owner` (migrations), `<svc>_app` (runtime), `<svc>_gate` (the only runtime role that updates
+  the gate row and inserts gate events), `<svc>_backup` (`CONNECT` and `SELECT` on tables and sequences, for `pg_dump`) and
+  `<svc>_ro` (read-only operations). One role of the financial cluster, `dr_restore`, has `CREATEDB` and may `SET ROLE` to the
+  owner roles without inheriting them. The control database has an owner, an app, a backup and a read-only role and no gate
+  role: its state moves in the same transaction as its log entry and evidence, so a second pool cannot hold that right.
+- **Grants**: in one forward migration per service, run by the owner (`wallet` V10, `ledger` V6, `transactions` V12,
+  `reconciliation` V11, `recovery-control` V13). The revocations from the runtime role always run. A grant to a role that
+  does not exist in a cluster is skipped with a notice, because the roles belong to the cluster and are provisioned by
+  `deploy/postgres/init-service-dbs.sh`, as `<svc>_app` is. A missing gate role fails closed: nothing then moves the gate,
+  and the service refuses to start without a gate credential.
+- **The gate pool**: `FenceCoordinator` changes the gate through its own pool (`GateDatabase`, `ebenyra.gate-db.url`,
+  `.username`, `.password`; two connections by default). It is not a `DataSource` bean, so it cannot replace the runtime data
+  source. There is no default and no fallback to the runtime role or the owner, in tests or elsewhere: the tests provide the
+  gate credential. A service without it does not start, and neither does one whose gate role is the runtime role (checked with
+  `current_user` before the first gate change, and the gate is not moved until the check has passed).
+- **A lock needs a write right**: `SELECT ... FOR SHARE` of the gate row, which admission takes, needs `UPDATE` on one column
+  of the table in PostgreSQL (verified on the sandbox image: denied without it, allowed with `UPDATE (singleton)`). The runtime
+  role keeps that one column grant, and a trigger refuses any update of the gate row by a role without `UPDATE` on `epoch`.
+  The alternatives were to change the fence to another lock or to move the lock to another table, which would change what the
+  fence guarantees and was not done.
+- **`SECURITY DEFINER` is not a general pattern.** Audit of every migration, test and script: one function with it ever
+  existed (recovery-control V9), replaced in V11; no other. A catalog test per database fails if a function with it appears
+  unless it is on a list of justified exceptions in the test, which is empty; an entry needs a pinned `search_path` and no
+  `EXECUTE` for `PUBLIC`, and the test proves that its own check can tell those apart.
+- **Backup and restore**: `pg_dump` runs as `<svc>_backup`; a scratch database is created and restored by `dr_restore`
+  (`pg_restore --role=<svc>_owner`) and read by `<svc>_backup`; replacing a live database is the superuser break-glass step
+  of the sandbox and is documented as such.
+
+What this does not do: it does not protect against code execution in a service process (it holds the runtime, gate and, through
+Flyway at start-up, owner credentials), against the owner, against a superuser, or against `dr_restore` used as an owner; the
+runtime role can still state `ebenyra.admission` and reset its timeouts. It proves the separation of duties between roles in
+a sandbox with synthetic credentials and trusted local authentication, not production controls.
+
 ### Fail-closed limits
 
 - It starts only with the environment `sandbox`. No production custody of keys is selected.
@@ -347,6 +387,7 @@ The approved design left these open or could not be built as written.
 | Fence in the financial services: gates, admission triggers, epoch header, workers, intake last | Implemented in Wallet, Ledger, Transactions and Reconciliation. Reassertion and quarantine are built in the next row | `RecoveryFenceIT`, `FenceRaceIT`, `DatabaseGuaranteesIT`, the image gate |
 | Recovery evidence of Reconciliation | Implemented: `POST /v1/reconciliation/recovery-runs` asks the control plane for a ticket and then states an `ebenyra-recovery-run/3` statement (`run/2` is still read, see the table above) to the evidence endpoint with the credential of the service. The stand-in control plane of the integration tests serves a numbering stand-in of the ticket endpoint and keeps the statement, and the test parses it with the real `SubmittedEvidence`; `RealQuarantineEvidenceIT` runs the real Reconciliation against the real control plane | `RecoveryEvidenceIT`, `RealQuarantineEvidenceIT`, `IncidentLifecycleIT` |
 | Examined operations (ADR-024, slice H1-C; development level) | Implemented. Reassertion is complete only when the last pass is an `ebenyra-recovery-reassertion-pass/2` that examined every unfinished operation it began with and whose `ebenyra-recovery-operation/1` statements recompute its inventory digest, with none uncertain and every escalated operation escalated; at the freeze the newest run of each scope must have read exactly the pending operations that the pass left (`run/3`); the escalation of an unfinished operation (reason `UNFINISHED_`) is never cleared by a review (D5). A `pass/1` is refused for an incident with a declared restore. Migration V10. The evidence document gains `pass-inventories` and `operations` lines only when such statements exist | `EvidenceSetTest`, `SubmittedEvidenceTest`, `ControlDatabaseIT`, `IncidentLifecycleIT`, `LegacyRunMigrationIT`, `RealUnfinishedOperationIT` (real control plane, real services); see [ADR-024](ADR-024-unfinished-operation-recovery.md#slice-h1-c-as-built) |
+| Database roles and the gate pool | Implemented in the sandbox: five roles per financial database and four for the control database, a restore role, a gate pool of its own, one grant migration per service, catalog test for `SECURITY DEFINER`, scripts that dump as `_backup` and restore as `dr_restore` (the live swap stays superuser) | `DatabasePrivilegesIT`, `ControlRolesIT`, `GateDatabaseTest`, the image gate |
 | Scripts, drill, runbook, recovery metrics and alerts | Implemented for the sandbox: `scripts/dr/`, the drill in the image gate, [the runbook](../operations/disaster-recovery.md), `ebenyra_recovery_epoch`, `ebenyra_recovery_phase`, `ebenyra_recovery_lease_age_seconds` and `ebenyra_recovery_refusals_total{reason}` from the four financial services, four alerts (fenced for a minute, stale lease, epoch skew, refusals) and a dashboard panel, checked by the image gate. The control plane exports `ebenyra_recovery_watermark_regression_total{participant}` and `ebenyra_recovery_watermark_regression_active{participant}`, with the alert `RecoveryWatermarkRegression` and a dashboard panel; it exports no other metric of its own, and no tool signs an approval. Detection of a restore of the control plane database or of a rollback of the whole stack needs the trust anchor of ADR-023, which is not built | `FenceMonitorTest`, the image gate |
 
 ## Consequences and risks

@@ -1269,3 +1269,85 @@ default bound of five, so it now states the ceiling of 20); and the ArchUnit rul
 (`RecoveryControlProperties.migrationPlaceholders` called the limit records of the domain; it now reads the resolved values of
 the configuration itself). The rule was not frozen or excluded. `docker compose run --rm lint` found 0 issues in 166 files.
 
+
+### Database role boundaries (2026-12-09, synthetic data)
+
+Owner mandate: review and strengthen the role boundaries of the four financial databases and of the control database,
+separate migration, runtime, gate, backup, restore and read-only access, test the real privileges, document the threat
+model and do not claim protection against a fully compromised database administrator. `SECURITY DEFINER` is not a
+general pattern.
+
+What was built:
+
+- **Roles** (`deploy/postgres/init-service-dbs.sh`): per database `_owner`, `_app`, `_gate` (the four financial services
+  only, `EBENYRA_GATE_SERVICES`), `_backup` and `_ro`; one cluster role `dr_restore` (`CREATEDB`, `SET ROLE` to the owners
+  without inheriting, `EBENYRA_RESTORE_ROLE`). `compose.yaml` and `deploy/compose.sandbox.yaml` set both variables on the
+  financial cluster and pass `EBENYRA_DB_GATE_PASSWORD` to the four services. The control cluster has no gate and no restore
+  role (reason in migration V13 and the runbook).
+- **Grants**: `wallet` V10, `ledger` V6, `transactions` V12, `reconciliation` V11, `recovery-control` V13. The runtime role loses
+  `UPDATE` on the gate columns and `INSERT` on the gate event table. The gate role gets exactly the gate. `_backup` and
+  `_ro` get `SELECT` on all tables (and `_backup` on sequences), with default privileges for later tables. Grants to a
+  role that does not exist are skipped with a notice; the revocations always run.
+- **A finding that changed the design**: `SELECT ... FOR SHARE` of the gate row, which admission takes, needs `UPDATE` on
+  a column in PostgreSQL (checked on the image: `permission denied` with `SELECT` only, allowed with `UPDATE (a)`;
+  `LOCK TABLE ... IN ROW SHARE MODE` is denied too). The runtime role therefore keeps `UPDATE (singleton)` and a new
+  trigger (`recovery_gate_writer_only`) refuses an update of the gate by a role that cannot update `epoch`. The first
+  design, "the runtime role loses all `UPDATE` on the gate", would have made admission fail.
+- **Gate pool** (`libs/platform`): `GateDatabaseProperties` (`ebenyra.gate-db.*`), `GateDatabase` (a Hikari pool that is not a
+  `DataSource` bean, so it does not replace the runtime data source), `FenceConfiguration` builds the coordinator from it.
+  No default and no fallback to another role, tests included: a missing credential or a gate role equal to the runtime role
+  stops the service (a `current_user` check on both pools before the first gate change). Decision recorded in ADR-020.
+- **Scripts**: `pg_dump` as `<svc>_backup`, scratch databases created and restored by `dr_restore` (`pg_restore --role`), every
+  read of a copy as `<svc>_backup`, live reads as `<svc>_ro`, and only the live swap as `sandbox_admin` (break-glass, said in the
+  scripts). `dr_psql_as` and the consistency export no longer hide a refused read behind a pipeline, because a refused
+  read of a narrower role would otherwise look like an empty list.
+- **Audit of `SECURITY DEFINER`**: one function in the repository ever had it (recovery-control V9, replaced by V11); none in
+  Reconciliation V9 or any other migration, test or script. Catalog tests now assert none exists in any financial database
+  or in the control database, with a list of justified exceptions that is empty.
+- **Tests**: `DatabasePrivilegesIT` (19 tests, real roles, financial end to end), `ControlRolesIT` (6 tests),
+  `GateDatabaseTest` (4 unit tests); `RecoveryFenceIT` and `Kernel` changed to the gate pool (the forged-gate tests now
+  forge as the gate role, because the runtime role can no longer write the gate at all).
+
+Results (this working tree, not committed):
+
+| Check | Result |
+|---|---|
+| `DatabasePrivilegesIT` + `GateDatabaseTest` (targeted gate, `-Dit.test`) | 19 and 4 tests, 0 failures |
+| `ControlRolesIT` + `ControlDatabaseIT` (targeted gate) | 6 and 31 tests, 0 failures (first run: 1 failure in `ControlRolesIT`, a test that assumed `control_head` has a row in a migrated-only database; fixed and re-run) |
+| Full gate (`docker compose down`, then `docker compose run --rm test`, no filter) | `BUILD SUCCESS` in 16 minutes 48 seconds. Unit tests: money 18, platform 91, wallet 15, ledger 19, transactions 79, reconciliation 90, recovery control 107; integration tests: recovery control 173, architecture 120, financial end to end 365; 0 failures, 0 skipped. SpotBugs, formatting and the ArchUnit rules ran inside it and passed; no rule was frozen or excluded |
+| `sh scripts/check-images.sh` (once, at the end, because compose, deploy and scripts changed) | Exit 0, "Image gate passed." in 13 minutes: the sandbox starts with the gate pool and the new roles, the drill of `scripts/dr` passed with the dump as `_backup` and the scratch restore as `dr_restore`, every database was restored by the older drill with identical data and the gate privileges re-checked, the images were scanned (no fixable HIGH or CRITICAL finding) |
+
+Failures on the way, kept because they were real: the first targeted run failed SpotBugs (`EI_EXPOSE_REP` on a getter of the
+gate pool's transaction manager, `BX_UNBOXING_IMMEDIATELY_REBOXED` on the pool size), fixed by building the coordinator
+inside `GateDatabase` and by an `int` pool size; the second run failed 11 of 19 tests of the new class because the test did
+not start Reconciliation (its database stays empty until it runs), asserted `permission denied` where PostgreSQL says
+`must be owner`, and dropped a scratch database with `FORCE`, which a non-superuser may not do while another role's session is
+still ending (the drop now waits for the last session instead).
+
+Mutation proof (each run once, on `wallet` V10, `DatabasePrivilegesIT` only, file restored afterwards and checked equal):
+
+| Mutation | Result |
+|---|---|
+| The two `REVOKE`s from `wallet_app` removed (the runtime role keeps `UPDATE` on the gate and `INSERT` on its events) | 3 of 19 failed: `theRuntimeRoleHasNoRightToWriteTheGateOrItsEvents` (`wallet_app may update recovery_gate.epoch`), `aStatementOfTheRuntimeRoleCannotMoveTheGate...`, and the dump test (the restored privileges are no longer the boundaries) |
+| `recovery_gate_writer_only` trigger removed | 1 of 19 failed: `aStatementOfTheRuntimeRoleCannotMoveTheGate...` (the key-column update that exists for the lock is no longer refused) |
+| `recovery_require_gate_writer` made `SECURITY DEFINER`, `SELECT` on `wallet_account` granted to `wallet_gate`, `INSERT` on `outbox_event` granted to `wallet_backup` | 5 of 19 failed: the catalog test, the detector self-test, `theGateRoleHasNoRightOnAnyOtherTableOrSequence`, `backupAndReadOnlyRolesReadEveryTableAndWriteNone` and `aStatementOfTheRuntimeRoleCannotMoveTheGate...` |
+
+A first attempt at these runs applied no mutation (the helper script was read from a path that Python could not open) and
+ran 19 of 19 green; that run is only a second pass of the unmutated test, and it is not counted as proof.
+
+Not covered, and not claimed:
+
+- Anything against a role that already holds the right: owners (they can disable triggers and rewrite rows), superusers,
+  `dr_restore` used as an owner, a process that holds more than one credential (a service holds runtime, gate and, through
+  Flyway at start-up, owner credentials). The runtime role can still state `ebenyra.admission` and reset its timeouts.
+- Authentication: the sandbox trusts local connections, so the scripts and the `pg_dump` and `pg_restore` of the tests prove
+  privileges, not passwords. Passwords are synthetic; none is production material.
+- The control database has no restore role and no script restores it; its dump by `control_backup` is restored in a test by
+  its administrator.
+- Mutations on `ledger`, `transactions`, `reconciliation` and `recovery-control` migrations were not run; the tests loop over
+  all four services, and the migration text is the same template, so the same assertions apply, but only `wallet` was mutated.
+- A migration job apart from the services, so that a service process holds no owner credential.
+- Production role provisioning, credential custody and rotation, row-level security, column masking, encryption of dumps.
+- After the image gate ran, two `printf` format strings of `scripts/dr/lib.sh` were rewritten from a literal line break to `\n`
+  (and a stray carriage return removed), with the same meaning. A shell test of `dr_psql_as` (carriage returns removed, a
+  failing command propagates) passed; the image gate was not run again after that edit.

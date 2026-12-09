@@ -7,14 +7,13 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * What a service that holds financial state imports into its composition root. There is no setting
  * that disables it: a service without the configuration it needs does not start.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(FenceProperties.class)
+@EnableConfigurationProperties({FenceProperties.class, GateDatabaseProperties.class})
 public class FenceConfiguration {
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -50,9 +49,15 @@ public class FenceConfiguration {
         return new JdbcAdmissionGate(jdbc, monitor);
     }
 
+    /** The pool of the gate role. It is closed with the context, and it is not a data source bean. */
+    @Bean
+    GateDatabase gateDatabase(GateDatabaseProperties properties) {
+        return GateDatabase.open(properties);
+    }
+
     @Bean
     FenceCoordinator fenceCoordinator(
-            FenceMonitor monitor, JdbcClient jdbc, PlatformTransactionManager manager, FenceProperties properties) {
-        return new FenceCoordinator(monitor, jdbc, manager, properties);
+            FenceMonitor monitor, GateDatabase gate, JdbcClient runtime, FenceProperties properties) {
+        return gate.coordinator(monitor, properties, runtime);
     }
 }

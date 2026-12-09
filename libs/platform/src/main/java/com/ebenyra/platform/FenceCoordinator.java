@@ -7,9 +7,11 @@ import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -25,7 +27,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>asks again, so that the control plane sees the committed gate.
  * </ol>
  *
- * A gate never goes back to an earlier epoch or to an earlier control head, and a restart does not clear
+ * The JDBC client and the transaction manager belong to the pool of the gate role, which is not the runtime pool of the
+ * service: only this class changes the gate, and the runtime role has no right to.
+ *
+ * <p>A gate never goes back to an earlier epoch or to an earlier control head, and a restart does not clear
  * it. A lease that states a head behind the gate is refused. Whatever the database
  * says, an open gate admits nothing without a lease that agrees.
  */
@@ -37,14 +42,39 @@ public final class FenceCoordinator implements SmartLifecycle {
     private final JdbcClient jdbc;
     private final TransactionTemplate transaction;
     private final FenceProperties properties;
+    private final BooleanSupplier separation;
+    private boolean separated;
     private ScheduledExecutorService scheduler;
 
     public FenceCoordinator(
             FenceMonitor monitor, JdbcClient jdbc, PlatformTransactionManager manager, FenceProperties properties) {
+        this(monitor, jdbc, manager, properties, () -> true);
+    }
+
+    /**
+     * @param separation checks that the gate role is not the runtime role. It throws if it is, and answers false, or
+     *     throws a {@link DataAccessException}, while the database cannot be asked. The gate is not moved until it
+     *     has answered true.
+     */
+    public FenceCoordinator(
+            FenceMonitor monitor,
+            JdbcClient jdbc,
+            PlatformTransactionManager manager,
+            FenceProperties properties,
+            BooleanSupplier separation) {
         this.monitor = monitor;
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(manager);
         this.properties = properties;
+        this.separation = separation;
+    }
+
+    /** True once the gate role is known to be another role than the runtime role. */
+    private boolean separated() {
+        if (!separated) {
+            separated = separation.getAsBoolean();
+        }
+        return separated;
     }
 
     private record Desired(long epoch, String phase, String digest, String controlHead) {}
@@ -55,6 +85,9 @@ public final class FenceCoordinator implements SmartLifecycle {
             monitor.refresh();
             Optional<FenceLease> lease = monitor.lease();
             if (lease.isEmpty()) {
+                return;
+            }
+            if (!separated()) {
                 return;
             }
             Desired desired = desired(lease.get().statement());
@@ -164,6 +197,11 @@ public final class FenceCoordinator implements SmartLifecycle {
 
     @Override
     public synchronized void start() {
+        try {
+            separated();
+        } catch (DataAccessException e) {
+            LOG.error("The gate role could not be checked yet; the gate is not moved until it is", e);
+        }
         tick();
         scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "fence-coordinator");

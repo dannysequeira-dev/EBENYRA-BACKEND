@@ -14,6 +14,11 @@ final class Databases {
 
     private Databases() {}
 
+    /** Every role other than the owner that connects to the database of a service, as the cluster provisions them. */
+    static String runtimeRoles(String service) {
+        return service + "_app, " + service + "_gate, " + service + "_backup, " + service + "_ro";
+    }
+
     /** Every row of a query as the owner, with the columns joined by {@code |}. */
     static List<String> rows(String service, String sql, Object... parameters) {
         try (Connection connection = Kernel.connect(service, service + "_owner");
@@ -107,13 +112,13 @@ final class Databases {
         administer("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
         administer("CREATE DATABASE " + database + " OWNER " + service + "_owner");
         administer("REVOKE CONNECT, TEMPORARY ON DATABASE " + database + " FROM PUBLIC");
-        administer("GRANT CONNECT ON DATABASE " + database + " TO " + service + "_app");
+        administer("GRANT CONNECT ON DATABASE " + database + " TO " + runtimeRoles(service));
         try (Connection connection = DriverManager.getConnection(
                         Kernel.jdbcUrl(service), "sandbox_admin", "sandbox-admin-synthetic");
                 Statement statement = connection.createStatement()) {
             statement.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC");
             statement.execute("GRANT USAGE, CREATE ON SCHEMA public TO " + service + "_owner");
-            statement.execute("GRANT USAGE ON SCHEMA public TO " + service + "_app");
+            statement.execute("GRANT USAGE ON SCHEMA public TO " + runtimeRoles(service));
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }
@@ -140,7 +145,7 @@ final class Databases {
         administer("CREATE DATABASE " + database + " OWNER " + service + "_owner");
         // Database privileges live outside a single-database dump and must be applied again.
         administer("REVOKE CONNECT, TEMPORARY ON DATABASE " + database + " FROM PUBLIC");
-        administer("GRANT CONNECT ON DATABASE " + database + " TO " + service + "_app");
+        administer("GRANT CONNECT ON DATABASE " + database + " TO " + runtimeRoles(service));
         onServer("pg_restore -U sandbox_admin --exit-on-error --dbname=" + database + " " + file);
     }
 
@@ -200,6 +205,25 @@ final class Databases {
         administer("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
         administer("CREATE DATABASE " + database + " OWNER " + service + "_owner");
         onServer("pg_restore -U sandbox_admin --exit-on-error --dbname=" + database + " " + dumpFile(service));
+    }
+
+    /**
+     * A dump of a service by its backup role, which can read the database and write nothing, to a file on the
+     * database server. The sandbox trusts local connections, so this exercises the privileges of the role, not its
+     * password.
+     */
+    static void dumpAsBackupRole(String service, String file) {
+        onServer("pg_dump -U " + service + "_backup --format=custom --file=" + file + " db_" + service);
+    }
+
+    /** A restore into an existing database by the restore role, which is no superuser, as the owner of the service. */
+    static void restoreAsRestoreRole(String service, String database, String file) {
+        onServer("pg_restore -U dr_restore --role=" + service + "_owner --exit-on-error --dbname=" + database + " "
+                + file);
+    }
+
+    static void removeServerFile(String file) {
+        onServer("rm -f " + file);
     }
 
     static void dropScratch(String scratch) {

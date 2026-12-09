@@ -238,6 +238,14 @@ final class Kernel implements AutoCloseable {
         return DriverManager.getConnection(jdbcUrl(database), bounded(role, parts[0] + "-" + parts[1] + "-synthetic"));
     }
 
+    /** Opens a raw connection to the maintenance database of the cluster as a cluster-level role. */
+    static Connection connectCluster(String role) throws SQLException {
+        String[] parts = role.split("_", 2);
+        return DriverManager.getConnection(
+                "jdbc:postgresql://" + DB_HOST + ":5432/postgres",
+                bounded(role, parts[0] + "-" + parts[1] + "-synthetic"));
+    }
+
     private static ConfigurableApplicationContext start(
             SpringApplicationBuilder builder, String service, String... extra) {
         return builder.run(arguments(service, extra).toArray(String[]::new));
@@ -255,7 +263,9 @@ final class Kernel implements AutoCloseable {
                 "--EBENYRA_TRANSPORT_INSECURE_ALLOWED=true",
                 "--EBENYRA_DB_URL=" + jdbcUrl(service),
                 "--EBENYRA_DB_APP_PASSWORD=" + service + "-app-synthetic",
-                "--EBENYRA_DB_OWNER_PASSWORD=" + service + "-owner-synthetic"));
+                "--EBENYRA_DB_OWNER_PASSWORD=" + service + "-owner-synthetic",
+                // The gate role has its own pool; the services refuse to start without it.
+                "--EBENYRA_DB_GATE_PASSWORD=" + service + "-gate-synthetic"));
         // Every service leases its recovery state from the stand-in control plane, or from the real one
         // when a test says so, and verifies it either way.
         Function<String, List<String>> real = recoveryArguments;

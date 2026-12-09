@@ -44,12 +44,14 @@ for svc in $DATABASES; do
   db="db_$svc"
   before=$(fingerprint "$db")
   [ -n "$before" ] || fail "$db has no tables"
-  compose exec -T postgres pg_dump -U sandbox_admin --format=custom --file="/tmp/$db.dump" "$db"
+  # The dump is made by the backup role, which can read and cannot write. The replacement of the live database below
+  # is the superuser break-glass step: nothing narrower may end sessions and drop a database.
+  compose exec -T postgres pg_dump -U "${svc}_backup" --format=custom --file="/tmp/$db.dump" "$db"
   psql_admin postgres -c "DROP DATABASE $db WITH (FORCE)" >/dev/null
   psql_admin postgres -c "CREATE DATABASE $db OWNER ${svc}_owner" >/dev/null
   # Database privileges live outside a single-database dump and must be re-applied by the procedure.
   psql_admin postgres -c "REVOKE CONNECT, TEMPORARY ON DATABASE $db FROM PUBLIC" \
-    -c "GRANT CONNECT ON DATABASE $db TO ${svc}_app" >/dev/null
+    -c "GRANT CONNECT ON DATABASE $db TO ${svc}_app, ${svc}_gate, ${svc}_backup, ${svc}_ro" >/dev/null
   compose exec -T postgres pg_restore -U sandbox_admin --exit-on-error --dbname="$db" "/tmp/$db.dump"
   compose exec -T postgres rm -f "/tmp/$db.dump"
   after=$(fingerprint "$db")
@@ -66,6 +68,13 @@ for svc in $DATABASES; do
 done
 tamper=$(psql_admin db_ledger -c "SELECT has_table_privilege('ledger_app', 'journal', 'UPDATE')")
 [ "$tamper" = "f" ] || fail "ledger_app gained UPDATE on journal"
+for svc in $DATABASES; do
+  gate=$(psql_admin "db_$svc" -c "SELECT has_column_privilege('${svc}_app', 'recovery_gate', 'epoch', 'UPDATE')
+    OR has_table_privilege('${svc}_app', 'recovery_gate_event', 'INSERT')
+    OR has_table_privilege('${svc}_backup', 'recovery_gate', 'UPDATE') OR has_table_privilege('${svc}_ro', 'recovery_gate', 'UPDATE')")
+  [ "$gate" = "f" ] || fail "a role other than ${svc}_gate can write the recovery gate of db_$svc after restore"
+  [ "$(psql_admin "db_$svc" -c "SELECT has_column_privilege('${svc}_gate', 'recovery_gate', 'epoch', 'UPDATE')")" = t ]     || fail "${svc}_gate lost the right to move the gate of db_$svc after restore"
+done
 triggers=$(psql_admin db_ledger -c "SELECT count(*) FROM pg_trigger WHERE tgname IN
   ('journal_valid', 'journal_line_valid', 'journal_append_only', 'journal_line_append_only')
   AND tgenabled = 'O'")

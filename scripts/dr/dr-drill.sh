@@ -94,7 +94,7 @@ sh scripts/dr/verify-backup.sh "$DR_PROJECT" "$dir"
 [ "$first" = "$(cat "$dir/checkpoint.sequence")" ] || dr_fail "registering and verifying the same set again changed its sequence"
 dr_pass "registering and verifying the same set again changes nothing (checkpoint $first)"
 
-before=$(dr_psql db_transactions -c "SELECT count(*) FROM money_operation")
+before=$(dr_psql_as transactions_ro db_transactions -c "SELECT count(*) FROM money_operation")
 if sh scripts/dr/restore-coordinated.sh "$DR_PROJECT" "$dir" "$first" transactions >/dev/null 2>&1; then
   dr_fail "a restore was run while the deployment was open and nobody had declared it"
 fi
@@ -120,13 +120,13 @@ if EBENYRA_DR_ALLOW_OPEN=yes DR_DEPLOYMENT=another-deployment sh scripts/dr/rest
   dr_fail "the drill switch was accepted outside the sandbox"
 fi
 dr_pass "the drill switch is refused outside the sandbox"
-[ "$before" = "$(dr_psql db_transactions -c "SELECT count(*) FROM money_operation")" ] || dr_fail "a refused restore changed the data"
+[ "$before" = "$(dr_psql_as transactions_ro db_transactions -c "SELECT count(*) FROM money_operation")" ] || dr_fail "a refused restore changed the data"
 
 restored=$(EBENYRA_DR_ALLOW_OPEN=yes sh scripts/dr/restore-coordinated.sh "$DR_PROJECT" "$dir" "$first" transactions 2>&1) \
   || dr_fail "the drill restore of the Transactions database failed: $restored"
 echo "$restored" | grep -q 'restored db_transactions from .*, checked against the manifest first' \
   || dr_fail "the restore did not report that it checked the restored copy against the manifest: $restored"
-[ "$before" = "$(dr_psql db_transactions -c "SELECT count(*) FROM money_operation")" ] || dr_fail "the operations changed"
+[ "$before" = "$(dr_psql_as transactions_ro db_transactions -c "SELECT count(*) FROM money_operation")" ] || dr_fail "the operations changed"
 dr_pass "the Transactions database was restored after its restored copy showed the data, function and trigger definitions, privileges and sequence positions of the manifest"
 
 phase=$(dr_control GET /state recovery-operator | sed -n 's/.*"phase":"\([A-Z_]*\)".*/\1/p')

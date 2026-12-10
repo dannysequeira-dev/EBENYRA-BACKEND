@@ -1,0 +1,258 @@
+# Modular service architecture standard
+
+Normative target for the Rich DDD + Hexagonal (Full DDD) profile in
+[ADR-026](../adr/ADR-026-modular-service-architecture.md). Use the exact profile in
+[ADR-018](../adr/ADR-018-architecture-patterns.md), ADR-020 and the service card. The
+[registry](../architecture/service-profiles.json) is the machine-readable mirror. Other profiles
+follow [the existing standard](hexagonal-architecture.md); never force a Rich template on them.
+
+## Physical boundaries
+
+Keep the repository path `services/<name>/` and one independently deployable service. For the
+Java/Maven baseline, use a service aggregator and a domain aggregator with separate artifacts:
+
+```text
+services/<name>/
+  pom.xml                           aggregator, packaging=pom
+  <name>-application/               inbound REST, WebSocket, scheduling
+    pom.xml
+  <name>-container/                 composition root, executable and runtime config
+    pom.xml
+  <name>-dataaccess/                local database adapters, persistence mapping
+    pom.xml
+  <name>-messaging/                 broker listeners, publishers, message mapping
+    pom.xml
+  <name>-integration/               optional outbound HTTP/gRPC/other external adapters
+    pom.xml
+  <name>-domain/
+    pom.xml                         aggregator, packaging=pom
+    <name>-domain-service/          use cases, ports, application DTOs, orchestration
+      pom.xml
+    <name>-domain-core/             pure business decisions and domain types
+      pom.xml
+```
+
+Domain-core, domain-service and container are mandatory for a materialized Rich service. Create
+an adapter module only when it has a real responsibility; no empty modules or placeholder types.
+The integration boundary is optional and must not be hidden in messaging or inbound application;
+its packages group remote clients, crypto, clocks, metrics or other technology by responsibility
+where applicable. A service with outbound HTTP coordination needs an outbound adapter, not an
+exception to the dependency rule. Keep the existing `com.ebenyra.<service>` namespace with
+hyphens normalized as in the current architecture gate. Do not rename package-sensitive contracts
+or change artifact/image identity without checking every consumer. Only the container produces
+the executable; the other artifacts are internal libraries, not separately deployed services.
+
+## Dependency matrix
+
+Arrows are compile-time dependencies, not runtime invocation order. Within one service:
+
+| Module | May depend on internally | May use externally |
+|---|---|---|
+| domain-core | own core; pure common-domain primitives | language standard library, restricted to pure operations |
+| domain-service | own core; pure common-domain and common-application contracts | minimal approved DI/logging facade; no driver, protocol or serialization dependency |
+| application | own domain-service public inbound ports and DTOs | inbound web/WS/scheduler framework; no core entities or outbound adapter |
+| dataaccess | own domain-service output/dataaccess ports and own core | approved database driver, SQL/transaction adapter and generic infrastructure |
+| messaging | own domain-service message ports and own core | approved message contracts, broker client, generic messaging infrastructure |
+| integration | own domain-service output ports and own core if required | approved remote-client/technical libraries, generic infrastructure |
+| container | own modules and shared technical wiring | runtime configuration and startup only |
+
+Core must not depend on application contracts such as `UnitOfWork`, `OutboxWriter`, command
+receipts, admission ports or other effects. It never imports Spring, JDBC/JPA, HTTP, Kafka,
+Jackson, metrics, filesystem, reflection, network, or serialization APIs. Preserve ADR-018 A1.1
+and deterministic clock/random inputs. No service imports another service, even via a test or
+shared library shortcut for production code. No adapter depends on another adapter module.
+No dependency cycles, service locators or reflective lookup that circumvent the graph.
+
+In Java, POM dependency management is not a runtime dependency. Core and domain-service must
+not inherit the current service parent's Spring Boot web/JDBC/Flyway dependencies or Boot
+repackage execution. Use narrow parents/dependency management, explicitly declare allowed
+module dependencies and check effective/transitive graphs. Domain-service may optionally use
+minimal Spring DI annotations (`@Service`, constructor injection); prefer a plain implementation
+wired in container. Do not import Spring transaction APIs or replace the explicit `UnitOfWork`
+port with proxy-based transactions. Only container assembles concrete adapters and starts the
+app. Avoid duplicate beans and scanning unrelated modules. No business logic in container.
+
+## Semantic packages and contracts
+
+Use language-native naming and a folder that matches every declared package. This is a Java
+example; create only populated packages and adapt names idiomatically elsewhere:
+
+```text
+com.ebenyra.<service>.domain.core
+  entities/                         aggregates and entities
+  valueobjects/                     validated immutable values
+  events/                           internal domain facts
+  exceptions/                       domain failures
+  services/                         pure domain services, interface + implementation as needed
+  policies/                         pure rules, when useful
+com.ebenyra.<service>.domain.service
+  ports/input/service/              application-service interfaces
+  ports/input/message/              inbound message/use-case interfaces
+  ports/output/message/             publisher or durable event output contracts
+  ports/output/                     other external effect contracts
+  ports/dataaccess/                 repository, read, saga state and outbox storage interfaces
+  dto/command/                      application commands
+  dto/query/                        query inputs
+  dto/response/                     application response/read views
+  dto/message/                      transport-neutral integration inputs, when needed
+  services/                         application-service implementations
+  handlers/command/                 use-case handlers, where needed
+  handlers/query/
+  handlers/message/
+  mappers/                          domain to application DTO mapping
+  saga/                             owner-specific orchestration
+  outbox/                           owner-specific fact mapping/orchestration, if required
+com.ebenyra.<service>.dataaccess
+  <aggregate>/entities/            persisted rows / records, NOT domain entities
+  <aggregate>/repositories/         SQL/JDBC implementation details
+  <aggregate>/mappers/              row <-> domain mapping
+  <aggregate>/adapters/             implementations of domain-service ports
+  outbox/                           service-owned outbox persistence, where needed
+  inbox/                            service-owned inbox persistence, where needed
+com.ebenyra.<service>.messaging
+  listeners/                        external messages -> mapper -> inbound port
+  publishers/                       outbound port -> message -> broker adapter
+  messages/inbound/                 external versioned message types
+  messages/outbound/
+  mappers/                          domain/application types <-> integration messages
+  outbox/relay/                     relay entry point, where enabled
+com.ebenyra.<service>.application
+  rest/controllers/                 inbound transport only
+  websocket/                        inbound transport only, where needed
+  scheduling/                       inbound workers only, where needed
+  exceptions/handlers/              transport exception mapping
+com.ebenyra.<service>.container
+  configuration/                    composition root and startup
+```
+
+No root package full of unrelated classes. A single service facade/implementation or startup
+entry point may live in its owning module's root if it is the clear entry point; all entities,
+value objects, exceptions, events, DTOs, ports, mappers and adapters live in semantic packages.
+`ports` contains interfaces/traits/protocols only (and their signature-scoped types, not concrete
+adapters). Name ports in the application's language, not after JDBC, Kafka or HTTP. In Java an
+application service is an interface, e.g. `WalletApplicationService`, with a separate
+`WalletApplicationServiceImpl`. A core domain service is a different concept: a pure rule that
+belongs to no aggregate, with an interface and implementation when such a service exists.
+Do not invent a domain service or an interface per handler where the aggregate owns the rule.
+
+## Boundary mapping and dependency inversion
+
+Use cases accept/return application DTOs and own orchestration. A controller authenticates,
+validates shape and limits, maps transport-specific concerns if needed, calls an inbound port
+and maps the response/error. It cannot see domain entities, repositories, concrete use-case
+implementations, database/remote clients or business decisions. An approved transport-specific
+request/envelope may be mapped to a domain-service DTO; otherwise consume the DTO directly.
+
+Example (illustrative, not a new Wallet contract):
+
+```java
+public interface WalletApplicationService {
+    BalanceDTO getBalance(GetBalanceQuery query);
+}
+
+public interface WalletRepository {
+    Optional<Wallet> findByAccountId(AccountId accountId);
+}
+```
+
+The implementation depends on the repository interface, not a repository class. A JDBC adapter
+implements that port, maps the persisted `WalletRow` into `Wallet`, and reports explicit write
+outcomes to the application. The application maps the domain result to `BalanceDTO`. Keep exact
+current DTOs, error codes, amount representation and request hashes during migration. A mapped
+persistence representation is required for persisted aggregates/domain events in the Rich
+profile even when fields coincide; scalar results and read-only projections may use a dedicated
+query view rather than creating an aggregate. Do not introduce an ORM: ADR-013 requires explicit
+SQL through `JdbcClient`. Keep row locking, conditional writes, uniqueness, fences, constraints,
+triggers, transaction isolation and lock order. Repositories expose explicit state transitions;
+never replace a safe conditional write by a generic `save` or read-then-write.
+
+## Transactions and distributed patterns
+
+The application-service/handler owns `UnitOfWork` boundaries. State, command receipts, relevant
+inbox effects, saga state and outbox facts that must agree commit together in the owning DB.
+Preserve the ADR-002 and ADR-018 Amendment 1 multi-aggregate transaction exceptions. Every
+remote step runs outside the transaction and keeps its stable operation ID, intent/payload hash,
+receipt, lease and fencing semantics. Preserve retries, unknown-state recovery, compensation,
+reconciliation and recovery admission, not just the happy path.
+
+Domain events are in-process facts; integration messages are separate versioned contracts.
+Map an outbound fact to a transport-neutral integration DTO in the use case; the outbox
+persistence adapter maps it to the versioned durable envelope in the atomic state transaction.
+A relay calls an input use case that claims/reads through a dataaccess port and publishes through
+an output port implemented by messaging; mark publication in a separate local transaction after
+broker acknowledgement. Generic infrastructure may provide the mechanism behind those ports.
+Neither messaging nor dataaccess imports the other adapter. Publish the stored envelope, not a
+reconstruction from mutable state. A listener validates/maps an external message and calls the
+input contract. Its inbox deduplicates
+in the same local transaction as effects, verifies payload conflict and acknowledges only after
+commit. Assume at-least-once delivery, never transport exactly-once. Maintain stable event IDs,
+causation/correlation, tenant/book scope, partition/order and schema compatibility. Use bounded
+retries, observable backlog, controlled poison-message handling and replay; never silently discard
+financial facts. ADR-015 retains outbox facts without publishing until a real consumer exists.
+
+Saga business step graph, transitions, refusals and compensations belong to the owning domain and
+application service. Generic infrastructure can coordinate claims, leases, retries and delivery,
+not choose financial outcomes. Do not share saga state across service databases. A compensation
+is a new idempotent business operation, not distributed ACID or a database rollback.
+
+## Shared code and repository layout
+
+Target organization (materialize only needed libraries; preserve existing deployable paths):
+
+```text
+common/
+  java/
+    common-domain/                  pure AggregateRoot, entity/id, DomainEvent, value types
+    common-application/             pure UnitOfWork and other generic application contracts
+infrastructure/
+  saga/<language>/                  generic execution and persistence mechanisms
+  outbox/<language>/                generic append/relay mechanisms
+  inbox/<language>/                 generic deduplication mechanisms
+  messaging/<language>/             broker adapters, serialization/configuration
+  dataaccess/<language>/            technical SQL/transaction support
+  observability/<language>/         telemetry support
+  platform/<language>/              cross-cutting technical security/recovery wiring as needed
+contracts/
+  api/                              interoperable versioned API contracts
+  events/                           interoperable versioned integration schemas
+  commands/                         interoperable versioned command schemas when required
+services/
+```
+
+The current `libs/money` and `libs/platform` are the source of the migration inventory, not
+permission to duplicate them. Preserve exact `Money`/currency semantics (ADR-006), request hashes,
+derived IDs, canonical signed statements, trust anchors, verification, recovery fences, auth and
+observability. Move pure domain primitives to common-domain only when genuinely shared; move pure
+technical effect ports to common-application, never core. Keep recovery trust/authorization
+contracts and implementation boundaries explicitly isolated; do not weaken ADR-019 through
+ADR-025. Shared mechanisms have no service-specific entity, enum, error, business decision,
+permission or dependency on a service; a `common` library is not a shared database. Prefer one
+source of truth and remove superseded aliases when migration allows. No empty language directories.
+
+## Equivalent layout in an approved language
+
+Language selection is independent of architecture profile. ADR-013 currently approves Java only.
+The following mappings specify what a future *approved* runtime must enforce, not adoption of
+additional languages or toolchains:
+
+| Language | Physical boundary | Contracts and wiring | Enforce |
+|---|---|---|---|
+| Java | Maven reactor modules; executable container only | interfaces; constructor injection | effective POM/Enforcer, module graph, ArchUnit and source checks |
+| Rust | Cargo workspace, separate crates and container binary | traits; explicit injection/generics | Cargo metadata/dependency graph, import checks and tests |
+| Go | separate packages under `internal`, container under `cmd`; separate modules where justified | narrow interfaces; explicit constructors | import graph, build and architecture tests |
+| Python | separate importable packages with dependency isolation; composition entry point | `Protocol`/ABC; explicit wiring | import graph/architecture tests, packaging and type checks |
+| C#/.NET | separate projects and host project | interfaces; constructor injection | project references, compiled architecture tests |
+
+Match the conceptual dependency matrix and semantic package roles using idiomatic language tools.
+Do not use dynamic imports, reflection, re-exports or global registries to bypass boundaries.
+A new language ADR must pin tooling and add both positive and controlled-negative architecture
+checks to the local Docker gate before service implementation. Services exchange interoperable
+versioned contracts, never shared domain implementations across languages.
+
+## Acceptance
+
+See [architecture testing](architecture-testing.md) and the
+[migration handoff](../delivery/architecture-migration.md). An allowed build graph is necessary,
+not sufficient: independent review must verify ownership of rules, mappings, transaction
+semantics, recovery evidence, SQL concurrency, wire compatibility and absence of business logic
+in adapters. Preserve every existing gate; no production approval follows from a refactor.

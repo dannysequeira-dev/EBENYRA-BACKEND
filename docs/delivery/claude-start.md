@@ -1,5 +1,13 @@
 # Claude handoff
 
+For current work, read `CLAUDE.md`, [implementation progress](implementation-progress.md) and the
+[ADR-026 architecture migration handoff](architecture-migration.md). Stay in plan mode until the
+scoped migration spec, plan and tasks are approved. Functional expansion remains suspended until
+completion and independent review. ADR-013 governs the approved runtime. Use the actual local
+Docker gates and do not claim unrun evidence.
+
+## Historical initial-phase handoff
+
 Read CLAUDE.md, constitution, docs/delivery/owner-approval.md, docs/delivery/README.md, docs/engineering/container-platform.md and specs/001-technology/{spec,plan,tasks}. Owner approved documented scope and implementation. Haiku inventory, Opus planning/review, Sonnet implementation. Start Phase 001 version/ADR evidence, then F0 within approved scope without redundant approval; stop for material changes or unresolved high-risk decisions. Run docker compose run --rm lint; verify actual runtime/tool versions and container checks. No real money, unapproved provider or fabricated evidence. Source 01 is in owner library, not repo; review before detailed rules. English only.
 
 ## Local quality and self-hosted delivery

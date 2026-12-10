@@ -2,6 +2,11 @@
 
 Phase 000: English documentation, constitution, source traceability, service/domain maps, Claude agents/skills. Phase 001 proposed: technology evaluation, ADR closure and F0 spec. No application implementation without owner approval.
 
+Before functional expansion, complete the scoped
+[ADR-026 architecture migration](delivery/architecture-migration.md) and independent review.
+This changes internal Rich DDD structure, not delivery order, the ADR-018 profile assignments,
+accepted runtime decisions, or financial/production release gates.
+
 | Slice | Objective | Candidate services |
 |---|---|---|
 | F0 Foundations | Tenancy, Google/local identity, player, KYC/RG, manual catalog, audit, telemetry | S01–S07, S31–S32, S34 as needed |

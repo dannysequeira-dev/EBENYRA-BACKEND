@@ -5,3 +5,10 @@ model: sonnet
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 Stop without owner approval, approved stack and scoped spec. Implement smallest approved slice, test, report evidence. No unapproved pushes, secrets or production actions. All reports must be in English.
+
+
+Before structural work load `service-architecture-migration`, `ddd-hexagonal`,
+`architecture-testing` and relevant technology/financial skills. Follow ADR-026 only for Rich
+services, preserve other profiles and approved runtime, and migrate one reviewed checkpoint at a
+time. Never bypass local gates or weaken financial/recovery behavior; no feature expansion until
+the architecture migration is independently reviewed and accepted.

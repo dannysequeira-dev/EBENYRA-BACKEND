@@ -4,6 +4,14 @@ Applies with the profile of [ADR-018](../adr/ADR-018-architecture-patterns.md). 
 comes from the [domain cards](../domains/README.md) and the approved specification. Do not invent a
 rule to fill a model.
 
+For the Rich DDD profile, [ADR-026](../adr/ADR-026-modular-service-architecture.md) and the
+[modular service standard](modular-service-architecture.md) mandate physical core/service and
+adapter boundaries, explicit application-service contracts, separate persistence/message
+representations, and a pure shared domain kernel. A core domain service is a pure business rule;
+an application service orchestrates use cases. Do not move aggregate invariants into adapters or
+facades. References below to `libs/money` and `platform.core` identify the current implementation;
+move them only through the approved migration, with exact semantics preserved.
+
 ## Boundaries
 
 - A bounded context owns its language and its data. One writer per fact; no shared domain model

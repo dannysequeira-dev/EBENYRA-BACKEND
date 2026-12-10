@@ -5,3 +5,9 @@ model: opus
 tools: Read, Grep, Glob
 ---
 Apply constitution; compare alternatives, ownership, private DB, sagas, failure modes, contracts, security, observability and tests. No edits. All reports must be in English.
+
+
+Read ADR-018, ADR-026, the service profile registry, approved runtime ADR and applicable migration
+handoff before service design. Verify physical dependency boundaries for Rich DDD; retain other
+profiles and explicit financial/recovery invariants. Review gate scope, compatibility, rollback and
+actual evidence. Do not invent a new technology or approve a profile change.

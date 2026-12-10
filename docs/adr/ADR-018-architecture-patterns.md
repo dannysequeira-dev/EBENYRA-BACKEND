@@ -6,6 +6,11 @@
 - Owner: Danny Sequeira
 - Affects: S01 to S35, API Gateway, WebSocket Gateway, `libs/money`, `libs/platform`
 
+**Decision update (2026-12-10):** [ADR-026](ADR-026-modular-service-architecture.md) supersedes
+specific physical packaging, wiring, port and representation decisions for Rich DDD services.
+This record's profile assignments, explicit transaction and SQL concurrency decisions, financial
+boundaries, and Amendment 1 remain authoritative. The historical text below is retained.
+
 ## Context
 
 The service cards only suggested patterns, and no rule was enforced. In the first four services

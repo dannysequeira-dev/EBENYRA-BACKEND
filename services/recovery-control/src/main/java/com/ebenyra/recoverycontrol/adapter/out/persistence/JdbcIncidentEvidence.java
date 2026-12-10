@@ -71,7 +71,56 @@ public class JdbcIncidentEvidence implements IncidentEvidence {
                     return n;
                 })
                 .list();
-        return new EvidenceSet(entries, findings(incident), breaches, tickets);
+        return new EvidenceSet(entries, findings(incident), breaches, tickets, lifts(incident));
+    }
+
+    @Override
+    public Optional<KeptQuarantine> keptQuarantine(String findingId) {
+        Optional<Object[]> first = jdbc.sql("""
+                        SELECT e.incident_id, e.digest, e.body, i.epoch FROM incident_evidence e
+                        JOIN recovery_incident i ON i.incident_id = e.incident_id
+                        WHERE e.item_type = 'QUARANTINE' AND e.item_key = :finding
+                        ORDER BY e.log_seq LIMIT 1""")
+                .param("finding", findingId)
+                .query((row, n) -> new Object[] {
+                    row.getObject("incident_id", UUID.class),
+                    row.getString("digest"),
+                    row.getBytes("body"),
+                    row.getLong("epoch")
+                })
+                .optional();
+        if (first.isEmpty()) {
+            return Optional.empty();
+        }
+        UUID incident = (UUID) first.get()[0];
+        SubmittedEvidence kept = SubmittedEvidence.parseStored((byte[]) first.get()[2]);
+        if (!kept.digest().equals(first.get()[1])
+                || !(kept.item() instanceof EvidenceItem.Quarantine quarantine)
+                || !quarantine.findingId().equals(findingId)) {
+            throw new IllegalStateException("Stored evidence disagrees with its statement");
+        }
+        Optional<Applied> applied = jdbc.sql("""
+                        SELECT digest, log_seq FROM incident_evidence
+                        WHERE incident_id = :incident AND item_type = 'QUARANTINE_APPLIED' AND item_key = :key""")
+                .param("incident", incident)
+                .param("key", findingId + "/applied")
+                .query((row, n) -> new Applied(row.getString("digest"), row.getLong("log_seq")))
+                .optional();
+        return Optional.of(new KeptQuarantine(incident, (Long) first.get()[3], quarantine, kept.digest(), applied));
+    }
+
+    @Override
+    public List<EvidenceSet.Lift> lifts(UUID incident) {
+        return jdbc.sql("""
+                        SELECT finding_id, request_digest, authorization_digest, applied_digest IS NOT NULL AS applied
+                        FROM lift_authorization WHERE incident_id = :incident ORDER BY finding_id""")
+                .param("incident", incident)
+                .query((row, n) -> new EvidenceSet.Lift(
+                        row.getString("finding_id"),
+                        row.getString("request_digest"),
+                        row.getString("authorization_digest"),
+                        row.getBoolean("applied")))
+                .list();
     }
 
     @Override

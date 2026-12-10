@@ -14,6 +14,8 @@ public final class MoneyPermissions {
     public static final String RECOVERY_APPROVE = "money:recovery:approve";
     public static final String RESTORE_REASSERT = "money:restore:reassert";
     public static final String RESTORE_QUARANTINE = "money:restore:quarantine";
+    /** The governed lift of a quarantine (ADR-021). No shipped credential holds it; a drill states who does. */
+    public static final String RESTORE_LIFT = "money:restore:lift";
     /** Reassertion of every tenant and book at once, which a caller of one scope may not do. */
     public static final String RESTORE_REASSERT_ALL = "money:restore:reassert:all";
 

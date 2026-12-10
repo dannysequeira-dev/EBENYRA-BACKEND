@@ -45,7 +45,7 @@ Sources: 03 §14 and proposed engineering additions. Resolve affected decisions 
 | ADR-018 | Architecture pattern per service and its enforcement |
 | ADR-019 | Financial recovery after independent database restore |
 | ADR-020 | External recovery control plane |
-| ADR-021 | Governed quarantine lift (proposed, not approved) |
+| ADR-021 | Governed quarantine lift (approved by the owner 2026-12-09, implemented at development level) |
 | ADR-022 | Recovery scope coverage (proposed, not approved) |
 | ADR-023 | Watermark regression and trust anchor (proposed, not approved) |
 | ADR-024 | Recovery of unfinished operations after a restore (accepted for development implementation, not G3 approval) |

@@ -30,7 +30,24 @@ import java.util.stream.Stream;
  *     decides eligibility always carries them, and then a scope with a run but no ticket does not pass either
  */
 public record EvidenceSet(
-        List<EvidenceEntry> entries, RunFindings findings, long limitBreaches, Map<String, Long> tickets) {
+        List<EvidenceEntry> entries,
+        RunFindings findings,
+        long limitBreaches,
+        Map<String, Long> tickets,
+        List<Lift> lifts) {
+
+    /**
+     * An authorized lift of a quarantine as the evidence of the incident sees it (ADR-021). It is never parsed from a
+     * statement here: the summary holds these columns.
+     *
+     * @param applied Transactions stated that it recorded the lift in its own database
+     */
+    public record Lift(String findingId, String requestDigest, String authorizationDigest, boolean applied) {
+
+        String line() {
+            return String.join(":", findingId, requestDigest, authorizationDigest);
+        }
+    }
 
     /**
      * The type of the document. A declared scope list adds one line ({@code scopes}) and nothing else changes, so a
@@ -50,6 +67,18 @@ public record EvidenceSet(
                 .toList());
         findings = findings == null ? inMemory(entries) : findings;
         tickets = tickets == null ? null : Map.copyOf(tickets);
+        lifts = lifts == null ? List.of() : List.copyOf(lifts);
+    }
+
+    /** Without lifts: what every incident that never lifted a quarantine is. */
+    public EvidenceSet(
+            List<EvidenceEntry> entries, RunFindings findings, long limitBreaches, Map<String, Long> tickets) {
+        this(entries, findings, limitBreaches, tickets, List.of());
+    }
+
+    /** The same evidence with the lifts that were authorized in the incident. */
+    public EvidenceSet withLifts(List<Lift> authorized) {
+        return new EvidenceSet(entries, findings, limitBreaches, tickets, authorized);
     }
 
     /** Without the tickets: the run tickets are not consulted. */
@@ -395,6 +424,7 @@ public record EvidenceSet(
                     "A limit on the evidence of this incident was exceeded and the refused evidence is not kept: the"
                             + " incident cannot be authorized, start a new incident");
         }
+        requireEveryLiftApplied();
         EvidenceItem.ReassertionPass last = lastPass();
         if (declared != null) {
             requireExamined(last);
@@ -502,6 +532,80 @@ public record EvidenceSet(
                         + " was stated under another epoch than that of the incident, so it is stale");
             }
         }
+    }
+
+    /**
+     * A lift that was authorized and that Transactions did not state as applied is an interruption that nothing
+     * repairs by itself: the incident is not frozen, and an authorization is not given, while one is open.
+     */
+    private void requireEveryLiftApplied() {
+        lifts.stream()
+                .filter(lift -> !lift.applied())
+                .map(Lift::findingId)
+                .sorted()
+                .findFirst()
+                .ifPresent(finding -> {
+                    throw Problem.conflict(
+                            "LIFT_NOT_APPLIED",
+                            "The lift of finding " + finding + " was authorized and Transactions did not state that it"
+                                    + " applied it");
+                });
+    }
+
+    /**
+     * The one run that a lift of a quarantine of {@code scope} rests on: the newest run of the scope in this incident
+     * and epoch, with a ticket and nothing outstanding, that checked the declared checkpoint, read the pending
+     * operations, examined every wallet, found nothing ({@code PASSED}), and was kept after the quarantine was
+     * applied. Finding identifiers change from run to run, so a run that no longer finds a finding cannot be matched to
+     * it by identifier: {@code PASSED} is the only thing that can show that the original finding is resolved. The
+     * consequence is that any unrelated finding in the scope keeps a lift from being requested.
+     *
+     * @param afterLogSequence the control log entry of the statement that the quarantine was applied, when it was
+     *     applied in this incident, so that a run that is older than it is no basis; 0 for an earlier incident
+     */
+    public EvidenceItem.Run liftBasis(
+            String scope, RestoreDeclaration declared, RecoveryEpoch epoch, long afterLogSequence) {
+        if (tickets == null) {
+            throw stale("The tickets of the incident are needed to judge a lift");
+        }
+        EvidenceItem.Run newest = newestRunOfScope().get(scope);
+        Long highest = tickets.get(scope);
+        if (newest == null) {
+            throw stale("No run of the scope " + scope + " that counts was kept in this incident");
+        }
+        if (highest == null || newest.runSequence() != highest) {
+            throw stale("A run of the scope " + scope + " is still outstanding: the highest ticket is "
+                    + (highest == null ? "none" : highest.toString()) + " and the newest kept run holds "
+                    + newest.runSequence());
+        }
+        if (newest.status() != EvidenceItem.RunStatus.PASSED) {
+            throw Problem.conflict(
+                    "LIFT_BASIS_NOT_PASSED",
+                    "The newest run of the scope " + scope + " is " + newest.status()
+                            + ": only a run that passed shows that the original finding is resolved");
+        }
+        if (!newest.checkpoint().equals(declared.checkpoint())) {
+            throw stale("The newest run of the scope " + scope + " checked another checkpoint than the declared one");
+        }
+        EvidenceEntry kept = entries.stream()
+                .filter(entry -> entry.item().equals(newest))
+                .findFirst()
+                .orElseThrow(() -> stale("The newest run is not kept"));
+        if (!kept.epoch().equals(epoch)) {
+            throw stale("The newest run of the scope " + scope
+                    + " was stated under another epoch than that of the incident");
+        }
+        if (newest.pending() == null) {
+            throw stale("The newest run of the scope " + scope + " states no pending operations (run/2)");
+        }
+        if (kept.logSequence() <= afterLogSequence) {
+            throw stale("The newest run of the scope " + scope + " is older than the application of the quarantine");
+        }
+        return newest;
+    }
+
+    private static Problem stale(String why) {
+        return Problem.conflict("LIFT_BASIS_STALE", why);
     }
 
     /** A run for a scope that the restore did not declare. */
@@ -713,6 +817,12 @@ public record EvidenceSet(
                 .toList();
         if (!operations.isEmpty()) {
             line(text, "operations", operations.size() + ":" + digestOfLines(operations.stream()));
+        }
+        // Only when an authorization of a lift exists, so that the document of every other incident is byte for byte
+        // as before.
+        if (!lifts.isEmpty()) {
+            List<String> lines = lifts.stream().map(Lift::line).sorted().toList();
+            line(text, "lifts", lines.size() + ":" + digestOfLines(lines.stream()));
         }
         line(
                 text,

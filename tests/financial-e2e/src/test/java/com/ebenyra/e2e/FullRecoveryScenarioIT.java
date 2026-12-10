@@ -66,7 +66,10 @@ import tools.jackson.databind.JsonNode;
  *       this module, as in every test here.
  *   <li>The restore is a drop and a restore of one database with the helpers of this module, as the other restore
  *       tests do it, and not a run of {@code restore-coordinated.sh}.
- *   <li>The lift of a quarantine does not exist: ADR-021 is proposed and was not built. Nothing here lifts one.
+ *   <li>The lift of a quarantine (ADR-021) is attempted in step 11 and refused for what it really is: the original
+ *       finding persists in this incident. The lift that succeeds is step 15, in a later incident that restores
+ *       nothing, after the client retried the forgotten deposit; its authorities are the sandbox bootstrap program with
+ *       file keys, not people, and {@code QuarantineLiftEndToEndIT} covers the refusals around it.
  * </ul>
  */
 class FullRecoveryScenarioIT {
@@ -877,11 +880,39 @@ class FullRecoveryScenarioIT {
         observe("10 quarantine of " + proposed.size() + " finding(s) kept, applied and stated applied; refusals:"
                 + " mismatched intent (control plane and Transactions), other scope (control plane and Transactions)");
 
-        // ===== 11. Lift of a quarantine: NOT IMPLEMENTED =====
-        // ADR-021 is proposed and awaits the owner. There is no endpoint, command or table for it, and this test
-        // makes no claim about it. See docs/operations/disaster-recovery.md, drill evidence.
-
-        observe("11 lift of a quarantine: NOT IMPLEMENTED (ADR-021 is proposed); nothing was lifted or claimed");
+        // ===== 11. Lift of a quarantine (ADR-021): attempted for real, and what really happens =====
+        // The quarantined operation is a deposit that Transactions forgot. It cannot complete in this incident: intake
+        // is closed until the reopening, so the original finding persists and the newest run of its scope is still
+        // DISCREPANCIES. The real control plane therefore has no basis for a lift and refuses to build the request, and
+        // nothing is recorded anywhere. The lift that succeeds needs an operation that completed by its recorded
+        // intent in an earlier reopening and a later incident that reconciles: step 15 below.
+        long liftsBefore = kernel.count("transactions", "SELECT count(*) FROM quarantine_lift");
+        refused(operate("/incidents/" + incident + "/lifts/" + findingId, Map.of()), 409, "LIFT_BASIS_NOT_PASSED");
+        // Nobody else may ask for it, and the status of the quarantine stays ACTIVE.
+        assertThat(as(
+                                RealControlPlane.token("approval-submitter"),
+                                "/incidents/" + incident + "/lifts/" + findingId,
+                                Map.of())
+                        .status())
+                .isEqualTo(403);
+        assertThat(kernel.count("transactions", "SELECT count(*) FROM quarantine_lift"))
+                .isEqualTo(liftsBefore)
+                .isZero();
+        assertThat(kernel.count(
+                        "transactions", "SELECT count(*) FROM recovery_quarantine WHERE finding_id = ?", findingId))
+                .isOne();
+        assertThat(kernel.get(
+                                kernel.transactionsUri(),
+                                Kernel.LIFT_OPERATOR,
+                                "/v1/money/restore/quarantines/" + findingId)
+                        .text("status"))
+                .isEqualTo("ACTIVE");
+        assertThat(kernel.balance(walletA)).isEqualTo(balanceA);
+        observe(
+                "11 lift of a quarantine: attempted for real. The control plane refused it (LIFT_BASIS_NOT_PASSED) because"
+                        + " the newest run of the scope is DISCREPANCIES: the forgotten deposit cannot complete while intake is"
+                        + " closed, so the original finding persists. No lift was recorded, the quarantine stays ACTIVE and no"
+                        + " balance moved. The lift that succeeds is step 15");
 
         // ===== 12. Dual-authority reopening =====
         Response awaiting = operate("/incidents/" + incident + "/phase", Map.of("phase", "AWAITING_AUTHORIZATION"));
@@ -1042,6 +1073,97 @@ class FullRecoveryScenarioIT {
         observe(
                 "14 invariants: ledger A 125.00 = wallet 85.00 + 40.00 held, B 70.00, C 5.00; each deposit has one journal"
                         + " and one movement; the hold is ACTIVE; balances unchanged by quarantine and reopening");
+
+        // ===== 15. The lift that succeeds (ADR-021), in a later incident that restores nothing =====
+        // The client retries the forgotten deposit with exactly the recorded intent, so the operation completes by it
+        // (the Wallet and the Ledger answer with what they hold; a credit is not refused to a frozen wallet). A later
+        // incident reconciles, its recovery run of the scope passes, and the two authorities lift the quarantine of
+        // step 10 through the real control plane and the real Transactions.
+        LaterIncident later = new LaterIncident(real, () -> reconciliation);
+        Response retriedDeposit =
+                Kernel.await(() -> kernel.deposit(walletA, "25.00", depositKey), answer -> answer.status() != 503);
+        assertThat(retriedDeposit.status()).as(retriedDeposit.body().toString()).isEqualTo(200);
+        assertThat(retriedDeposit.text("status"))
+                .as(retriedDeposit.body().toString())
+                .isEqualTo("SUCCEEDED");
+        assertThat(retriedDeposit.id("operationId")).isEqualTo(forgotten);
+        assertThat(kernel.balance(walletA)).isEqualTo(balanceA);
+        assertThat(kernel.ledgerPosition(walletA)).isEqualTo("125.00");
+        assertThat(kernel.journalsFor(forgotten)).isOne();
+        assertThat(kernel.movementsFor(forgotten)).isOne();
+
+        UUID later1 = later.reconciling("drill: a later incident reconciles after the quarantined deposit completed");
+        long laterEpoch = Long.parseLong(state("epoch"));
+        Response laterRun = later.recoveryRun(later1);
+        assertThat(laterRun.status()).as(laterRun.body().toString()).isEqualTo(200);
+        assertThat(laterRun.body().get("run").get("status").asString())
+                .as(laterRun.body().toString())
+                .isEqualTo("PASSED");
+        // The manifest states the second scope too, so the later incident is not eligible until it has a run as well.
+        Response laterOtherScope = recoveryRun(later1, kernel.otherTenant, kernel.otherBook, 0);
+        assertThat(laterOtherScope.status())
+                .as(laterOtherScope.body().toString())
+                .isEqualTo(200);
+        assertThat(laterOtherScope.body().get("run").get("status").asString())
+                .as(laterOtherScope.body().toString())
+                .isEqualTo("PASSED");
+
+        long operationsBefore = kernel.count("transactions", "SELECT count(*) FROM money_operation");
+        long reservationsBefore = kernel.count("transactions", "SELECT count(*) FROM reservation");
+        long holdsBefore = kernel.count("wallet", "SELECT count(*) FROM fund_hold WHERE wallet_id = ?", walletA);
+        String quarantineRow = "SELECT concat_ws(' ', finding_id, incident_id, epoch, category, subject,"
+                + " expected_operation_id, intent_hash) FROM recovery_quarantine WHERE finding_id = ?";
+        String quarantineBefore = Databases.value("transactions", quarantineRow, findingId);
+
+        Response proof = later.authorizedLift(later1, findingId);
+        Response lifted = later.applyLift(later1, findingId, proof);
+        assertThat(lifted.status()).as(lifted.body().toString()).isEqualTo(200);
+        assertThat(lifted.body().get("recorded").asBoolean()).isTrue();
+        assertThat(kernel.get(
+                                kernel.transactionsUri(),
+                                Kernel.LIFT_OPERATOR,
+                                "/v1/money/restore/quarantines/" + findingId)
+                        .text("status"))
+                .isEqualTo("LIFTED");
+        assertThat(Databases.value(
+                        "transactions",
+                        "SELECT concat_ws(' ', lift_incident_id, lift_epoch, disposition, scope)"
+                                + " FROM quarantine_lift WHERE finding_id = ?",
+                        findingId))
+                .isEqualTo(later1 + " " + laterEpoch + " ORIGINAL_INTENT_RESOLVED " + scopeOne);
+
+        // The lift moved nothing and decided nothing: the quarantine row, the balances, the hold, the freeze and the
+        // operations are what they were, and the guard still refuses another payload under the key.
+        assertThat(Databases.value("transactions", quarantineRow, findingId)).isEqualTo(quarantineBefore);
+        assertThat(kernel.balance(walletA)).isEqualTo(balanceA);
+        assertThat(kernel.ledgerPosition(walletA)).isEqualTo("125.00");
+        assertThat(kernel.count(
+                        "wallet", "SELECT count(*) FROM wallet_account WHERE id = ? AND status = 'FROZEN'", walletA))
+                .isOne();
+        assertThat(kernel.count("wallet", "SELECT count(*) FROM fund_hold WHERE wallet_id = ?", walletA))
+                .isEqualTo(holdsBefore);
+        assertThat(kernel.count("transactions", "SELECT count(*) FROM money_operation"))
+                .isEqualTo(operationsBefore);
+        assertThat(kernel.count("transactions", "SELECT count(*) FROM reservation"))
+                .isEqualTo(reservationsBefore);
+        Response anotherPayload = kernel.deposit(walletA, "26.00", depositKey);
+        assertThat(anotherPayload.status()).as(anotherPayload.body().toString()).isGreaterThanOrEqualTo(400);
+        assertThat(anotherPayload.text("code"))
+                .as(anotherPayload.body().toString())
+                .isEqualTo("IDEMPOTENCY_CONFLICT");
+
+        // The control plane kept that the lift was applied, so the later incident is frozen and reopened.
+        later.advance(later1, "AWAITING_AUTHORIZATION");
+        later.reopen(later1);
+        for (UUID wallet : List.of(walletA, walletB, walletC)) {
+            kernel.assertReconciled(wallet);
+        }
+        assertThat(kernel.balance(walletA)).isEqualTo(balanceA);
+        assertThat(kernel.balance(walletB)).isEqualTo(balanceB);
+        observe("15 lift: the forgotten deposit completed by its recorded intent, the later incident " + later1
+                + " reconciled (run PASSED), the two authorities lifted the quarantine of finding " + findingId
+                + ", Transactions recorded it as LIFTED; the quarantine row, balances, hold, freeze and operation counts"
+                + " are unchanged, the key still refuses another payload, and the later incident reopened");
     }
 
     private static String encode(String text) {

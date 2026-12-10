@@ -64,6 +64,9 @@ final class Kernel implements AutoCloseable {
     static final String RESTORE_OPERATOR = "synthetic-restore-operator-token";
     // The same, and also across every tenant and book: reassertion of the whole deployment needs its own permission.
     static final String RESTORE_ALL_OPERATOR = "synthetic-restore-all-operator-token";
+    // May record the governed lift of a quarantine (ADR-021) and read its status. The shipped configuration grants
+    // money:restore:lift to nobody: this credential exists only for the drill and the tests of the sandbox.
+    static final String LIFT_OPERATOR = "synthetic-lift-operator-token";
 
     private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
 
@@ -339,6 +342,7 @@ final class Kernel implements AutoCloseable {
                 "restore-all-operator",
                 RESTORE_ALL_OPERATOR,
                 "money:restore:reassert,money:restore:reassert:all,money:restore:quarantine"));
+        args.addAll(testCaller("lift-operator", LIFT_OPERATOR, "money:restore:lift,money:recovery:read"));
         return args.toArray(String[]::new);
     }
 

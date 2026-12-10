@@ -54,7 +54,9 @@ import java.util.regex.Pattern;
  * {@code trust-document}, {@code sign-trust <technical|financial>}, {@code submit-trust <url>},
  * {@code initiate <url>}, {@code declare <url>}, {@code advance <url> <phase>},
  * {@code stand-in-evidence <url> <reassertion|run>}, {@code binding <url>},
- * {@code sign-approval <technical|financial>}, {@code submit-approvals <url>}, {@code reopen <url>}, and
+ * {@code sign-approval <technical|financial>}, {@code submit-approvals <url>}, {@code reopen <url>}, the two
+ * steps of a governed quarantine lift (ADR-021) {@code sign-lift <technical|financial>} and
+ * {@code submit-lift-approvals <url> <finding>}, and
  * {@code open <url>}, which runs all of them one after the other, each as an invocation of its own.
  */
 public final class RecoveryBootstrap {
@@ -79,6 +81,8 @@ public final class RecoveryBootstrap {
             case "stand-in-evidence" -> standInEvidence(directory, args[2], args[3]);
             case "binding" -> binding(directory, args[2]);
             case "sign-approval" -> signApproval(directory, role(args[2]));
+            case "sign-lift" -> signLift(directory, role(args[2]));
+            case "submit-lift-approvals" -> submitLiftApprovals(directory, args[2], args[3]);
             case "submit-approvals" -> submitApprovals(directory, args[2]);
             case "reopen" -> reopen(directory, args[2]);
             case "open" -> open(args[1], args[2]);
@@ -477,6 +481,50 @@ public final class RecoveryBootstrap {
         byte[] bytes = statement("ebenyra-recovery-approval/1", approval);
         put(base, "approval-" + role, json(Map.of("statement", base64(bytes), "signature", sign(signer, bytes))));
         System.out.println("ok - the " + role + " authority signs its approval");
+    }
+
+    /**
+     * Loads one authority key and nothing else. It reads the lift request that the control plane built (the file
+     * {@code lift-request} holds the answer of the control plane to the request of the lift) and signs the approval of
+     * that exact request, so that what is signed is what the control plane verified and kept. ADR-021.
+     */
+    private static void signLift(Path base, String role) throws Exception {
+        PrivateKey signer = privateKey(base.resolve("authorities/" + role + "/key.der"));
+        Answer lift = new Answer(200, get(base, "lift-request"));
+        String request = lift.text("request").replace("\\n", "\n");
+        String[] lines = request.split("\n");
+        List<String[]> fields = new ArrayList<>();
+        for (int i = 1; i < lines.length; i++) {
+            int at = lines[i].indexOf('=');
+            fields.add(new String[] {lines[i].substring(0, at), lines[i].substring(at + 1)});
+        }
+        fields.add(new String[] {"lift-request", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(request.getBytes(StandardCharsets.UTF_8)))});
+        fields.add(new String[] {"role", role.toUpperCase()});
+        fields.add(new String[] {"principal", role + "-principal"});
+        fields.add(new String[] {"subject", role + "-subject"});
+        fields.add(new String[] {"key-id", role + "-key"});
+        fields.add(new String[] {"key-version", "1"});
+        fields.add(new String[] {"trust-version", lift.scalar("trustVersion")});
+        fields.add(new String[] {"nonce", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8))).substring(0, 32)});
+        fields.add(new String[] {"issued-at", second(Instant.now())});
+        fields.add(new String[] {"expires-at", second(Instant.now().plusSeconds(3600))});
+        byte[] bytes = lines("ebenyra-recovery-lift-approval/1", fields);
+        put(base, "lift-approval-" + role, json(Map.of("statement", base64(bytes), "signature", sign(signer, bytes))));
+        System.out.println("ok - the " + role + " authority signs its approval of the lift");
+    }
+
+    /** Holds the credential of the approval submitter and no key. */
+    private static void submitLiftApprovals(Path base, String url, String finding) throws Exception {
+        control = url;
+        UUID incident = UUID.fromString(get(base, "incident"));
+        for (String role : ROLES) {
+            require(
+                    call("POST", "/incidents/" + incident + "/lifts/" + finding + "/approvals", "approval-submitter",
+                            get(base, "lift-approval-" + role)),
+                    "the " + role + " authority approval of the lift is submitted");
+        }
     }
 
     /** Holds the credential of the approval submitter and no key. */

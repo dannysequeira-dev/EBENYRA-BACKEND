@@ -24,5 +24,11 @@ public enum AdmissionMode {
     /** Reading and evidence for a reconciliation. */
     RECONCILE,
     /** Quarantining what a recovery found lost or ambiguous. */
-    QUARANTINE
+    QUARANTINE,
+    /**
+     * Recording the closure of a quarantine (ADR-021). It is admitted in the reconciliation phase only, by the
+     * database as well, and no table that holds money lists it: a lift moves nothing, releases nothing and decides
+     * nothing.
+     */
+    LIFT
 }

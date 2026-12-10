@@ -13,6 +13,7 @@ import com.ebenyra.transactions.adapter.out.http.HttpRecoveryEvidence;
 import com.ebenyra.transactions.adapter.out.http.HttpSagaSteps;
 import com.ebenyra.transactions.application.MoneyPermissions;
 import com.ebenyra.transactions.application.MoneyService;
+import com.ebenyra.transactions.application.QuarantineLiftService;
 import com.ebenyra.transactions.application.QuarantineService;
 import com.ebenyra.transactions.application.ReassertionService;
 import com.ebenyra.transactions.application.RecoveryService;
@@ -27,6 +28,7 @@ import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.OperationEvents;
 import com.ebenyra.transactions.application.port.OwnerReceipts;
 import com.ebenyra.transactions.application.port.ProtectionGuard;
+import com.ebenyra.transactions.application.port.QuarantineLifts;
 import com.ebenyra.transactions.application.port.Quarantines;
 import com.ebenyra.transactions.application.port.RecoveryControlEvidence;
 import com.ebenyra.transactions.application.port.Reservations;
@@ -174,6 +176,32 @@ public class TransactionsConfiguration {
     QuarantineService quarantineService(
             Quarantines quarantines, RecoveryControlEvidence evidence, AdmissionGate gate, UnitOfWork transaction) {
         return new QuarantineService(quarantines, evidence, gate, transaction);
+    }
+
+    /**
+     * The lift trusts the roots, the minimum trust version and the state key of the configuration of this service,
+     * which a restore cannot bring back, and never a table of its own database.
+     */
+    @Bean
+    QuarantineLiftService quarantineLiftService(
+            Quarantines quarantines,
+            QuarantineLifts lifts,
+            MoneyOperations operations,
+            Reservations reservations,
+            RecoveryControlEvidence evidence,
+            AdmissionGate gate,
+            UnitOfWork transaction,
+            FenceProperties fence) {
+        return new QuarantineLiftService(
+                quarantines,
+                lifts,
+                operations,
+                reservations,
+                evidence,
+                gate,
+                transaction,
+                new QuarantineLiftService.Trust(fence.policy(), fence.stateKey()),
+                java.time.Clock.systemUTC());
     }
 
     @Bean

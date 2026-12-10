@@ -12,6 +12,7 @@ import com.ebenyra.recoverycontrol.application.CurrentAuthorities;
 import com.ebenyra.recoverycontrol.application.EvidenceService;
 import com.ebenyra.recoverycontrol.application.IncidentService;
 import com.ebenyra.recoverycontrol.application.LeaseService;
+import com.ebenyra.recoverycontrol.application.LiftService;
 import com.ebenyra.recoverycontrol.application.RecoveryContext;
 import com.ebenyra.recoverycontrol.application.RefusalAudit;
 import com.ebenyra.recoverycontrol.application.ReopenService;
@@ -26,6 +27,7 @@ import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import com.ebenyra.recoverycontrol.application.port.GateAcknowledgements;
 import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
 import com.ebenyra.recoverycontrol.application.port.Incidents;
+import com.ebenyra.recoverycontrol.application.port.Lifts;
 import com.ebenyra.recoverycontrol.application.port.ManifestReader;
 import com.ebenyra.recoverycontrol.application.port.RegressionMetrics;
 import com.ebenyra.recoverycontrol.application.port.Revocations;
@@ -225,6 +227,20 @@ public class RecoveryControlConfiguration {
             ControlLog log,
             UnitOfWork transaction) {
         return new ApprovalService(context, authorities, voiding, audit, approvals, log, transaction);
+    }
+
+    @Bean
+    LiftService liftService(
+            RecoveryContext context,
+            CurrentAuthorities authorities,
+            RefusalAudit audit,
+            Lifts lifts,
+            IncidentEvidence evidence,
+            ControlLog log,
+            StateSigner signer,
+            ControlClock clock,
+            UnitOfWork transaction) {
+        return new LiftService(context, authorities, audit, lifts, evidence, log, signer, clock, transaction);
     }
 
     @Bean

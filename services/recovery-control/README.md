@@ -66,6 +66,7 @@ Refusals: `MALFORMED_MANIFEST` and `CHECKPOINT_OUT_OF_SCOPE` (400), `SEPARATION_
 | `POST /incidents/{id}/runs` with `tenantId` and `bookId`: a ticket for a run of that scope, answered `{incidentId, scope, runSequence}`; only while the incident reconciles or awaits | `recovery-control:evidence` as `reconciliation` |
 | `POST /leases` with `service`, `challenge`, `gateEpoch`, `gatePhase` and `watermark` | `recovery-control:lease`, by the credential named like the service. A `watermark` below the floor of the same epoch is answered `409 RECOVERY_WATERMARK_REGRESSION` (kept, logged, counted; see [the runbook](../../docs/operations/disaster-recovery.md#watermark-regression)) |
 | `POST /incidents/{id}/approvals` with `statement` and `signature`, Base64 | `recovery-control:approval-submit` |
+| `POST /incidents/{id}/lifts/{findingId}`: the request of a governed lift of a quarantine (ADR-021), built from kept evidence; only while the incident reconciles. `GET .../binding`, `POST .../approvals` with `statement` and `signature`, and `POST .../authorize` complete it | `recovery-control:operate` (request, authorize), `recovery-control:read` (binding), `recovery-control:approval-submit` (approvals). The statement that Transactions applied the lift is sent to the evidence endpoint by `transactions` |
 | `POST /incidents/{id}/reopen` | `recovery-control:operate` |
 | `POST /revocations` with `statement` and `signature`, Base64 | `recovery-control:revoke` |
 

@@ -260,9 +260,10 @@ public class IncidentService {
             }
             List<SubmittedEvidence> statements = evidence.statements(id);
             AtomicLong position = new AtomicLong();
-            EvidenceSet items = new EvidenceSet(statements.stream()
+            EvidenceSet plain = new EvidenceSet(statements.stream()
                     .map(statement -> EvidenceEntry.of(statement, position.incrementAndGet()))
                     .toList());
+            EvidenceSet items = plain.withLifts(evidence.lifts(id));
             String document = items.document(id, incident.epoch(), declared, freeze.controlHead());
             if (!freeze.digest().equals(Digests.sha256Hex(document))) {
                 throw Problem.conflict(

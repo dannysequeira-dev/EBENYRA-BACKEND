@@ -577,7 +577,13 @@ class ControlDatabaseIT {
         assertThat(value("SELECT string_agg(DISTINCT table_name, ',' ORDER BY table_name) FROM"
                         + " information_schema.column_privileges WHERE grantee = 'control_app'"
                         + " AND privilege_type = 'UPDATE'"))
-                .isEqualTo("approval,backup_registration,control_head,recovery_incident,service_watermark");
+                .isEqualTo(
+                        "approval,backup_registration,control_head,lift_authorization,recovery_incident,service_watermark");
+        // The authorization of a lift changes once, by being stated as applied, and by nothing else (ADR-021).
+        assertThat(value("SELECT string_agg(column_name, ',' ORDER BY column_name COLLATE \"C\") FROM"
+                        + " information_schema.column_privileges WHERE grantee = 'control_app'"
+                        + " AND privilege_type = 'UPDATE' AND table_name = 'lift_authorization'"))
+                .isEqualTo("applied_digest,applied_log_seq");
         assertThat(value("SELECT string_agg(column_name, ',' ORDER BY column_name COLLATE \"C\") FROM"
                         + " information_schema.column_privileges WHERE grantee = 'control_app'"
                         + " AND privilege_type = 'UPDATE' AND table_name = 'recovery_incident'"))

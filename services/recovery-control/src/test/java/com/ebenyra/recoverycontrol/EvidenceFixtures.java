@@ -203,6 +203,18 @@ public record EvidenceFixtures(UUID incident, long epoch) {
         // A finding "id" can be resolved by the quarantine that quarantine(id) states; "id!" is a lost effect of
         // an operation that succeeded, which no quarantine can resolve.
         Arrays.stream(findings).forEach(finding -> {
+            // "id#" is a finding about an operation that has a real identifier, as Transactions states one.
+            if (finding.endsWith("#")) {
+                String id = finding.substring(0, finding.length() - 1);
+                values.addAll(List.of(
+                        "finding",
+                        id,
+                        "finding-kind",
+                        "UNKNOWN_OPERATION",
+                        "finding-proposal",
+                        operationProposalOf(id)));
+                return;
+            }
             boolean unresolvable = finding.endsWith("!");
             String named = unresolvable ? finding.substring(0, finding.length() - 1) : finding;
             // "id@other" is a finding about the subject of the finding "other", with its own operation and intent.
@@ -217,6 +229,30 @@ public record EvidenceFixtures(UUID incident, long epoch) {
                     unresolvable ? "-" : proposalOf(id, subject)));
         });
         return values;
+    }
+
+    /** The identifier of the operation that the finding "id#" is about. */
+    public static String operationOf(String findingId) {
+        return java.util
+                .UUID
+                .nameUUIDFromBytes(findingId.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .toString();
+    }
+
+    /** The proposal that a run states for the finding "id#", and that operationQuarantine(id) repeats. */
+    public static String operationProposalOf(String findingId) {
+        String operation = operationOf(findingId);
+        return Digests.sha256Hex("OPERATION:" + operation + ":" + operation + ":" + Digests.sha256Hex(findingId));
+    }
+
+    /** The quarantine of the finding "id#": an operation with a real identifier, which is both subject and expected. */
+    public byte[] operationQuarantine(String findingId) {
+        String operation = operationOf(findingId);
+        return quarantine(findingId, "OPERATION", operation, operation, Digests.sha256Hex(findingId));
+    }
+
+    public byte[] operationApplied(String findingId) {
+        return applied(findingId, operationProposalOf(findingId));
     }
 
     /** The proposal that a run states for a finding, and that quarantine(id) repeats. */

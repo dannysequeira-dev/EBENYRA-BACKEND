@@ -119,31 +119,13 @@ public final class ReopeningVerifier {
         Instant reopenedAt = StatementTimes.parse(lease.reopenedAt())
                 .orElseThrow(() -> refused("The reopening time is not an RFC 3339 UTC time"));
 
-        byte[] trustBytes = decode(proof.trustDocument());
-        String technicalRoot = SignedStatements.keyDigest(proof.technicalRootKey());
-        String financialRoot = SignedStatements.keyDigest(proof.financialRootKey());
-        if (!policy.technicalRoots().contains(technicalRoot)
-                || !policy.financialRoots().contains(financialRoot)
-                || !SignedStatements.verifies(trustBytes, proof.technicalSignature(), proof.technicalRootKey())
-                || !SignedStatements.verifies(trustBytes, proof.financialSignature(), proof.financialRootKey())) {
-            throw refused("Both configured roots must sign the trust document");
-        }
-        RecoveryTrust trust = RecoveryTrust.parse(trustBytes);
-        if (!trust.environment().equals(policy.environment())
-                || !trust.deployment().equals(policy.deployment())) {
-            throw refused("The trust document is for another environment or deployment");
-        }
-        if (trust.version() < policy.minimumTrustVersion()) {
-            throw refused("The trust document is older than the minimum that this service accepts");
-        }
-        Set<String> roots = new HashSet<>(policy.technicalRoots());
-        roots.addAll(policy.financialRoots());
-        roots.add(technicalRoot);
-        roots.add(financialRoot);
-        trust.nextRoots().ifPresent(roots::addAll);
-        if (trust.keys().stream().anyMatch(key -> roots.contains(key.keyDigest()))) {
-            throw refused("A root key cannot be an authority key");
-        }
+        RecoveryTrust trust = verifiedTrust(
+                proof.trustDocument(),
+                proof.technicalRootKey(),
+                proof.technicalSignature(),
+                proof.financialRootKey(),
+                proof.financialSignature(),
+                policy);
 
         if (proof.approvals().size() != 2) {
             throw refused("An opening needs one technical and one financial approval");
@@ -172,6 +154,50 @@ public final class ReopeningVerifier {
         if (!digestOf(checked.stream().map(c -> c.approval().digest()).toList()).equals(lease.authorization())) {
             throw refused("The approvals are not those that the state names");
         }
+    }
+
+    /**
+     * The trust document, once both configured roots signed it, when it is of this environment and deployment, not
+     * older than the configured minimum, and lists no root as an authority key. Every verification of an approval that
+     * a service makes judges the roots through this, so that they all judge them the same way.
+     */
+    static RecoveryTrust verifiedTrust(
+            String trustDocument,
+            String technicalRootKey,
+            String technicalSignature,
+            String financialRootKey,
+            String financialSignature,
+            Policy policy) {
+        byte[] trustBytes = decode(trustDocument);
+        String technicalRoot = SignedStatements.keyDigest(technicalRootKey);
+        String financialRoot = SignedStatements.keyDigest(financialRootKey);
+        if (!policy.technicalRoots().contains(technicalRoot)
+                || !policy.financialRoots().contains(financialRoot)
+                || !SignedStatements.verifies(trustBytes, technicalSignature, technicalRootKey)
+                || !SignedStatements.verifies(trustBytes, financialSignature, financialRootKey)) {
+            throw refused("Both configured roots must sign the trust document");
+        }
+        RecoveryTrust trust = RecoveryTrust.parse(trustBytes);
+        if (!trust.environment().equals(policy.environment())
+                || !trust.deployment().equals(policy.deployment())) {
+            throw refused("The trust document is for another environment or deployment");
+        }
+        if (trust.version() < policy.minimumTrustVersion()) {
+            throw refused("The trust document is older than the minimum that this service accepts");
+        }
+        Set<String> roots = new HashSet<>(policy.technicalRoots());
+        roots.addAll(policy.financialRoots());
+        roots.add(technicalRoot);
+        roots.add(financialRoot);
+        trust.nextRoots().ifPresent(roots::addAll);
+        if (trust.keys().stream().anyMatch(key -> roots.contains(key.keyDigest()))) {
+            throw refused("A root key cannot be an authority key");
+        }
+        return trust;
+    }
+
+    static byte[] decodeBase64(String text) {
+        return decode(text);
     }
 
     private record Checked(RecoveryApproval approval, RecoveryTrust.Authority key) {}

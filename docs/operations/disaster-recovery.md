@@ -30,7 +30,8 @@ keys; that rests on the custody of the keys, which is not decided.
   finding; the control plane refuses any other. A quarantined operation or reservation then refuses a decision that is
   not the recorded one. The quarantine is applied only after the control plane kept it. A lost effect of an operation
   that Transactions reports as done cannot be quarantined at all, and nothing completes it by itself: it needs reassertion
-  to succeed, or a person. **There is no governed lift of a quarantine**: once kept, it stands.
+  to succeed, or a person. A quarantine is never removed. It can be **lifted** by a governed, append-only record
+  (ADR-021, [below](#governed-lift-of-a-quarantine)), which changes the reported status and not the guard.
 - **Not exactly once.** An effect that was admitted and committed before the fence is real. Owners deduplicate by
   derived identity. Effects that nobody retries and that no record explains are found by reconciliation, not
   prevented.
@@ -325,6 +326,8 @@ The keys are still generated when the sandbox runs and never stored in the repos
    a proposal cannot be quarantined: reassert again and run again. A quarantine counts only once Transactions has
    stated that it applied it. An operator reviews each escalation (an `escalation-review` statement; its disposition
    is free text of the operator and nothing checks it). New evidence voids pending approvals.
+   To end a quarantine whose operation later completed by its recorded intent, see
+   [Governed lift of a quarantine](#governed-lift-of-a-quarantine); it needs a later incident that reconciles.
 9. **Authorize.** When the evidence is complete the incident is `AWAITING_AUTHORIZATION` and its digest is frozen. Each
    authority recomputes the digest from the binding, signs an approval outside the system and submits it. Two
    approvals from two principals, subjects and keys are needed.
@@ -583,10 +586,11 @@ What the drill does, in order (the result of the last run of the commit that add
 | 8 | A ticket for each declared scope, a recovery run of each, a concurrent second run of a scope refused (`RECOVERY_RUN_IN_PROGRESS`, held with a fault proxy while the first reads the Wallet), a statement under an earlier ticket refused (`RUN_SUPERSEDED`) | Real. The statement under the earlier ticket is built by the test with the Reconciliation credential |
 | 9 | The run of the scope with money is `DISCREPANCIES` (nothing in flight: the unfinished deposit was resolved); the Wallet and the Ledger both state `UNKNOWN_OPERATION` for the forgotten deposit, each with a quarantine proposal | Real |
 | 10 | Quarantine exactly as proposed, kept by the control plane, applied by Transactions and stated applied. Refused: a different intent fingerprint (`QUARANTINE_MISMATCH` at the control plane, `QUARANTINE_NOT_KEPT` at Transactions), another scope (`QUARANTINE_MISMATCH`; Transactions refuses a command for another scope), the incident frozen early (`EVIDENCE_INCOMPLETE`) | Real |
-| 11 | **Lift of a quarantine: not implemented.** ADR-021 is proposed and awaits the owner. Nothing in the drill lifts a quarantine or claims to | Not built |
+| 11 | **Lift of a quarantine: attempted for real and refused in the first incident.** The quarantined operation (a deposit that Transactions forgot) cannot complete in this incident: intake is closed, so the original finding persists and the newest run of the scope stays `DISCREPANCIES`. The real control plane therefore refuses the request of a lift with `LIFT_BASIS_NOT_PASSED` (409), Transactions holds no lift and the quarantine stays `ACTIVE`. The lift that succeeds is step 15 | Real refusal |
 | 12 | The incident is frozen; evidence changes after the freeze and the incident is frozen again; approvals are signed by the two distinct authority keys and submitted. Refused: a reopening with no approval or with one, an approval over the earlier evidence digest (403 `RECOVERY_AUTHORIZATION_INVALID`), the technical key signing as the financial authority (403, same code), a replay (`APPROVAL_REPLAYED`), a second technical approval (`APPROVAL_ALREADY_PENDING`), a credential that may not submit or reopen (403). Money answers 503 until the second approval and the reopening; then it works | The control plane and the services verify with production code. The authorities and roots are the bootstrap program with file keys that it generates: no signing tool, no custody. The change of evidence after the freeze is a new run ticket of the empty scope (which unfreezes the incident at once and is refused a freeze until its run is kept) and the run statement under it, stated by the test with the Reconciliation credential |
 | 13 | A routine reconciliation run after the reopening | Real |
 | 14 | Ledger position equals available plus held for every wallet; every deposit, the one that was unfinished included, has one journal, one movement and one terminal outcome; no balance was changed by recovery; the hold is still active; no balance changed by the quarantine or the reopening; total money is the sum of the deposits | Real reads of the owners' databases and endpoints |
+| 15 | **The lift that succeeds (ADR-021), in a later incident that restores nothing.** After the reopening the client retries the forgotten deposit with its recorded intent and the operation completes (a credit is not refused to a frozen wallet). A second incident declares nothing restored, reassert and reconcile; a recovery run of each scope in the manifest passes. The operator requests the lift, the two authority keys approve it, the control plane authorizes it, Transactions verifies the proof against its own roots and records it, and the quarantine reads `LIFTED`. The quarantine row, the balances, the hold, the freeze of wallet A and the counts of operations and reservations are unchanged, and the key still refuses another payload (`IDEMPOTENCY_CONFLICT`). The control plane kept that the lift was applied, so the second incident is frozen, approved and reopened | Real, with the production code of the control plane and the services. The authorities are the bootstrap program with file keys: not people, not custody |
 
 What really happened, including what was not the expected result:
 
@@ -611,7 +615,7 @@ What really happened, including what was not the expected result:
 
 Not covered by the drill, and not claimed: a restore of the Wallet or the Ledger (other tests restore them, without this
 sequence), `restore-coordinated.sh` and the other scripts, a quarantine that is kept and not yet stated applied when a service
-dies, a restore of the control plane database (ADR-023), real custody and a signing tool, a lift of a quarantine, a second
+dies, a restore of the control plane database (ADR-023), real custody and a signing tool, the refusals around a lift (those are in `QuarantineLiftEndToEndIT`, `QuarantineLiftIT` and `QuarantineLiftDatabaseIT`), a lift of a quarantine that a later restore of Transactions removed (the carry-forward gap), a second
 authority in a different person's hands, load, and any timing. The earlier form of the drill passed three times in a row on the machine that
 built it (87 seconds each). The form with one incident passed alone once (72 seconds) and once inside the full gate; that is
 not a statement about flakiness elsewhere.
@@ -643,6 +647,37 @@ not (the operator's own judgment; nothing derives them), and treat any scope cre
 control. If a scope appears after the declaration, a run for it is refused and a new incident is needed. Provisional limits:
 200 scopes per manifest and per declaration, not approved values.
 
+### Governed lift of a quarantine
+
+ADR-021, approved by the owner on 2026-12-09, development level. A lift closes a quarantine whose operation later
+completed by its own recorded intent. It is an append-only record in Transactions (`quarantine_lift`): the quarantine is
+never deleted or changed, and the guard that refuses a competing decision does not read the lift. A lift moves no
+balance, creates no operation, releases no hold, settles no reservation and unfreezes no wallet.
+
+When it applies: an earlier incident quarantined a finding; the client then retried the same intent after a reopening, so
+that the operation completed with exactly the recorded intent; a later incident reconciles and a recovery run of the
+scope that passed is the newest run of that scope. Only then:
+
+1. `POST /v1/recovery-control/incidents/{id}/lifts/{findingId}` (`recovery-control:operate`). The control plane builds
+   the request from the evidence that it kept and refuses with `QUARANTINE_NOT_KEPT`, `QUARANTINE_NOT_APPLIED`,
+   `LIFT_BASIS_STALE` (no run that counts, a run outstanding, another checkpoint or epoch, a run older than the
+   quarantine) or `LIFT_BASIS_NOT_PASSED`. `RECOVERY_PHASE_BLOCKED` outside `RECONCILING`.
+2. Each authority reads `GET .../binding`, checks the request against the evidence it can fetch from the incident
+   binding, signs `ebenyra-recovery-lift-approval/1` outside the system and the approval submitter sends it to
+   `POST .../approvals`. A new run replaces the basis: the approvals of the old request count for nothing
+   (`LIFT_REQUEST_STALE`) and a new request is built.
+3. `POST .../authorize` returns the proof (trust document, both approvals, the authorization signed with the state key).
+4. `POST /v1/money/restore/incidents/{id}/quarantines/{findingId}/lift` on Transactions with the proof, the tenant and
+   the book, with `money:restore:lift`, which no shipped credential holds. Transactions verifies the proof against its own
+   roots, minimum trust version and state key and records the lift under the mode `LIFT`. `GET
+   /v1/money/restore/quarantines/{findingId}` reports `ACTIVE` or `LIFTED`.
+5. Transactions states `ebenyra-recovery-lift-applied/1`. Until the control plane keeps it the incident cannot be frozen
+   (`LIFT_NOT_APPLIED`). **If a step was interrupted, call the same step again**: nothing is recorded twice, and a lift that
+   was recorded is judged when it was recorded.
+
+A lift that is refused leaves everything as it was. Never edit `quarantine_lift` or the lift tables of the control plane: the
+database refuses it, and the control log keeps `LIFT_REQUESTED`, `LIFT_APPROVAL_SUBMITTED`, `LIFT_AUTHORIZED` and `LIFT_APPLIED`.
+
 ### Known limits
 
 | Id | Limit | Severity |
@@ -652,7 +687,7 @@ control. If a scope appears after the declaration, a run for it is refused and a
 | N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
 | Runs | A recovery run that a crash left `RUNNING` blocks the next recovery run of its incident and scope (fail closed) until an operator ends it in the Reconciliation database; nothing ends it by itself, and migration V10 of Reconciliation fails while two such runs exist. The summary columns of a run in the control database are checked against each other, not against the statement body: a runtime role that wrote both could make them disagree, and the control plane parses the body again on every read | Low |
 | Unfinished | **Resolved at development level for what the tests prove (ADR-024, slices H1-A to H1-D built): the original checkpoint that holds an unfinished operation is recovered by the drill; what is escalated stays escalated and blocks the incident.** Transactions resolves, in each reassertion pass and while the kernel stays fenced, an operation that was unfinished at the checkpoint when its owners confirm it: the Wallet's receipt or the Ledger's journal for the original command key is read (read only), the confirmed steps are recorded and the operation finishes `SUCCEEDED`, or is rejected under the existing rule in the one narrow case (D2). What is **not** resolved: an operation whose owner holds no receipt (an owner restored behind, an effect never delivered, a decision step that was never taken), whose identity conflicts, whose refusal came after an effect, that is legacy, quarantined or recovery-blocked, or that competes with another decision. Those are recorded and escalated, and recovery never sends them, so they stay `PENDING` while the incident is open. The control plane now requires evidence that the last pass examined every operation (`pass/2`, `operation/1`) and that the newest run of each scope read exactly the pending operations that the pass left (`run/3`), and it never lets a review clear the escalation of an unfinished operation (D5): such an incident cannot be frozen for authorization, and only a new incident from another checkpoint, or a later pass that finishes the operation, leads out of it. A `pass/1` or a `run/2` never counts for an incident with a declared restore. The drill `FullRecoveryScenarioIT` recovers the original checkpoint with one incident (the second incident against a later checkpoint was deleted); the real control plane judges a resolved deposit and an escalated finalization in `RealUnfinishedOperationIT`, with a restore that declares nothing restored, and refuses to reopen an incident whose escalated operation an operator reviewed. The matrix of cases (pending deposit, reserve and payout, reservation, settlement, cancellation, lost Wallet and Ledger acknowledgments, partial operations, competing decisions, two SIGKILLs of Transactions in the middle of a pass, repeated restores and reassertions, operations that cannot be resolved) is in [ADR-024, Slice H1-D as built](../adr/ADR-024-unfinished-operation-recovery.md#slice-h1-d-as-built), test by test, with what is not covered. Outbox events of operations finished in recovery follow D3: one terminal event each, and a consumer must deduplicate by `(aggregate_id, event_type, aggregate_version)` because the event identifier is random | High for an incident that needs a checkpoint with unresolved operations (it cannot be authorized). D1 to D5 stay open for the owner and the conservative defaults are in force |
-| Lift | There is no governed lift of a quarantine: a quarantine is never removed | Medium for a draft pull request. A High release blocker before any real funds |
+| Lift | A governed lift exists at development level (ADR-021, below). **Known limits:** a quarantine or a lift that a later restore of the Transactions database does not bring back is lost with it, and nothing re-applies it (carry-forward gap); a lift needs a run of the scope that passed, so an unrelated finding in the scope blocks it until it is resolved; each finding of one subject is lifted separately; a `REVERSED` reservation and a `LEGACY` quarantine are never lifted; no custody of the authority keys; no metric or alert yet | Medium for a draft pull request. A High release blocker before any real funds until the owner accepts the limits |
 | Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
 | Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. Only status 200 with a receipt of the same statement means that it was kept; any other answer is not kept (`UNEXPECTED_<status>`, `UNEXPECTED_RECEIPT`). A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |
 | Outstanding | A run ticket above the newest kept run of its scope (a run begun and not kept: still running, crashed, refused, or refused over a limit whose breach record failed to write) makes the incident ineligible at the freeze and again at the reopening (`EVIDENCE_INCOMPLETE`, "a run is still outstanding for scope X"). A ticket issued while the evidence is frozen unfreezes it and voids the pending approvals, as new evidence does. Not covered: a non-run item refused over a limit whose breach record fails to write leaves no ticket to show it, and an approval is not re-checked against the tickets (only the freeze and the reopening are) | Medium |

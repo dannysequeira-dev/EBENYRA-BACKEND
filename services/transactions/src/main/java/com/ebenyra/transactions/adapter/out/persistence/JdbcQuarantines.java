@@ -43,6 +43,14 @@ public class JdbcQuarantines implements Quarantines {
     }
 
     @Override
+    public Optional<Quarantine> find(String findingId) {
+        return jdbc.sql("SELECT * FROM recovery_quarantine WHERE finding_id = :finding")
+                .param("finding", findingId)
+                .query(JdbcQuarantines::map)
+                .optional();
+    }
+
+    @Override
     public boolean add(Quarantine quarantine) {
         int inserted = jdbc.sql("""
                         INSERT INTO recovery_quarantine (finding_id, incident_id, epoch, category, subject,

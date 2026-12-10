@@ -1,12 +1,14 @@
 package com.ebenyra.recoverycontrol.adapter.in.web;
 
 import com.ebenyra.platform.Caller;
+import com.ebenyra.platform.core.LiftStatements;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.recoverycontrol.application.ControlState;
 import com.ebenyra.recoverycontrol.application.EvidenceService;
 import com.ebenyra.recoverycontrol.application.IncidentBinding;
 import com.ebenyra.recoverycontrol.application.IncidentService;
 import com.ebenyra.recoverycontrol.application.IncidentView;
+import com.ebenyra.recoverycontrol.application.LiftService;
 import com.ebenyra.recoverycontrol.application.RecoveryPermissions;
 import java.util.List;
 import java.util.Objects;
@@ -27,10 +29,12 @@ public class IncidentController {
 
     private final IncidentService incidents;
     private final EvidenceService evidence;
+    private final LiftService lifts;
 
-    public IncidentController(IncidentService incidents, EvidenceService evidence) {
+    public IncidentController(IncidentService incidents, EvidenceService evidence, LiftService lifts) {
         this.incidents = incidents;
         this.evidence = evidence;
+        this.lifts = lifts;
     }
 
     public record Initiation(UUID incidentId, String reason) {}
@@ -107,7 +111,12 @@ public class IncidentController {
     @PostMapping("/incidents/{id}/evidence")
     public EvidenceService.Receipt submit(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Evidence request) {
-        return evidence.submit(id, Requests.bytes(request.statement(), Requests.MAX_EVIDENCE_TEXT), caller);
+        byte[] statement = Requests.bytes(request.statement(), Requests.MAX_EVIDENCE_TEXT);
+        // That Transactions applied a lift is not evidence of a run: it is kept with the lift that it applied.
+        if (LiftStatements.Applied.isApplied(statement)) {
+            return lifts.recordApplied(id, statement, caller);
+        }
+        return evidence.submit(id, statement, caller);
     }
 
     /** @param tenantId the tenant of the scope that the run will check; the book is its other half */

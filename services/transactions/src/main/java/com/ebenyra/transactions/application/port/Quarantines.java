@@ -10,6 +10,9 @@ public interface Quarantines {
     /** The quarantines of an operation identity or of a reservation. */
     List<Quarantine> concerning(UUID operationId, UUID reservationId);
 
+    /** The quarantine of a finding, if there is one. */
+    java.util.Optional<Quarantine> find(String findingId);
+
     /**
      * @return false when the same finding is already quarantined with the same content
      * @throws com.ebenyra.platform.core.Problem when it is quarantined with other content

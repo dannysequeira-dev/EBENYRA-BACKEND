@@ -22,10 +22,14 @@
       <Field type="com.ebenyra.transactions.application.port.MoneyOperations"/>
       <Field type="com.ebenyra.transactions.application.port.ResumeRequests"/>
       <Field type="com.ebenyra.transactions.application.port.Quarantines"/>
+      <Field type="com.ebenyra.transactions.application.port.QuarantineLifts"/>
+      <Field type="com.ebenyra.transactions.application.QuarantineLiftService"/>
       <Field type="com.ebenyra.transactions.application.ReassertionService"/>
       <Field type="com.ebenyra.transactions.application.QuarantineService"/>
       <Field type="com.ebenyra.transactions.application.UnfinishedOperationResolver"/>
       <Field type="com.ebenyra.recoverycontrol.application.port.RegressionMetrics"/>
+      <Field type="com.ebenyra.recoverycontrol.application.port.Lifts"/>
+      <Field type="com.ebenyra.recoverycontrol.application.LiftService"/>
     </Or>
   </Match>
   <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->

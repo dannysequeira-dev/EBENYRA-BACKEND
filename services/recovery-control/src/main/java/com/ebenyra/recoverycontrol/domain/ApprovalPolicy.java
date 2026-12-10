@@ -3,6 +3,7 @@ package com.ebenyra.recoverycontrol.domain;
 import com.ebenyra.platform.core.ApprovalWindow;
 import com.ebenyra.platform.core.Digests;
 import com.ebenyra.platform.core.ErrorKind;
+import com.ebenyra.platform.core.LiftStatements;
 import com.ebenyra.platform.core.Problem;
 import com.ebenyra.platform.core.SignedStatements;
 import java.time.Duration;
@@ -121,6 +122,120 @@ public final class ApprovalPolicy {
                 technical.statement().evidenceDigest(),
                 digestOf(List.of(
                         technical.statement().digest(), financial.statement().digest())));
+    }
+
+    /**
+     * Whether a lift approval counts now (ADR-021). Judged against what the control plane derived from the evidence it
+     * kept, and never against what the approval says: the request must be exactly the current one, in the current
+     * incident and epoch, and signed by a key that the current trust document gives to this person in this role, not
+     * revoked, and inside its own and the key's validity. Everything is judged again when the lift is authorized.
+     *
+     * @param expected the request that the evidence of the incident gives now, with the control head that it was built on
+     * @return the authority key that signed it
+     */
+    public static AuthorityKey requireValidLift(
+            SignedLiftApproval approval, LiftStatements.Request expected, ApprovalContext context) {
+        LiftStatements.Approval statement = approval.statement();
+        LiftStatements.Request stated = statement.request();
+        if (!stated.environment().equals(context.head().identity().environment())
+                || !stated.deployment().equals(context.head().identity().deployment())) {
+            throw invalid("The approval is for another environment or deployment");
+        }
+        if (!stated.incident().equals(context.incident().id().toString())
+                || stated.epoch() != context.incident().epoch().value()) {
+            throw invalid("The approval is for another incident or epoch");
+        }
+        if (!stated.equals(expected)) {
+            // The same quarantine and another basis is a request that a later run made stale; anything else is not
+            // the lift that the evidence gives.
+            boolean sameQuarantine = stated.findingId().equals(expected.findingId())
+                    && stated.quarantineProposal().equals(expected.quarantineProposal())
+                    && stated.quarantineAppliedDigest().equals(expected.quarantineAppliedDigest())
+                    && stated.scope().equals(expected.scope())
+                    && stated.category().equals(expected.category())
+                    && stated.quarantineSubject().equals(expected.quarantineSubject())
+                    && stated.expectedOperation().equals(expected.expectedOperation())
+                    && stated.intentHash().equals(expected.intentHash())
+                    && stated.quarantineIncident().equals(expected.quarantineIncident())
+                    && stated.quarantineEpoch() == expected.quarantineEpoch();
+            throw sameQuarantine
+                    ? Problem.conflict(
+                            "LIFT_REQUEST_STALE", "The approval names a basis that is no longer the current one")
+                    : invalid("The approval is not for the lift that the evidence gives");
+        }
+        if (statement.trustVersion() != context.trust().version()) {
+            throw invalid("The approval names a trust document that is not current");
+        }
+        AuthorityKey key = context.trust().keys().stream()
+                .filter(candidate ->
+                        candidate.keyId().equals(statement.keyId()) && candidate.keyVersion() == statement.keyVersion())
+                .findFirst()
+                .orElseThrow(() -> invalid("The current trust document does not list this key"));
+        if (!key.principalId().equals(statement.principal())
+                || !key.subject().equals(statement.subject())
+                || !key.role().name().equals(statement.role())) {
+            throw invalid("The key belongs to another principal, subject or role");
+        }
+        if (!SignedStatements.verifies(statement.bytes(), approval.signature(), key.publicKey())) {
+            throw invalid("The signature does not verify");
+        }
+        if (context.revoked().contains(new KeyReference(statement.keyId(), (int) statement.keyVersion()))) {
+            throw new Problem(ErrorKind.FORBIDDEN, "KEY_REVOKED", "The key is revoked", false);
+        }
+        if (context.now().isBefore(key.notBefore()) || context.now().isAfter(key.notAfter())) {
+            throw invalid("The key is not valid now");
+        }
+        Duration validity = Duration.between(statement.issuedAt(), statement.expiresAt());
+        if (validity.isNegative() || validity.isZero() || validity.compareTo(LONGEST_VALIDITY) > 0) {
+            throw invalid("An approval is valid for at most 24 hours after its issue");
+        }
+        if (statement.issuedAt().isAfter(context.now().plus(CLOCK_SKEW))) {
+            throw invalid("The approval is issued in the future");
+        }
+        if (context.now().isAfter(statement.expiresAt().plus(CLOCK_SKEW))) {
+            throw new Problem(ErrorKind.FORBIDDEN, "APPROVAL_EXPIRED", "The approval has expired", false);
+        }
+        return key;
+    }
+
+    /**
+     * Two of two for a lift: exactly one technical and one financial approval that count now, given by two principals
+     * with two subject strings and two keys, for the same request.
+     */
+    public static LiftDecision authorizeLift(
+            List<SignedLiftApproval> counting, LiftStatements.Request expected, ApprovalContext context) {
+        if (counting.size() != 2) {
+            throw invalid("A lift needs one technical and one financial approval");
+        }
+        SignedLiftApproval technical = onlyLift(counting, "TECHNICAL");
+        SignedLiftApproval financial = onlyLift(counting, "FINANCIAL");
+        AuthorityKey first = requireValidLift(technical, expected, context);
+        AuthorityKey second = requireValidLift(financial, expected, context);
+        if (first.principalId().equals(second.principalId())
+                || first.normalisedSubject().equals(second.normalisedSubject())
+                || first.keyDigest().equals(second.keyDigest())) {
+            throw invalid("The two approvals need two principals, two subjects and two keys");
+        }
+        if (technical.statement().nonce().equals(financial.statement().nonce())) {
+            throw invalid("The two approvals state the same nonce");
+        }
+        return new LiftDecision(
+                expected.digest(),
+                digestOf(List.of(
+                        technical.statement().digest(), financial.statement().digest())),
+                technical.statement().digest(),
+                financial.statement().digest(),
+                context.trust().version());
+    }
+
+    private static SignedLiftApproval onlyLift(List<SignedLiftApproval> counting, String role) {
+        List<SignedLiftApproval> ofRole = counting.stream()
+                .filter(approval -> approval.statement().role().equals(role))
+                .toList();
+        if (ofRole.size() != 1) {
+            throw invalid("A lift needs one technical and one financial approval");
+        }
+        return ofRole.getFirst();
     }
 
     /** Identifies the pair of approvals: SHA-256 of their sorted statement digests. */

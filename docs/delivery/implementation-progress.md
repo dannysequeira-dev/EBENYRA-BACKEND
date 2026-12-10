@@ -3,7 +3,7 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-11-30. Branch: `feat/backend-foundation`.
+Last updated: 2026-12-10. Branch: `feat/backend-foundation`.
 
 ## Resume checklist: recovery fence (ADR-019, ADR-020)
 
@@ -28,7 +28,7 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 20 | Fourth review, code: N2, H2-a, N1, H2-b, H2-c, M6 gap, outage as retryable | done in the commit that carries this line ([evidence](#fourth-review-of-commits-9ee8938-to-5f588d2-2026-12-04-synthetic-data)) |
 | 21 | Fourth review: T1 against the real control plane, documents and known limits; then the image gate | done in the commit that carries this line (same section) |
 | H1 | Recovery of a checkpoint that holds unfinished operations (ADR-024). Slice H1-A: ADR, admission mode `RESOLVE`, read-only owner receipt endpoints. Later slices: Transactions resolution logic, control-plane evidence | **resolved at development level for what the tests prove** (ADR-024): slices H1-A (`5350ac3`), H1-B (`11e77c7` by its subject) and H1-C (`0827565` by its subject) committed; slice H1-D (the drill recovers the original checkpoint, the matrix tests, the docs) in the working tree, not committed ([evidence](#adr-024-slice-h1-d-2026-12-09-synthetic-data)); D1 to D5 open for the owner |
-
+| LIFT | Governed quarantine lift (ADR-021), approved by the owner on 2026-12-09 with restrictions, built at development level | in the commit that carries this line ([evidence](#s-lift-governed-quarantine-lift-adr-021-2026-12-10-synthetic-data)); the drill lifts the quarantine in step 15 |
 Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
 Not built yet: detection of a restore of the control plane database and of a rollback of the whole stack (the trust anchor of ADR-023, proposed and not approved), production signing and key custody, off-site backup storage, a
@@ -631,7 +631,7 @@ Known limits (severity in [the runbook](../operations/disaster-recovery.md#known
 [S-N4](#s-n4-bounded-evidence-and-a-declared-scope-list-n4-resolved-n3-part-1-synthetic-data) for their present state): N3
 scope coverage is not enforced (Medium); N4 evidence submission parses every kept statement again, so many large runs can
 exhaust the heap of the control plane (Medium, fails closed); N5 earlier `/1` statements changed their fields without a bump (Low, sandbox only); no governed
-quarantine lift (Medium for a draft pull request, High and a release blocker before real funds); the advisory lock caveats.
+quarantine lift (Medium for a draft pull request, High and a release blocker before real funds; a governed lift was built later, see [S-LIFT](#s-lift-governed-quarantine-lift-adr-021-2026-12-10-synthetic-data)); the advisory lock caveats.
 The operator supplies unchecked choices: which scopes are run, which databases the restore script replaces, the free
 disposition of an escalation review. Repair of an interrupted quarantine is by calling again: nothing forces or detects an
 uncalled repetition.
@@ -954,7 +954,7 @@ Real results of the drill (the order of the numbered steps of the task):
 | 6, 7 | Transactions restored; a pass interrupted by an owner that did not answer (`retrying` 3), Transactions restarted, the next call settled, a retry settled again |
 | 8, 9 | Concurrent run refused `RECOVERY_RUN_IN_PROGRESS`; an earlier ticket `RUN_SUPERSEDED`; scope one `DISCREPANCIES` with two `UNKNOWN_OPERATION` findings (Wallet and Ledger) for the forgotten deposit; the empty scope `PASSED` |
 | 10 | Quarantine as proposed kept and applied; a different intent and another scope refused (`QUARANTINE_MISMATCH`, `QUARANTINE_NOT_KEPT`); an early freeze refused `EVIDENCE_INCOMPLETE` |
-| 11 | Not implemented (ADR-021 proposed). No test, no `@Disabled` stub |
+| 11 | Lift attempted for real and refused in the first incident (`LIFT_BASIS_NOT_PASSED`); nothing recorded, quarantine `ACTIVE`. Step 15 (added with ADR-021) lifts it in a later incident |
 | 12 | Reopened after two approvals of the two authority keys. Refused: stale digest and technical key as financial (both 403 `RECOVERY_AUTHORIZATION_INVALID`), replay (`APPROVAL_REPLAYED`), a second technical approval (`APPROVAL_ALREADY_PENDING`), one of two, none, wrong credentials. Money 503 until reopened |
 | 13 | The routine run after the reopening was `PASSED` (3 wallets consistent, 0 discrepant). It was not forced; it is what happened |
 | 14 | Ledger A 125.00 = wallet 85.00 + 40.00 held, B 70.00, C 5.00; one journal and one movement per deposit; hold still active; balances unchanged by quarantine and reopening; wallet A stays frozen (a stake is `WALLET_BLOCKED`) |
@@ -1010,7 +1010,7 @@ and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` (the second after th
 treated as flakes that were not investigated; a later review analysed them, and the sixth hardening slice below fixes both
 causes.
 
-Not built: governed quarantine lift (ADR-021), an authoritative scope source (ADR-022 option 2), the watermark trust anchor
+Not built at that point: governed quarantine lift (ADR-021, built later), an authoritative scope source (ADR-022 option 2, built later), the watermark trust anchor
 (ADR-023). G3 and G6 remain pending.
 
 ### ADR-024 slice H1-B (2026-12-08, synthetic data)
@@ -1449,3 +1449,45 @@ Image gate (`sh scripts/check-images.sh`, because `scripts/dr` changed), run twi
 |---|---|
 | First | Exit 1 at the drill: `DR FAILURE: the set was not verified: HTTP/1.1 404`. The backup, the registration, the refusal of another report, of a changed dump and of a changed scope list all passed, and the verifier's own recomputation of every fact and of the scopes agreed; then the call to the control plane used a wrong path. Cause: `dr_scopes` assigned a variable named `digest`, which `verify-backup.sh` also uses for the digest of its manifest, so the URL named the digest of the last scope list. A shell function shares its variables with the script that sources it. Fixed by prefixing every variable of `dr_scopes` with `sc_`, and checked with a stubbed shell test that the caller's `digest` survives and that the union digest equals an independent `sha256sum` of the sorted lines |
 | Second (after the fix) | Exit 0, "Image gate passed.": the drill's backup wrote an `ebenyra-backup/3` manifest, the verifier refused a manifest with another scope list (reason checked), verified the genuine set by restoring and recomputing it, registering and verifying it again changed nothing, and a restore of Transactions was checked against the manifest first. I did not time it. In the first run the sandbox containers used 37 to 467 MiB each (Grafana at 467 of its 512 MiB limit, a possible pre-existing pressure that I did not investigate) and host free memory was 8.4 GB; memory was not sampled in the second run |
+
+### S-LIFT governed quarantine lift (ADR-021; 2026-12-10, synthetic data)
+
+What was built is described in [ADR-021](../adr/ADR-021-governed-quarantine-lift.md) (as built) and the runbook
+([Governed lift of a quarantine](../operations/disaster-recovery.md#governed-lift-of-a-quarantine)). This section records
+how it was recovered and what the runs showed.
+
+**Recovery of an interrupted slice.** An implementer agent wrote the slice and stalled; the working tree (29 modified and 24
+untracked files on top of `c35d792`) was kept, and a local stash `backup/quarantine-lift-before-session-restart` that equals
+it exactly (tracked diff empty, the 24 untracked files byte identical) was kept as a backup and never dropped. The agent had
+mutated eight guard sites in seven files to prove that tests notice (the distinct principal in `LiftVerifier`, the `LIFT`
+admission in `FenceLease`, the intent hash in `Quarantine`, the `PASSED` basis and `requireEveryLiftApplied()` in
+`EvidenceSet`, the binding in `ApprovalPolicy`, the `SUCCEEDED`/`DONE` check of the `V13` trigger and the nonce replay in
+`LiftService`). **Restoration was verified independently:** each of the seven files is byte identical to the copy that the
+agent saved before mutating, each original guard text is present, and no `if (false`, `IF false` or `case LIFT -> true` remains in the
+sources. The mutation record: the two database and integration mutants (trigger check, nonce replay) were caught
+(`QuarantineLiftIT` 1 of 18 and `QuarantineLiftDatabaseIT` 1 of 9 failed) and the `FenceLease` mutant failed
+`FenceLeaseAdmissionTest` (2 of 2); the per-mutant record of the other unit-level edits was lost with the agent's session and
+is **not claimed**. The "full gate failure" that the agent last looked at was a log from before commit `cd828bf`, not a run
+of this tree; no full gate had run on the lift before this section.
+
+**Focused runs of the unmutated tree** (container, one at a time):
+
+| Run | Result |
+|---|---|
+| `LiftVerifierTest` 10, `FenceLeaseAdmissionTest` 2, `QuarantineLiftServiceTest` 13, `EvidenceSetTest` 52, `LiftPolicyTest` 9, `QuarantineLiftIT` 18 | all passed |
+| `QuarantineLiftDatabaseIT` 9, `QuarantineLiftEndToEndIT` 1 (82 to 89 s) | all passed. The end to end test is the first run of the lift against the real control plane and the real services |
+| Architecture tests (`ProductionArchitectureTest` 75) | **1 failed first**: `LiftService` (application layer) read `StandardCharsets.UTF_8`. Fixed by `LiftStatements.Request.text()` in the platform library; 75 of 75 passed afterwards. No exclusion was added |
+| First attempt of the commit gate | **Failed** at `ControlDatabaseIT.theRuntimeRoleHasOnlyTheListedPrivileges` (1 of 202 in recovery-control): the migration V15 grants the runtime role `UPDATE (applied_digest, applied_log_seq)` on `lift_authorization`, which the test lists table by table. The grant is the design (an authorization changes once, by being stated as applied, and a trigger refuses anything else), so the test now lists the table and asserts those two columns exactly. `ControlDatabaseIT` 31 and `ControlRolesIT` 6 pass |
+| `FullRecoveryScenarioIT` (drill) with step 15 | passed (98 s). Two failures on the way, both fixed in the test: a duplicate variable name, and `SCOPE_NOT_EXAMINED` at the freeze of the later incident (the manifest states two scopes, so the later incident needs a counting run of each: the control plane was right and the test ran one) |
+
+**Drill step 11 and step 15.** Step 11 stays a real refusal in the first incident (`LIFT_BASIS_NOT_PASSED`: the forgotten
+deposit cannot complete while intake is closed). Step 15 is new: the client retries the forgotten deposit, a second incident
+declares nothing restored, reconciles, and a recovery run of each scope passes; the operator requests the lift, the two
+authority keys approve it, the control plane authorizes it, Transactions verifies and records it, the quarantine reads
+`LIFTED`, the quarantine row, balances, hold, freeze and operation counts are unchanged, the key still refuses another
+payload, and the second incident is frozen and reopened. The shared steps (`LaterIncident`) are used by the drill and by
+`QuarantineLiftEndToEndIT`, so the two cannot drift. A failure to freeze now reports the last answer of the control plane.
+
+**Not proven here, and not claimed:** custody and signing of the authority keys (file keys of the bootstrap program), a lift
+of a quarantine that a later restore of Transactions removed (carry-forward gap), `REVERSED` reservations, a metric or alert
+on a lift, behaviour under load, and any production property. G3 and G6 remain pending.

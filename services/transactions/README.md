@@ -64,6 +64,15 @@ operations first. An operation that must be read again counts as a step to retry
 retries nothing examined every operation it began with. The control plane does not accept the end of reassertion
 without them (ADR-024).
 
+`POST /v1/money/restore/incidents/{incidentId}/quarantines/{findingId}/lift` (`money:restore:lift`, which no shipped
+credential holds; reconciling phase only) records the governed lift of a quarantine (ADR-021) with the `tenantId`, the
+`bookId` and the proof that the control plane returned. This service verifies the two approvals and the authorization itself,
+against its own roots, minimum trust version and state key, compares the request with its quarantine field by field, and
+checks that the one operation that may complete the subject succeeded with exactly the recorded intent; the database
+proves it again (`quarantine_lift`, mode `LIFT`, invoker-rights trigger). The lift is an append-only record: it changes the
+reported status of the quarantine (`GET /v1/money/restore/quarantines/{findingId}`, `ACTIVE` or `LIFTED`) and nothing the
+guard reads, so it moves no balance and never lets another decision through. Calling it again repairs an interruption.
+
 `POST /v1/money/restore/quarantine` (`money:restore:quarantine`, reconciling phase) takes `incidentId`, the `tenantId`
 and `bookId` of the findings (the credential must cover that scope, otherwise 403, and the control plane requires it to
 be the scope of the run that named the finding) and findings of a recovery run, each with its category (`OPERATION`,

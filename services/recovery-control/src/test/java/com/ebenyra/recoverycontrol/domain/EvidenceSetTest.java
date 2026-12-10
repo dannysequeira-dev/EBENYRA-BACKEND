@@ -125,6 +125,116 @@ class EvidenceSetTest {
                         Problem.class, problem -> assertThat(problem.code()).isEqualTo("QUARANTINE_NOT_CURRENT"));
     }
 
+    // ---- ADR-021: the basis of a governed lift, and the lifts in the evidence ----
+
+    private static final String LIFT_SCOPE = EvidenceFixtures.SCOPE_A;
+
+    /** The quarantine of finding-1 in run-1, applied at log sequence 4, and the run that follows it. */
+    private static EvidenceSet afterQuarantine(long newestTicket, byte[] newest) {
+        byte[] first = STATE.run(LIFT_SCOPE, "run-1", 1, "DISCREPANCIES", "finding-1");
+        EvidenceSet kept = set(DONE, first, STATE.quarantine("finding-1"), STATE.applied("finding-1"), newest);
+        return new EvidenceSet(kept.entries(), null, 0, java.util.Map.of(LIFT_SCOPE, newestTicket));
+    }
+
+    @Test
+    void aLiftRestsOnTheNewestPassedRunOfItsScopeThatWasKeptAfterTheQuarantineWasApplied() {
+        EvidenceSet kept = afterQuarantine(2, STATE.run(LIFT_SCOPE, "run-2", 1, "PASSED"));
+
+        EvidenceItem.Run basis = kept.liftBasis(LIFT_SCOPE, declaring(), EPOCH, 4);
+
+        assertThat(basis.runId()).isEqualTo("run-2");
+        assertThat(basis.status()).isEqualTo(EvidenceItem.RunStatus.PASSED);
+        // An earlier incident has no log sequence of this one to be later than.
+        assertThat(kept.liftBasis(LIFT_SCOPE, declaring(), EPOCH, 0).runId()).isEqualTo("run-2");
+    }
+
+    @Test
+    void aStaleBasisIsRefusedWhetherTheRunIsSupersededOutstandingOlderOrOfAnotherCheckpointEpochOrKind() {
+        byte[] passed = STATE.run(LIFT_SCOPE, "run-2", 1, "PASSED");
+        // A ticket was issued for a run that is not kept: nothing may be lifted while it is outstanding.
+        assertCode("LIFT_BASIS_STALE", () -> afterQuarantine(3, passed).liftBasis(LIFT_SCOPE, declaring(), EPOCH, 4));
+        // A run that was kept before the quarantine was applied cannot show it resolved.
+        assertCode("LIFT_BASIS_STALE", () -> afterQuarantine(2, passed).liftBasis(LIFT_SCOPE, declaring(), EPOCH, 5));
+        // Another checkpoint than the declared one.
+        assertCode(
+                "LIFT_BASIS_STALE",
+                () -> afterQuarantine(2, STATE.run(LIFT_SCOPE, "run-2", 2, "PASSED"))
+                        .liftBasis(LIFT_SCOPE, declaring(), EPOCH, 4));
+        // Another epoch than that of the incident.
+        assertCode(
+                "LIFT_BASIS_STALE",
+                () -> afterQuarantine(2, passed).liftBasis(LIFT_SCOPE, declaring(), new RecoveryEpoch(4), 4));
+        // A run/2 states no pending operations: it is no complete run.
+        assertCode(
+                "LIFT_BASIS_STALE",
+                () -> afterQuarantine(2, STATE.run2(LIFT_SCOPE, "run-2", 1, "PASSED"))
+                        .liftBasis(LIFT_SCOPE, declaring(), EPOCH, 4));
+        // A scope that has no run that counts.
+        assertCode(
+                "LIFT_BASIS_STALE",
+                () -> afterQuarantine(2, passed).liftBasis(EvidenceFixtures.SCOPE_B, declaring(), EPOCH, 4));
+        // The tickets are needed to know that nothing is outstanding.
+        assertCode("LIFT_BASIS_STALE", () -> set(DONE, passed).liftBasis(LIFT_SCOPE, declaring(), EPOCH, 0));
+    }
+
+    @Test
+    void onlyARunThatPassedShowsTheOriginalFindingResolved() {
+        for (String status : List.of("DISCREPANCIES", "INCONCLUSIVE", "FAILED")) {
+            byte[] newest = status.equals("DISCREPANCIES")
+                    ? STATE.run(LIFT_SCOPE, "run-2", 1, status, "finding-9")
+                    : STATE.run(LIFT_SCOPE, "run-2", 1, status);
+            assertCode(
+                    "LIFT_BASIS_NOT_PASSED",
+                    () -> afterQuarantine(2, newest).liftBasis(LIFT_SCOPE, declaring(), EPOCH, 4));
+        }
+        // A later run that failed supersedes the passed run that came before it.
+        byte[] first = STATE.run(LIFT_SCOPE, "run-1", 1, "DISCREPANCIES", "finding-1");
+        EvidenceSet kept = set(
+                DONE,
+                first,
+                STATE.quarantine("finding-1"),
+                STATE.applied("finding-1"),
+                STATE.run(LIFT_SCOPE, "run-2", 1, "PASSED"),
+                STATE.run(LIFT_SCOPE, "run-3", 1, "FAILED"));
+        assertCode(
+                "LIFT_BASIS_NOT_PASSED",
+                () -> new EvidenceSet(kept.entries(), null, 0, java.util.Map.of(LIFT_SCOPE, 3L))
+                        .liftBasis(LIFT_SCOPE, declaring(), EPOCH, 4));
+    }
+
+    @Test
+    void anAuthorizedLiftThatTransactionsDidNotStateAsAppliedKeepsTheIncidentFromBeingFrozen() {
+        EvidenceSet kept = set(DONE, PASSED);
+        EvidenceSet.Lift open = new EvidenceSet.Lift("finding-1", "a".repeat(64), "b".repeat(64), false);
+        EvidenceSet.Lift done = new EvidenceSet.Lift("finding-1", "a".repeat(64), "b".repeat(64), true);
+
+        assertCode("LIFT_NOT_APPLIED", () -> kept.withLifts(List.of(open)).requireEligible());
+        assertCode("LIFT_NOT_APPLIED", () -> kept.withLifts(List.of(open)).requireEligible(declaring(), EPOCH));
+        assertThatCode(() -> kept.withLifts(List.of(done)).requireEligible()).doesNotThrowAnyException();
+    }
+
+    @Test
+    void theDocumentHasALiftsLineOnlyWhenLiftsExistAndEveryOtherDocumentIsByteForByteAsBefore() {
+        EvidenceSet kept = set(DONE, PASSED);
+        String head = "7:" + "b".repeat(64);
+        String plain = kept.document(INCIDENT, EPOCH, declaring(), head);
+        EvidenceSet.Lift lift = new EvidenceSet.Lift("finding-1", "a".repeat(64), "b".repeat(64), true);
+        String lifted = kept.withLifts(List.of(lift)).document(INCIDENT, EPOCH, declaring(), head);
+
+        assertThat(plain).doesNotContain("lifts=");
+        assertThat(kept.withLifts(List.of()).document(INCIDENT, EPOCH, declaring(), head))
+                .isEqualTo(plain);
+        assertThat(lifted).contains("\nlifts=1:").contains("\nitems=");
+        assertThat(lifted.indexOf("lifts=")).isLessThan(lifted.indexOf("items="));
+        assertThat(lifted.replaceAll("lifts=[^\n]*\n", "")).isEqualTo(plain);
+        assertThat(kept.withLifts(List.of(lift)).digest(INCIDENT, EPOCH, declaring(), head))
+                .isNotEqualTo(kept.digest(INCIDENT, EPOCH, declaring(), head));
+        // Which lifts there are is part of what the authorities sign, and the order does not matter.
+        EvidenceSet.Lift other = new EvidenceSet.Lift("finding-2", "c".repeat(64), "d".repeat(64), true);
+        assertThat(kept.withLifts(List.of(lift, other)).digest(INCIDENT, EPOCH, declaring(), head))
+                .isEqualTo(kept.withLifts(List.of(other, lift)).digest(INCIDENT, EPOCH, declaring(), head));
+    }
+
     private static EvidenceSet stored(byte[]... statements) {
         List<EvidenceEntry> entries = new ArrayList<>();
         for (byte[] statement : statements) {

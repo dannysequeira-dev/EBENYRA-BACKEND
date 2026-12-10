@@ -99,6 +99,14 @@ public class JdbcMoneyOperations implements MoneyOperations {
     }
 
     @Override
+    public Optional<MoneyOperation> find(UUID id) {
+        return jdbc.sql(SELECT + "WHERE id = :id")
+                .param("id", id)
+                .query(JdbcMoneyOperations::map)
+                .optional();
+    }
+
+    @Override
     public MoneyOperation require(UUID id) {
         return jdbc.sql(SELECT + "WHERE id = :id")
                 .param("id", id)

@@ -1,6 +1,7 @@
 package com.ebenyra.transactions.domain;
 
 import com.ebenyra.platform.core.Problem;
+import com.ebenyra.platform.core.Scope;
 import java.util.UUID;
 
 /**
@@ -45,5 +46,52 @@ public record Quarantine(
             throw Problem.conflict(
                     "IDEMPOTENCY_CONFLICT", "The key was used with another payload than the recovered one");
         }
+    }
+
+    /**
+     * Refuses a lift unless the original intent resolved this quarantine: the one operation that may complete its
+     * subject has succeeded with exactly the recorded intent, in the scope of the lift, and for a reservation it is
+     * the decision about that reservation and the reservation is terminal. This reads the quarantine and what it names;
+     * it never changes {@link #requireAllows}, so a lift can never let a competing decision through.
+     */
+    public void requireResolvedBy(
+            java.util.Optional<MoneyOperation> operation, java.util.Optional<Reservation> stake, Scope scope) {
+        if (category == Category.LEGACY) {
+            throw refused("The intent of a legacy record cannot be verified, so its quarantine is not lifted");
+        }
+        MoneyOperation completed = operation.orElseThrow(() -> refused("The expected operation does not exist"));
+        if (!completed.id().equals(expectedOperation)
+                || completed.status() != OperationStatus.SUCCEEDED
+                || completed.step() != Step.DONE) {
+            throw refused("The expected operation has not succeeded");
+        }
+        if (!intentHash.equals(completed.payloadHash())) {
+            throw refused("The operation did not complete by the recorded intent");
+        }
+        if (!completed.scope().equals(scope)) {
+            throw refused("The operation is not in the scope of the lift");
+        }
+        if (category == Category.OPERATION) {
+            if (!completed.id().equals(subject)) {
+                throw refused("The quarantined operation is not the one that succeeded");
+            }
+            return;
+        }
+        boolean decision = completed.type().name().startsWith("FINALIZE") || completed.type() == OperationType.CANCEL;
+        if (!decision || !subject.equals(completed.reservationId())) {
+            throw refused("The operation is not the decision about the quarantined reservation");
+        }
+        ReservationState state =
+                stake.map(Reservation::state).orElseThrow(() -> refused("The quarantined reservation does not exist"));
+        if (state != ReservationState.SETTLED_WIN
+                && state != ReservationState.SETTLED_LOSS
+                && state != ReservationState.SETTLED_PAYOUT
+                && state != ReservationState.VOIDED) {
+            throw refused("The quarantined reservation is not terminal");
+        }
+    }
+
+    private static Problem refused(String why) {
+        return Problem.conflict("LIFT_REFUSED", why);
     }
 }

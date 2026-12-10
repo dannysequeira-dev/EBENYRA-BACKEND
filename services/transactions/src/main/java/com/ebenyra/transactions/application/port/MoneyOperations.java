@@ -26,6 +26,9 @@ public interface MoneyOperations {
 
     MoneyOperation require(UUID id);
 
+    /** An operation by its identity alone, for a check that no caller owns. */
+    Optional<MoneyOperation> find(UUID id);
+
     /** Leases one due operation. The new epoch fences out every earlier holder. */
     Optional<MoneyOperation> claim(Duration lease);
 

@@ -46,6 +46,28 @@ public interface IncidentEvidence {
      */
     void keep(SubmittedEvidence evidence, long logSequence);
 
+    /**
+     * A quarantine as it was kept, in the incident that kept it first, with the statement that Transactions applied it.
+     *
+     * @param quarantineDigest SHA-256 of the statement of the quarantine
+     * @param applied the statement that it was applied, if there is one
+     */
+    record KeptQuarantine(
+            UUID incident,
+            long epoch,
+            EvidenceItem.Quarantine quarantine,
+            String quarantineDigest,
+            Optional<Applied> applied) {}
+
+    /** @param logSequence the control log entry of the statement, which orders it against the runs */
+    record Applied(String digest, long logSequence) {}
+
+    /** The quarantine of a finding in whichever incident of this deployment kept it first. */
+    Optional<KeptQuarantine> keptQuarantine(String findingId);
+
+    /** The lifts that the incident authorized, from the table of lifts and never from a statement. */
+    List<EvidenceSet.Lift> lifts(UUID incident);
+
     /** The scope in which each of these finding identifiers was first kept in this incident. */
     Map<String, String> findingScopes(UUID incident, Collection<String> findingIds);
 

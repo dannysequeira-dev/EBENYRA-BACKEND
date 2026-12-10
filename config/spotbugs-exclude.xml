@@ -30,6 +30,10 @@
       <Field type="com.ebenyra.recoverycontrol.application.port.RegressionMetrics"/>
       <Field type="com.ebenyra.recoverycontrol.application.port.Lifts"/>
       <Field type="com.ebenyra.recoverycontrol.application.LiftService"/>
+      <Field type="com.ebenyra.recoverycontrol.application.AnchorService"/>
+      <Field type="com.ebenyra.recoverycontrol.application.port.HeadAnchor"/>
+      <Field type="com.ebenyra.recoverycontrol.application.port.AnchorMetrics"/>
+      <Field type="com.ebenyra.reconciliation.application.schedule.RoutineSweepService"/>
     </Or>
   </Match>
   <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->

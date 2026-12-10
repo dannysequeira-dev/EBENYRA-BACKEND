@@ -30,6 +30,20 @@ groups:
         expr: increase(ebenyra_reconciliation_sweep_scopes_total{outcome=~"ERROR|TIMED_OUT"}[30m]) > 0
         labels: {severity: warning}
         annotations: {summary: "A scope of the routine reconciliation schedule produced no run (an error or a timeout)"}
+      # The anchor of control head commitments (ADR-023). Only a sandbox adapter exists.
+      - alert: ControlPlaneRollbackDetected
+        expr: max(ebenyra_recovery_anchor_rollback_detected) == 1
+        labels: {severity: critical}
+        annotations: {summary: "The anchor shows that the control plane was restored, forked, or that the anchor shrank: no lease is given"}
+      - alert: AnchorUnavailable
+        expr: max(ebenyra_recovery_anchor_enabled) == 1 and increase(ebenyra_recovery_anchor_failures_total{kind="UNAVAILABLE"}[2m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "The anchor of control head commitments cannot be read or written"}
+      - alert: AnchorStale
+        expr: max(ebenyra_recovery_anchor_enabled) == 1 and time() - max(ebenyra_recovery_anchor_last_verified_timestamp_seconds) > 120
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "The anchor has not been verified for two minutes: opening leases are refused"}
       # The recovery fence (ADR-019, ADR-020). A service that is not open refuses new money work.
       - alert: RecoveryFenced
         expr: max by (service) (ebenyra_recovery_phase{phase!="OPEN"}) == 1

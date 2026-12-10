@@ -26,6 +26,14 @@ public class JdbcControlLog implements ControlLog {
     }
 
     @Override
+    public java.util.Optional<String> digestAt(long sequence) {
+        return jdbc.sql("SELECT entry_digest FROM control_log WHERE seq = :seq")
+                .param("seq", sequence)
+                .query(String.class)
+                .optional();
+    }
+
+    @Override
     public LogPosition latest() {
         return jdbc.sql("SELECT seq, entry_digest FROM control_log ORDER BY seq DESC LIMIT 1")
                 .query((row, n) -> new LogPosition(row.getLong("seq"), row.getString("entry_digest")))

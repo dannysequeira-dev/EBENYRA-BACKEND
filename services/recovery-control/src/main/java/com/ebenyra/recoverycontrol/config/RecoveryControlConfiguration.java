@@ -5,6 +5,7 @@ import com.ebenyra.platform.ServiceAuthProperties;
 import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.recoverycontrol.adapter.out.config.ConfiguredTrustAnchors;
 import com.ebenyra.recoverycontrol.adapter.out.crypto.FileKeyStateSigner;
+import com.ebenyra.recoverycontrol.application.AnchorService;
 import com.ebenyra.recoverycontrol.application.ApprovalService;
 import com.ebenyra.recoverycontrol.application.ApprovalVoiding;
 import com.ebenyra.recoverycontrol.application.CheckpointRegistrationService;
@@ -184,7 +185,8 @@ public class RecoveryControlConfiguration {
             StateSigner signer,
             ControlClock clock,
             FenceTiming timing,
-            UnitOfWork transaction) {
+            UnitOfWork transaction,
+            AnchorService anchor) {
         return new LeaseService(
                 context,
                 authorities,
@@ -198,7 +200,8 @@ public class RecoveryControlConfiguration {
                 signer,
                 clock,
                 timing,
-                transaction);
+                transaction,
+                anchor);
     }
 
     @Bean

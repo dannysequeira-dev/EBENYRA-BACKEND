@@ -15,6 +15,7 @@ stay open.
 | An incident, a declared restore, fencing of the four financial services, reassertion, quarantine, reconciliation evidence and a reopening that needs two approvals | A tool that holds or uses an authority key. Approvals are signed outside the system |
 | Metrics, alerts and a dashboard panel for the fence, and a reaction to a watermark regression in the same epoch: the control plane refuses the lease, logs and counts it, and the service stays fenced ([Watermark regression](#watermark-regression)) | Detection of a restore within the last lease interval before the dump, of a restore of the control plane database, and of a rollback of the whole stack: all need the trust anchor of [ADR-023](../adr/ADR-023-watermark-trust-anchor.md), which is proposed and **not built** |
 | Scheduled routine reconciliation, off by default, over the scopes that the deployment lists, one sweep at a time across instances, never a recovery run ([section](#scheduled-routine-reconciliation), [ADR-025](../adr/ADR-025-scheduled-routine-reconciliation.md)) | A scope inventory (a scope that is not listed is not examined), detection of an undeclared restore by a routine run, pacing by load |
+| An anchor of control head commitments, off by default, with a **sandbox file adapter**; with it configured the control plane detects that its own database was restored or forked and gives no lease afterwards ([section](#anchor-of-control-head-commitments), [ADR-023](../adr/ADR-023-watermark-trust-anchor.md)) | A production anchor, the anchor sequence in the lease, a governed re-anchor. **Where no independent anchor is deployed, a restore of the control plane and a rollback of the whole stack are not detected** |
 | A drill of the scripts in the sandbox, run by the image gate | Any drill with real approvals, real keys or production data |
 
 Two keys are needed to reopen: a technical and a financial authority, under a trust document that two roots sign.
@@ -191,7 +192,7 @@ columns. The grant is a lock and not a write; the test shows both the grant and 
 The swap needs a role that may end the sessions of the runtime roles, rename databases and grant `CONNECT`, and no
 narrower role of this design may. The scripts say so where they do it. The control plane database is dumped by
 `control_backup` in `ControlRolesIT` and restored there by its administrator, because the control cluster provisions no
-restore role; no script restores it (ADR-023 is not built).
+restore role; no script restores it, and a restore of it is detected only against an anchor ([ADR-023](../adr/ADR-023-watermark-trust-anchor.md)), which is built at development level and off by default.
 
 ## Scripts
 
@@ -383,8 +384,9 @@ How it behaves:
 - **What to do.** Treat it as an undeclared restore of that service. Open an incident (step 2), restore the whole set from a
   registered checkpoint and declare it. Do not clear the row by SQL: the database refuses it.
 - **Limits.** Detection needs the control plane database to be intact: a restore of that database, a rollback of the whole
-  stack, and an undeclared restore within the last lease interval before the dump are not detected. They need the trust anchor
-  of [ADR-023](../adr/ADR-023-watermark-trust-anchor.md), which is proposed and **not built**; nothing here claims arbitrary
+  stack, and an undeclared restore within the last lease interval before the dump are not detected by this mechanism. A restore of
+  the control plane database is detected against the anchor of [ADR-023](../adr/ADR-023-watermark-trust-anchor.md) when one is
+  configured ([below](#anchor-of-control-head-commitments)); only a sandbox adapter exists, so nothing here claims arbitrary
   rollback detection. The stand-in control plane of the integration tests does not implement the refusal; the real one does.
 
 | Metric (control plane) | Meaning |
@@ -410,9 +412,11 @@ The Grafana panel "Recovery watermark regression" shows both series.
 Every service refuses money work after the lease time (alert `RecoveryLeaseStale`). Restore the control plane from its
 own backup, never with a financial database. It does not detect that its own database was restored to an earlier point,
 and a control plane restored to an earlier point also forgets the floors and the regressions that it had kept, so a
-regression that it had found is not found again until the services report above the lower floors. Detecting that needs the
-trust anchor of ADR-023, which is not built. A control plane restored behind a reopening leaves the services fenced until a
-new incident reopens them. There is no tool to re-anchor a lost control plane.
+regression that it had found is not found again until the services report above the lower floors. With the anchor of ADR-023
+configured, the restored control plane sees that the anchor is ahead of its log and gives no lease at all (see
+[Anchor of control head commitments](#anchor-of-control-head-commitments)); without it nothing detects the restore. A control
+plane restored behind a reopening leaves the services fenced until a new incident reopens them. There is no tool to
+re-anchor a control plane after a legitimate restore: the governed re-anchor is documented and not built.
 
 ## Keys, rotation and revocation
 
@@ -711,6 +715,36 @@ principal, one sweep at a time across instances.
 - **Not claimed.** That a routine run detects an undeclared restore, that scopes that are not listed agree, or any behaviour
   under load. A cancelled run is interrupted and ends `FAILED` by itself; a run that a crash leaves `RUNNING` stays so.
 
+### Anchor of control head commitments
+
+[ADR-023](../adr/ADR-023-watermark-trust-anchor.md), development level, **off by default**. The control plane commits the position
+of its own hash-chained control log to an anchor, signed with an anchor key that is not the state key.
+
+> **The only adapter is a sandbox file. It is not an independent failure domain and not write-once. It proves the behaviour of
+> the control plane toward an anchor, not the independence of one.** Where no independent anchor is deployed, a restore of the
+> control plane database and a rollback of the whole stack are **not detected**, and nothing may be said otherwise.
+
+- **Configure** `EBENYRA_RECOVERY_ANCHOR_ENABLED=true`, `..._SANDBOX_FILE`, `..._PUBLIC_KEY` and `..._SIGNING_KEY_FILE` (a PKCS#8
+  Ed25519 key that is not the state key). With any of them missing the control plane does not start.
+- **What it does.** An opening (`OPEN`) lease is not signed until its log position is anchored. Other leases are given
+  without waiting. Every few seconds, and at startup, the newest commitment is compared with the local log.
+- **When it detects.** `ROLLBACK_DETECTED`: the anchor holds a position beyond the end of the local log. `FORK_DETECTED`: the local
+  entry at the committed position has another digest. `ANCHOR_REGRESSION`: the anchor holds less than was seen, or its chain does
+  not verify. All three are **sticky**: every lease of every phase is refused (`RECOVERY_ANCHOR_ROLLBACK_DETECTED`, 503, not
+  retryable), the services fence when their leases run out, and nothing in the process clears it. Metric
+  `ebenyra_recovery_anchor_rollback_detected` is 1 and the alert `ControlPlaneRollbackDetected` (critical) fires.
+- **What to do on a detection.** Do not restart to make it go away: it would be found again. Treat the control plane as
+  untrustworthy. Establish which state is right: the control database, or the anchor. Never edit the anchor file to match a
+  restored database. The governed re-anchor after a legitimate restore (`ebenyra-recovery-reanchor/1`, two of two, then an epoch
+  above the anchor's) is **designed and not built**, so a person with the owner's approval must decide.
+- **Outage.** An anchor that cannot be read is not a rollback. Verification keeps its last good result for the grace period (60
+  seconds); after it, opening leases are refused (`RECOVERY_ANCHOR_UNAVAILABLE`, retryable) and the other leases continue. Alerts
+  `AnchorUnavailable` and `AnchorStale`.
+- **A crash between the local commit and the append** leaves the anchor behind the log. That is not a rollback: the position is
+  anchored at the next lease.
+- **Not built.** The anchor sequence in the lease and a service that refuses a lower one; the governed re-anchor; refusal of every
+  state change while the anchor is down (only lease signing is guarded); a production anchor and its credentials; a drill with people.
+
 ### Known limits
 
 | Id | Limit | Severity |
@@ -721,6 +755,7 @@ principal, one sweep at a time across instances.
 | Runs | A recovery run that a crash left `RUNNING` blocks the next recovery run of its incident and scope (fail closed) until an operator ends it in the Reconciliation database; nothing ends it by itself, and migration V10 of Reconciliation fails while two such runs exist. The summary columns of a run in the control database are checked against each other, not against the statement body: a runtime role that wrote both could make them disagree, and the control plane parses the body again on every read | Low |
 | Unfinished | **Resolved at development level for what the tests prove (ADR-024, slices H1-A to H1-D built): the original checkpoint that holds an unfinished operation is recovered by the drill; what is escalated stays escalated and blocks the incident.** Transactions resolves, in each reassertion pass and while the kernel stays fenced, an operation that was unfinished at the checkpoint when its owners confirm it: the Wallet's receipt or the Ledger's journal for the original command key is read (read only), the confirmed steps are recorded and the operation finishes `SUCCEEDED`, or is rejected under the existing rule in the one narrow case (D2). What is **not** resolved: an operation whose owner holds no receipt (an owner restored behind, an effect never delivered, a decision step that was never taken), whose identity conflicts, whose refusal came after an effect, that is legacy, quarantined or recovery-blocked, or that competes with another decision. Those are recorded and escalated, and recovery never sends them, so they stay `PENDING` while the incident is open. The control plane now requires evidence that the last pass examined every operation (`pass/2`, `operation/1`) and that the newest run of each scope read exactly the pending operations that the pass left (`run/3`), and it never lets a review clear the escalation of an unfinished operation (D5): such an incident cannot be frozen for authorization, and only a new incident from another checkpoint, or a later pass that finishes the operation, leads out of it. A `pass/1` or a `run/2` never counts for an incident with a declared restore. The drill `FullRecoveryScenarioIT` recovers the original checkpoint with one incident (the second incident against a later checkpoint was deleted); the real control plane judges a resolved deposit and an escalated finalization in `RealUnfinishedOperationIT`, with a restore that declares nothing restored, and refuses to reopen an incident whose escalated operation an operator reviewed. The matrix of cases (pending deposit, reserve and payout, reservation, settlement, cancellation, lost Wallet and Ledger acknowledgments, partial operations, competing decisions, two SIGKILLs of Transactions in the middle of a pass, repeated restores and reassertions, operations that cannot be resolved) is in [ADR-024, Slice H1-D as built](../adr/ADR-024-unfinished-operation-recovery.md#slice-h1-d-as-built), test by test, with what is not covered. Outbox events of operations finished in recovery follow D3: one terminal event each, and a consumer must deduplicate by `(aggregate_id, event_type, aggregate_version)` because the event identifier is random | High for an incident that needs a checkpoint with unresolved operations (it cannot be authorized). D1 to D5 stay open for the owner and the conservative defaults are in force |
 | Schedule | The scheduled routine reconciliation (ADR-025) covers exactly the scopes that the deployment lists: there is no scope inventory, so a scope that is not listed is not examined and no sweep says otherwise. `COMPLETE` means each listed scope has a run, not that the scopes agree. A routine run does not detect an undeclared restore. A cancelled run ends `FAILED` by itself; a run that a crash leaves `RUNNING` stays so | Medium for a draft pull request. High before real funds if the list of scopes is incomplete |
+| Anchor | The anchor of ADR-023 has only a sandbox adapter, which is not an independent failure domain and not write-once. Off by default; then a restore of the control plane database and a rollback of the whole stack are not detected. The anchor sequence is not in the lease, the governed re-anchor is not built, and only lease signing is guarded while the anchor is down | High release blocker before any real funds |
 | Lift | A governed lift exists at development level (ADR-021, below). **Known limits:** a quarantine or a lift that a later restore of the Transactions database does not bring back is lost with it, and nothing re-applies it (carry-forward gap); a lift needs a run of the scope that passed, so an unrelated finding in the scope blocks it until it is resolved; each finding of one subject is lifted separately; a `REVERSED` reservation and a `LEGACY` quarantine are never lifted; no custody of the authority keys; no metric or alert yet | Medium for a draft pull request. A High release blocker before any real funds until the owner accepts the limits |
 | Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
 | Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. Only status 200 with a receipt of the same statement means that it was kept; any other answer is not kept (`UNEXPECTED_<status>`, `UNEXPECTED_RECEIPT`). A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |

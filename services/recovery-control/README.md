@@ -110,3 +110,12 @@ Wallet, Ledger, Transactions and Reconciliation lease from this service and are 
 gates only through the lease. In the integration tests of those services a stand-in answers instead of this one; the
 image gate opens the sandbox through the real one. The state of this service changes only through its own use cases.
 There is no signing tool: keys are held and used outside the system.
+
+### Anchor of control head commitments (ADR-023)
+
+Off by default. With it configured (`ebenyra.recovery-control.anchor.*`) the control plane commits the position of its control log
+to an anchor, signed with an anchor key that is not the state key, before it signs an opening lease; it verifies the anchor at
+startup and every few seconds, and a rollback, a fork or a shrinking anchor is sticky and stops every lease. **Only a sandbox file
+adapter exists: not an independent failure domain, not write-once.** Without an independent anchor a restore of this service's
+own database is not detected. The anchor sequence in the lease and the governed re-anchor are not built. See the
+[runbook](../../docs/operations/disaster-recovery.md#anchor-of-control-head-commitments).

@@ -50,6 +50,7 @@ public class LeaseService {
     private final ControlClock clock;
     private final FenceTiming timing;
     private final UnitOfWork transaction;
+    private final Guard guard;
 
     public LeaseService(
             RecoveryContext context,
@@ -64,7 +65,8 @@ public class LeaseService {
             StateSigner signer,
             ControlClock clock,
             FenceTiming timing,
-            UnitOfWork transaction) {
+            UnitOfWork transaction,
+            Guard guard) {
         this.context = context;
         this.authorities = authorities;
         this.approvals = approvals;
@@ -78,6 +80,17 @@ public class LeaseService {
         this.clock = clock;
         this.timing = timing;
         this.transaction = transaction;
+        this.guard = guard;
+    }
+
+    /**
+     * Called with the state that is about to be signed, after the transaction and before the signature. It may refuse:
+     * the anchor of control head commitments (ADR-023) refuses an opening that it could not anchor, and every lease
+     * when it detected that this control plane was restored.
+     */
+    @FunctionalInterface
+    public interface Guard {
+        void beforeSigning(LeaseStatement statement);
     }
 
     /** The signature is made after the transaction, because a signer may be a remote system. */
@@ -94,6 +107,7 @@ public class LeaseService {
                     REGRESSION,
                     "The watermark of this service is behind the floor of the epoch; the service stays fenced");
         }
+        guard.beforeSigning(state.statement());
         regressions.cleared(report.service());
         byte[] statement = state.statement().bytes();
         return new SignedLease(

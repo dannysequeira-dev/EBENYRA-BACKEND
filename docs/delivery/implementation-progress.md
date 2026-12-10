@@ -31,7 +31,7 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | LIFT | Governed quarantine lift (ADR-021), approved by the owner on 2026-12-09 with restrictions, built at development level | in the commit that carries this line ([evidence](#s-lift-governed-quarantine-lift-adr-021-2026-12-10-synthetic-data)); the drill lifts the quarantine in step 15 |
 Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
-Not built yet: detection of a restore of the control plane database and of a rollback of the whole stack (the trust anchor of ADR-023, proposed and not approved), production signing and key custody, off-site backup storage, a
+Not built yet: detection of a restore of the control plane database and of a rollback of the whole stack (the anchor of ADR-023 exists with a sandbox adapter only, see S-ANCHOR; no independent anchor is deployed), production signing and key custody, off-site backup storage, a
 backup scheduler, point-in-time recovery, and paging of the new reconciliation reads.
 
 ### Commit 10: evidence (2026-12-03, synthetic data)
@@ -1504,3 +1504,19 @@ principal with the one permission `reconciliation:run:routine`, metrics and two 
 | `RoutineSweepIT` (7), `DatabasePrivilegesIT` (19), `ReconciliationIT` (16) | all passed: eight concurrent starts give one sweep; an expired lease is taken over and the stale holder writes nothing; the database refuses what the store would not do; the schedule runs the listed scope as routine reconciliation and starts no recovery run; a fenced service runs no sweep and resumes when it opens; an instance abandons an expired sweep at startup; off, or on with no scope, it does not start |
 
 Not proven here: several instances in several processes, load, and any claim that a routine run notices an undeclared restore.
+
+### S-ANCHOR independent anchor of control head commitments (ADR-023; 2026-12-10, synthetic data)
+
+Built as [ADR-023](../adr/ADR-023-watermark-trust-anchor.md) states, **with a sandbox file adapter that is not an independent failure
+domain and not write-once**. Off by default. No claim of arbitrary rollback detection is made; where no independent anchor is deployed a
+restore of the control plane and a rollback of the whole stack are not detected. M3 (sticky regression, no clearing) is covered by the
+existing `WatermarkRegressionIT`, which passed in the gate of the lift commit.
+
+| Run | Result |
+|---|---|
+| `AnchorServiceTest` (12), `SandboxFileHeadAnchorTest` (9), `ProductionArchitectureTest` (80) | passed after four fixes of my own: a checkstyle empty block, a non-public platform helper that I used, two javac lock warnings, and SpotBugs reports on the new classes (the class is now final and the shared collaborators are listed in the exclusion file with their rationale) |
+| `ControlPlaneRollbackIT` (7) and `RealControlPlaneIT` (1) | passed (the first compile failed on a `double` that checkstyle bans; replaced by `long`): a lease commits the log position; a control plane database replaced by an earlier snapshot is detected and refuses every lease, stickily, appending nothing; a shrunk anchor and an altered chain stop every lease; an outage is not a rollback and leases other than an opening continue; a crash between the local commit and the append is anchored at the next lease; with no anchor the control plane says so |
+
+Not proven: the refusal of an `OPEN` lease when the anchor is down is proven only at unit level (`AnchorServiceTest`), because the head
+reaches the open phase only through a full recovery with the four services. Not built: the anchor sequence in the lease, the governed
+re-anchor, a production anchor.

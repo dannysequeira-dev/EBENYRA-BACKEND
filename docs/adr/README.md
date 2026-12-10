@@ -47,7 +47,7 @@ Sources: 03 §14 and proposed engineering additions. Resolve affected decisions 
 | ADR-020 | External recovery control plane |
 | ADR-021 | Governed quarantine lift (approved by the owner 2026-12-09, implemented at development level) |
 | ADR-022 | Recovery scope coverage (proposed, not approved) |
-| ADR-023 | Watermark regression and trust anchor (proposed, not approved) |
+| ADR-023 | Watermark regression and trust anchor (part 1 implemented; anchor architecture approved by the owner 2026-12-08, development implementation with a sandbox adapter that is not an independent anchor) |
 | ADR-024 | Recovery of unfinished operations after a restore (accepted for development implementation, not G3 approval) |
 | ADR-025 | Scheduled routine reconciliation (approved by the owner 2026-12-08, development implementation) |
 

@@ -35,6 +35,11 @@ class RefusalAuditTest {
         public LogPosition latest() {
             return new LogPosition(entries.size(), "0".repeat(64));
         }
+
+        @Override
+        public java.util.Optional<String> digestAt(long sequence) {
+            return java.util.Optional.empty();
+        }
     }
 
     private static final UnitOfWork DIRECT = new UnitOfWork() {

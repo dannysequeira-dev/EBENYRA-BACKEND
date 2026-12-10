@@ -10,4 +10,7 @@ public interface ControlLog {
 
     /** The newest entry. */
     LogPosition latest();
+
+    /** The digest of the entry at the sequence, or empty when the log has no such entry. */
+    java.util.Optional<String> digestAt(long sequence);
 }

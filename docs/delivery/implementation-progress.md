@@ -3,7 +3,10 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-12-09. Branch: `feat/backend-foundation`.
+Last updated: 2026-12-10. Branch: `feat/backend-foundation`.
+
+**Owner decisions of 2026-12-10 supersede every "open for the owner" statement below** (ADR-024 D1 to D5, the evidence defaults, the lift
+and the anchor): see the ADRs and [release-blockers.md](release-blockers.md), which is the one list of what stays open for production.
 
 ## Resume checklist: recovery fence (ADR-019, ADR-020)
 
@@ -1549,3 +1552,23 @@ Result: no Critical and no High finding. Two Medium and four Low, all verified b
 | L1 gate row not the first statement in the lift service transaction; L2 status read not scoped; L3 circular permission check and admission checked per attempt | Documented as known limits (ADR-021, ADR-025); not changed |
 | L4 the anchor ignored the environment and deployment of commitments | Fixed: another identity is `FORK_DETECTED`; one test |
 | Overstated claims (revocation seen by Transactions, the database proving the basis run, `run/2` wording, overlap protection, dates) | Corrected in ADR-021, ADR-025, ADR-023 and the runbook; dates are 2026-12-09 |
+
+### Final correction: the scope of the quarantine status read (2026-12-10, synthetic data)
+
+`GET /v1/money/restore/quarantines/{findingId}` took no scope, so any holder of `money:recovery:read` could read the status of a quarantine
+of any tenant and book by its finding identifier. It now takes `tenantId` and `bookId` (required), the credential must cover them, and
+the scope of the quarantine is taken from authoritative data: the recorded lift, otherwise the scope of the expected operation. Another
+tenant or book, and an unknown finding, give the same 404; when no scope can be established (the expected operation is not in the
+database) nobody reads it through the API, because the platform refuses a credential that covers every scope and holds the read permission. The identifier is not an authorization.
+
+### Independent review of 4ead976 and of the final correction (2026-12-10, static, read only, not a financial approval)
+
+No Critical and no High finding; the correction of the status read and the previous review fixes were verified sound by reading. Findings and action:
+
+| Finding | Action |
+|---|---|
+| Medium: `money:restore:lift` and `money:restore:quarantine` could be held by a credential that covers every scope (the proof still had to match the scope, so no lift across scopes was possible) | Fixed: both permissions now require explicit scopes at startup, like the recovery permissions; `GovernanceIT` checks that the service refuses to start (14 passed) |
+| Low: the status read did not check the format of the finding id | Fixed |
+| Low: a lease under one second became 0 in the database | Fixed: the lease is sent in milliseconds |
+| Low: no tests for bad sweep settings, for the anchor without acknowledgement, or for the lease per attempt | Added `SweepPropertiesTest` (3), `AnchorPropertiesTest` (3); the lease per attempt was added in the previous round |
+| Low: ADR-021 named a permission that does not exist (`money:restore:read`); "answered alike" is true of the status code, not of the time | Corrected; recorded in [release-blockers.md](release-blockers.md) |

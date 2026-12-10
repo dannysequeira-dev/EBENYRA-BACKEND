@@ -70,7 +70,7 @@ credential holds; reconciling phase only) records the governed lift of a quarant
 against its own roots, minimum trust version and state key, compares the request with its quarantine field by field, and
 checks that the one operation that may complete the subject succeeded with exactly the recorded intent; the database
 proves it again (`quarantine_lift`, mode `LIFT`, invoker-rights trigger). The lift is an append-only record: it changes the
-reported status of the quarantine (`GET /v1/money/restore/quarantines/{findingId}`, `ACTIVE` or `LIFTED`) and nothing the
+reported status of the quarantine (`GET /v1/money/restore/quarantines/{findingId}?tenantId=&bookId=`, scoped, `ACTIVE` or `LIFTED`) and nothing the
 guard reads, so it moves no balance and never lets another decision through. Calling it again repairs an interruption.
 
 `POST /v1/money/restore/quarantine` (`money:restore:quarantine`, reconciling phase) takes `incidentId`, the `tenantId`

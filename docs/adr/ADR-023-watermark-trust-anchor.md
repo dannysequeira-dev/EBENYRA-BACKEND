@@ -113,6 +113,13 @@ commitment, or on a deployment with no anchor, is not detected.
 Additive and off by default: one use case, one port pair, one sandbox adapter, a guard in `LeaseService` that does nothing
 when no anchor is configured, and no migration. Rollback is to leave `EBENYRA_RECOVERY_ANCHOR_ENABLED` unset.
 
+## Owner decisions of 2026-12-10
+
+- The sandbox implementation is **accepted for development only**.
+- The selection of a production anchor, the lease that carries a signed anchor sequence (and the service that refuses a lower
+  one), and the governed re-anchor remain **release requirements** (RB-3, RB-4, RB-5).
+- No production vendor is selected.
+
 ## Approval
 
 Architecture approved by the owner on 2026-12-08; development implementation 2026-12-09. The choice of a production anchor

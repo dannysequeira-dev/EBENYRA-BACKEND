@@ -340,6 +340,14 @@ class GovernanceIT {
                     "--ebenyra.auth.callers.unscoped.token-sha256=" + Kernel.sha("synthetic-unscoped-token"),
                     "--ebenyra.auth.callers.unscoped.permissions=money:recovery:read",
                     "--ebenyra.auth.callers.unscoped.all-scopes=true");
+            // The credentials that quarantine and lift are as sensitive as the ones that approve: never every scope.
+            for (String permission : new String[] {"money:restore:lift", "money:restore:quarantine"}) {
+                refusesToStart(
+                        "must list explicit scopes",
+                        "--ebenyra.auth.callers.unscoped.token-sha256=" + Kernel.sha("synthetic-unscoped-token"),
+                        "--ebenyra.auth.callers.unscoped.permissions=" + permission,
+                        "--ebenyra.auth.callers.unscoped.all-scopes=true");
+            }
         } finally {
             kernel.startTransactions();
         }

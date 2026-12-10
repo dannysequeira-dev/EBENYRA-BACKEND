@@ -1,0 +1,50 @@
+# Release-gate register: what stands between the development foundation and any real funds
+
+Single list of what is open. It does not replace the gates of [release-gates.md](release-gates.md): **G3 (financial sign-off) and G6
+(production) are pending**, and nothing in this repository authorizes production or real money. Everything built so far is
+development level, synthetic funds only. Decisions of the owner are in the ADRs named in each row. Last updated 2026-12-10.
+
+## Release blockers (each must be closed, with evidence, before any real funds)
+
+| Id | Blocker | Source | State |
+|---|---|---|---|
+| RB-1 | **Carry-forward of quarantines and lifts across a later restore.** A quarantine or a lift that a later restore of Transactions does not bring back is lost with it, and nothing re-applies it. It must be re-established without replaying a stale authorization: an authorization is judged again against its incident, epoch, evidence and trust version | ADR-021, owner decision 2026-12-10 | Open, mandatory before production |
+| RB-2 | **Production key custody and signing.** The authority keys, the state key and the anchor key are file keys of a sandbox bootstrap; no signing tool, no custody, no rotation drill | ADR-020, ADR-021 | Open |
+| RB-3 | **Production anchor.** Only a sandbox file adapter exists: not an independent failure domain, not write-once. Without an independent anchor a restore of the control plane and a rollback of the whole stack are not detected. No vendor is selected | ADR-023 | Open |
+| RB-4 | **Signed anchor sequence in the lease**, and services that refuse a lower value | ADR-023 | Open (designed, not built) |
+| RB-5 | **Governed re-anchor** after a legitimate restore of the control plane (two of two, then a new epoch above the anchor's) | ADR-023 | Open (designed, not built) |
+| RB-6 | **Authoritative scope coverage (N3).** The operator or a manifest states the scopes; nothing authoritative lists every scope that exists. A scope that is not listed is not examined, by recovery or by the schedule | ADR-022, ADR-025 | Open |
+| RB-7 | **Outbox before the first real publisher or consumer:** deterministic event identity, uniqueness on `(aggregate_id, event_type, aggregate_version)`, and an inbox that deduplicates in every consumer. Events of operations finished in recovery follow D3 | ADR-024 D3 | Open, mandatory before a real publisher or consumer |
+| RB-8 | **Capacity testing** of the provisional limits: evidence caps and ceilings, the 100,000-operation bound, run tickets, the schedule's timeouts, attempts and lease | ADR-020, ADR-024, ADR-025 | Open |
+| RB-9 | Off-site backup, a backup scheduler, point-in-time recovery, high availability of the control plane and the databases | runbook | Open |
+| RB-10 | A drill with real people, real approvals and real keys; measured RPO and RTO; load and soak tests | runbook, G6 | Open |
+| RB-11 | A revocation made after the authorization of a lift or a reopening is not seen by Transactions or the services; raising the minimum trust version is the only fence | ADR-021 | Open |
+| RB-12 | Metrics and an alert on a lift (only control log entries and the table exist) | ADR-021 | Open |
+| RB-13 | A scope inventory for scheduled reconciliation, a check with several instances in several processes, and behaviour under load. A routine run does not detect an undeclared restore | ADR-025 | Open |
+| RB-14 | The database role separation stops mistakes and injection, not a process that holds several credentials, and not a superuser | runbook | Open (accepted limit, to be revisited at G6) |
+
+## Decided by the owner (development), recorded so they are not reopened by accident
+
+ADR-024 D1 to D5 (conservative escalation; narrow definitive refusal; terminal outbox event with the guard of RB-7; recovery never
+unblocks; an unresolved escalation prevents reopening). Evidence defaults, hard ceilings and the 100,000-operation bound as provisional
+development limits. `REVERSED` reservations stay refused by the lift. The original-intent guard stays after a lift. The sandbox anchor
+is accepted for development only.
+
+## Known limits that are not blockers on their own
+
+- The status read of a quarantine answers an unknown finding and one of another scope with the same 404, but not in the same time.
+
+- The lift service reads the operation and reservation before the gate row in its transaction; the database trigger proves the same
+  again (ADR-021).
+- The schedule's permission check is built from its own configuration and cannot fail today; a run that started while the fence was open
+  keeps writing and freezing until it ends (ADR-025).
+- A retry of a scope can briefly overlap the attempt that was cancelled in the same instance (ADR-025).
+
+## Evidence that is incomplete, and is not to be read as more than it is
+
+- **Mutation testing of the lift.** An earlier session mutated eight guard sites in seven files. Its record is partial: the two
+  database and integration mutants and the admission mutant were seen caught; the per-mutant record of the others was lost with that
+  session and is **not claimed**. The restoration of every site was verified independently (byte-identical to the saved copies).
+- **Timing tests.** `FenceRaceIT` and `RecoveryFenceIT` passed three isolated runs and the gates after their fix. That is the absence of
+  an observed failure, not proof that the race cannot occur.
+- All reviews of this repository, including those by a separate model session, are static reading and are not a financial approval.

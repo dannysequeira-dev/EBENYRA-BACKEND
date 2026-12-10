@@ -901,12 +901,15 @@ class FullRecoveryScenarioIT {
         assertThat(kernel.count(
                         "transactions", "SELECT count(*) FROM recovery_quarantine WHERE finding_id = ?", findingId))
                 .isOne();
+        // The expected operation is not in Transactions (a restore made it forget it), so no scope can be established
+        // and
+        // nobody reads the status through the API; the row and the absence of a lift are read from the database above.
         assertThat(kernel.get(
                                 kernel.transactionsUri(),
                                 Kernel.LIFT_OPERATOR,
-                                "/v1/money/restore/quarantines/" + findingId)
-                        .text("status"))
-                .isEqualTo("ACTIVE");
+                                "/v1/money/restore/quarantines/" + findingId + kernel.scopeQuery())
+                        .status())
+                .isEqualTo(404);
         assertThat(kernel.balance(walletA)).isEqualTo(balanceA);
         observe(
                 "11 lift of a quarantine: attempted for real. The control plane refused it (LIFT_BASIS_NOT_PASSED) because"
@@ -1122,9 +1125,17 @@ class FullRecoveryScenarioIT {
         assertThat(kernel.get(
                                 kernel.transactionsUri(),
                                 Kernel.LIFT_OPERATOR,
-                                "/v1/money/restore/quarantines/" + findingId)
+                                "/v1/money/restore/quarantines/" + findingId + kernel.scopeQuery())
                         .text("status"))
                 .isEqualTo("LIFTED");
+        // Another tenant and book learns nothing.
+        assertThat(kernel.get(
+                                kernel.transactionsUri(),
+                                Kernel.LIFT_OPERATOR,
+                                "/v1/money/restore/quarantines/" + findingId + "?tenantId=" + kernel.otherTenant
+                                        + "&bookId=" + kernel.otherBook)
+                        .status())
+                .isEqualTo(404);
         assertThat(Databases.value(
                         "transactions",
                         "SELECT concat_ws(' ', lift_incident_id, lift_epoch, disposition, scope)"

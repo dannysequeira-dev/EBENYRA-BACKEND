@@ -40,13 +40,13 @@ public class JdbcSweeps implements Sweeps {
             long sequence = jdbc.sql("""
                             INSERT INTO reconciliation_sweep (id, status, owner_instance, scopes_digest, scope_count,
                                 lease_expires_at)
-                            VALUES (:id, 'RUNNING', :owner, :digest, :count, now() + make_interval(secs => :lease))
+                            VALUES (:id, 'RUNNING', :owner, :digest, :count, now() + (:lease * interval '1 millisecond'))
                             RETURNING sequence""")
                     .param("id", id)
                     .param("owner", owner)
                     .param("digest", scopesDigest)
                     .param("count", scopeCount)
-                    .param("lease", lease.toSeconds())
+                    .param("lease", lease.toMillis())
                     .query(Long.class)
                     .single();
             return Optional.of(new Sweep(id, sequence, owner, scopesDigest, scopeCount));
@@ -58,9 +58,9 @@ public class JdbcSweeps implements Sweeps {
     @Override
     public boolean renew(Sweep sweep, Duration lease) {
         return jdbc.sql("""
-                                UPDATE reconciliation_sweep SET lease_expires_at = now() + make_interval(secs => :lease)
+                                UPDATE reconciliation_sweep SET lease_expires_at = now() + (:lease * interval '1 millisecond')
                                 WHERE id = :id AND sequence = :sequence AND status = 'RUNNING'""")
-                        .param("lease", lease.toSeconds())
+                        .param("lease", lease.toMillis())
                         .param("id", sweep.id())
                         .param("sequence", sweep.sequence())
                         .update()

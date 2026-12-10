@@ -86,13 +86,33 @@ public class QuarantineLiftService {
         this.clock = clock;
     }
 
-    /** The status of a quarantine as this service reports it; a lift changes this and nothing the guard reads. */
-    public Optional<QuarantineLift.Status> status(String findingId) {
-        return transaction.readOnly(() -> quarantines
-                .find(findingId)
-                .map(quarantine -> lifts.find(findingId).isPresent()
-                        ? QuarantineLift.Status.LIFTED
-                        : QuarantineLift.Status.ACTIVE));
+    /**
+     * The status of a quarantine as this service reports it; a lift changes this and nothing the guard reads.
+     *
+     * <p>The quarantine row carries no scope, so the scope is taken from what is authoritative: the recorded lift if there is
+     * one, otherwise the scope of the operation that the quarantine expects. A caller that asks for another scope than that
+     * gets nothing, as for a quarantine that does not exist. When no scope can be established (the expected operation is
+     * not in this database, as for an operation that a restore made Transactions forget), nobody reads the status through
+     * this call: a credential that covers every scope cannot hold the read permission (the platform refuses it), and an
+     * identifier is never an authorization. The control plane and the database hold the record in that case.
+     *
+     * @param scope the scope that the credential of the caller covers and that it asks about
+     */
+    public Optional<QuarantineLift.Status> status(String findingId, Scope scope) {
+        String wanted = scope.tenantId() + "." + scope.bookId();
+        return transaction.readOnly(() -> quarantines.find(findingId).flatMap(quarantine -> {
+            Optional<QuarantineLift> lift = lifts.find(findingId);
+            Optional<String> known = lift.map(QuarantineLift::scope)
+                    .or(() -> operations
+                            .find(quarantine.expectedOperation())
+                            .map(operation -> operation.scope().tenantId() + "."
+                                    + operation.scope().bookId()));
+            boolean allowed = known.map(wanted::equals).orElse(false);
+            if (!allowed) {
+                return Optional.empty();
+            }
+            return Optional.of(lift.isPresent() ? QuarantineLift.Status.LIFTED : QuarantineLift.Status.ACTIVE);
+        }));
     }
 
     /**

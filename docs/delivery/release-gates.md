@@ -12,3 +12,5 @@ No real-money permission is granted by documentation or investor funding. Defaul
 | G6 Production | independent security tests, capacity/failover, SLO/RTO/RPO, on-call, incident/rollback evidence, documented sign-off | release owner |
 
 Any unmet mandatory gate blocks launch. No pilot real money or exception by feature flag alone. Rollback: stop new acceptance/deposits where required, preserve status lookup and outstanding obligations, drain/recover sagas, reconcile, restore verified compatible version. Never erase accepted tickets or journals. Track each gate with owner, date, artifact link, reviewer, pass/fail and remaining defects.
+
+The open items below G3 and G6 for the recovery and financial foundation are listed in [release-blockers.md](release-blockers.md).

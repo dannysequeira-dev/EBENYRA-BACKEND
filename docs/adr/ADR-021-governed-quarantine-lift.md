@@ -105,7 +105,7 @@ it was recorded, so approvals that expired meanwhile do not block the repair. Th
 - Known low limits from the independent review: the lift service reads the operation and reservation inside a transaction that
   the admission then joins, so the gate row is not the first statement of that transaction (the trigger proves the same again, so
   safety does not rest on it); and the status read `GET /v1/money/restore/quarantines/{findingId}` is not scoped by tenant and book,
-  because the quarantine row carries no scope (it needs `money:restore:read` and an unguessable finding id).
+  because the quarantine row carries no scope (it needs `money:recovery:read` and an unguessable finding id). **Closed on 2026-12-10 (see the owner decisions below).**
 - No production claim: this is the development level of a sandbox.
 
 ## Required tests (all present; see docs/delivery/implementation-progress.md for the results)
@@ -122,6 +122,20 @@ the append-only triggers.
 
 The change is additive: two migrations (`V13` in Transactions, `V15` in the control plane), a mode and two
 verifiers. Rollback is to stop granting `money:restore:lift` and the operator permission; existing records stay.
+
+## Owner decisions of 2026-12-10
+
+- A lift of a `REVERSED` reservation stays **refused**.
+- The original-intent guard stays after a lift: the lift never changes `requireAllows`.
+- **Carry-forward of quarantines and lifts across a later restore is mandatory before production** and is a release blocker
+  (RB-1). It must not replay stale authorizations blindly: an authorization is bound to its incident, epoch, evidence and trust
+  version and is judged again, never re-applied as it was.
+- Production key custody and signing stay pending (RB-2).
+- The status read `GET /v1/money/restore/quarantines/{findingId}?tenantId=&bookId=` now establishes scope from authoritative
+  data: the recorded lift, otherwise the scope of the expected operation. Another tenant or book, and an unknown finding, are
+  answered alike (404, the status code: the time of the answer is not equalized, and a finding id has to be guessed first). When no scope can be established (the expected operation is not in this database) nobody reads the status through
+  the API: the platform refuses a credential that covers every scope and holds the read permission, so no such principal exists,
+  and an identifier is never an authorization. The control plane and the database hold the record in that case. The earlier limit of an unscoped read is closed.
 
 ## Approval
 

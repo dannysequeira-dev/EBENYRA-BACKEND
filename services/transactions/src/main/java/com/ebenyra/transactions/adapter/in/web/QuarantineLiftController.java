@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -51,12 +52,23 @@ public class QuarantineLiftController {
         return lifts.lift(incidentId, findingId, caller.scope(body.tenantId(), body.bookId()), body.proof());
     }
 
-    /** The reported status of a quarantine: ACTIVE, or LIFTED once a lift was recorded. */
+    /**
+     * The reported status of a quarantine: ACTIVE, or LIFTED once a lift was recorded. The caller names the scope that it
+     * asks about and its credential must cover it; the answer is the same as for an unknown finding when the quarantine
+     * belongs to another scope or when its scope cannot be established.
+     */
     @GetMapping("/v1/money/restore/quarantines/{findingId}")
     public Map<String, String> status(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable String findingId) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable String findingId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId) {
         caller.require(MoneyPermissions.RECOVERY_READ);
-        QuarantineLift.Status status = lifts.status(findingId).orElseThrow(Problem::notFound);
+        if (!findingId.matches("[A-Za-z0-9._+-]{1,64}")) {
+            throw Problem.invalid("INVALID_REQUEST", "A finding identifier is up to 64 letters, digits and . _ + -");
+        }
+        QuarantineLift.Status status =
+                lifts.status(findingId, caller.scope(tenantId, bookId)).orElseThrow(Problem::notFound);
         return Map.of("findingId", findingId, "status", status.name());
     }
 }

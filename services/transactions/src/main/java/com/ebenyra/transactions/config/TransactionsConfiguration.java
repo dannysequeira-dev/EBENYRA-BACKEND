@@ -230,7 +230,9 @@ public class TransactionsConfiguration {
                     Set.of(
                             MoneyPermissions.RECOVERY_READ,
                             MoneyPermissions.RECOVERY_REQUEST,
-                            MoneyPermissions.RECOVERY_APPROVE));
+                            MoneyPermissions.RECOVERY_APPROVE,
+                            MoneyPermissions.RESTORE_QUARANTINE,
+                            MoneyPermissions.RESTORE_LIFT));
             CallerPolicy.requireSeparation(auth, MoneyPermissions.RECOVERY_REQUEST, MoneyPermissions.RECOVERY_APPROVE);
         };
     }

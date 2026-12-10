@@ -428,18 +428,13 @@ class QuarantineLiftServiceTest {
         verify(quarantines, never()).find(any());
     }
 
-    @Test
-    void theStatusOfAQuarantineIsActiveUntilALiftIsRecorded() {
-        when(quarantines.find("finding-1")).thenReturn(Optional.of(quarantine));
-        when(lifts.find("finding-1")).thenReturn(Optional.empty());
-        assertThat(service.status("finding-1")).contains(QuarantineLift.Status.ACTIVE);
-
-        QuarantineLift recorded = new QuarantineLift(
+    private QuarantineLift recordedLift(String scope) {
+        return new QuarantineLift(
                 "finding-1",
                 INCIDENT,
                 3,
                 "ORIGINAL_INTENT_RESOLVED",
-                SCOPE_TEXT,
+                scope,
                 "1".repeat(64),
                 "1".repeat(64),
                 "1".repeat(64),
@@ -448,9 +443,44 @@ class QuarantineLiftServiceTest {
                 "1".repeat(64),
                 1,
                 1);
-        when(lifts.find("finding-1")).thenReturn(Optional.of(recorded));
-        assertThat(service.status("finding-1")).contains(QuarantineLift.Status.LIFTED);
+    }
+
+    @Test
+    void theStatusOfAQuarantineIsActiveUntilALiftIsRecordedAndOnlyInItsOwnScope() {
+        Scope other = new Scope(UUID.randomUUID(), UUID.randomUUID());
+        when(quarantines.find("finding-1")).thenReturn(Optional.of(quarantine));
+        when(lifts.find("finding-1")).thenReturn(Optional.empty());
+        when(operations.find(operationId)).thenReturn(succeeded());
+
+        // Positive: the scope of the expected operation.
+        assertThat(service.status("finding-1", SCOPE)).contains(QuarantineLift.Status.ACTIVE);
+        // Negative: another tenant and book learns nothing.
+        assertThat(service.status("finding-1", other)).isEmpty();
+        assertThat(service.status("finding-1", new Scope(SCOPE.tenantId(), other.bookId())))
+                .isEmpty();
+        assertThat(service.status("finding-1", new Scope(other.tenantId(), SCOPE.bookId())))
+                .isEmpty();
+
+        // Once lifted the recorded scope is the authority.
+        when(lifts.find("finding-1")).thenReturn(Optional.of(recordedLift(SCOPE_TEXT)));
+        assertThat(service.status("finding-1", SCOPE)).contains(QuarantineLift.Status.LIFTED);
+        assertThat(service.status("finding-1", other)).isEmpty();
+        when(lifts.find("finding-1")).thenReturn(Optional.of(recordedLift(other.tenantId() + "." + other.bookId())));
+        assertThat(service.status("finding-1", SCOPE)).isEmpty();
+
         when(quarantines.find("finding-1")).thenReturn(Optional.empty());
-        assertThat(service.status("finding-1")).isEmpty();
+        assertThat(service.status("finding-1", SCOPE)).isEmpty();
+    }
+
+    @Test
+    void whenNoScopeCanBeEstablishedNobodyReadsTheStatus() {
+        when(quarantines.find("finding-1")).thenReturn(Optional.of(quarantine));
+        when(lifts.find("finding-1")).thenReturn(Optional.empty());
+        // The expected operation is not in this database: a restore made Transactions forget it.
+        when(operations.find(operationId)).thenReturn(Optional.empty());
+
+        assertThat(service.status("finding-1", SCOPE)).isEmpty();
+        assertThat(service.status("finding-1", new Scope(UUID.randomUUID(), UUID.randomUUID())))
+                .isEmpty();
     }
 }

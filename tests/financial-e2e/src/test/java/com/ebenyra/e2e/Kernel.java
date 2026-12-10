@@ -67,6 +67,8 @@ final class Kernel implements AutoCloseable {
     // May record the governed lift of a quarantine (ADR-021) and read its status. The shipped configuration grants
     // money:restore:lift to nobody: this credential exists only for the drill and the tests of the sandbox.
     static final String LIFT_OPERATOR = "synthetic-lift-operator-token";
+    /** Reads quarantine status, but only in the other scope. */
+    static final String LIFT_READER_OTHER = "synthetic-lift-reader-other-token";
 
     private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
 
@@ -344,6 +346,11 @@ final class Kernel implements AutoCloseable {
                 RESTORE_ALL_OPERATOR,
                 "money:restore:reassert,money:restore:reassert:all,money:restore:quarantine"));
         args.addAll(testCaller("lift-operator", LIFT_OPERATOR, "money:restore:lift,money:recovery:read"));
+        String readerOther = "--ebenyra.auth.callers.lift-reader-other";
+        args.addAll(List.of(
+                readerOther + ".token-sha256=" + sha(LIFT_READER_OTHER),
+                readerOther + ".permissions=money:recovery:read",
+                readerOther + ".scopes=" + otherTenant + "/" + otherBook));
         return args.toArray(String[]::new);
     }
 

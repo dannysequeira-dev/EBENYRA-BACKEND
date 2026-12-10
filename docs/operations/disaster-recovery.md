@@ -675,7 +675,8 @@ scope that passed is the newest run of that scope. Only then:
 4. `POST /v1/money/restore/incidents/{id}/quarantines/{findingId}/lift` on Transactions with the proof, the tenant and
    the book, with `money:restore:lift`, which no shipped credential holds. Transactions verifies the proof against its own
    roots, minimum trust version and state key and records the lift under the mode `LIFT`. `GET
-   /v1/money/restore/quarantines/{findingId}` reports `ACTIVE` or `LIFTED`.
+   /v1/money/restore/quarantines/{findingId}?tenantId=&bookId=` reports `ACTIVE` or `LIFTED` for a credential that covers that scope (404 for
+   another scope, and for a quarantine whose scope cannot be established because its expected operation is not in the database).
 5. Transactions states `ebenyra-recovery-lift-applied/1`. Until the control plane keeps it the incident cannot be frozen
    (`LIFT_NOT_APPLIED`). **If a step was interrupted, call the same step again**: nothing is recorded twice, and a lift that
    was recorded is judged when it was recorded.

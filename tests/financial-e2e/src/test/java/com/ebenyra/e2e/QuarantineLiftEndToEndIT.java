@@ -247,12 +247,42 @@ class QuarantineLiftEndToEndIT {
         Response again = kernel.post(kernel.transactionsUri(), Kernel.LIFT_OPERATOR, path, body);
         assertThat(again.status()).as(again.body().toString()).isEqualTo(200);
         assertThat(again.body().get("recorded").asBoolean()).isFalse();
+        String other = "?tenantId=" + kernel.otherTenant + "&bookId=" + kernel.otherBook;
+        assertThat(kernel.get(
+                                kernel.transactionsUri(),
+                                Kernel.LIFT_OPERATOR,
+                                "/v1/money/restore/quarantines/" + finding + kernel.scopeQuery())
+                        .text("status"))
+                .isEqualTo("LIFTED");
+        // Negative across tenant and book: a caller that covers both scopes is answered as for an unknown finding when
+        // it
+        // asks about the other one, and a caller that covers only the other scope is refused for the scope of the
+        // quarantine.
+        assertThat(kernel.get(
+                                kernel.transactionsUri(),
+                                Kernel.LIFT_OPERATOR,
+                                "/v1/money/restore/quarantines/" + finding + other)
+                        .status())
+                .isEqualTo(404);
+        assertThat(kernel.get(
+                                kernel.transactionsUri(),
+                                Kernel.LIFT_READER_OTHER,
+                                "/v1/money/restore/quarantines/" + finding + kernel.scopeQuery())
+                        .status())
+                .isEqualTo(403);
+        assertThat(kernel.get(
+                                kernel.transactionsUri(),
+                                Kernel.LIFT_READER_OTHER,
+                                "/v1/money/restore/quarantines/" + finding + other)
+                        .status())
+                .isEqualTo(404);
+        // The status read needs a scope: without one it is refused as a malformed request.
         assertThat(kernel.get(
                                 kernel.transactionsUri(),
                                 Kernel.LIFT_OPERATOR,
                                 "/v1/money/restore/quarantines/" + finding)
-                        .text("status"))
-                .isEqualTo("LIFTED");
+                        .status())
+                .isGreaterThanOrEqualTo(400);
 
         // ===== A lift moves nothing and decides nothing =====
         assertThat(kernel.balance(wallet)).isEqualTo(balance);

@@ -3,8 +3,8 @@
 - Status: **accepted for development implementation by owner mandate of 2026-12-08. This is not G3 approval** and no
   claim about production use follows from it. Slices H1-A, H1-B, H1-C and H1-D are built (see
   [Implementation status](#implementation-status)). **H1 is resolved at development level for what the tests of
-  [Slice H1-D as built](#slice-h1-d-as-built) prove, and not beyond it. D1 to D5 are still open for the owner, and the
-  conservative defaults stay in force.**
+  [Slice H1-D as built](#slice-h1-d-as-built) prove, and not beyond it. D1 to D5 were decided by the owner on 2026-12-10: the
+  conservative defaults are the decisions (see [Owner decisions of 2026-12-10](#owner-decisions-of-2026-12-10)).**
 - Date: 2026-12-08
 - Owner: Danny Sequeira
 - Affects: S24 Wallet, S25 Transactions, S28 Ledger, S29 Reconciliation, the recovery control plane, the platform
@@ -505,7 +505,23 @@ drill was shown to fail when the resolver is switched off (see implementation-pr
   cannot check it against the owners.
 - Timing, load and any production deployment are not measured.
 
+## Owner decisions of 2026-12-10
+
+The owner approved the conservative defaults. They are decisions now, for development; none is a G3 approval.
+
+| Id | Decision |
+|---|---|
+| D1 | **Approved.** The conservative escalation policy stays. Recovery does not execute undispatched financial steps. |
+| D2 | **Approved.** The existing narrow definitive-refusal rules stay. |
+| D3 | **Approved for development.** A finished operation appends its normal terminal outbox event. **Before the first real publisher or consumer exists, three things are mandatory:** a deterministic event identity, uniqueness on the natural key `(aggregate_id, event_type, aggregate_version)`, and deduplication by an inbox in every consumer. Tracked as release blocker RB-7. |
+| D4 | **Approved.** Recovery never unblocks a recovery-blocked operation. |
+| D5 | **Approved.** An unresolved unfinished-operation escalation prevents reopening. |
+
+The evidence defaults and hard ceilings of ADR-020 (20 runs per scope, 64 MiB, 200,000 findings; ceilings 100, 256 MiB and
+1,000,000) and the bound of 100,000 operations in the inventory of a scope and in a run statement are **provisional development
+limits**. Production values need capacity testing (RB-8).
+
 ## Approval
 
-Accepted for development implementation by the owner mandate of 2026-12-08. G3 approval is pending. D1 to D5 stay open
-for the owner and the defaults above are the ones in force until the owner decides.
+Accepted for development implementation by the owner mandate of 2026-12-08. G3 approval is pending. D1 to D5 were decided by the owner
+on 2026-12-10 (above).

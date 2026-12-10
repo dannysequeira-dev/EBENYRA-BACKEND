@@ -18,6 +18,8 @@ scoped migration spec/plan/tasks in [architecture migration handoff](architectur
 Wallet, Ledger and Transactions require the modular Rich layout; Reconciliation and Recovery
 Control retain their assigned moderate profile. No service migration or new gate implementation
 is complete merely because the ADR exists. Preserve prior test evidence and release blockers.
+[ADR-027](../adr/ADR-027-service-persistence-strategy.md) separately approves ORM-first/hybrid
+persistence for S01, S03, S06, S10 and S15; none is materialized. Existing JDBC remains unchanged.
 
 ## Resume checklist: recovery fence (ADR-019, ADR-020)
 

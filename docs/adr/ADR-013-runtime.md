@@ -5,6 +5,11 @@
 - Owner: Danny Sequeira
 - Affects: all materialized services and gateways
 
+**Decision update (2026-12-10):** [ADR-027](ADR-027-service-persistence-strategy.md) supersedes
+only the blanket no-ORM rule for the explicitly approved ORM-first services. All other Java
+services retain JdbcClient where persistent; runtime, toolchain and other approved decisions
+remain unchanged. The historical decision below is retained.
+
 ## Context
 
 [Technology proposal](../delivery/technology.md) asks for one primary backend language, exact

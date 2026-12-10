@@ -18,6 +18,9 @@ Read [architecture testing](../../../docs/engineering/architecture-testing.md),
    separate mapped persistence/message types, independent adapters, container-only wiring,
    semantic packages and no cross-service/shared-to-service dependency. Only the exact audited
    legacy Rich services may retain package-only layout temporarily. Keep non-Rich rules intact.
+   Enforce ADR-027: allow ORM only in registered services' persistence adapters and container
+   wiring; reject ORM in core/domain-service/inbound modules and in JDBC-only services. Use
+   controlled-negative fixtures for both unauthorized imports and dependencies.
 3. Preserve every specialized financial, recovery, schedule and transaction guard rule. Replace a
    legacy rule only with an approved, equally strict or stronger profile-aware rule. Add a fixture
    that intentionally breaks it and a compliant fixture in the same change; prove the former

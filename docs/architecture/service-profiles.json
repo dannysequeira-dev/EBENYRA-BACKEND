@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "profile_authority": [
     "ADR-018",
     "ADR-020"
@@ -11,8 +11,7 @@
     "language": "java",
     "runtime": "25 LTS",
     "framework": "Spring Boot 4.1.3",
-    "build_tool": "maven",
-    "persistence": "explicit SQL via JdbcClient; no ORM"
+    "build_tool": "maven"
   },
   "services": [
     {
@@ -20,35 +19,40 @@
       "name": "tenancy-policy",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "orm-first-hybrid-permitted"
     },
     {
       "id": "S02",
       "name": "identity",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S03",
       "name": "player-account",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "orm-first-hybrid-permitted"
     },
     {
       "id": "S04",
       "name": "compliance",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S05",
       "name": "responsible-gaming",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S06",
@@ -56,210 +60,240 @@
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
       "state_at_audit": "not-materialized",
-      "profile_detail": "light-ddd-hexagonal"
+      "profile_detail": "light-ddd-hexagonal",
+      "persistence": "orm-first-hybrid-permitted"
     },
     {
       "id": "S07",
       "name": "event-lifecycle",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S08",
       "name": "sports-feed-adapter",
       "profile": "functional-core-adapters",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S09",
       "name": "official-results",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S10",
       "name": "market-catalog",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "orm-first-hybrid-permitted"
     },
     {
       "id": "S11",
       "name": "probability-model",
       "profile": "functional-core-adapters",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S12",
       "name": "pricing-engine",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S13",
       "name": "trading-operations",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S14",
       "name": "market-publication",
       "profile": "simplified-cqrs-orchestration",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S15",
       "name": "bet-product-rules",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "orm-first-hybrid-permitted"
     },
     {
       "id": "S16",
       "name": "bet-quote",
       "profile": "simplified-cqrs-orchestration",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S17",
       "name": "wager-order",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S18",
       "name": "operational-limits",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S19",
       "name": "exposure-risk",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S20",
       "name": "player-trading-risk",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S21",
       "name": "promotions",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S22",
       "name": "settlement",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S23",
       "name": "cashout",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S24",
       "name": "wallet",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "legacy-rich-migration-pending"
+      "state_at_audit": "legacy-rich-migration-pending",
+      "persistence": "jdbc"
     },
     {
       "id": "S25",
       "name": "transactions",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "legacy-rich-migration-pending"
+      "state_at_audit": "legacy-rich-migration-pending",
+      "persistence": "jdbc"
     },
     {
       "id": "S26",
       "name": "cashier",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S27",
       "name": "payment-adapter",
       "profile": "functional-core-adapters",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S28",
       "name": "ledger",
       "profile": "rich-ddd-hexagonal",
       "layout": "modular",
-      "state_at_audit": "legacy-rich-migration-pending"
+      "state_at_audit": "legacy-rich-migration-pending",
+      "persistence": "jdbc"
     },
     {
       "id": "S29",
       "name": "reconciliation",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "existing-profile"
+      "state_at_audit": "existing-profile",
+      "persistence": "jdbc"
     },
     {
       "id": "S30",
       "name": "casino-adapter",
       "profile": "functional-core-adapters",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S31",
       "name": "integrity",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S32",
       "name": "operations",
       "profile": "moderate-or-light-ddd-hexagonal",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S33",
       "name": "reporting",
       "profile": "simplified-cqrs-orchestration",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S34",
       "name": "communications",
       "profile": "functional-core-adapters",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     },
     {
       "id": "S35",
       "name": "experience-query",
       "profile": "simplified-cqrs-orchestration",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "jdbc"
     }
   ],
   "technical_deployables": [
@@ -269,19 +303,30 @@
       "profile_detail": "moderate-ddd-hexagonal",
       "authority": "ADR-020",
       "layout": "profile-native",
-      "state_at_audit": "existing-profile"
+      "state_at_audit": "existing-profile",
+      "persistence": "jdbc"
     },
     {
       "name": "api-gateway",
       "profile": "infrastructure-oriented",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "none-stateless"
     },
     {
       "name": "websocket-gateway",
       "profile": "infrastructure-oriented",
       "layout": "profile-native",
-      "state_at_audit": "not-materialized"
+      "state_at_audit": "not-materialized",
+      "persistence": "none-stateless"
     }
-  ]
+  ],
+  "persistence_policy": {
+    "authority": "ADR-027",
+    "default_for_persistent_java_services": "jdbc",
+    "orm_first_implementation": "Jakarta Persistence / Hibernate (Spring Data JPA where useful)",
+    "jdbc_implementation": "Spring JdbcClient",
+    "hybrid_allowed_for": "orm-first services only, with transaction and concurrency evidence",
+    "implementation_status": "approved-direction; ORM implementation pending"
+  }
 }

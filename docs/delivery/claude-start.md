@@ -3,7 +3,7 @@
 For current work, read `CLAUDE.md`, [implementation progress](implementation-progress.md) and the
 [ADR-026 architecture migration handoff](architecture-migration.md). Stay in plan mode until the
 scoped migration spec, plan and tasks are approved. Functional expansion remains suspended until
-completion and independent review. ADR-013 governs the approved runtime. Use the actual local
+completion and independent review. ADR-013 governs runtime; ADR-027 governs persistence. Use the actual local
 Docker gates and do not claim unrun evidence.
 
 ## Historical initial-phase handoff

@@ -41,9 +41,10 @@ Both mechanisms need a deliberate migration, not a bypass.
   messaging, domain-service (use cases and contracts), and domain-core (pure decisions). Add an
   independent outbound integration adapter boundary where required; omit unused adapters.
 - This decision is language-neutral. ADR-013 still governs the approved runtime: Java 25,
-  Spring Boot 4.1.3, Maven, explicit SQL with `JdbcClient`, no ORM. No Rust, Go, Python or .NET
-  runtime, framework, broker or new storage engine is adopted by this ADR. A future language
-  adoption requires its own approved ADR and equivalent enforced dependency boundaries.
+  Spring Boot 4.1.3 and Maven. [ADR-027](ADR-027-service-persistence-strategy.md) separately
+  governs approved JDBC and ORM-first persistence; do not change persistence technology in this
+  structural migration. No new language, broker or storage engine is adopted by this ADR.
+  A future language adoption requires its own ADR and equivalent enforced dependency boundaries.
 - For Rich DDD only, supersede ADR-018 decisions 1, 5, 6 and 8 **as to physical packaging,
   wiring, inbound contracts and representation boundaries**. Use small pure shared domain and
   application modules, not a technical platform dependency in the core; expose an explicit

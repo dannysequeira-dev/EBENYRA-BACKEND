@@ -8,7 +8,9 @@ and [architecture testing](architecture-testing.md). [ADR-026](../adr/ADR-026-mo
 adds the [modular Rich DDD standard](modular-service-architecture.md), independent of runtime choice.
 The [profile registry](../architecture/service-profiles.json) preserves current assignments. Follow the
 [migration handoff](../delivery/architecture-migration.md) before feature work. The current ArchUnit
-and local Docker gates remain mandatory; no runtime or persistence change is authorized.
+and local Docker gates remain mandatory. [ADR-027](../adr/ADR-027-service-persistence-strategy.md)
+approves ORM-first/hybrid persistence for the five registered services, JdbcClient elsewhere.
+It authorizes no technology swap during the existing structural migration.
 
 Define versioned contracts, precision, IDs, UTC, tenant/book scopes, errors and security. CI design: formatting, lint, build, unit, property, contract, integration, secret/dependency scanning, SBOM, migration/restore and E2E gates as applicable. Gates run locally ([local quality](local-quality.md)). Pin dependencies and measure performance with reproducible workloads.
 

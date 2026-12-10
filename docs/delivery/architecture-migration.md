@@ -24,7 +24,8 @@ not a mandate to use Java in every future approved technology.
 | Recovery Control | Moderate DDD + Hexagonal (ADR-020) | Preserve profile-native layout and independent trust boundary |
 
 All other logical services keep their recorded profiles; do not materialize planned services,
-new brokers, new languages or placeholder modules in this migration. Existing moderate services
+new brokers, new languages, ORM adoption or placeholder modules in this migration. ADR-027's
+five ORM-first services are future materializations, not part of this migration. Existing moderate services
 may need narrow package/import updates to consume reorganized shared libraries; no promotion to
 Rich and no unrelated refactor. No Wiki, frontend, feature work, runtime swap, new database,
 message contract change, or change to product scope. The reference ZIP is illustrative only:
@@ -83,7 +84,8 @@ exact service allowlist. A Rich service first materialized after ADR-026 may not
   Recovery Control separate cluster and signing/approval separation remain intact. Keep
   routine reconciliation's restriction away from recovery code. Preserve fail-closed admission,
   database guards, audit evidence, compensation/replay, unknown outcomes and recovery refusal
-  codes. Do not convert JDBC to JPA or replace explicit conditional SQL with generic writes.
+  codes. Do not convert the materialized JDBC services to JPA or replace explicit conditional SQL
+  with generic writes. ADR-027 governs persistence for future services only in this handoff.
 - Prove positive and negative architecture cases: no framework or technical port in core;
   no adapter or driver in domain-service; inbound calls an interface, not concrete implementation;
   no adapter-to-adapter dependency; separate persisted/message types and mappers; only container

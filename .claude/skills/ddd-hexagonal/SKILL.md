@@ -11,7 +11,7 @@ Read [ADR-018](../../../docs/adr/ADR-018-architecture-patterns.md),
 [domain-driven design](../../../docs/engineering/domain-driven-design.md),
 [modular service architecture](../../../docs/engineering/modular-service-architecture.md) and
 [legacy/non-Rich hexagonal architecture](../../../docs/engineering/hexagonal-architecture.md).
-Read the service card and ADR-013. Never silently change profile or technology.
+Read the service card, ADR-013 and ADR-027. Never silently change profile or technology.
 
 1. List invariants and the local transaction protecting each; preserve ADR-018 Amendment 1
    and any recorded exception. Put decisions in aggregates, immutable values and pure domain

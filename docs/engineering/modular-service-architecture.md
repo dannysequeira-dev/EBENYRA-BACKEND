@@ -51,7 +51,7 @@ Arrows are compile-time dependencies, not runtime invocation order. Within one s
 | domain-core | own core; pure common-domain primitives | language standard library, restricted to pure operations |
 | domain-service | own core; pure common-domain and common-application contracts | minimal approved DI/logging facade; no driver, protocol or serialization dependency |
 | application | own domain-service public inbound ports and DTOs | inbound web/WS/scheduler framework; no core entities or outbound adapter |
-| dataaccess | own domain-service output/dataaccess ports and own core | approved database driver, SQL/transaction adapter and generic infrastructure |
+| dataaccess | own domain-service output/dataaccess ports and own core | approved JDBC or JPA/Hibernate adapter (ADR-027), transaction adapter and generic infrastructure |
 | messaging | own domain-service message ports and own core | approved message contracts, broker client, generic messaging infrastructure |
 | integration | own domain-service output ports and own core if required | approved remote-client/technical libraries, generic infrastructure |
 | container | own modules and shared technical wiring | runtime configuration and startup only |
@@ -161,10 +161,14 @@ outcomes to the application. The application maps the domain result to `BalanceD
 current DTOs, error codes, amount representation and request hashes during migration. A mapped
 persistence representation is required for persisted aggregates/domain events in the Rich
 profile even when fields coincide; scalar results and read-only projections may use a dedicated
-query view rather than creating an aggregate. Do not introduce an ORM: ADR-013 requires explicit
-SQL through `JdbcClient`. Keep row locking, conditional writes, uniqueness, fences, constraints,
-triggers, transaction isolation and lock order. Repositories expose explicit state transitions;
-never replace a safe conditional write by a generic `save` or read-then-write.
+query view rather than creating an aggregate. Follow [ADR-027](../adr/ADR-027-service-persistence-strategy.md)
+and the service registry: JdbcClient by default, ORM-first with justified JDBC for S01, S03, S06,
+S10 and S15. JPA entities and ORM callbacks never own business decisions or enter the domain.
+Keep row locking, conditional writes, uniqueness, fences, constraints, triggers, isolation and lock
+order. Repositories expose explicit state transitions; never replace a safe conditional write by a
+generic `save` or read-then-write. No persistence technology change in the existing migration.
+For hybrid operations, prove common local transaction participation, flush/refresh semantics,
+rollback and concurrency on real PostgreSQL. Flyway owns schema changes; no open-session-in-view.
 
 ## Transactions and distributed patterns
 

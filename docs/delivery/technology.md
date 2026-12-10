@@ -1,7 +1,9 @@
 # Technology decision proposal (ADR-013–016)
 Status: historical proposal; the accepted decisions in [ADR-013 through ADR-016](../adr/README.md)
-govern actual implementation. ADR-013 adopts Java 25, Spring Boot 4.1.3, Maven and explicit SQL
-through `JdbcClient` (no ORM). The language-neutral layout in
+govern actual implementation. ADR-013 adopts Java 25, Spring Boot 4.1.3 and Maven.
+[ADR-027](../adr/ADR-027-service-persistence-strategy.md) supersedes its blanket no-ORM rule:
+JdbcClient remains the default; five registered services use ORM-first with justified JDBC.
+The language-neutral layout in
 [ADR-026](../adr/ADR-026-modular-service-architecture.md) does not approve another runtime; all
 alternative language entries below are conditional proposals requiring a superseding ADR.
 

@@ -10,7 +10,8 @@ cards are semantic proposals unless accepted contracts or implementation evidenc
 [machine-readable registry](../docs/architecture/service-profiles.json) mirrors those assignments.
 [ADR-026](../docs/adr/ADR-026-modular-service-architecture.md) requires a modular layout for Rich DDD
 only; the [migration handoff](../docs/delivery/architecture-migration.md) records the baseline and
-next work. Runtime selection remains governed by ADR-013.
+next work. Runtime selection remains governed by ADR-013; the registry and
+[ADR-027](../docs/adr/ADR-027-service-persistence-strategy.md) govern JDBC/ORM-first persistence.
 
 | ID | Service | Group | Domains | Scope | Private logical DB |
 |---|---|---|---|---|---|

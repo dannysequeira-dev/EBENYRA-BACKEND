@@ -23,6 +23,10 @@ of the [migration](../delivery/architecture-migration.md); do not disable its cu
   declared module directions, semantic folders, interface-only ports, separate implementations,
   DTO/message/persistence mapping boundaries, adapter independence, container-only executable
   wiring, no cycles and no cross-service or shared-to-service dependencies.
+- Validate the ADR-027 registry persistence policy. Reject ORM dependencies/annotations in
+  domain modules and JDBC-only production services; allow JPA/Hibernate only in approved
+  persistence adapters and required container wiring. Include deliberate violations and compliant
+  fixtures; do not claim hybrid transaction safety from structural checks alone.
 - Keep the explicit `UnitOfWork`, SQL and remote-call transaction guard rules, all specialized
   financial/recovery/schedule rules, and existing non-Rich profile checks. If Spring DI is used in
   a migrated Rich domain-service, allow only the narrow ADR-026 DI exception; never transaction

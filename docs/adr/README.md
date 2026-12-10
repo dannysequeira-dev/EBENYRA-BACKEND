@@ -17,6 +17,7 @@ other ID remains open.
 | [ADR-020](ADR-020-recovery-control-plane.md) | accepted for implementation: external recovery control plane with two-of-two signing; only the skeleton and trust registry exist |
 | [ADR-024](ADR-024-unfinished-operation-recovery.md) | accepted for development implementation by owner mandate of 2026-12-08, not G3 approval: recovery of operations that were unfinished at the checkpoint; slice H1-A only |
 | [ADR-026](ADR-026-modular-service-architecture.md) | accepted target: language-neutral modular Rich DDD; migration pending; ADR-013 runtime and ADR-018 profiles unchanged |
+| [ADR-027](ADR-027-service-persistence-strategy.md) | accepted direction: bounded ORM-first/hybrid services; JDBC elsewhere; partially supersedes ADR-013 persistence only; implementation pending |
 
 An accepted record is not rewritten. A clarification or narrowing is added to it as a dated
 amendment that says what it changes, and the record's status names it. A different decision needs a
@@ -52,6 +53,7 @@ Sources: 03 §14 and proposed engineering additions. Resolve affected decisions 
 | ADR-024 | Recovery of unfinished operations after a restore (accepted for development implementation, not G3 approval) |
 | ADR-025 | Scheduled routine reconciliation (approved by the owner 2026-12-08, development implementation) |
 | ADR-026 | Language-neutral modular Rich DDD architecture and migration governance |
+| ADR-027 | Persistence policy by service; ORM-first/hybrid allowlist and JDBC default |
 
 ADR format: status, date, owner, context, affected S/D IDs, options, evidence, decision, consequences, risks, rollback, approval. Source 02 §8.3 vs 03 §4.2 conflict is recorded in ADR-002 scope. No ADR is implicitly approved by its existence.
 

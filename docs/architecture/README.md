@@ -12,3 +12,5 @@ module layout for Rich DDD, without changing ADR-018 profiles or the ADR-013 app
 See the [service profile registry](service-profiles.json), the
 [modular service standard](../engineering/modular-service-architecture.md) and the
 [migration handoff](../delivery/architecture-migration.md). The target is not yet implemented.
+[ADR-027](../adr/ADR-027-service-persistence-strategy.md) governs the per-service JDBC/ORM policy;
+ORM implementation remains pending.

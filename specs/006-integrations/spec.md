@@ -18,3 +18,10 @@ Constitution, service cards, approved ADRs and applicable source references gove
 
 ## Mandatory launch integration
 S30 casino/generic integration registry, S02 integration-specific credentials, iframe launch URL configuration, one-time player launch token and server-to-server wallet operations are required before launch. A synthetic reference integration must demonstrate provision, rotate/revoke, launch, player/balance inquiry, reserve, win/loss finalization, void/recovery and operational visibility. See [protocol](../../docs/delivery/casino-integration.md). Production activation is gated independently; no real vendor assumed.
+
+## Architecture profile
+
+Every service in this slice follows [ADR-018](../../docs/adr/ADR-018-architecture-patterns.md) and
+the profile on its service card. The ArchUnit gate
+([architecture testing](../../docs/engineering/architecture-testing.md)) must pass, with each new
+service registered, before the slice can exit.

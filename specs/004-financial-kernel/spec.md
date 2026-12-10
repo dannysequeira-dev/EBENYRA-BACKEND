@@ -18,3 +18,10 @@ Constitution, service cards, approved ADRs and applicable source references gove
 
 ## Mandatory owner scope
 Cashier is a launch requirement, including deposit/withdrawal intent, method, fee, available/reserved balance, provider-status recovery and auditable transaction history. Implement shared reservation, finalization, cancellation and inquiry semantics for sportsbook and casino through S25/S24/S28; integrate S32/S33 scoped transaction ticker projection. See [casino protocol](../../docs/delivery/casino-integration.md). No external real money without provider/compliance approval.
+
+## Architecture profile
+
+Every service in this slice follows [ADR-018](../../docs/adr/ADR-018-architecture-patterns.md) and
+the profile on its service card. The ArchUnit gate
+([architecture testing](../../docs/engineering/architecture-testing.md)) must pass, with each new
+service registered, before the slice can exit.

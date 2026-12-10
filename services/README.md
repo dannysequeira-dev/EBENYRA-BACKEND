@@ -39,3 +39,11 @@ Source 03 §4.1, §5 and §6. These 35 logical service cards are documentation o
 | S33 | [reporting](reporting/README.md) | Operations and read models | D34 | P0/P1 | db_reporting |
 | S34 | [communications](communications/README.md) | Operations and read models | D35 | P0/P1 | db_communications |
 | S35 | [experience-query](experience-query/README.md) | Operations and read models | D06,D07,D11,D16,D19,D26 (projection only) | P0 | db_experience_query |
+
+## Outside the business catalog
+
+A technical deployable that is no business capability has no S number and no domain card.
+
+| Deployable | Purpose | Decision | Private logical DB |
+|---|---|---|---|
+| [recovery-control](recovery-control/README.md) | Recovery epochs, checkpoints, authority trust and approvals. Skeleton and trust registry only | [ADR-020](../docs/adr/ADR-020-recovery-control-plane.md) | db_recovery_control, separate cluster |

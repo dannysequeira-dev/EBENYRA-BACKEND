@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S07; functional m
 ## Authority
 Own fixtures, sporting lifecycle, source authority, parent/child/related events and families.
 
-## Suggested pattern
-Rich DDD, state machine, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: state machine, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 Event; EventParticipant; EventStatusHistory; SourceAuthority; ManualOverride; EventRelationship; FamilyLink.

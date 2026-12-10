@@ -18,3 +18,10 @@ Constitution, service cards, approved ADRs and applicable source references gove
 
 ## Mandatory backoffice ticker
 S17/S32/S33 expose scoped snapshot and WebSocket updates for incoming/delayed, pending, accepted, rejected, recovery and settled wagers; separate transaction events originate with S25 and are linked by operation/ticket references. A ticker projection never authorizes a wager. Staff review uses versioned authoritative commands, reason, audit, and maker-checker where policy requires. See [gateway/realtime](../../docs/delivery/gateway-realtime.md).
+
+## Architecture profile
+
+Every service in this slice follows [ADR-018](../../docs/adr/ADR-018-architecture-patterns.md) and
+the profile on its service card. The ArchUnit gate
+([architecture testing](../../docs/engineering/architecture-testing.md)) must pass, with each new
+service registered, before the slice can exit.

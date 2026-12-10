@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S35; functional m
 ## Authority
 Own read models of sports, event boards, prices, tickets and display balance; no canonical writes.
 
-## Suggested pattern
-Pure CQRS, EDA projection, freshness metadata. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Simplified Architecture / CQRS / Orchestration** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: pure CQRS, event-driven projection, freshness metadata. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 EventCardReadModel; MarketBoardReadModel; PlayerTicketView; WalletDisplayView; ProjectionCursor; ViewVersion.

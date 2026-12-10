@@ -1,4 +1,25 @@
-# ADR register — all decisions below remain open
+# ADR register
+
+A decision is accepted only where a linked record says so, and only for the scope it states. Every
+other ID remains open.
+
+| Record | Status |
+|---|---|
+| [ADR-002](ADR-002-financial-coordination.md) | accepted for the synthetic money scope; wager, exposure and RG coordination open |
+| [ADR-006](ADR-006-money.md) | accepted for synthetic `XTS`; payoff rounding and real currencies open |
+| [ADR-013](ADR-013-runtime.md) | accepted: Java 25, Spring Boot 4.1.3, Maven |
+| [ADR-014](ADR-014-data.md) | accepted: private PostgreSQL 18 database per service |
+| [ADR-015](ADR-015-transport.md) | accepted: HTTP/JSON and outbox; broker not yet deployed |
+| [ADR-016](ADR-016-platform.md) | accepted for local containers and telemetry; hosting and CI/CD deferred |
+| [ADR-017](ADR-017-accounting.md) | accepted for the synthetic sandbox only; finance review pending |
+| [ADR-018](ADR-018-architecture-patterns.md) | accepted: architecture profile per service, hexagonal rules and ArchUnit gate; amended 2026-11-30 |
+| [ADR-019](ADR-019-recovery-architecture.md) | accepted for implementation: recovery after independent database restore; partly implemented (see its status table); ADR-020 changes where the M5 state is held |
+| [ADR-020](ADR-020-recovery-control-plane.md) | accepted for implementation: external recovery control plane with two-of-two signing; only the skeleton and trust registry exist |
+| [ADR-024](ADR-024-unfinished-operation-recovery.md) | accepted for development implementation by owner mandate of 2026-12-08, not G3 approval: recovery of operations that were unfinished at the checkpoint; slice H1-A only |
+
+An accepted record is not rewritten. A clarification or narrowing is added to it as a dated
+amendment that says what it changes, and the record's status names it. A different decision needs a
+superseding ADR.
 
 Sources: 03 §14 and proposed engineering additions. Resolve affected decisions before implementation.
 
@@ -21,6 +42,14 @@ Sources: 03 §14 and proposed engineering additions. Resolve affected decisions 
 | ADR-015 | Proposed: broker, transport and contracts |
 | ADR-016 | Proposed: cloud, observability and CI/CD |
 | ADR-017 | Proposed: chart of accounts, exact monetary precision and accounting rules |
+| ADR-018 | Architecture pattern per service and its enforcement |
+| ADR-019 | Financial recovery after independent database restore |
+| ADR-020 | External recovery control plane |
+| ADR-021 | Governed quarantine lift (approved by the owner 2026-12-09, implemented at development level) |
+| ADR-022 | Recovery scope coverage (proposed, not approved) |
+| ADR-023 | Watermark regression and trust anchor (part 1 implemented; anchor architecture approved by the owner 2026-12-08, development implementation with a sandbox adapter that is not an independent anchor) |
+| ADR-024 | Recovery of unfinished operations after a restore (accepted for development implementation, not G3 approval) |
+| ADR-025 | Scheduled routine reconciliation (approved by the owner 2026-12-08, development implementation) |
 
 ADR format: status, date, owner, context, affected S/D IDs, options, evidence, decision, consequences, risks, rollback, approval. Source 02 §8.3 vs 03 §4.2 conflict is recorded in ADR-002 scope. No ADR is implicitly approved by its existence.
 

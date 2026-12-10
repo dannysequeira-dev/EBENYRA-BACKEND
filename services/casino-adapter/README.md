@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S30; functional m
 ## Authority
 Own provider session/round mapping and normalized bet/win/rollback requests.
 
-## Suggested pattern
-ACL/DTO, idempotency, hexagonal. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Hexagonal / Functional Core / Adapters** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: anti-corruption layer, DTO mapping, idempotency. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 CasinoProvider; CasinoSessionRef; CasinoRound; ProviderTransactionMap; CallbackReceipt; RollbackChain.

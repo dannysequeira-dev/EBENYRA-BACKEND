@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S17; functional m
 ## Authority
 Own bet orders, immutable accepted tickets, wagers and legs; coordinate authoritative reservations.
 
-## Suggested pattern
-Rich DDD, persistent orchestrated saga, state machine, outbox/inbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: persisted orchestrated saga, state machine, outbox and inbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 BetOrder; BetTicket; Wager; LegSnapshot; PlacementSaga; AcceptanceEvidence; DelayDeadline.

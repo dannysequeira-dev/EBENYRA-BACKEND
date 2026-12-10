@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S03; functional m
 ## Authority
 Own player business profile and book membership; compose operational eligibility.
 
-## Suggested pattern
-Moderate DDD, hexagonal, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 Player; BookMembership; ProfileRecord; Preferences; PlayerStatusHistory; ContactVerificationRef.

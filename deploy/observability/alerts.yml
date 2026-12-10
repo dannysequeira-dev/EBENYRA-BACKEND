@@ -1,0 +1,74 @@
+# Thresholds are sandbox defaults for visibility. Approved SLOs remain open (ADR-010).
+groups:
+  - name: ebenyra
+    rules:
+      - alert: ServiceDown
+        expr: up{job="ebenyra"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} cannot be scraped"}
+      - alert: MoneyOperationBlocked
+        expr: ebenyra_money_operations_blocked > 0
+        labels: {severity: critical}
+        annotations: {summary: "A money operation is blocked and needs governed resolution"}
+      - alert: MoneyOperationsStuckPending
+        expr: ebenyra_money_operations_oldest_pending_seconds > 120
+        labels: {severity: warning}
+        annotations: {summary: "Money operations have stayed pending"}
+      - alert: ReconciliationDiscrepancy
+        expr: ebenyra_reconciliation_discrepant_wallets > 0
+        labels: {severity: critical}
+        annotations: {summary: "A wallet disagrees with the Ledger"}
+      # Scheduled routine reconciliation (off by default). It covers the scopes that the deployment lists and nothing else,
+      # and a stale sweep says nothing about a scope that is not listed.
+      - alert: ReconciliationSweepStale
+        expr: max(ebenyra_reconciliation_sweep_enabled) == 1 and time() - max(ebenyra_reconciliation_sweep_last_complete_timestamp_seconds) > 7200
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "The schedule of routine reconciliation has not covered every listed scope for two hours, or never"}
+      - alert: ReconciliationScopeFailed
+        expr: increase(ebenyra_reconciliation_sweep_scopes_total{outcome=~"ERROR|TIMED_OUT"}[30m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "A scope of the routine reconciliation schedule produced no run (an error or a timeout)"}
+      # The anchor of control head commitments (ADR-023). Only a sandbox adapter exists.
+      - alert: ControlPlaneRollbackDetected
+        expr: max(ebenyra_recovery_anchor_rollback_detected) == 1
+        labels: {severity: critical}
+        annotations: {summary: "The anchor shows that the control plane was restored, forked, or that the anchor shrank: no lease is given"}
+      - alert: AnchorUnavailable
+        expr: max(ebenyra_recovery_anchor_enabled) == 1 and increase(ebenyra_recovery_anchor_failures_total{kind="UNAVAILABLE"}[2m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "The anchor of control head commitments cannot be read or written"}
+      - alert: AnchorStale
+        expr: max(ebenyra_recovery_anchor_enabled) == 1 and time() - max(ebenyra_recovery_anchor_last_verified_timestamp_seconds) > 120
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "The anchor has not been verified for two minutes: opening leases are refused"}
+      # The recovery fence (ADR-019, ADR-020). A service that is not open refuses new money work.
+      - alert: RecoveryFenced
+        expr: max by (service) (ebenyra_recovery_phase{phase!="OPEN"}) == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} has been fenced or in recovery for more than a minute"}
+      - alert: RecoveryLeaseStale
+        expr: ebenyra_recovery_lease_age_seconds > 30 or ebenyra_recovery_lease_age_seconds == -1
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} holds no fresh lease from the recovery control plane, so it refuses money work"}
+      - alert: RecoveryEpochSkew
+        # A service without a lease reports -1 and has its own alert (RecoveryLeaseStale); it is not a skew.
+        expr: max(ebenyra_recovery_epoch >= 0) != min(ebenyra_recovery_epoch >= 0)
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "The services are not in the same recovery epoch"}
+      - alert: RecoveryRefusals
+        expr: sum by (service, reason) (increase(ebenyra_recovery_refusals_total[5m])) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} refused work because of the recovery fence ({{ $labels.reason }})"}
+      # ADR-019 M5. A service whose watermark is behind the floor that was signed for it in the same epoch.
+      # Not raised for an older epoch (admission refuses that) or for an undeclared restore within one lease
+      # interval before the dump (not detectable). No incident is started: the people on call decide.
+      - alert: RecoveryWatermarkRegression
+        expr: max by (participant) (ebenyra_recovery_watermark_regression_active) == 1
+        labels: {severity: critical}
+        annotations: {summary: "The watermark of {{ $labels.participant }} is behind its floor in the same epoch: its database was probably restored without a declared recovery, and the service stays fenced. See docs/operations/disaster-recovery.md"}

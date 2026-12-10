@@ -1,0 +1,133 @@
+spring:
+  application:
+    name: recovery-control
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: control_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: control_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/recovery-control
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  auth:
+    callers:
+      # May submit trust documents. A document is valid only through its two root signatures.
+      trust-operator:
+        token-sha256: ${EBENYRA_CALLER_TRUST_OPERATOR_SHA256}
+        permissions: ["recovery-control:trust"]
+      # Registration and verification of backup sets must never share a credential.
+      backup-registrar:
+        token-sha256: ${EBENYRA_CALLER_BACKUP_REGISTRAR_SHA256}
+        permissions: ["recovery-control:backup-register"]
+      backup-verifier:
+        token-sha256: ${EBENYRA_CALLER_BACKUP_VERIFIER_SHA256}
+        permissions: ["recovery-control:backup-verify"]
+      recovery-operator:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256}
+        permissions: ["recovery-control:initiate", "recovery-control:operate", "recovery-control:read"]
+      # Both only submit: an approval or revocation counts through its signature alone.
+      approval-submitter:
+        token-sha256: ${EBENYRA_CALLER_APPROVAL_SUBMITTER_SHA256}
+        permissions: ["recovery-control:approval-submit"]
+      revocation-submitter:
+        token-sha256: ${EBENYRA_CALLER_REVOCATION_SUBMITTER_SHA256}
+        permissions: ["recovery-control:revoke"]
+      # One credential per financial service. The name is the service: it asks only for itself.
+      ledger:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_LEDGER_SHA256}
+        permissions: ["recovery-control:lease"]
+      wallet:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_WALLET_SHA256}
+        permissions: ["recovery-control:lease"]
+      transactions:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_TRANSACTIONS_SHA256}
+        permissions: ["recovery-control:lease", "recovery-control:evidence"]
+      reconciliation:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_RECONCILIATION_SHA256}
+        permissions: ["recovery-control:lease", "recovery-control:evidence"]
+  recovery-control:
+    environment: ${EBENYRA_RECOVERY_ENVIRONMENT}
+    deployment: ${EBENYRA_RECOVERY_DEPLOYMENT}
+    # SHA-256 of each accepted root key, comma separated. With none, every document is refused.
+    technical-root-fingerprints: ${EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS:}
+    financial-root-fingerprints: ${EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS:}
+    # Sandbox only: a PKCS#8 Ed25519 key created when the environment starts. Without it no lease
+    # is given, which leaves every service without one. No production signer exists.
+    state-key-file: ${EBENYRA_RECOVERY_STATE_KEY_FILE:}
+    # Technical sandbox defaults, not approved service levels.
+    lease-ttl: ${EBENYRA_RECOVERY_LEASE_TTL:10s}
+    transaction-timeout: ${EBENYRA_RECOVERY_TRANSACTION_TIMEOUT:5s}
+    # Limits on the evidence of one incident. The defaults are the provisional values that the owner approved;
+    # they are not service levels. A value that is not positive, or above its hard ceiling (100 runs, 256 MiB,
+    # 1,000,000 findings), stops the start. A breach is refused with EVIDENCE_LIMIT, entered in the control log, and the
+    # incident can no longer be authorized. The database counts the same limits again, from a table that the owner role
+    # writes at migration time from these values and that the runtime role can only read.
+    evidence:
+      max-runs-per-scope: ${EBENYRA_RECOVERY_EVIDENCE_MAX_RUNS_PER_SCOPE:20}
+      max-bytes-per-incident: ${EBENYRA_RECOVERY_EVIDENCE_MAX_BYTES_PER_INCIDENT:67108864}
+      max-findings-per-incident: ${EBENYRA_RECOVERY_EVIDENCE_MAX_FINDINGS_PER_INCIDENT:200000}
+    # Run tickets of one scope of one incident. Hard ceilings: 20 outstanding, 500 in all. A refused ticket is 409
+    # RUN_TICKET_LIMIT.
+    tickets:
+      max-outstanding-per-scope: ${EBENYRA_RECOVERY_TICKETS_MAX_OUTSTANDING_PER_SCOPE:5}
+      max-per-scope: ${EBENYRA_RECOVERY_TICKETS_MAX_PER_SCOPE:100}
+    deadline-worker:
+      enabled: ${EBENYRA_RECOVERY_DEADLINE_WORKER_ENABLED:true}
+      interval: 1s
+    # The anchor of control head commitments (ADR-023). Off by default; with it off, a restore of this control plane's
+    # own database and a rollback of the whole stack are NOT detected by anything. Only a sandbox file adapter exists:
+    # it is not an independent failure domain and not write-once. The public key verifies every commitment; the signing
+    # key file (PKCS#8 Ed25519) is not the state key.
+    anchor:
+      enabled: ${EBENYRA_RECOVERY_ANCHOR_ENABLED:false}
+      sandbox-file: ${EBENYRA_RECOVERY_ANCHOR_SANDBOX_FILE:}
+      public-key: ${EBENYRA_RECOVERY_ANCHOR_PUBLIC_KEY:}
+      signing-key-file: ${EBENYRA_RECOVERY_ANCHOR_SIGNING_KEY_FILE:}
+      sandbox-acknowledged: ${EBENYRA_RECOVERY_ANCHOR_SANDBOX_ACKNOWLEDGED:false}
+      verify-every: 5s
+      grace: 60s

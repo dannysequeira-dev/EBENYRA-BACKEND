@@ -15,3 +15,10 @@ Each product has explicit eligibility, payoff, void/push/correction and exposure
 
 ## Governance
 Constitution, service cards, approved ADRs and applicable source references govern. No invented endpoints, house rules, performance claims or production approval. See [plan](plan.md) and [tasks](tasks.md).
+
+## Architecture profile
+
+Every service in this slice follows [ADR-018](../../docs/adr/ADR-018-architecture-patterns.md) and
+the profile on its service card. The ArchUnit gate
+([architecture testing](../../docs/engineering/architecture-testing.md)) must pass, with each new
+service registered, before the slice can exit.

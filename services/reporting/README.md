@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S33; functional m
 ## Authority
 Own reproducible KPIs, reporting, regulatory exports and lineage.
 
-## Suggested pattern
-CQRS, event projections. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Simplified Architecture / CQRS / Orchestration** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: CQRS, event projections. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 ReportDefinition; ReportRun; KPIProjection; RegulatoryExport; EvidenceManifest; ProjectionCheckpoint.

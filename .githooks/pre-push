@@ -4,4 +4,5 @@ cd "$(git rev-parse --show-toplevel)"
 [ -z "$(git status --porcelain)" ] || { echo "Push requires clean worktree." >&2; exit 1; }
 head=$(git rev-parse HEAD)
 while read -r local_ref local_oid remote_ref remote_oid; do [ "$local_oid" = "$head" ] || { echo "Only checked-out HEAD is allowed through this hook." >&2; exit 1; }; done
-exec sh scripts/check-local.sh
+sh scripts/check-local.sh
+exec sh scripts/check-images.sh

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.ebenyra</groupId>
+    <artifactId>ebenyra-backend</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+  <artifactId>ebenyra-architecture-tests</artifactId>
+  <name>EBENYRA architecture tests</name>
+  <description>Mandatory ArchUnit gate (ADR-018). Test-only; nothing here is deployable.</description>
+
+  <!-- Every deployable service must be listed here; the gate fails when one is missing. -->
+  <dependencies>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-wallet</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-ledger</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-transactions</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-reconciliation</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-recovery-control</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <version>${archunit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

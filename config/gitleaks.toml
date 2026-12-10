@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Build output and local graph cache are not repository content."
+paths = ['''(^|/)target/''', '''(^|/)graphify-out/''', '''(^|/)\.git/''']

@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S10; functional m
 ## Authority
 Own market types, concrete markets, selection identity, periods and line types.
 
-## Suggested pattern
-Rich DDD, canonical specifiers, hexagonal. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: canonical specifiers. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 MarketTypeDefinition; Market; Selection; SpecifierSchema; MarketTemplate; MarketRevision.

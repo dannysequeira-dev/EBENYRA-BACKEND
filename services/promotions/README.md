@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S21; functional m
 ## Authority
 Own promotion offers, tokens, eligibility, budget and versioned boost terms.
 
-## Suggested pattern
-Rich DDD, resource reservations, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: resource reservations, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 Promotion; OfferRule; PromoToken; BudgetBucket; PromoReservation; Redemptions.

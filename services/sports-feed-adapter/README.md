@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S08; functional m
 ## Authority
 Normalize provider observations and manage mapping, sequence, cursor, lag and provider health.
 
-## Suggested pattern
-Adapter/ACL, DTO mapping, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Hexagonal / Functional Core / Adapters** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: anti-corruption layer, DTO mapping, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 ProviderConnection; ProviderCursor; ProviderMessage; ExternalIdMap; DeadLetterRecord; FeedHealth.

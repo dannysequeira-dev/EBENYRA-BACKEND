@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S12; functional m
 ## Authority
 Own price versions, margins, odds ladders, push-aware derivatives and approved pricing strategies.
 
-## Suggested pattern
-Rich DDD, pure math, immutable snapshots. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: pure mathematics, immutable snapshots. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 PricingRequest; ProbabilitySnapshot; PricingPolicySnapshot; PriceBook; PriceVersion; PricingExplanation.

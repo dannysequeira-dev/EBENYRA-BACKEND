@@ -1,0 +1,88 @@
+spring:
+  application:
+    name: ledger
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: ledger_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: ledger_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/ledger
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  gate-db:
+    # The only runtime role that may move the recovery gate, on a pool of its own. There is no default:
+    # without these values the service does not start, and it never falls back to the runtime role.
+    url: ${EBENYRA_DB_URL}
+    username: ledger_gate
+    password: ${EBENYRA_DB_GATE_PASSWORD}
+    max-pool-size: 2
+  fence:
+    # Everything here comes from deployment configuration, never from a database. There is no setting
+    # that disables the fence: a service without it does not start.
+    environment: ${EBENYRA_RECOVERY_ENVIRONMENT}
+    deployment: ${EBENYRA_RECOVERY_DEPLOYMENT}
+    service: ledger
+    control-url: ${EBENYRA_RECOVERY_CONTROL_URL}
+    token: ${EBENYRA_RECOVERY_TOKEN}
+    state-key: ${EBENYRA_RECOVERY_STATE_PUBLIC_KEY}
+    epoch-floor: ${EBENYRA_RECOVERY_EPOCH_FLOOR:0}
+    technical-roots: ${EBENYRA_RECOVERY_TECHNICAL_ROOT_FINGERPRINTS}
+    financial-roots: ${EBENYRA_RECOVERY_FINANCIAL_ROOT_FINGERPRINTS}
+    minimum-trust-version: ${EBENYRA_RECOVERY_MIN_TRUST_VERSION:1}
+    allow-legacy: ${EBENYRA_RECOVERY_ALLOW_LEGACY:false}
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  auth:
+    callers:
+      # S29: reads across scopes; it can never move money.
+      reconciliation:
+        token-sha256: ${EBENYRA_CALLER_RECONCILIATION_SHA256}
+        permissions: ["ledger:read"]
+        all-scopes: true
+      transactions:
+        token-sha256: ${EBENYRA_CALLER_TRANSACTIONS_SHA256}
+        permissions: ["ledger:post", "ledger:read", "ledger:receipt:read"]
+        all-scopes: true

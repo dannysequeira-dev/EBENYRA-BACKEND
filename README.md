@@ -10,7 +10,14 @@
 
 Proprietary sportsbook core for independent operation and commercial distribution. Owner: Danny Sequeira.
 
-**Phase 000 — documentation foundation.** No application code, runtime dependencies, infrastructure, or production operation is authorized. This repository covers backend only.
+**Synthetic sandbox under construction.** The financial kernel (Wallet, Ledger, Transactions, Reconciliation) is implemented and tested with synthetic funds only. Everything else is design. Nothing is approved for production or real money. See [implementation progress](docs/delivery/implementation-progress.md). This repository covers backend only.
+
+```sh
+sh scripts/install-hooks.sh     # once per clone
+sh scripts/check-local.sh       # lint, secret scan, build and all tests
+sh scripts/check-images.sh      # images, sandbox smoke test, vulnerability scan, SBOM
+docker compose -f deploy/compose.sandbox.yaml up --build   # Grafana on http://127.0.0.1:3000
+```
 
 ## Start here
 
@@ -30,7 +37,7 @@ The target architecture comprises 35 logical services and a private database for
 
 English is the sole language for repository documentation, specifications, ADRs, agent instructions, comments, identifiers, commit messages, and technical reports. Original external sources can be referenced in translation. Product localization is a separate future capability.
 
-No technology stack has been selected. Service and domain cards are design artifacts, not implementations. This private repository grants no redistribution rights. No real money, credentials, personal data, or third-party proprietary materials may be used without appropriate authorization.
+The stack is recorded in the [ADR register](docs/adr/README.md). Service and domain cards are design artifacts unless implementation progress says otherwise. This private repository grants no redistribution rights. No real money, credentials, personal data, or third-party proprietary materials may be used without appropriate authorization.
 
 Companion repository: [EBENYRA Frontend](https://github.com/dannysequeira-dev/EBENYRA-FRONTEND).
 

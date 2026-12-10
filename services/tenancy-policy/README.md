@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S01; functional m
 ## Authority
 Own tenant, operator, book, brand, jurisdiction binding and effective policy versions.
 
-## Suggested pattern
-Moderate DDD, versioned configuration, outbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: versioned configuration, outbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 Tenant; Operator; Book; Brand; JurisdictionBinding; PolicyBundle; OverrideApproval.

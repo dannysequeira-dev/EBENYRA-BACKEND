@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Every entry needs a rationale. No blanket suppression. -->
+<FindBugsFilter>
+  <!-- Jackson 3 JsonMapper is immutable after construction; storing a shared instance is safe. -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+    <Field type="tools.jackson.databind.json.JsonMapper"/>
+  </Match>
+  <!-- Container-managed singleton collaborators are shared by design in constructor injection.
+       Listed by exact type so that any other exposed mutable field is still reported. -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+    <Or>
+      <Field type="io.micrometer.core.instrument.MeterRegistry"/>
+      <Field type="com.ebenyra.wallet.application.WalletCommandService"/>
+      <Field type="com.ebenyra.wallet.application.WalletQueryService"/>
+      <Field type="com.ebenyra.wallet.application.FreezeReleaseService"/>
+      <!-- Outbound ports: single collaborators wired by the composition root, never data. -->
+      <Field type="com.ebenyra.platform.core.OutboxWriter"/>
+      <Field type="com.ebenyra.wallet.application.port.WalletRepository"/>
+      <Field type="com.ebenyra.ledger.application.port.JournalRepository"/>
+      <Field type="com.ebenyra.transactions.application.port.MoneyOperations"/>
+      <Field type="com.ebenyra.transactions.application.port.ResumeRequests"/>
+      <Field type="com.ebenyra.transactions.application.port.Quarantines"/>
+      <Field type="com.ebenyra.transactions.application.port.QuarantineLifts"/>
+      <Field type="com.ebenyra.transactions.application.QuarantineLiftService"/>
+      <Field type="com.ebenyra.transactions.application.ReassertionService"/>
+      <Field type="com.ebenyra.transactions.application.QuarantineService"/>
+      <Field type="com.ebenyra.transactions.application.UnfinishedOperationResolver"/>
+      <Field type="com.ebenyra.recoverycontrol.application.port.RegressionMetrics"/>
+      <Field type="com.ebenyra.recoverycontrol.application.port.Lifts"/>
+      <Field type="com.ebenyra.recoverycontrol.application.LiftService"/>
+      <Field type="com.ebenyra.recoverycontrol.application.AnchorService"/>
+      <Field type="com.ebenyra.recoverycontrol.application.port.HeadAnchor"/>
+      <Field type="com.ebenyra.recoverycontrol.application.port.AnchorMetrics"/>
+      <Field type="com.ebenyra.reconciliation.application.schedule.RoutineSweepService"/>
+    </Or>
+  </Match>
+  <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->
+  <Match>
+    <Class name="com.ebenyra.platform.CorrelationFilter"/>
+    <Method name="doFilterInternal"/>
+    <Bug pattern="HRS_REQUEST_PARAMETER_TO_HTTP_HEADER"/>
+  </Match>
+</FindBugsFilter>

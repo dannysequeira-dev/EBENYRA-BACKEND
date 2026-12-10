@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S22; functional m
 ## Authority
 Own leg outcomes, ticket settlement, payout instructions and resettlement.
 
-## Suggested pattern
-Rich DDD, versioned states, saga, outbox/inbox. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: versioned states, saga, outbox and inbox. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 SelectionOutcome; SettlementCase; TicketSettlement; SettlementVersion; PayoutInstruction; ResettlementCase.

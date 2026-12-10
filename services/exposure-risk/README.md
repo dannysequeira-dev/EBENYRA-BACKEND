@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S19; functional m
 ## Authority
 Own scenario exposure, liability, capital pool and risk reservation.
 
-## Suggested pattern
-Rich DDD, joint scenario calculation, serialized reservations. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: joint scenario calculation, serialized reservations. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 RiskBook; ScenarioPosition; RiskReservation; ExposurePolicySnapshot; LiabilitySnapshot; PositionEvent.

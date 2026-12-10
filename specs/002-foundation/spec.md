@@ -18,3 +18,10 @@ Constitution, service cards, approved ADRs and applicable source references gove
 
 ## Mandatory owner scope
 Implement S02 human and machine authentication (separate audiences), trusted tenant/book resolution, API Gateway for player/staff/integration access, and WebSocket gateway with authenticated subscriptions and gap recovery. S03 must support scoped player management and S32 audited backoffice commands. See [gateway/realtime](../../docs/delivery/gateway-realtime.md) and [launch scope](../../docs/delivery/mandatory-launch.md).
+
+## Architecture profile
+
+Every service in this slice follows [ADR-018](../../docs/adr/ADR-018-architecture-patterns.md) and
+the profile on its service card. The ArchUnit gate
+([architecture testing](../../docs/engineering/architecture-testing.md)) must pass, with each new
+service registered, before the slice can exit.

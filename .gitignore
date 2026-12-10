@@ -7,3 +7,25 @@ CLAUDE.local.md
 *.key
 *.p12
 *.pfx
+.artifacts/
+target/
+
+# A Claude Code configuration directory must never enter the repository. It holds account data.
+/.claude.json*
+/history.jsonl
+/settings.json
+/.credentials.json
+/backups/
+/cache/
+/paste-cache/
+/projects/
+/sessions/
+/session-env/
+/shell-snapshots/
+/todos/
+
+# Local recovery copies, database dumps and tool output.
+/ebenyra-recovery-*/
+*.dump
+*.jsonl
+graphify-out/

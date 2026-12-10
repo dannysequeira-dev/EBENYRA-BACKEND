@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S26; functional m
 ## Authority
 Own deposit/withdrawal intents, methods, fees and external payment business state.
 
-## Suggested pattern
-Rich DDD, workflow, saga with Transactions. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: workflow, saga with Transactions. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 DepositRequest; WithdrawalRequest; PaymentMethodRef; FeePolicySnapshot; CashierCase; ExternalFundsRequest.

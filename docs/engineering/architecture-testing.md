@@ -1,0 +1,71 @@
+# Architecture testing standard
+
+The [ADR-018](../adr/ADR-018-architecture-patterns.md) dependency rules are a mandatory local
+quality gate, built with ArchUnit 1.5.1 in the test-only module `tests/architecture`. It runs in
+`mvn verify`, so it is part of `sh scripts/check-local.sh`, the Git hooks and the pull script. No
+hosted CI/CD is involved.
+
+## What it inspects
+
+The compiled production classes of every module under `com.ebenyra`, imported without test classes.
+The gate first checks that it sees every service: each service directory with code must be listed in
+the module descriptor and registered with a profile, and the import must not be empty.
+
+## Rules
+
+| Rule | Scope |
+|---|---|
+| Every class belongs to a registered service or shared library | all production code |
+| No package cycle | all production code |
+| No empty placeholder type; no empty or `package-info`-only source directory | all |
+| `libs/money` depends only on Java | `libs/money` |
+| Shared code depends on no service and declares no type named after a business concept | `libs` |
+| No service imports another service | services |
+| `domain` depends only on plain Java, shared primitives and itself: no Spring, JPA, JDBC, Kafka, HTTP, serialization, file, network or reflection API, and no technical port | every service |
+| `application` depends on no adapter, framework, file or reflection API | every service |
+| Inbound adapters only call use cases: no database, transaction or HTTP client API, shared mechanism or outbound port. Broker publication is not yet covered | every service |
+| Adapters live in a package per kind, and kinds are independent | every service |
+| Domain and application name no adapter or configuration | every service |
+| Every top-level outbound adapter class implements a port of its service or a technical port; every port is implemented by a concrete outbound adapter and used by the application | every service |
+| The composition root may construct adapters, use cases and mechanisms, but calls no database, remote, messaging or transaction API, technical port, shared mechanism, or anything of its own domain, application or adapters, and implements no port | every service |
+| The entry point declares only `main` and `builder` and depends only on application start-up types | every service |
+| An outbound adapter that uses an HTTP client or socket checks that no transaction is open | every service |
+| Every class sits in a layer | every service |
+
+The purity rules are allow lists, so a new framework is refused without naming it.
+
+Three tests check what bytecode rules cannot: no main source lives outside `com.ebenyra`, no module
+is nested or unregistered under `libs` or `services`, and every inspected class comes from this
+build and never from an installed artifact.
+
+## Controlled violations
+
+`RuleDetectionTest` runs each rule against fixture code that breaks it and requires the offender to
+be reported. A compliant fixture service must pass every layer rule, so a rule that rejects
+everything is also detected. The fixtures live in test sources under `com.ebenyra.archfixtures`.
+
+## Limits
+
+Structure is checkable; placement of a rule is not. "No business logic in controllers" and "no
+business ownership in shared code" are checked by proxy: what a controller may reach, and what
+shared code may depend on and be named. Independent review covers the rest. ArchUnit does not see
+SQL text, configuration files or test sources.
+
+## Changing a rule
+
+A rule change is an architecture change. Update this page or ADR-018, add or adjust its controlled
+violation, and request review. Never freeze or exclude a violation to make the gate pass.
+
+A service directory may contain a hyphen that its package cannot, so the registration check compares
+the directory name without hyphens with the last package segment (`recovery-control` and
+`recoverycontrol`, [ADR-020](../adr/ADR-020-recovery-control-plane.md)). No rule changed.
+
+These narrowings have been made:
+
+- Sealed types are not placeholders, because their permitted subtypes are their content.
+- A `Throwable` in `adapter.out` need not implement a port, because it is a failure type of an
+  adapter and not an adapter.
+- A type nested in a port interface is part of that port's signature and not a port of its own.
+
+The domain dependency restrictions are recorded in
+[ADR-018 Amendment 1](../adr/ADR-018-architecture-patterns.md#amendment-1-of-2026-11-30-domain-dependencies-and-the-settlement-transaction).

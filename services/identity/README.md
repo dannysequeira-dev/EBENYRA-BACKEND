@@ -7,8 +7,8 @@ Source: Backend Architecture and Microservices v0.1 (03), §5, S02; functional m
 ## Authority
 Authenticate human and service identities, sessions, MFA and authorized scopes.
 
-## Suggested pattern
-Moderate DDD, hexagonal, OIDC/OAuth. Final implementation choices require an approved specification and ADR.
+## Architecture profile
+**Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: OIDC/OAuth. Other implementation choices require an approved specification and ADR.
 
 ## Owned conceptual model
 IdentitySubject; Credential; ExternalIdentity; AuthSession; MFAFactor; RecoveryMethod; RoleAssignment; AuthAudit.

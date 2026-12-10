@@ -128,5 +128,6 @@ ebenyra:
       sandbox-file: ${EBENYRA_RECOVERY_ANCHOR_SANDBOX_FILE:}
       public-key: ${EBENYRA_RECOVERY_ANCHOR_PUBLIC_KEY:}
       signing-key-file: ${EBENYRA_RECOVERY_ANCHOR_SIGNING_KEY_FILE:}
+      sandbox-acknowledged: ${EBENYRA_RECOVERY_ANCHOR_SANDBOX_ACKNOWLEDGED:false}
       verify-every: 5s
       grace: 60s

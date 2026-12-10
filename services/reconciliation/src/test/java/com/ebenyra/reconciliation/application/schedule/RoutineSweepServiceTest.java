@@ -145,7 +145,8 @@ class RoutineSweepServiceTest {
                     return runs.run(scope, by);
                 },
                 executor,
-                new RoutineSweepService.Settings(scopeTimeout, attempts, Duration.ZERO, scopeTimeout.multipliedBy(2)),
+                new RoutineSweepService.Settings(
+                        scopeTimeout, attempts, Duration.ZERO, scopeTimeout.multipliedBy(attempts + 1L)),
                 "instance-a");
     }
 
@@ -164,7 +165,9 @@ class RoutineSweepServiceTest {
         assertThat(store.outcomes).containsExactly("1:PASSED:1", "2:DISCREPANCIES:1", "3:PASSED:1");
         assertThat(store.statuses).containsExactly(SweepStatus.COMPLETE);
         assertThat(requestedBy).containsOnly("schedule");
-        assertThat(store.renewals.get()).isEqualTo(3);
+        assertThat(store.renewals.get())
+                .as("before each scope and each attempt")
+                .isEqualTo(6);
         assertThat(metrics.events).contains("sweep:COMPLETE:uncovered=0");
     }
 
@@ -417,6 +420,69 @@ class RoutineSweepServiceTest {
         service((scope, by) -> ran(RunStatus.PASSED), ONE).abandonStale();
 
         assertThat(store.abandoned.get()).isEqualTo(1);
+    }
+
+    @Test
+    void aLeaseThatEndsBeforeTheAttemptsCouldEndIsRefusedAtStart() {
+        // Three attempts of five minutes and their pauses do not fit in a lease of twelve minutes.
+        assertThatThrownBy(() -> new RoutineSweepService.Settings(
+                        Duration.ofMinutes(5),
+                        3,
+                        Duration.ofSeconds(5),
+                        Duration.ofMinutes(5).plusSeconds(1)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(new RoutineSweepService.Settings(
+                        Duration.ofMinutes(5), 3, Duration.ofSeconds(5), Duration.ofMinutes(25)))
+                .isNotNull();
+    }
+
+    @Test
+    void aLeaseTakenDuringARetryStopsTheSweepBeforeAnotherAttemptRuns() {
+        AtomicInteger renewals = new AtomicInteger();
+        Sweeps losing = new Sweeps() {
+            @Override
+            public int abandonExpired() {
+                return 0;
+            }
+
+            @Override
+            public Optional<Sweep> tryStart(String owner, String digest, int count, Duration lease) {
+                return store.tryStart(owner, digest, count, lease);
+            }
+
+            @Override
+            public boolean renew(Sweep sweep, Duration lease) {
+                return renewals.incrementAndGet() < 2;
+            }
+
+            @Override
+            public boolean recordScope(
+                    Sweep sweep, Scope scope, int attempts, SweepOutcome outcome, UUID run, String detail) {
+                return store.recordScope(sweep, scope, attempts, outcome, run, detail);
+            }
+
+            @Override
+            public boolean finish(Sweep sweep, SweepStatus status) {
+                return store.finish(sweep, status);
+            }
+        };
+        AtomicInteger calls = new AtomicInteger();
+        RoutineSweepService service = new RoutineSweepService(
+                losing,
+                () -> List.of(ONE),
+                open::get,
+                metrics,
+                (scope, by) -> {
+                    calls.incrementAndGet();
+                    throw new IllegalStateException("fails");
+                },
+                executor,
+                new RoutineSweepService.Settings(Duration.ofSeconds(1), 3, Duration.ZERO, Duration.ofSeconds(10)),
+                "instance-a");
+
+        assertThat(service.sweep(SCHEDULE)).isEqualTo(RoutineSweepService.Result.LOST);
+        // The first renewal (before the scope) and the first attempt's renewal pass; the retry's renewal is refused.
+        assertThat(calls.get()).isLessThan(3);
     }
 
     @Test

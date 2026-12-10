@@ -596,7 +596,7 @@ public record EvidenceSet(
                     + " was stated under another epoch than that of the incident");
         }
         if (newest.pending() == null) {
-            throw stale("The newest run of the scope " + scope + " states no pending operations (run/2)");
+            throw stale("The newest run of the scope " + scope + " states no pending operations (it is not a run/3)");
         }
         if (kept.logSequence() <= afterLogSequence) {
             throw stale("The newest run of the scope " + scope + " is older than the application of the quarantine");

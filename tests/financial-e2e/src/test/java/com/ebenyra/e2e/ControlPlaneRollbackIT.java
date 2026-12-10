@@ -93,6 +93,7 @@ class ControlPlaneRollbackIT {
                 technical,
                 financial,
                 "--EBENYRA_RECOVERY_ANCHOR_ENABLED=true",
+                "--EBENYRA_RECOVERY_ANCHOR_SANDBOX_ACKNOWLEDGED=true",
                 "--EBENYRA_RECOVERY_ANCHOR_SANDBOX_FILE=" + anchorFile,
                 "--EBENYRA_RECOVERY_ANCHOR_PUBLIC_KEY=" + anchorPublicKey,
                 "--EBENYRA_RECOVERY_ANCHOR_SIGNING_KEY_FILE=" + anchorKeyFile,

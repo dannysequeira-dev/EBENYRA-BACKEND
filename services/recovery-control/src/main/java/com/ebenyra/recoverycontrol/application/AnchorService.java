@@ -146,6 +146,11 @@ public final class AnchorService implements LeaseService.Guard {
         newest = held.orElse(null);
         if (held.isPresent()) {
             HeadCommitment committed = held.get().commitment();
+            if (!committed.environment().equals(identity.environment())
+                    || !committed.deployment().equals(identity.deployment())) {
+                LOG.error("The anchor holds commitments of another environment or deployment");
+                return become(State.FORK_DETECTED);
+            }
             long local = log.latest().sequence();
             if (committed.logSequence() > local) {
                 LOG.error(

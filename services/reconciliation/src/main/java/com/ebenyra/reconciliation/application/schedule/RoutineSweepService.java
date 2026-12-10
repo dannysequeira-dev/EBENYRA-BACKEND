@@ -54,7 +54,9 @@ public final class RoutineSweepService {
      * @param scopeTimeout the longest that one attempt of one scope may take
      * @param attempts how many attempts a scope gets before it is an error or a timeout
      * @param backoff pause before the next attempt, multiplied by the attempt that failed
-     * @param lease how long the sweep belongs to this instance without a renewal; every scope renews it
+     * @param lease how long the sweep belongs to this instance without a renewal; every attempt of every scope renews it.
+     *     A cancelled attempt is interrupted, not stopped: a blocking call may outlive its cancellation, so a retry can
+     *     briefly overlap the run that was cancelled (the run ends {@code FAILED} when its calls end)
      */
     public record Settings(Duration scopeTimeout, int attempts, Duration backoff, Duration lease) {
 
@@ -68,8 +70,13 @@ public final class RoutineSweepService {
             if (backoff == null || backoff.isNegative() || backoff.compareTo(Duration.ofMinutes(5)) > 0) {
                 throw new IllegalStateException("The backoff is between zero and five minutes");
             }
-            if (lease == null || lease.compareTo(scopeTimeout.multipliedBy(2)) < 0) {
-                throw new IllegalStateException("The lease of a sweep must be at least twice the limit of a scope");
+            // The lease is renewed before every attempt, so it must outlast one attempt and one pause, with room to
+            // spare.
+            // A lease that ends while an attempt still runs lets another instance start the same scope.
+            if (lease == null
+                    || lease.compareTo(scopeTimeout.multipliedBy(2).plus(backoff.multipliedBy(attempts))) < 0) {
+                throw new IllegalStateException(
+                        "The lease of a sweep must outlast two attempts of a scope and the longest pause");
             }
         }
     }
@@ -178,7 +185,11 @@ public final class RoutineSweepService {
                     LOG.warn("Sweep {} was taken over by another instance; this one writes nothing more", sweep.id());
                     return Result.LOST;
                 }
-                Attempted attempted = attempt(principal, scope);
+                Attempted attempted = attempt(sweep, principal, scope);
+                if (attempted == null) {
+                    LOG.warn("Sweep {} was taken over by another instance; this one writes nothing more", sweep.id());
+                    return Result.LOST;
+                }
                 if (!sweeps.recordScope(
                         sweep,
                         scope,
@@ -230,12 +241,15 @@ public final class RoutineSweepService {
     private record Attempted(SweepOutcome outcome, UUID runId, int attempts, String detail) {}
 
     /** The attempts of one scope: each with a time limit, a bounded number of them, and a pause that grows. */
-    private Attempted attempt(SweepPrincipal principal, Scope scope) {
+    private Attempted attempt(Sweep sweep, SweepPrincipal principal, Scope scope) {
         String detail = null;
         SweepOutcome failure = SweepOutcome.ERROR;
         for (int attempt = 1; attempt <= settings.attempts(); attempt++) {
             if (!admission.open()) {
                 return new Attempted(SweepOutcome.FENCED, null, attempt, "the fence is not open");
+            }
+            if (!sweeps.renew(sweep, settings.lease())) {
+                return null;
             }
             Future<ReconciliationRun> running = executor.submit(() -> runs.run(scope, principal.name()));
             try {

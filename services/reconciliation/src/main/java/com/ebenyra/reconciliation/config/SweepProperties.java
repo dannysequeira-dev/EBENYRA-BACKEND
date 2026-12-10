@@ -44,7 +44,7 @@ public record SweepProperties(
         scopeTimeout = scopeTimeout == null ? Duration.ofMinutes(5) : scopeTimeout;
         attempts = attempts == null ? Integer.valueOf(3) : attempts;
         backoff = backoff == null ? Duration.ofSeconds(5) : backoff;
-        lease = lease == null ? Duration.ofMinutes(15) : lease;
+        lease = lease == null ? Duration.ofMinutes(25) : lease;
         shutdownGrace = shutdownGrace == null ? Duration.ofSeconds(15) : shutdownGrace;
         if (scopes.size() > 200) {
             throw new IllegalStateException("A schedule runs at most 200 scopes");

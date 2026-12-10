@@ -26,6 +26,7 @@ public final class MicrometerAnchorMetrics implements AnchorMetrics {
         // A gauge holds its state weakly: these fields keep it alive for as long as the metrics exist.
         Gauge.builder("ebenyra.recovery.anchor.enabled", enabled, AtomicInteger::get)
                 .description("1 when an anchor of control head commitments is configured")
+                .tag("adapter", "sandbox")
                 .register(meters);
         Gauge.builder("ebenyra.recovery.anchor.rollback.detected", detected, AtomicInteger::get)
                 .description("1 once a rollback, a fork or a shrinking anchor was detected")

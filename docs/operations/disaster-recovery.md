@@ -702,11 +702,11 @@ principal, one sweep at a time across instances.
 - **What it keeps.** `reconciliation_sweep` (one row per sweep: `RUNNING`, `COMPLETE`, `PARTIAL`, `INTERRUPTED`, `ABANDONED`) and
   `reconciliation_sweep_scope` (one append-only row per scope: its outcome and the run that it names). **`COMPLETE` means that
   every listed scope has a run, whatever the run found**: the discrepancy alert is the signal for findings.
-- **One at a time.** A unique index admits one `RUNNING` sweep; a lease that the holder renews before each scope, with the clock of
+- **One at a time.** A unique index admits one `RUNNING` sweep; a lease (25 minutes by default) that the holder renews before each attempt, with the clock of
   the database, and a fencing sequence that every write names. An instance that loses its lease writes nothing more. An
   expired sweep is marked `ABANDONED` by the next instance or at startup.
 - **Stopping.** The scope in progress finishes (15 seconds by default) and the sweep ends `INTERRUPTED`.
-- **If a sweep is stuck `RUNNING`.** Wait for its lease (15 minutes by default) or start an instance, which abandons it. Do not
+- **If a sweep is stuck `RUNNING`.** Wait for its lease (25 minutes by default) or start an instance, which abandons it. Do not
   edit the table: the database refuses it.
 - **Metrics and alerts.** `ebenyra_reconciliation_sweeps_total{status}`, `..._sweep_scopes_total{outcome}`,
   `..._sweep_skipped_total{reason}`, `..._sweep_uncovered_scopes`, `..._sweep_last_complete_timestamp_seconds`,
@@ -724,7 +724,7 @@ of its own hash-chained control log to an anchor, signed with an anchor key that
 > the control plane toward an anchor, not the independence of one.** Where no independent anchor is deployed, a restore of the
 > control plane database and a rollback of the whole stack are **not detected**, and nothing may be said otherwise.
 
-- **Configure** `EBENYRA_RECOVERY_ANCHOR_ENABLED=true`, `..._SANDBOX_FILE`, `..._PUBLIC_KEY` and `..._SIGNING_KEY_FILE` (a PKCS#8
+- **Configure** `EBENYRA_RECOVERY_ANCHOR_ENABLED=true`, `..._SANDBOX_ACKNOWLEDGED=true` (it states that the adapter is a sandbox stand-in), `..._SANDBOX_FILE`, `..._PUBLIC_KEY` and `..._SIGNING_KEY_FILE` (a PKCS#8
   Ed25519 key that is not the state key). With any of them missing the control plane does not start.
 - **What it does.** An opening (`OPEN`) lease is not signed until its log position is anchored. Other leases are given
   without waiting. Every few seconds, and at startup, the newest commitment is compared with the local log.

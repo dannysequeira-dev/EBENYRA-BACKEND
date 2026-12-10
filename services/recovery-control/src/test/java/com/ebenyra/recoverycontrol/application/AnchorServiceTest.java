@@ -379,4 +379,17 @@ class AnchorServiceTest {
         assertThat(anchor.chain).hasSize(2);
         assertThat(anchor.chain.getLast().commitment().anchorSequence()).isEqualTo(2);
     }
+
+    @Test
+    void anAnchorOfAnotherDeploymentIsNotTheAnchorOfThisOne() {
+        log.latest = 10;
+        anchor.chain.add(new AnchoredCommitment(
+                new HeadCommitment(
+                        "sandbox", "elsewhere", 1, 5, digest(5), 1, "OPEN", 1, HeadCommitment.GENESIS, clock.now),
+                "signed"));
+        AnchorService service = service();
+
+        assertThat(service.verify()).isEqualTo(AnchorService.State.FORK_DETECTED);
+        assertThatThrownBy(() -> service.beforeSigning(lease("OPEN", 10, 1))).isInstanceOf(Problem.class);
+    }
 }

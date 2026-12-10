@@ -25,9 +25,10 @@ The owner approved a lift under these restrictions, which are authoritative and 
    A lift moves no balance, creates no operation, releases no hold, settles no reservation and unfreezes no wallet. The
    protections of terminal decisions and settlements stay.
 3. **Two distinct authorities, verified twice.** One technical and one financial approval, distinct principals,
-   subjects and key digests, with revocation, expiry and nonce replay refusal, verified by the control plane
-   (`ApprovalPolicy`) and independently by Transactions (`LiftVerifier`, against the roots, the minimum trust version
-   and the state key of its own configuration).
+   subjects and key digests, with expiry and nonce replay refusal, verified by the control plane
+   (`ApprovalPolicy`, which also checks revocation) and independently by Transactions (`LiftVerifier`, against the roots,
+   the minimum trust version and the state key of its own configuration). **Transactions cannot check revocation**: a
+   revocation made after authorization is stopped only by the control plane and by raising the minimum trust version.
 4. **The approvals bind the complete lift.** Statement `ebenyra-recovery-lift-approval/1` carries every field of the
    request (environment, deployment, action `LIFT`, incident, epoch, quarantine incident and epoch, finding, scope,
    category, quarantine subject, expected operation, intent hash, proposal digest, applied-statement digest,
@@ -39,7 +40,8 @@ The owner approved a lift under these restrictions, which are authoritative and 
    checkpoint, that read the pending operations (`run/3`), that was kept after the quarantine was applied, and whose
    status is `PASSED`. Finding identifiers change from run to run, so `PASSED` is the only verifiable "resolved".
    **Consequence:** any unrelated finding in that scope keeps a lift from being requested until a run passes.
-6. **One disposition only: `ORIGINAL_INTENT_RESOLVED`**, with a basis that the database proves again. There is no void
+6. **One disposition only: `ORIGINAL_INTENT_RESOLVED`**, with a basis that is checked in the control plane against kept evidence. The database of Transactions proves again only
+   what it holds itself: that the operation completed with the recorded intent in the scope; it does not see the basis run. There is no void
    and no compensation disposition. A `LEGACY` quarantine, whose intent cannot be verified, is never lifted.
 7. **Only in `RECONCILING` of an active incident**, which may be a later incident than the one that made the
    quarantine. There is no endpoint for normal operation. The admission mode `LIFT` is admitted by the application
@@ -65,7 +67,7 @@ Transactions (`POST /v1/money/restore/incidents/{incidentId}/quarantines/{findin
 own quarantine field by field, with the lease (incident, epoch) and with the scope of the caller, checks in the
 application that the expected operation succeeded by the recorded intent (and, for a reservation, that it is the
 decision about it and the reservation is terminal), and inserts the record under `LIFT`. A `BEFORE INSERT` trigger with
-the rights of the caller (no `SECURITY DEFINER`) proves the same again in the database. It then states
+the rights of the caller (no `SECURITY DEFINER`) proves again in the database what Transactions holds (the operation, its intent, its scope and, for a reservation, its terminal state), not the basis run. It then states
 `ebenyra-recovery-lift-applied/1` to the control plane, which keeps `LIFT_APPLIED` in its log.
 
 Interruptions: the control plane refuses to freeze an incident (and to authorize its reopening) while a lift that it
@@ -100,6 +102,10 @@ it was recorded, so approvals that expired meanwhile do not block the repair. Th
   `LIFT_AUTHORIZED`, `LIFT_APPLIED`, and the refusals) and the `quarantine_lift` table.
 - `REVERSED` reservations and the dispositions the owner may want later (for example an operation voided by a
   procedure) are not handled and need a new decision. Nothing here compensates or voids anything.
+- Known low limits from the independent review: the lift service reads the operation and reservation inside a transaction that
+  the admission then joins, so the gate row is not the first statement of that transaction (the trigger proves the same again, so
+  safety does not rest on it); and the status read `GET /v1/money/restore/quarantines/{findingId}` is not scoped by tenant and book,
+  because the quarantine row carries no scope (it needs `money:restore:read` and an unguessable finding id).
 - No production claim: this is the development level of a sandbox.
 
 ## Required tests (all present; see docs/delivery/implementation-progress.md for the results)

@@ -2,11 +2,11 @@
 
 - Status: **part 1 (same-epoch regression) is implemented under ADR-019 M5. Part 2, the independent anchor of control head
   commitments: its architecture was approved by the owner on 2026-12-08 (final closure mandate, section 4) and is
-  implemented at development level on 2026-12-10, with a sandbox adapter that is not an independent anchor. No production
+  implemented at development level on 2026-12-09, with a sandbox adapter that is not an independent anchor. No production
   storage, vendor, KMS or HSM is selected.** A restore of the control plane, and a rollback of the whole stack, remain
   **unsupported and undetected wherever no independent anchor is deployed**, and this ADR makes no claim of arbitrary
   rollback detection.
-- Date: 2026-12-07 (proposed), 2026-12-10 (architecture approved, development implementation)
+- Date: 2026-12-07 (proposed), 2026-12-09 (architecture approved, development implementation)
 - Owner: Danny Sequeira
 - Affects: S28 recovery control plane, ADR-019 M5, ADR-020, the runbook
 
@@ -80,6 +80,8 @@ outside the restore procedure. No vendor, storage, KMS or HSM is chosen by this 
   It implements the contract and is tested against it (`SandboxFileHeadAnchorTest`), but anyone who can write the file can
   rewrite it, and a volume that a restore touches proves nothing against that restore. `FileKeyAnchorSigner` reads the anchor
   key from a sandbox file, like the state key. Neither may be called a production anchor.
+- Turning it on needs `sandbox-acknowledged=true`; the enabled gauge carries the tag `adapter="sandbox"`; an anchor whose commitments name
+  another environment or deployment is `FORK_DETECTED`.
 - Metrics `ebenyra_recovery_anchor_enabled`, `..._rollback_detected`, `..._last_verified_timestamp_seconds`, `..._sequence`,
   `..._verifications_total{state}`, `..._failures_total{kind}`, and alerts `ControlPlaneRollbackDetected` (critical),
   `AnchorUnavailable` and `AnchorStale`.
@@ -113,5 +115,5 @@ when no anchor is configured, and no migration. Rollback is to leave `EBENYRA_RE
 
 ## Approval
 
-Architecture approved by the owner on 2026-12-08; development implementation 2026-12-10. The choice of a production anchor
+Architecture approved by the owner on 2026-12-08; development implementation 2026-12-09. The choice of a production anchor
 and the governed re-anchor remain open and need the owner.

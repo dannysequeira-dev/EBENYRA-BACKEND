@@ -3,7 +3,7 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-12-10. Branch: `feat/backend-foundation`.
+Last updated: 2026-12-09. Branch: `feat/backend-foundation`.
 
 ## Resume checklist: recovery fence (ADR-019, ADR-020)
 
@@ -28,7 +28,7 @@ Commits in order, each through the pre-commit hook. Update this list in the same
 | 20 | Fourth review, code: N2, H2-a, N1, H2-b, H2-c, M6 gap, outage as retryable | done in the commit that carries this line ([evidence](#fourth-review-of-commits-9ee8938-to-5f588d2-2026-12-04-synthetic-data)) |
 | 21 | Fourth review: T1 against the real control plane, documents and known limits; then the image gate | done in the commit that carries this line (same section) |
 | H1 | Recovery of a checkpoint that holds unfinished operations (ADR-024). Slice H1-A: ADR, admission mode `RESOLVE`, read-only owner receipt endpoints. Later slices: Transactions resolution logic, control-plane evidence | **resolved at development level for what the tests prove** (ADR-024): slices H1-A (`5350ac3`), H1-B (`11e77c7` by its subject) and H1-C (`0827565` by its subject) committed; slice H1-D (the drill recovers the original checkpoint, the matrix tests, the docs) in the working tree, not committed ([evidence](#adr-024-slice-h1-d-2026-12-09-synthetic-data)); D1 to D5 open for the owner |
-| LIFT | Governed quarantine lift (ADR-021), approved by the owner on 2026-12-09 with restrictions, built at development level | in the commit that carries this line ([evidence](#s-lift-governed-quarantine-lift-adr-021-2026-12-10-synthetic-data)); the drill lifts the quarantine in step 15 |
+| LIFT | Governed quarantine lift (ADR-021), approved by the owner on 2026-12-09 with restrictions, built at development level | in the commit that carries this line ([evidence](#s-lift-governed-quarantine-lift-adr-021-2026-12-09-synthetic-data)); the drill lifts the quarantine in step 15 |
 Next exact task: none of the third review is open except the limits listed in its section. Run `sh scripts/check-images.sh` after any later commit.
 
 Not built yet: detection of a restore of the control plane database and of a rollback of the whole stack (the anchor of ADR-023 exists with a sandbox adapter only, see S-ANCHOR; no independent anchor is deployed), production signing and key custody, off-site backup storage, a
@@ -631,7 +631,7 @@ Known limits (severity in [the runbook](../operations/disaster-recovery.md#known
 [S-N4](#s-n4-bounded-evidence-and-a-declared-scope-list-n4-resolved-n3-part-1-synthetic-data) for their present state): N3
 scope coverage is not enforced (Medium); N4 evidence submission parses every kept statement again, so many large runs can
 exhaust the heap of the control plane (Medium, fails closed); N5 earlier `/1` statements changed their fields without a bump (Low, sandbox only); no governed
-quarantine lift (Medium for a draft pull request, High and a release blocker before real funds; a governed lift was built later, see [S-LIFT](#s-lift-governed-quarantine-lift-adr-021-2026-12-10-synthetic-data)); the advisory lock caveats.
+quarantine lift (Medium for a draft pull request, High and a release blocker before real funds; a governed lift was built later, see [S-LIFT](#s-lift-governed-quarantine-lift-adr-021-2026-12-09-synthetic-data)); the advisory lock caveats.
 The operator supplies unchecked choices: which scopes are run, which databases the restore script replaces, the free
 disposition of an escalation review. Repair of an interrupted quarantine is by calling again: nothing forces or detects an
 uncalled repetition.
@@ -1450,7 +1450,7 @@ Image gate (`sh scripts/check-images.sh`, because `scripts/dr` changed), run twi
 | First | Exit 1 at the drill: `DR FAILURE: the set was not verified: HTTP/1.1 404`. The backup, the registration, the refusal of another report, of a changed dump and of a changed scope list all passed, and the verifier's own recomputation of every fact and of the scopes agreed; then the call to the control plane used a wrong path. Cause: `dr_scopes` assigned a variable named `digest`, which `verify-backup.sh` also uses for the digest of its manifest, so the URL named the digest of the last scope list. A shell function shares its variables with the script that sources it. Fixed by prefixing every variable of `dr_scopes` with `sc_`, and checked with a stubbed shell test that the caller's `digest` survives and that the union digest equals an independent `sha256sum` of the sorted lines |
 | Second (after the fix) | Exit 0, "Image gate passed.": the drill's backup wrote an `ebenyra-backup/3` manifest, the verifier refused a manifest with another scope list (reason checked), verified the genuine set by restoring and recomputing it, registering and verifying it again changed nothing, and a restore of Transactions was checked against the manifest first. I did not time it. In the first run the sandbox containers used 37 to 467 MiB each (Grafana at 467 of its 512 MiB limit, a possible pre-existing pressure that I did not investigate) and host free memory was 8.4 GB; memory was not sampled in the second run |
 
-### S-LIFT governed quarantine lift (ADR-021; 2026-12-10, synthetic data)
+### S-LIFT governed quarantine lift (ADR-021; 2026-12-09, synthetic data)
 
 What was built is described in [ADR-021](../adr/ADR-021-governed-quarantine-lift.md) (as built) and the runbook
 ([Governed lift of a quarantine](../operations/disaster-recovery.md#governed-lift-of-a-quarantine)). This section records
@@ -1492,7 +1492,7 @@ payload, and the second incident is frozen and reopened. The shared steps (`Late
 of a quarantine that a later restore of Transactions removed (carry-forward gap), `REVERSED` reservations, a metric or alert
 on a lift, behaviour under load, and any production property. G3 and G6 remain pending.
 
-### S-SCHEDULE scheduled routine reconciliation (ADR-025; 2026-12-10, synthetic data)
+### S-SCHEDULE scheduled routine reconciliation (ADR-025; 2026-12-09, synthetic data)
 
 Built as [ADR-025](../adr/ADR-025-scheduled-routine-reconciliation.md) states: off by default, explicit scopes, one sweep at a time by a
 row lease with a fencing sequence (migration V12), never a recovery run (architecture rule with a controlled violation), a schedule
@@ -1505,7 +1505,7 @@ principal with the one permission `reconciliation:run:routine`, metrics and two 
 
 Not proven here: several instances in several processes, load, and any claim that a routine run notices an undeclared restore.
 
-### S-ANCHOR independent anchor of control head commitments (ADR-023; 2026-12-10, synthetic data)
+### S-ANCHOR independent anchor of control head commitments (ADR-023; 2026-12-09, synthetic data)
 
 Built as [ADR-023](../adr/ADR-023-watermark-trust-anchor.md) states, **with a sandbox file adapter that is not an independent failure
 domain and not write-once**. Off by default. No claim of arbitrary rollback detection is made; where no independent anchor is deployed a
@@ -1520,3 +1520,32 @@ existing `WatermarkRegressionIT`, which passed in the gate of the lift commit.
 Not proven: the refusal of an `OPEN` lease when the anchor is down is proven only at unit level (`AnchorServiceTest`), because the head
 reaches the open phase only through a full recovery with the four services. Not built: the anchor sequence in the lease, the governed
 re-anchor, a production anchor.
+
+### Findings status against code and test evidence (2026-12-09, after commit a587dfa)
+
+Each row is backed by results of the full local gate that passed on commit `a587dfa` (per-class counts from its log) and, for the two timing
+tests, by three further isolated runs. Nothing here is a G3 approval.
+
+| Finding | Status | Evidence |
+|---|---|---|
+| H1 checkpoint with an unfinished operation (ADR-024) | Resolved at development level; D1 to D5 still open for the owner | `UnfinishedResolutionIT` 17, `RealUnfinishedOperationIT` 2, `FullRecoveryScenarioIT` 1 (original checkpoint recovered), all passed |
+| V9 `SECURITY DEFINER` trigger | Replaced by finding slots (V11); no function runs with its owner's rights | `FindingSlotIT` 11, `BoundedEvidenceIT` 14, `DatabasePrivilegesIT` 19 (catalog check) passed |
+| Database role separation | Built and tested with the real roles; not a defence against a process that holds more than one credential | `DatabasePrivilegesIT` 19, `ControlRolesIT` 6 passed |
+| M3 sticky regression, no clear endpoint | Built | `WatermarkRegressionIT` passed |
+| ADR-021 lift | Built, see S-LIFT | `QuarantineLift*IT`, drill step 15 |
+| ADR-022 option 2 expected scopes | Built; N3 stays a production blocker | `ExpectedScopesIT`, `ScopeCoverageIT` |
+| Scheduled reconciliation | Built, see S-SCHEDULE | `RoutineSweepIT` 7 |
+| ADR-023 anchor | Built with a sandbox adapter only, see S-ANCHOR; no independent anchor | `ControlPlaneRollbackIT` 7 |
+| Intermittent `FenceRaceIT.stepOutcomeRecordedWhileFenced` and `RecoveryFenceIT.controlPlaneUnavailableFencesAfterTtl` | The state-based waits of commit `cd828bf` are in place; no failure in the gate or in three isolated runs of both classes (6 and 18 tests, 3 of 3 green). Three green runs show no failure, not that the race is impossible | gate log; runs `flake1` to `flake3` |
+
+### Independent Opus review of c35d792..a587dfa (2026-12-09, static, read only, not a financial approval)
+
+Result: no Critical and no High finding. Two Medium and four Low, all verified by reading the code, and the claims it called overstated.
+
+| Finding | Action |
+|---|---|
+| M1 two instances could sweep at once with the defaults (the lease was renewed per scope, and three attempts plus pauses outlast it) | Fixed: the lease is renewed before every attempt, start refuses a lease that does not outlast two attempts and the longest pause, the default is 25 minutes; two tests. The overlap of a retry with a cancelled attempt in one instance is documented, not removed |
+| M2 the sandbox anchor could be turned on with no acknowledgement | Fixed: `sandbox-acknowledged=true` is required, the enabled gauge carries `adapter="sandbox"` |
+| L1 gate row not the first statement in the lift service transaction; L2 status read not scoped; L3 circular permission check and admission checked per attempt | Documented as known limits (ADR-021, ADR-025); not changed |
+| L4 the anchor ignored the environment and deployment of commitments | Fixed: another identity is `FORK_DETECTED`; one test |
+| Overstated claims (revocation seen by Transactions, the database proving the basis run, `run/2` wording, overlap protection, dates) | Corrected in ADR-021, ADR-025, ADR-023 and the runbook; dates are 2026-12-09 |

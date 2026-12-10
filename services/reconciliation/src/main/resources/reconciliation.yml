@@ -96,7 +96,7 @@ ebenyra:
       scope-timeout: 5m
       attempts: 3
       backoff: 5s
-      lease: 15m
+      lease: 25m
       shutdown-grace: 15s
   sources:
     wallet-url: ${EBENYRA_WALLET_URL}

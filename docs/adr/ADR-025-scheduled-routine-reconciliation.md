@@ -1,8 +1,8 @@
 # ADR-025 — Scheduled routine reconciliation
 
 - Status: **approved by the owner on 2026-12-08 (final closure mandate, section 8) at development level; implemented on
-  2026-12-10.** Not production ready: see "What is not built" and "Claims that are not made".
-- Date: 2026-12-10
+  2026-12-09.** Not production ready: see "What is not built" and "Claims that are not made".
+- Date: 2026-12-09
 - Owner: Danny Sequeira
 - Affects: S29 Reconciliation (its own bounded context only), ADR-019 and ADR-020 (it must never become a recovery path)
 
@@ -50,8 +50,10 @@ bypass a permission or an admission requirement.
    the instance was asked to stop, or `ABANDONED` when its lease ran out. A finished sweep never changes; the runtime
    role can update only status, lease and finish time of a running sweep, and the owner cannot rewrite history either.
 7. **Bounded work.** Each attempt of a scope has a time limit (default 5 minutes) and is cancelled by interrupt when it
-   passes it; a scope gets at most 3 attempts (limit 10) with a growing pause; the lease must be at least twice the limit
-   of a scope. None of these is an approved threshold (ADR-010).
+   passes it; a scope gets at most 3 attempts (limit 10) with a growing pause. The lease (default 25 minutes) is renewed before
+   every attempt and must outlast two attempts and the longest pause, which start refuses otherwise. An interrupt does not stop a
+   blocking call: a retry can briefly overlap the attempt that was cancelled, and the fencing sequence protects the sweep's
+   bookkeeping, not the runs themselves. None of these is an approved threshold (ADR-010).
 8. **Safe start and stop.** The schedule is off by default. It is a lifecycle bean that starts last and stops first. A stop
    lets the scope in progress finish (grace 15 seconds by default), marks the sweep `INTERRUPTED` and starts no other.
    After the grace the lease expires and another instance takes over.
@@ -76,6 +78,9 @@ bypass a permission or an admission requirement.
 - A cancelled run is interrupted, not rolled back: the run records itself as `FAILED` when its calls end, and the sweep has
   already recorded `TIMED_OUT`. A run that a crash leaves `RUNNING` stays so (the runbook limit "Runs"); a sweep does not
   end it.
+- The permission check of the schedule is built from its own configuration, so it cannot fail today: it exists so that no other
+  caller can use the use case, not as a control against the schedule itself. A run that started while the fence was open keeps
+  writing and freezing until it ends: admission is checked before each attempt, not per wallet, and freezing is the safe direction.
 - The schedule does not open an incident or alert a person by itself; the metrics and alerts above do.
 
 ## Consequences and rollback

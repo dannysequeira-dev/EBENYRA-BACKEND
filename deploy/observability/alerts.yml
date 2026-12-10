@@ -19,6 +19,17 @@ groups:
         expr: ebenyra_reconciliation_discrepant_wallets > 0
         labels: {severity: critical}
         annotations: {summary: "A wallet disagrees with the Ledger"}
+      # Scheduled routine reconciliation (off by default). It covers the scopes that the deployment lists and nothing else,
+      # and a stale sweep says nothing about a scope that is not listed.
+      - alert: ReconciliationSweepStale
+        expr: max(ebenyra_reconciliation_sweep_enabled) == 1 and time() - max(ebenyra_reconciliation_sweep_last_complete_timestamp_seconds) > 7200
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "The schedule of routine reconciliation has not covered every listed scope for two hours, or never"}
+      - alert: ReconciliationScopeFailed
+        expr: increase(ebenyra_reconciliation_sweep_scopes_total{outcome=~"ERROR|TIMED_OUT"}[30m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "A scope of the routine reconciliation schedule produced no run (an error or a timeout)"}
       # The recovery fence (ADR-019, ADR-020). A service that is not open refuses new money work.
       - alert: RecoveryFenced
         expr: max by (service) (ebenyra_recovery_phase{phase!="OPEN"}) == 1

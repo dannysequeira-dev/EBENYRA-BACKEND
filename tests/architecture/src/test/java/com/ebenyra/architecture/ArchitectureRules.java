@@ -170,6 +170,28 @@ final class ArchitectureRules {
     }
 
     /**
+     * Routine scheduling is not incident recovery. What runs on a schedule (the use case and the inbound adapter in a
+     * {@code schedule} package) may not depend on anything of recovery: the evidence channel to the control plane, the
+     * sources that only a recovery run reads, run tickets, reassertion, restore, quarantine, lift, reopening or
+     * compensation. It may call the ordinary use case, whose writes the fence and the database admit as for anyone.
+     */
+    static ArchRule routineSchedulingNeverReachesRecovery(String service) {
+        Pattern recovery =
+                Pattern.compile(".*(Recovery|Reopen|Lift|Quarantine|Compensat|Reassert|Restore|Ticket|Evidence).*");
+        DescribedPredicate<JavaClass> recoveryCode = DescribedPredicate.describe(
+                "are code of incident recovery",
+                target -> recovery.matcher(target.getBaseComponentType().getSimpleName())
+                        .matches());
+        return noClasses()
+                .that()
+                .resideInAnyPackage(service + ".application.schedule..", service + ".adapter.in.schedule..")
+                .should()
+                .dependOnClassesThat(recoveryCode)
+                .allowEmptyShould(true)
+                .as("routine scheduling of " + service + " never reaches incident recovery");
+    }
+
+    /**
      * No business logic in controllers or workers, as far as structure can show it: they cannot
      * query, open a transaction, publish a fact or call an outbound port. Review covers the rest.
      */

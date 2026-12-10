@@ -62,7 +62,7 @@ import org.slf4j.MDC;
  * discrepancy is recorded and the wallet, if one exists, is frozen against new holds. No remote call
  * happens inside a transaction.
  */
-public class ReconciliationService {
+public class ReconciliationService implements com.ebenyra.reconciliation.application.schedule.RoutineSweepService.Runs {
 
     private static final Logger LOG = LoggerFactory.getLogger(ReconciliationService.class);
 
@@ -171,6 +171,7 @@ public class ReconciliationService {
         }
     }
 
+    @Override
     public ReconciliationRun run(Scope scope, String requestedBy) {
         return execute(scope, requestedBy, null).run();
     }

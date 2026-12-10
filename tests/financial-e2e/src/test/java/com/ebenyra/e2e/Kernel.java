@@ -279,10 +279,8 @@ final class Kernel implements AutoCloseable {
     }
 
     /** Reads Ledger and Wallet through the fault proxies so that outages can be injected. */
-    ConfigurableApplicationContext startReconciliation() {
-        return start(
-                ReconciliationApplication.builder(),
-                "reconciliation",
+    ConfigurableApplicationContext startReconciliation(String... additional) {
+        List<String> args = new ArrayList<>(List.of(
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + bothScopes(),
                 "--EBENYRA_WALLET_URL=" + walletLink.uri(),
@@ -293,7 +291,10 @@ final class Kernel implements AutoCloseable {
                 "--EBENYRA_LEDGER_TOKEN=" + RECONCILIATION_LEDGER,
                 "--EBENYRA_TRANSACTIONS_TOKEN=" + RECONCILIATION_TRANSACTIONS,
                 // Tiny pages, so that every test also exercises pagination.
-                "--ebenyra.reconciliation.page-size=2");
+                "--ebenyra.reconciliation.page-size=2"));
+        // Additional settings must not repeat one above: Spring joins the values of a repeated argument.
+        args.addAll(List.of(additional));
+        return start(ReconciliationApplication.builder(), "reconciliation", args.toArray(String[]::new));
     }
 
     void startTransactions(String... overrides) {

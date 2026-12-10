@@ -49,6 +49,7 @@ Sources: 03 §14 and proposed engineering additions. Resolve affected decisions 
 | ADR-022 | Recovery scope coverage (proposed, not approved) |
 | ADR-023 | Watermark regression and trust anchor (proposed, not approved) |
 | ADR-024 | Recovery of unfinished operations after a restore (accepted for development implementation, not G3 approval) |
+| ADR-025 | Scheduled routine reconciliation (approved by the owner 2026-12-08, development implementation) |
 
 ADR format: status, date, owner, context, affected S/D IDs, options, evidence, decision, consequences, risks, rollback, approval. Source 02 §8.3 vs 03 §4.2 conflict is recorded in ADR-002 scope. No ADR is implicitly approved by its existence.
 

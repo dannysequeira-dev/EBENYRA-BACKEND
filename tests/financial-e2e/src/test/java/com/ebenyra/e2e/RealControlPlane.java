@@ -27,8 +27,7 @@ final class RealControlPlane implements AutoCloseable {
 
     static final String DEPLOYMENT = "local-sandbox";
     static final List<String> FINANCIAL = List.of("wallet", "ledger", "transactions", "reconciliation");
-    private static final String CONTROL_HOST =
-            System.getenv().getOrDefault("EBENYRA_TEST_CONTROL_DB_HOST", "localhost");
+    static final String CONTROL_HOST = System.getenv().getOrDefault("EBENYRA_TEST_CONTROL_DB_HOST", "localhost");
     private static final String CONTROL_DATABASE = "db_e2e_real_control";
 
     private final Path keys;
@@ -77,7 +76,7 @@ final class RealControlPlane implements AutoCloseable {
         return output;
     }
 
-    private static String setting(Path keys, String name) throws IOException {
+    static String setting(Path keys, String name) throws IOException {
         for (String line : Files.readAllLines(keys.resolve("public/recovery.env"))) {
             if (line.startsWith(name + "=")) {
                 return line.substring(name.length() + 1);
@@ -86,13 +85,12 @@ final class RealControlPlane implements AutoCloseable {
         throw new IllegalStateException(name);
     }
 
-    private static Connection administrator(String host, String database, String user, String password)
-            throws SQLException {
+    static Connection administrator(String host, String database, String user, String password) throws SQLException {
         return DriverManager.getConnection("jdbc:postgresql://" + host + ":5432/" + database, user, password);
     }
 
     /** Databases of the control plane, as the provisioning script of the cluster creates them. */
-    private static void freshControlDatabase() throws SQLException {
+    static void freshControlDatabase() throws SQLException {
         try (Connection admin = administrator(CONTROL_HOST, "postgres", "control_admin", "control-admin-synthetic");
                 Statement statement = admin.createStatement()) {
             statement.execute("DROP DATABASE IF EXISTS " + CONTROL_DATABASE + " WITH (FORCE)");
@@ -109,8 +107,13 @@ final class RealControlPlane implements AutoCloseable {
         }
     }
 
-    private static ConfigurableApplicationContext startControl(
-            Path keys, String technicalRoots, String financialRoots) {
+    static String url(ConfigurableApplicationContext control) {
+        return Kernel.url(control).toString();
+    }
+
+    /** The control plane with the settings of the sandbox and, after them, the given ones (none may repeat one of those). */
+    static ConfigurableApplicationContext startControl(
+            Path keys, String technicalRoots, String financialRoots, String... additional) {
         List<String> arguments = new ArrayList<>(List.of(
                 "--server.port=0",
                 "--management.server.port=0",
@@ -141,6 +144,7 @@ final class RealControlPlane implements AutoCloseable {
                 "recovery-reconciliation")) {
             arguments.add(caller(name));
         }
+        arguments.addAll(List.of(additional));
         return RecoveryControlApplication.builder().run(arguments.toArray(String[]::new));
     }
 

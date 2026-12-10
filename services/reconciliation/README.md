@@ -46,8 +46,8 @@ frozen against new holds; only the Wallet's governed two-principal release lifts
 also reports player cash lines that no wallet of the scope explains (orphan accounts). `PASSED`
 requires every wallet to agree with nothing in flight and no orphan. Source reads are paged and a
 history that changes between pages is read again. Wallet checks run with bounded parallelism.
-External statements, checkpoints, treasury views, resolution cases and scheduling are not
-implemented.
+External statements, checkpoints, treasury views and resolution cases are not implemented. A schedule of routine
+reconciliation exists at development level and is off by default (below).
 
 **Upgrade order:** Wallet, Ledger and Reconciliation may be upgraded in any order, because a read
 without a `limit` stays complete. A Reconciliation build that pages requires the Wallet and Ledger
@@ -92,3 +92,15 @@ hands it to the control plane with this service's own credential. The answer car
 **Not covered:** disagreement between the gates that the sources report (no source states its gate
 to a reader), paging of the new reads (they are complete and unpaged), and operations that touch no
 wallet of the scope.
+
+### Scheduled routine reconciliation (ADR-025)
+
+Off by default (`ebenyra.reconciliation.schedule.enabled`). A sweep runs the ordinary `run` of each scope that the deployment
+lists (`schedule.scopes`, at most 200; nothing discovers scopes), as its own principal with the one permission
+`reconciliation:run:routine`, only while this service holds an open lease, and one sweep at a time across instances (a unique
+index, a row lease renewed before each scope and a fencing sequence). It never asks for a run ticket, states no evidence, reads
+nothing that only a recovery run reads, and quarantines, lifts, reopens or compensates nothing; an architecture rule keeps the
+`schedule` packages away from recovery code. Outcomes are durable (`reconciliation_sweep`, `reconciliation_sweep_scope`, migration
+V12): `COMPLETE` means that each listed scope has a run, whatever it found. Metrics and alerts are in the runbook
+([Scheduled routine reconciliation](../../docs/operations/disaster-recovery.md#scheduled-routine-reconciliation)). It does not
+detect an undeclared restore and says nothing about scopes that are not listed.

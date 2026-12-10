@@ -261,6 +261,11 @@ class RuleDetectionTest {
                         "sharedbusiness",
                         "WalletBalanceRules"),
                 violation(
+                        "schedule reaches incident recovery",
+                        ArchitectureRules.routineSchedulingNeverReachesRecovery(VIOLATIONS + "schedulerecovery"),
+                        "schedulerecovery",
+                        "RecoveringSweep"),
+                violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
                         "placeholder",
@@ -291,7 +296,8 @@ class RuleDetectionTest {
                         ArchitectureRules.everyClassBelongsToALayer(COMPLIANT),
                         ArchitectureRules.theCompositionRootOnlyWires(COMPLIANT),
                         ArchitectureRules.packagesAreFreeOfCycles(COMPLIANT),
-                        ArchitectureRules.noPlaceholderTypes(COMPLIANT))
+                        ArchitectureRules.noPlaceholderTypes(COMPLIANT),
+                        ArchitectureRules.routineSchedulingNeverReachesRecovery(COMPLIANT))
                 .forEach(rule -> rule.check(compliant));
     }
 

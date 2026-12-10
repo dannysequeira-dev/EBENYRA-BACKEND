@@ -1491,3 +1491,16 @@ payload, and the second incident is frozen and reopened. The shared steps (`Late
 **Not proven here, and not claimed:** custody and signing of the authority keys (file keys of the bootstrap program), a lift
 of a quarantine that a later restore of Transactions removed (carry-forward gap), `REVERSED` reservations, a metric or alert
 on a lift, behaviour under load, and any production property. G3 and G6 remain pending.
+
+### S-SCHEDULE scheduled routine reconciliation (ADR-025; 2026-12-10, synthetic data)
+
+Built as [ADR-025](../adr/ADR-025-scheduled-routine-reconciliation.md) states: off by default, explicit scopes, one sweep at a time by a
+row lease with a fencing sequence (migration V12), never a recovery run (architecture rule with a controlled violation), a schedule
+principal with the one permission `reconciliation:run:routine`, metrics and two alerts.
+
+| Run | Result |
+|---|---|
+| `RoutineSweepServiceTest` (17), `ProductionArchitectureTest` (80), `RuleDetectionTest` (46) | the first run failed one test, `noSourceDirectoryIsAnEmptyLayer`, because I left an empty directory in `recovery-control` while moving files (not because of the new rule). After removing it the schedule rule and its fixtures pass |
+| `RoutineSweepIT` (7), `DatabasePrivilegesIT` (19), `ReconciliationIT` (16) | all passed: eight concurrent starts give one sweep; an expired lease is taken over and the stale holder writes nothing; the database refuses what the store would not do; the schedule runs the listed scope as routine reconciliation and starts no recovery run; a fenced service runs no sweep and resumes when it opens; an instance abandons an expired sweep at startup; off, or on with no scope, it does not start |
+
+Not proven here: several instances in several processes, load, and any claim that a routine run notices an undeclared restore.

@@ -14,6 +14,7 @@ stay open.
 | Registration of a backup set by one credential, and its verification by another that restores the dumps in scratch databases of its own, recomputes the report and attests the digest of its own report. The independence is that of procedure; both credentials are synthetic and held by the same sandbox, and nothing here is custody | A production signer or custody of the keys (KMS or HSM): **production signing is not built** |
 | An incident, a declared restore, fencing of the four financial services, reassertion, quarantine, reconciliation evidence and a reopening that needs two approvals | A tool that holds or uses an authority key. Approvals are signed outside the system |
 | Metrics, alerts and a dashboard panel for the fence, and a reaction to a watermark regression in the same epoch: the control plane refuses the lease, logs and counts it, and the service stays fenced ([Watermark regression](#watermark-regression)) | Detection of a restore within the last lease interval before the dump, of a restore of the control plane database, and of a rollback of the whole stack: all need the trust anchor of [ADR-023](../adr/ADR-023-watermark-trust-anchor.md), which is proposed and **not built** |
+| Scheduled routine reconciliation, off by default, over the scopes that the deployment lists, one sweep at a time across instances, never a recovery run ([section](#scheduled-routine-reconciliation), [ADR-025](../adr/ADR-025-scheduled-routine-reconciliation.md)) | A scope inventory (a scope that is not listed is not examined), detection of an undeclared restore by a routine run, pacing by load |
 | A drill of the scripts in the sandbox, run by the image gate | Any drill with real approvals, real keys or production data |
 
 Two keys are needed to reopen: a technical and a financial authority, under a trust document that two roots sign.
@@ -678,6 +679,38 @@ scope that passed is the newest run of that scope. Only then:
 A lift that is refused leaves everything as it was. Never edit `quarantine_lift` or the lift tables of the control plane: the
 database refuses it, and the control log keeps `LIFT_REQUESTED`, `LIFT_APPROVAL_SUBMITTED`, `LIFT_AUTHORIZED` and `LIFT_APPLIED`.
 
+### Scheduled routine reconciliation
+
+[ADR-025](../adr/ADR-025-scheduled-routine-reconciliation.md), development level, **off by default**. A schedule runs the
+ordinary reconciliation (the call of `POST /v1/reconciliation/runs`) of each scope that the deployment lists, as its own
+principal, one sweep at a time across instances.
+
+- **Turn it on** with `EBENYRA_RECONCILIATION_SCHEDULE_ENABLED=true` and the scopes
+  (`ebenyra.reconciliation.schedule.scopes[n].tenant-id` and `.book-id`, at most 200). With no scope the service does not
+  start: nothing discovers scopes and nothing is assumed. The interval, the limit of a scope (5 minutes), the attempts (3),
+  the backoff and the lease are technical values, not approved thresholds.
+- **What it never does.** It asks for no run ticket, states no evidence to the control plane, reads nothing that only a
+  recovery run reads, and quarantines, lifts, reopens, reasserts, restores or compensates nothing. An architecture rule
+  enforces that the schedule's packages depend on nothing of recovery. It holds one permission, `reconciliation:run:routine`.
+- **When it runs.** Only while the service holds an open (or legacy) lease. If the fence closes in the middle, the sweep
+  records that scope `FENCED` and stops; it forces nothing, and writes of a run are admitted by the fence and the database as
+  for anyone.
+- **What it keeps.** `reconciliation_sweep` (one row per sweep: `RUNNING`, `COMPLETE`, `PARTIAL`, `INTERRUPTED`, `ABANDONED`) and
+  `reconciliation_sweep_scope` (one append-only row per scope: its outcome and the run that it names). **`COMPLETE` means that
+  every listed scope has a run, whatever the run found**: the discrepancy alert is the signal for findings.
+- **One at a time.** A unique index admits one `RUNNING` sweep; a lease that the holder renews before each scope, with the clock of
+  the database, and a fencing sequence that every write names. An instance that loses its lease writes nothing more. An
+  expired sweep is marked `ABANDONED` by the next instance or at startup.
+- **Stopping.** The scope in progress finishes (15 seconds by default) and the sweep ends `INTERRUPTED`.
+- **If a sweep is stuck `RUNNING`.** Wait for its lease (15 minutes by default) or start an instance, which abandons it. Do not
+  edit the table: the database refuses it.
+- **Metrics and alerts.** `ebenyra_reconciliation_sweeps_total{status}`, `..._sweep_scopes_total{outcome}`,
+  `..._sweep_skipped_total{reason}`, `..._sweep_uncovered_scopes`, `..._sweep_last_complete_timestamp_seconds`,
+  `..._sweep_enabled`. Alerts `ReconciliationSweepStale` (on, and no sweep covered every scope for two hours) and
+  `ReconciliationScopeFailed` (an error or a timeout).
+- **Not claimed.** That a routine run detects an undeclared restore, that scopes that are not listed agree, or any behaviour
+  under load. A cancelled run is interrupted and ends `FAILED` by itself; a run that a crash leaves `RUNNING` stays so.
+
 ### Known limits
 
 | Id | Limit | Severity |
@@ -687,6 +720,7 @@ database refuses it, and the control log keeps `LIFT_REQUESTED`, `LIFT_APPROVAL_
 | N5 | The versions `/1` of the earlier statements changed their field sets without a bump. Quarantine is `/2` since the scope was added and `/1` is no longer read | Low (sandbox only, no data to migrate) |
 | Runs | A recovery run that a crash left `RUNNING` blocks the next recovery run of its incident and scope (fail closed) until an operator ends it in the Reconciliation database; nothing ends it by itself, and migration V10 of Reconciliation fails while two such runs exist. The summary columns of a run in the control database are checked against each other, not against the statement body: a runtime role that wrote both could make them disagree, and the control plane parses the body again on every read | Low |
 | Unfinished | **Resolved at development level for what the tests prove (ADR-024, slices H1-A to H1-D built): the original checkpoint that holds an unfinished operation is recovered by the drill; what is escalated stays escalated and blocks the incident.** Transactions resolves, in each reassertion pass and while the kernel stays fenced, an operation that was unfinished at the checkpoint when its owners confirm it: the Wallet's receipt or the Ledger's journal for the original command key is read (read only), the confirmed steps are recorded and the operation finishes `SUCCEEDED`, or is rejected under the existing rule in the one narrow case (D2). What is **not** resolved: an operation whose owner holds no receipt (an owner restored behind, an effect never delivered, a decision step that was never taken), whose identity conflicts, whose refusal came after an effect, that is legacy, quarantined or recovery-blocked, or that competes with another decision. Those are recorded and escalated, and recovery never sends them, so they stay `PENDING` while the incident is open. The control plane now requires evidence that the last pass examined every operation (`pass/2`, `operation/1`) and that the newest run of each scope read exactly the pending operations that the pass left (`run/3`), and it never lets a review clear the escalation of an unfinished operation (D5): such an incident cannot be frozen for authorization, and only a new incident from another checkpoint, or a later pass that finishes the operation, leads out of it. A `pass/1` or a `run/2` never counts for an incident with a declared restore. The drill `FullRecoveryScenarioIT` recovers the original checkpoint with one incident (the second incident against a later checkpoint was deleted); the real control plane judges a resolved deposit and an escalated finalization in `RealUnfinishedOperationIT`, with a restore that declares nothing restored, and refuses to reopen an incident whose escalated operation an operator reviewed. The matrix of cases (pending deposit, reserve and payout, reservation, settlement, cancellation, lost Wallet and Ledger acknowledgments, partial operations, competing decisions, two SIGKILLs of Transactions in the middle of a pass, repeated restores and reassertions, operations that cannot be resolved) is in [ADR-024, Slice H1-D as built](../adr/ADR-024-unfinished-operation-recovery.md#slice-h1-d-as-built), test by test, with what is not covered. Outbox events of operations finished in recovery follow D3: one terminal event each, and a consumer must deduplicate by `(aggregate_id, event_type, aggregate_version)` because the event identifier is random | High for an incident that needs a checkpoint with unresolved operations (it cannot be authorized). D1 to D5 stay open for the owner and the conservative defaults are in force |
+| Schedule | The scheduled routine reconciliation (ADR-025) covers exactly the scopes that the deployment lists: there is no scope inventory, so a scope that is not listed is not examined and no sweep says otherwise. `COMPLETE` means each listed scope has a run, not that the scopes agree. A routine run does not detect an undeclared restore. A cancelled run ends `FAILED` by itself; a run that a crash leaves `RUNNING` stays so | Medium for a draft pull request. High before real funds if the list of scopes is incomplete |
 | Lift | A governed lift exists at development level (ADR-021, below). **Known limits:** a quarantine or a lift that a later restore of the Transactions database does not bring back is lost with it, and nothing re-applies it (carry-forward gap); a lift needs a run of the scope that passed, so an unrelated finding in the scope blocks it until it is resolved; each finding of one subject is lifted separately; a `REVERSED` reservation and a `LEGACY` quarantine are never lifted; no custody of the authority keys; no metric or alert yet | Medium for a draft pull request. A High release blocker before any real funds until the owner accepts the limits |
 | Locks | The session advisory lock that serializes the reassertions of one incident is taken in one Transactions database on one connection, with a key that folds the incident identifier into 64 bits. It serializes nothing across databases or after a failover, a lost connection releases it while the work goes on, and two incidents may share a key (they then wait for each other) | Low |
 | Outage | A 5xx answer of the control plane is reported as retryable and not as a refusal by the quarantine command. Only status 200 with a receipt of the same statement means that it was kept; any other answer is not kept (`UNEXPECTED_<status>`, `UNEXPECTED_RECEIPT`). A reassertion statement that was not kept is only counted (`evidenceKept` false) | Low |

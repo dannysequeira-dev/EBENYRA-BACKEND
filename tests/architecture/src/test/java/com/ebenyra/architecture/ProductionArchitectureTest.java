@@ -103,6 +103,7 @@ class ProductionArchitectureTest {
                                 ArchitectureRules.theCompositionRootOnlyWires(service),
                                 ArchitectureRules.admissionIsNotDecidedInTheDomain(service),
                                 ArchitectureRules.theEntryPointOnlyStarts(service),
+                                ArchitectureRules.routineSchedulingNeverReachesRecovery(service),
                                 ArchitectureRules.everyClassBelongsToALayer(service))
                         .map(ProductionArchitectureTest::test));
     }

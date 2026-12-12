@@ -16,6 +16,7 @@ Proprietary sportsbook core for independent operation and commercial distributio
 sh scripts/install-hooks.sh     # once per clone
 sh scripts/check-local.sh       # lint, secret scan, build and all tests
 sh scripts/check-images.sh      # images, sandbox smoke test, vulnerability scan, SBOM
+sh scripts/push-checked.sh      # runs both gates, records evidence, then pushes (pre-push verifies it)
 docker compose -f deploy/compose.sandbox.yaml up --build   # Grafana on http://127.0.0.1:3000
 ```
 

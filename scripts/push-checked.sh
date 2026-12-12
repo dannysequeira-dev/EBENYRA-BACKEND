@@ -15,6 +15,7 @@ die() { RC=$1; shift; say "$*"; exit "$RC"; }
 
 release_lock() {
   [ -n "$LOCK" ] || return 0
+  if [ "$(cat "$LOCK/pid" 2>/dev/null || :)" != "$$" ]; then LOCK=""; return 0; fi
   rm -f "$LOCK/pid" 2>/dev/null
   rmdir "$LOCK" 2>/dev/null || say "warning: could not remove the lock $LOCK"
   LOCK=""
@@ -27,7 +28,7 @@ on_signal() {
   # Ignore further signals while stopping: a closed output stream makes the message below raise SIGPIPE again,
   # and a handler interrupted by itself would leave the lock and the gate behind.
   trap '' INT TERM HUP PIPE
-  say "interrupted (exit $RC); stopping the running gate"
+  say "interrupted (exit $RC); stopping the gate's shell (containers it started are removed by the next gate run)"
   if [ -n "$CHILD" ]; then
     kill -TERM "$CHILD" 2>/dev/null
     wait "$CHILD" 2>/dev/null
@@ -42,6 +43,7 @@ trap 'on_signal 141' PIPE
 
 [ $# -le 2 ] || die 2 "usage: sh scripts/push-checked.sh [<remote> [<branch>]]"
 remote=${1:-origin}
+case "$remote" in -*) die 2 "the remote '$remote' must not start with '-'." ;; esac
 cd "$(git rev-parse --show-toplevel)" || die 2 "not inside a git work tree"
 [ -r scripts/lib/quality-evidence.sh ] || die 2 "scripts/lib/quality-evidence.sh is missing"
 . ./scripts/lib/quality-evidence.sh
@@ -55,24 +57,24 @@ esac
 
 root=$(qe_root) || die 2 "no git directory"
 mkdir -p "$root" || die 2 "cannot create $root"
-LOCK="$root/lock"
-if ! mkdir "$LOCK" 2>/dev/null; then
-  other=$(cat "$LOCK/pid" 2>/dev/null || :)
-  LOCK=""
+if ! mkdir "$root/lock" 2>/dev/null; then
+  other=$(cat "$root/lock/pid" 2>/dev/null || :)
+  if [ -z "$other" ]; then sleep 1; other=$(cat "$root/lock/pid" 2>/dev/null || :); fi
   if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
     die 3 "another checked publication (pid $other) is running in this clone."
   fi
   say "reclaiming a stale lock (pid ${other:-unknown} is not running)"
-  if [ -z "$other" ] || [ "$(cat "$root/lock/pid" 2>/dev/null || :)" = "$other" ]; then
+  if [ "$(cat "$root/lock/pid" 2>/dev/null || :)" = "$other" ]; then
     rm -f "$root/lock/pid"
     rmdir "$root/lock" 2>/dev/null
   fi
   mkdir "$root/lock" 2>/dev/null || die 3 "could not take the lock; retry."
 fi
+# Owned from here on: the lock is released only if it still holds this pid.
 LOCK="$root/lock"
 echo $$ > "$LOCK/pid"
 
-[ -z "$(git status --porcelain)" ] || die 2 "the worktree must be clean (commit or stash every change, including untracked files)."
+[ -z "$(git status --porcelain --untracked-files=all)" ] || die 2 "the worktree must be clean (commit or stash every change, including untracked files)."
 C=$(git rev-parse HEAD) || die 2 "cannot read HEAD"
 T=$(git rev-parse 'HEAD^{tree}') || die 2 "cannot read the tree of HEAD"
 
@@ -99,11 +101,14 @@ else
   [ "$st" = 0 ] || die "$st" "Image Gate FAILED with exit $st ($(qe_rc_name "$st")). Nothing was pushed."
   [ "$(git rev-parse HEAD)" = "$C" ] || die 4 "HEAD moved while the gates ran; the validation does not describe it. Nothing was pushed."
   [ "$(git rev-parse 'HEAD^{tree}')" = "$T" ] || die 4 "the tree changed while the gates ran. Nothing was pushed."
-  [ -z "$(git status --porcelain)" ] || die 4 "the worktree changed while the gates ran. Nothing was pushed."
+  [ -z "$(git status --porcelain --untracked-files=all)" ] || die 4 "the worktree changed while the gates ran. Nothing was pushed."
   qe_write "$C" "$T" 0 0 || die 5 "could not record the validation evidence. Nothing was pushed."
   qe_verify "$C" "$T" || die 5 "the evidence just written does not verify: $QE_REASON. Nothing was pushed."
   say "both gates passed for $C; evidence recorded."
 fi
+# Evidence never leaves the clone: print it so that it can be pasted into the PR description or the progress log.
+say "evidence for review:"
+sed 's/^/    /' "$(qe_root)/evidence/$C" >&2
 
 say "pushing $C to $remote refs/heads/$branch"
 git push "$remote" "$C:refs/heads/$branch"

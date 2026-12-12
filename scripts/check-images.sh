@@ -1,6 +1,6 @@
 #!/bin/sh
 # Image gate: build every deployable image, boot the synthetic sandbox, smoke test it from outside
-# the application code, scan the images and write SBOMs. Run before push and merge.
+# the application code, scan the images and write SBOMs. Run by scripts/push-checked.sh before a push.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 

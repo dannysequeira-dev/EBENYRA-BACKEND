@@ -1585,3 +1585,19 @@ No Critical and no High finding; the correction of the status read and the previ
 | Low: a lease under one second became 0 in the database | Fixed: the lease is sent in milliseconds |
 | Low: no tests for bad sweep settings, for the anchor without acknowledgement, or for the lease per attempt | Added `SweepPropertiesTest` (3), `AnchorPropertiesTest` (3); the lease per attempt was added in the previous round |
 | Low: ADR-021 named a permission that does not exist (`money:restore:read`); "answered alike" is true of the status code, not of the time | Corrected; recorded in [release-blockers.md](release-blockers.md) |
+
+## Local quality infrastructure: exit 141 on push (2026-12-12, maintenance, no production code)
+
+Incident: pushing `docs/modular-architecture-standard`, the pre-push hook printed `Image gate passed.` and `git push` exited 141
+with nothing published (the same had happened with PR #5). Cause, reproduced with a test double for ssh: Git opens the connection
+before it runs pre-push, the 15 to 20 minute hook leaves it idle, a dropped session then ends Git with SIGPIPE on its first write.
+The real server-side timeout was not measured. Repair: `scripts/push-checked.sh` (`.ps1` wrapper) runs both gates first, records
+checksummed evidence for the exact commit and tree outside tracked content, then pushes that commit; `.githooks/pre-push` only
+verifies the evidence, a clean tree and that the pushed ref is the checked-out HEAD on a branch. No gate was removed or changed.
+Details, commands and limits: [local-quality.md](../engineering/local-quality.md#checked-publication-and-the-exit-141-incident).
+
+| Item | Result |
+|---|---|
+| `sh tests/hooks/run.sh`, Windows (Git for Windows 2.43, Git Bash) | 137 passed, 0 failed |
+| `sh tests/hooks/run-linux.sh` (pinned Alpine container, BusyBox ash, Git 2.56.1) | 137 passed, 0 failed |
+| Independent review (architect, security-reviewer), read only | No critical or high finding. Fixed: lock race, destination refs other than branches, untracked files hidden by configuration, over-long evidence time, remote argument starting with `-`, timing margins of the tests, overstated documentation. Reverted: an edit of the constitution (outside its amendment procedure). Open: an interruption does not stop containers started by a gate (removed by the next run); the gates validate the live worktree |

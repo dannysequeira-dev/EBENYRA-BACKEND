@@ -149,24 +149,24 @@ check_eq "closed output stream: nothing published" "$(remote_main)" none
 check_eq "closed output stream: lock released" "$(lock_present)" no
 
 echo "== long validation and remote disconnection =="
-if command -v timeout > /dev/null 2>&1; then
+if ! command -v timeout > /dev/null 2>&1; then
+  bad "timeout(1) is required for the idle timeout cases"
+else
   new_fixture
-  behave local 'sleep 4'
+  behave local 'sleep 7'
   ssh_remote
   git -C "$W" config core.hooksPath "$FX/legacyhooks"
   mkdir "$FX/legacyhooks" && cp "$LEGACY_HOOK" "$FX/legacyhooks/pre-push" && chmod +x "$FX/legacyhooks/pre-push"
-  (cd "$W" && GIT_SSH_COMMAND="sh '$FAKE_SSH'" FAKE_IDLE=2 git push origin main) > "$FX/out" 2>&1
+  (cd "$W" && GIT_SSH_COMMAND="sh '$FAKE_SSH'" FAKE_IDLE=4 git push origin main) > "$FX/out" 2>&1
   check_eq "previous hook: a gate longer than the idle timeout ends in exit 141" "$?" 141
   check_eq "previous hook: nothing published although the gate passed" "$(remote_main)" none
 
   new_fixture
-  behave local 'sleep 4'
+  behave local 'sleep 7'
   ssh_remote
-  (cd "$W" && GIT_SSH_COMMAND="sh '$FAKE_SSH'" FAKE_IDLE=2 sh scripts/push-checked.sh origin) > "$FX/out" 2>&1
+  (cd "$W" && GIT_SSH_COMMAND="sh '$FAKE_SSH'" FAKE_IDLE=4 sh scripts/push-checked.sh origin) > "$FX/out" 2>&1
   check_eq "checked push: the same long gate and idle timeout publish" "$?" 0
   check_eq "checked push: remote has the commit" "$(remote_main)" "$C"
-else
-  echo "skip - timeout(1) is not available: idle timeout cases"
 fi
 
 new_fixture
@@ -257,6 +257,12 @@ git -C "$W" tag -a v1 -m annotated "$C0"
 gpush origin v1
 check_ne "an annotated tag is refused" "$GP_RC" 0
 check_eq "tag: nothing published" "$(git --git-dir="$R" tag | wc -l | tr -d ' ')" 0
+git -C "$W" tag lightweight "$C"
+gpush origin lightweight
+check_ne "a lightweight tag at HEAD is refused (only branches are published)" "$GP_RC" 0
+gpush origin "$C:refs/tags/by-hand"
+check_ne "HEAD pushed to a tag ref is refused" "$GP_RC" 0
+check_eq "tag refs: nothing published" "$(git --git-dir="$R" tag | wc -l | tr -d ' ')" 0
 
 echo "== the state changes during validation =="
 new_fixture
@@ -322,6 +328,29 @@ mkdir -p "$W/.git/ebenyra-quality/lock" && echo "$dead" > "$W/.git/ebenyra-quali
 pc origin
 check_eq "stale lock of a dead process is reclaimed" "$PC_RC" 0
 out_has "stale lock: reported" "stale lock"
+
+new_fixture
+mkdir -p "$W/.git/ebenyra-quality/lock"
+pc origin
+check_eq "lock directory without a pid (crashed before writing it) is reclaimed" "$PC_RC" 0
+
+new_fixture
+git -C "$W" config status.showUntrackedFiles no
+echo hidden > "$W/untracked"
+pc origin
+check_eq "untracked files are refused even with status.showUntrackedFiles=no" "$PC_RC" 2
+lib "qe_write $C $T 0 0"
+gpush origin main
+check_ne "hook: untracked files are refused even with status.showUntrackedFiles=no" "$GP_RC" 0
+
+new_fixture
+pc --force
+check_eq "a remote name that starts with '-' is refused" "$PC_RC" 2
+check_eq "refused remote: no gate ran" "$(runs_of local)" 0
+
+# Creation time: a zero-padded or over-long number must not slip past the future check.
+new_fixture; lib "qe_write_custom 1 1 $C $T check-local.sh,check-images.sh 0 0 passed 0001"; refused "zero-padded creation time" "creation time"
+new_fixture; lib "qe_write_custom 1 1 $C $T check-local.sh,check-images.sh 0 0 passed 99999999999999999999"; refused "over-long creation time" "creation time"
 
 echo
 echo "passed: $PASS, failed: $FAILED"

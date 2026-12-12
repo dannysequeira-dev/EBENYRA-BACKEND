@@ -116,8 +116,12 @@ qe_verify() {
   [ "$_qe_v_local_rc" = 0 ] || { QE_REASON="Local Quality Gate exit code was $_qe_v_local_rc"; return 1; }
   [ "$_qe_v_image_rc" = 0 ] || { QE_REASON="Image Gate exit code was $_qe_v_image_rc"; return 1; }
   case "$_qe_v_created_epoch" in
-    ""|*[!0-9]*) QE_REASON="evidence has no valid creation time"; return 1 ;;
+    ""|0*|*[!0-9]*) QE_REASON="evidence has no valid creation time"; return 1 ;;
   esac
+  if [ "${#_qe_v_created_epoch}" -gt 11 ]; then
+    QE_REASON="evidence has no valid creation time"
+    return 1
+  fi
   _qe_now=$(date +%s)
   if [ "$_qe_v_created_epoch" -gt $((_qe_now + QE_MAX_SKEW)) ]; then
     QE_REASON="evidence is dated in the future"

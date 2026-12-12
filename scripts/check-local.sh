@@ -15,6 +15,8 @@ sh scripts/check-dockerfiles.sh
 for script in $(git ls-files --cached --others --exclude-standard '*.sh'); do
   sh -n "$script" || { echo "Shell syntax error in $script" >&2; exit 1; }
 done
+# The checked-publication workflow (pre-push evidence, push-checked) is itself part of the gate.
+sh tests/hooks/run.sh
 # A gate that was killed (for example by the host running out of memory) leaves its containers running, and they
 # keep holding memory: remove only the containers of this Compose project before starting a new gate.
 stale=$(docker ps -aq --filter "label=com.docker.compose.project=$(basename "$PWD" | tr "[:upper:]" "[:lower:]")" --filter "label=com.docker.compose.service" 2>/dev/null || :)

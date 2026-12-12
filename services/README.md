@@ -1,6 +1,17 @@
 # Service catalog
 
-Source 03 §4.1, §5 and §6. These 35 logical service cards are documentation only. No code or runtime exists. All persistent services must own a private DB; names are logical, not engine choices. Commands/events are semantic proposals from the source; final contracts require approved ADRs.
+Source 03 §4.1, §5 and §6. These 35 logical service cards define the design catalog. See
+[implementation progress](../docs/delivery/implementation-progress.md) for actual synthetic-only
+materialization and [ADR-020](../docs/adr/ADR-020-recovery-control-plane.md) for the technical
+Recovery Control deployable. All persistent services must own a private DB; commands/events in
+cards are semantic proposals unless accepted contracts or implementation evidence say otherwise.
+
+[ADR-018](../docs/adr/ADR-018-architecture-patterns.md) and ADR-020 assign profiles. The
+[machine-readable registry](../docs/architecture/service-profiles.json) mirrors those assignments.
+[ADR-026](../docs/adr/ADR-026-modular-service-architecture.md) requires a modular layout for Rich DDD
+only; the [migration handoff](../docs/delivery/architecture-migration.md) records the baseline and
+next work. Runtime selection remains governed by ADR-013; the registry and
+[ADR-027](../docs/adr/ADR-027-service-persistence-strategy.md) govern JDBC/ORM-first persistence.
 
 | ID | Service | Group | Domains | Scope | Private logical DB |
 |---|---|---|---|---|---|

@@ -1,6 +1,12 @@
 # Hexagonal architecture standard
 
-Applies with the profile of [ADR-018](../adr/ADR-018-architecture-patterns.md).
+Applies with the profile of [ADR-018](../adr/ADR-018-architecture-patterns.md). The layout and
+port/representation rules on this page remain the standard for non-Rich profiles and describe
+existing legacy services during migration. For the Rich DDD target, follow
+[ADR-026](../adr/ADR-026-modular-service-architecture.md) and the
+[modular service architecture standard](modular-service-architecture.md) where they supersede
+this page. The existing transaction, concurrency, dependency inversion, purity and recovery
+requirements remain; see the [migration handoff](../delivery/architecture-migration.md).
 
 ## Package layout
 

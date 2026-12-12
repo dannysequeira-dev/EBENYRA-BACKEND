@@ -8,6 +8,19 @@ Last updated: 2026-12-10. Branch: `feat/backend-foundation`.
 **Owner decisions of 2026-12-10 supersede every "open for the owner" statement below** (ADR-024 D1 to D5, the evidence defaults, the lift
 and the anchor): see the ADRs and [release-blockers.md](release-blockers.md), which is the one list of what stays open for production.
 
+## Next architecture checkpoint — 2026-12-10
+
+The owner approved the target direction in [ADR-026](../adr/ADR-026-modular-service-architecture.md).
+The foundation PR #5 was merged into `main` at `3d9da04eb8c6e462a74b2536994b061ef62ed716`.
+The previous checkpoint below is historical evidence, not an instruction to resume feature work.
+Functional expansion is paused. Next: re-inventory HEAD, prepare and obtain approval of the
+scoped migration spec/plan/tasks in [architecture migration handoff](architecture-migration.md).
+Wallet, Ledger and Transactions require the modular Rich layout; Reconciliation and Recovery
+Control retain their assigned moderate profile. No service migration or new gate implementation
+is complete merely because the ADR exists. Preserve prior test evidence and release blockers.
+[ADR-027](../adr/ADR-027-service-persistence-strategy.md) separately approves ORM-first/hybrid
+persistence for S01, S03, S06, S10 and S15; none is materialized. Existing JDBC remains unchanged.
+
 ## Resume checklist: recovery fence (ADR-019, ADR-020)
 
 Commits in order, each through the pre-commit hook. Update this list in the same commit.

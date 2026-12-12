@@ -2,7 +2,7 @@
 
 Owner decision, 2026-11-28: GitHub is source control and PR review only. No GitHub Actions, including self-hosted Actions runners, and no hosted CI/CD. Defer pipeline, runner and registry selection until EBENYRA infrastructure is chosen. Future controller and executors must run on EBENYRA-controlled infrastructure.
 
-Install once per clone: `sh scripts/install-hooks.sh`. Git hooks run the Local Quality Gate before commit and merge commit. Publish with `sh scripts/push-checked.sh` (PowerShell: `pwsh scripts/push-checked.ps1`): it runs both gates to completion, records evidence for the exact commit and then pushes; the pre-push hook only verifies that evidence, requires a clean worktree and only allows the checked-out HEAD. Remote UI/API can bypass hooks, so check SHA/evidence before PR/merge. Never use --no-verify; a plain `git push` without evidence is refused on purpose ([details](#checked-publication-and-the-exit-141-incident)).
+Install once per clone: `sh scripts/install-hooks.sh`. Git hooks run the Local Quality Gate before commit and merge commit, and push-checked refuses to publish when the pre-push hook is not installed. Publish with `sh scripts/push-checked.sh` (PowerShell: `pwsh scripts/push-checked.ps1`): it runs both gates to completion, records evidence for the exact commit and then pushes; the pre-push hook only verifies that evidence, requires a clean worktree and only allows the checked-out HEAD. Remote UI/API can bypass hooks, so check SHA/evidence before PR/merge. Never use --no-verify; a plain `git push` without evidence is refused on purpose ([details](#checked-publication-and-the-exit-141-incident)).
 
 Git has no native pre-pull hook. Use `sh scripts/pull-checked.sh`: clean tree, pre-check, fast-forward-only pull, post-check. Failed post-check does not roll back fetched commits. Docker absence or failed tests block the operation.
 
@@ -27,15 +27,18 @@ Other suspects were checked and ruled out as the cause: the gates do not pipe ou
 
 ```text
 sh scripts/push-checked.sh [<remote> [<branch>]]
-  lock (one run per clone) -> named branch, clean worktree -> evidence for HEAD valid? reuse
+  hooks installed (else refuse) -> named branch -> lock (one run per clone) -> clean worktree, nothing hidden from git status
+  -> evidence for HEAD valid? reuse
   else: check-local.sh, then check-images.sh (children; exit codes kept and named)
   -> HEAD, tree and worktree unchanged? -> write evidence atomically -> git push <remote> <commit>:refs/heads/<branch>
-pre-push (seconds): clean worktree, only HEAD, evidence for this commit and tree verified, else refuse
+pre-push (seconds): clean worktree, nothing hidden, only HEAD to refs/heads/*, evidence for this commit and tree verified, else refuse
 ```
 
 Evidence lives in `<git common dir>/ebenyra-quality/evidence/<commit>`, outside tracked content. It records schema, gate policy version, commit, tree (which covers the tracked gate scripts, hooks and Compose files), the gates that ran, both exit codes, the result and the time, and ends with a SHA-256 of those lines. That checksum is unkeyed: it detects accidental damage, not forgery. The hook refuses missing, malformed, truncated, corrupted, other-commit, other-tree, other-policy, failed and expired (older than 24 hours; scans and pinned images age) evidence and evidence dated in the future. `QE_POLICY` in `scripts/lib/quality-evidence.sh` is defensive data only: any change of the gate set is a new commit and already needs new evidence. A failed or interrupted run leaves no evidence. If `git push` itself fails (network), the evidence stays and the same command pushes without running the gates again.
 
 **Exit codes.** push-checked returns the exit code of the failing gate, or of `git push`, unchanged, and names the usual ones (141 SIGPIPE, 130 SIGINT, 137 SIGKILL, 143 SIGTERM). A gate that ends with 141 is a failure, never a success. Its own cleanup cannot replace the first failure. Output goes straight to the terminal: if the terminal or a pipe closes, the run fails and no evidence is written.
+
+**Fail closed.** Every inspection of the repository state reads the exit code of the git command separately from its output (`qe_worktree_clean`, `qe_hidden_changes` in `scripts/lib/quality-evidence.sh`): a `git status` or `git ls-files` that fails with empty output (a corrupted index, for example) is a refusal and never reads as "clean" or "nothing hidden". This applies to pre-push, push-checked (before validation, after validation and when evidence is reused), `pull-checked.sh`, `pre-commit`, and to the file listings of `check-local.sh` and `check-dockerfiles.sh`, which would otherwise skip their checks on an empty list. push-checked also requires the pre-push hook to be installed and usable (`core.hooksPath` is `.githooks`, `.githooks/pre-push` exists and is committed as mode 100755); otherwise it refuses with a pointer to `sh scripts/install-hooks.sh`. It never installs a hook, changes configuration or falls back to `--no-verify`.
 
 **Unchanged by design.** `pre-commit` and `pre-merge-commit` hold no connection; `pull-checked.sh` runs its checks before and after a short `git pull --ff-only`, not inside a transport.
 
@@ -55,6 +58,8 @@ Evidence lives in `<git common dir>/ebenyra-quality/evidence/<commit>`, outside 
 - `evidence ... older than 24 hours` or `belongs to commit/tree`: the commit changed or the evidence aged; run push-checked again.
 - `another checked publication (pid N) is running`: wait for it. A lock whose process is gone is reclaimed automatically (an empty lock after 3 s); if every run is refused and no push-checked is running, remove `.git/ebenyra-quality/lock` by hand (for example after a pid was reused by an unrelated process).
 - `git push exited 128` or 141 after both gates passed: the transport failed; run the same command again, the gates are not repeated.
+- `git status failed` or `git ls-files failed`: the repository state cannot be read (corrupted index, damaged repository); repair it. Nothing is treated as clean.
+- `core.hooksPath is ... not .githooks` or `.githooks/pre-push is ...`: run `sh scripts/install-hooks.sh`; if the hook file itself is missing or not committed with mode 100755, restore it first.
 - `a file is hidden from git status`: a file is flagged assume-unchanged or skip-worktree (or the clone is sparse), so the gates would validate content that differs from the commit; clear the flag (`git update-index --no-assume-unchanged --no-skip-worktree <file>`).
 - `COMPOSE_... is set` or `compose.override.yaml ...`: an environment variable, an override file or an ignored `.env` would change which services Compose runs for the gates; remove it for the run.
 - A run interrupted with Ctrl+C: see "Interrupted runs" below.

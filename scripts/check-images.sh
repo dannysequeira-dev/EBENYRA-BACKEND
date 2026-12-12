@@ -2,7 +2,8 @@
 # Image gate: build every deployable image, boot the synthetic sandbox, smoke test it from outside
 # the application code, scan the images and write SBOMs. Run by scripts/push-checked.sh before a push.
 set -eu
-cd "$(git rev-parse --show-toplevel)"
+top=$(git rev-parse --show-toplevel) || { echo "Not inside a git work tree." >&2; exit 1; }
+cd "$top" || { echo "Cannot enter $top." >&2; exit 1; }
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
 SERVICES="wallet ledger transactions reconciliation recovery-control"

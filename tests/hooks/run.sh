@@ -45,6 +45,7 @@ new_fixture() {
     cp "$REPO/.githooks/pre-push" .githooks/pre-push
     cp "$REPO/scripts/push-checked.sh" scripts/push-checked.sh
     cp "$REPO/scripts/lib/quality-evidence.sh" scripts/lib/quality-evidence.sh
+    cp "$REPO/scripts/pull-checked.sh" scripts/pull-checked.sh
     for gate in local images; do
       {
         echo '#!/bin/sh'
@@ -54,6 +55,7 @@ new_fixture() {
       } > "scripts/check-$gate.sh"
     done
     chmod +x .githooks/pre-push
+    git add -A && git update-index --chmod=+x .githooks/pre-push
     echo one > a && git add -A && git commit -q -m one
     echo two > a && git add -A && git commit -q -m two
     git remote add origin "$R"
@@ -426,6 +428,167 @@ check_eq "interrupted with a grandchild: lock released" "$(lock_present)" no
 check_eq "interrupted with a grandchild: no evidence" "$(has_evidence "$C")" no
 check_eq "interrupted with a grandchild: nothing published" "$(remote_main)" none
 kill "$(cat "$FX/grandchild" 2>/dev/null || echo 0)" 2>/dev/null
+
+echo "== state inspection fails closed =="
+# A shim in front of git on PATH makes one subcommand fail with exit 128 and no output, as a corrupted repository
+# does: SHIM_FAIL is "status", "ls-files" or "ls-files:-v"; SHIM_WHEN, when set, is a file that must exist first.
+SHIM_DIR=$TMP/shim
+mkdir "$SHIM_DIR"
+REAL_GIT=$(command -v git)
+export REAL_GIT
+cat > "$SHIM_DIR/git" <<'SHIM'
+#!/bin/sh
+if [ -n "${SHIM_FAIL:-}" ] && [ "$1" = "${SHIM_FAIL%%:*}" ]; then
+  if [ -z "${SHIM_WHEN:-}" ] || [ -e "$SHIM_WHEN" ]; then
+    if [ "$SHIM_FAIL" = "${SHIM_FAIL%%:*}" ] || [ "$2" = "${SHIM_FAIL#*:}" ]; then
+      echo "fatal: injected failure" >&2
+      exit 128
+    fi
+  fi
+fi
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$SHIM_DIR/git"
+# shimrun <SHIM_FAIL> <SHIM_WHEN or ""> <command...>: runs in the work tree, output in $FX/out, code in SR_RC.
+shimrun() { _f=$1; _w=$2; shift 2; (cd "$W" && PATH="$SHIM_DIR:$PATH" SHIM_FAIL="$_f" SHIM_WHEN="$_w" "$@") > "$FX/out" 2>&1; SR_RC=$?; }
+corrupt_index() { printf 'not an index' > "$W/.git/index"; }
+
+new_fixture
+lib "qe_write $C $T 0 0"
+shimrun status "" sh -c 'printf "refs/heads/main %s refs/heads/main 0000000000000000000000000000000000000000\n" "$1" | sh .githooks/pre-push' sh "$C"
+check_ne "hook: git status failing with empty output is not 'clean'" "$SR_RC" 0
+out_has "hook: status failure reason" "git status failed"
+if grep -q "validation evidence for .* verified" "$FX/out"; then bad "hook: status failure: the evidence was verified anyway"; else ok "hook: status failure stops before the evidence is verified"; fi
+
+new_fixture
+lib "qe_write $C $T 0 0"
+shimrun ls-files:-v "" sh -c 'printf "refs/heads/main %s refs/heads/main 0000000000000000000000000000000000000000\n" "$1" | sh .githooks/pre-push' sh "$C"
+check_ne "hook: git ls-files failing is not 'no hidden files'" "$SR_RC" 0
+out_has "hook: ls-files failure reason" "git ls-files failed"
+
+new_fixture
+lib "qe_write $C $T 0 0"
+corrupt_index
+check_ne "precondition: git status fails on the corrupted index" "$(cd "$W" && git status --porcelain > /dev/null 2>&1; echo $?)" 0
+gpush origin main
+check_ne "hook: corrupted index with valid evidence is refused" "$GP_RC" 0
+out_has "hook: corrupted index reason" "git status failed"
+check_eq "hook: corrupted index: nothing published" "$(remote_main)" none
+
+new_fixture
+shimrun status "" sh scripts/push-checked.sh origin
+check_eq "push-checked: status failure before validation" "$SR_RC" 2
+out_has "push-checked: status failure reason" "git status failed"
+check_eq "push-checked: status failure: no gate ran" "$(runs_of local)/$(runs_of images)" "0/0"
+check_eq "push-checked: status failure: nothing published" "$(remote_main)" none
+
+new_fixture
+shimrun ls-files:-v "" sh scripts/push-checked.sh origin
+check_eq "push-checked: ls-files failure before validation" "$SR_RC" 2
+out_has "push-checked: ls-files failure reason" "git ls-files failed"
+check_eq "push-checked: ls-files failure: no gate ran" "$(runs_of local)/$(runs_of images)" "0/0"
+
+new_fixture
+corrupt_index
+pc origin
+check_eq "push-checked: corrupted index before validation" "$PC_RC" 2
+out_has "push-checked: corrupted index: reason" "git ls-files failed"
+check_eq "push-checked: corrupted index: no gate ran" "$(runs_of local)/$(runs_of images)" "0/0"
+check_eq "push-checked: corrupted index: nothing published" "$(remote_main)" none
+
+new_fixture
+behave images "touch \"$FX/marker\""
+shimrun status "$FX/marker" sh scripts/push-checked.sh origin
+check_eq "push-checked: status failure after validation" "$SR_RC" 4
+out_has "push-checked: status failure after validation: reason" "checked after the gates ran"
+check_eq "push-checked: status failure after validation: no evidence" "$(has_evidence "$C")" no
+check_eq "push-checked: status failure after validation: nothing published" "$(remote_main)" none
+
+new_fixture
+behave images "touch \"$FX/marker\""
+shimrun ls-files:-v "$FX/marker" sh scripts/push-checked.sh origin
+check_eq "push-checked: ls-files failure after validation" "$SR_RC" 4
+check_eq "push-checked: ls-files failure after validation: no evidence" "$(has_evidence "$C")" no
+check_eq "push-checked: ls-files failure after validation: nothing published" "$(remote_main)" none
+
+new_fixture
+behave images "printf 'not an index' > \"$W/.git/index\""
+pc origin
+check_eq "push-checked: index corrupted by a gate" "$PC_RC" 4
+check_eq "push-checked: index corrupted by a gate: no evidence" "$(has_evidence "$C")" no
+check_eq "push-checked: index corrupted by a gate: nothing published" "$(remote_main)" none
+
+new_fixture
+pc origin
+check_eq "reusable evidence: first run publishes" "$PC_RC" 0
+git --git-dir="$R" update-ref -d refs/heads/main
+shimrun status "" sh scripts/push-checked.sh origin
+check_eq "reusable evidence: status failure is not hidden by the evidence" "$SR_RC" 2
+check_eq "reusable evidence: status failure: nothing published" "$(remote_main)" none
+check_eq "reusable evidence: the gates did not run again" "$(runs_of local)/$(runs_of images)" "1/1"
+corrupt_index
+pc origin
+check_eq "reusable evidence: corrupted index is refused" "$PC_RC" 2
+out_has "reusable evidence: corrupted index: reason" "failed"
+check_eq "reusable evidence: corrupted index: nothing published" "$(remote_main)" none
+
+new_fixture
+shimrun status "" sh scripts/pull-checked.sh
+check_ne "pull-checked: git status failing is not 'clean'" "$SR_RC" 0
+out_has "pull-checked: status failure reason" "git status failed"
+check_eq "pull-checked: status failure: no gate ran" "$(runs_of local)" 0
+
+new_fixture
+mkdir "$FX/pch" && cp "$REPO/.githooks/pre-commit" "$FX/pch/pre-commit" && chmod +x "$FX/pch/pre-commit"
+shimrun ls-files "" sh "$FX/pch/pre-commit"
+check_ne "pre-commit: git ls-files failing is not 'no untracked files'" "$SR_RC" 0
+out_has "pre-commit: ls-files failure reason" "git ls-files failed"
+check_eq "pre-commit: refused commit ran no gate" "$(runs_of local)" 0
+shimrun "" "" git -c core.hooksPath="$FX/pch" commit -q --allow-empty -m x
+check_eq "pre-commit: the same commit without the failure succeeds" "$SR_RC" 0
+check_eq "pre-commit: and runs the gate" "$(runs_of local)" 1
+
+echo "== the hook must be installed and usable =="
+new_fixture
+git -C "$W" config --unset core.hooksPath
+pc origin
+check_eq "hooks not installed (core.hooksPath unset): refused" "$PC_RC" 2
+out_has "hooks not installed: remediation" "sh scripts/install-hooks.sh"
+check_eq "hooks not installed: no gate ran" "$(runs_of local)/$(runs_of images)" "0/0"
+check_eq "hooks not installed: nothing published" "$(remote_main)" none
+check_eq "hooks not installed: the configuration was not changed" "$(git -C "$W" config --get core.hooksPath || echo unset)" unset
+
+new_fixture
+git -C "$W" config core.hooksPath "$FX/elsewhere"
+pc origin
+check_eq "core.hooksPath pointing elsewhere: refused" "$PC_RC" 2
+out_has "other hooks path: reason" "not .githooks"
+check_eq "other hooks path: nothing published" "$(remote_main)" none
+
+new_fixture
+shimrun ls-files:-s "" sh scripts/push-checked.sh origin
+check_eq "hooks check: git ls-files failing is not a mode problem" "$SR_RC" 2
+out_has "hooks check: ls-files failure reason" "git ls-files failed"
+check_eq "hooks check: ls-files failure: no gate ran" "$(runs_of local)/$(runs_of images)" "0/0"
+
+new_fixture
+shimrun config "" sh scripts/push-checked.sh origin
+check_eq "hooks check: git config failing is refused" "$SR_RC" 2
+out_has "hooks check: config failure reason" "git config failed"
+
+new_fixture
+git -C "$W" rm -q .githooks/pre-push && git -C "$W" commit -q -m "no hook"
+pc origin
+check_eq "pre-push hook missing from the commit: refused" "$PC_RC" 2
+out_has "missing hook: reason" "missing or unreadable"
+check_eq "missing hook: no gate ran" "$(runs_of local)/$(runs_of images)" "0/0"
+
+new_fixture
+git -C "$W" update-index --chmod=-x .githooks/pre-push && git -C "$W" commit -q -m "hook not executable"
+pc origin
+check_eq "pre-push hook committed without the executable bit: refused" "$PC_RC" 2
+out_has "non-executable hook: reason" "mode 100755"
+check_eq "non-executable hook: nothing published" "$(remote_main)" none
 
 echo
 echo "passed: $PASS, failed: $FAILED"

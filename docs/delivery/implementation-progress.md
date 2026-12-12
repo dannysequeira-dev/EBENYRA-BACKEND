@@ -1612,3 +1612,11 @@ an interruption case with a grandchild process). Documented, not changed: the ga
 needs its own approval, trade-offs in local-quality.md), interrupted gates leave containers for the next run, the lock does not cover
 other clones or direct gate runs, the cleanup label of `check-local.sh` is the directory name, the evidence proves script exit codes for
 a commit and not image digests or scanner state.
+
+Owner review of PR #7 (2026-12-12) found a fail-open pattern, `[ -z "$(git status --porcelain ...)" ]`, which reads a failed `git status`
+with empty output as a clean worktree (reproduced by the owner with a corrupted index: the hook reached the evidence check and the push
+succeeded). Corrected for the same class everywhere: the exit code is read separately from the output in pre-push, push-checked (before,
+after validation and on evidence reuse), `pull-checked.sh`, `pre-commit`, `qe_hidden_changes`, and the file listings of `check-local.sh`
+and `check-dockerfiles.sh`. push-checked now refuses, instead of warning, when the pre-push hook is not installed and usable. The suite grew
+from 167 to 226 assertions (injected `git status` and `git ls-files` failures with empty stdout, corrupted index, failures before and after
+validation and with reusable evidence, missing, misconfigured and non-executable hooks); the earlier 167 are retained.

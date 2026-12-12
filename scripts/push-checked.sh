@@ -44,16 +44,16 @@ trap 'on_signal 141' PIPE
 [ $# -le 2 ] || die 2 "usage: sh scripts/push-checked.sh [<remote> [<branch>]]"
 remote=${1:-origin}
 case "$remote" in -*) die 2 "the remote '$remote' must not start with '-'." ;; esac
-cd "$(git rev-parse --show-toplevel)" || die 2 "not inside a git work tree"
+top=$(git rev-parse --show-toplevel) || die 2 "not inside a git work tree"
+cd "$top" || die 2 "cannot enter $top"
 [ -r scripts/lib/quality-evidence.sh ] || die 2 "scripts/lib/quality-evidence.sh is missing"
 . ./scripts/lib/quality-evidence.sh
 
+# The pre-push hook is what verifies a plain git push: it is a prerequisite, not a warning. Nothing is installed
+# or changed here.
+qe_hooks_installed || die 2 "$QE_REASON."
 branch=$(git symbolic-ref --quiet --short HEAD) || die 2 "HEAD is detached; check out the branch to publish."
 [ -z "${2:-}" ] || [ "$2" = "$branch" ] || die 2 "the branch argument '$2' is not the checked-out branch '$branch'."
-case "$(git config --get core.hooksPath || :)" in
-  .githooks) ;;
-  *) say "warning: hooks are not installed (sh scripts/install-hooks.sh); the push is not verified by pre-push." ;;
-esac
 
 root=$(qe_root) || die 2 "no git directory"
 mkdir -p "$root" || die 2 "cannot create $root"
@@ -74,11 +74,15 @@ fi
 LOCK="$root/lock"
 echo $$ > "$LOCK/pid" || die 3 "could not write the lock owner."
 
-[ -z "$(git status --porcelain --untracked-files=all)" ] || die 2 "the worktree must be clean (commit or stash every change, including untracked files)."
+qe_worktree_clean
+st=$?
+[ "$st" = 0 ] || die 2 "$QE_REASON."
 C=$(git rev-parse HEAD) || die 2 "cannot read HEAD"
 T=$(git rev-parse 'HEAD^{tree}') || die 2 "cannot read the tree of HEAD"
 
-qe_hidden_changes || die 2 "$QE_REASON."
+qe_hidden_changes
+st=$?
+[ "$st" = 0 ] || die 2 "$QE_REASON."
 
 run_gate() {
   say "running $1 for commit $C"
@@ -104,7 +108,12 @@ else
   [ "$st" = 0 ] || die "$st" "Image Gate FAILED with exit $st ($(qe_rc_name "$st")). Nothing was pushed."
   [ "$(git rev-parse HEAD)" = "$C" ] || die 4 "HEAD moved while the gates ran; the validation does not describe it. Nothing was pushed."
   [ "$(git rev-parse 'HEAD^{tree}')" = "$T" ] || die 4 "the tree changed while the gates ran. Nothing was pushed."
-  [ -z "$(git status --porcelain --untracked-files=all)" ] || die 4 "the worktree changed while the gates ran. Nothing was pushed."
+  qe_worktree_clean
+  st=$?
+  [ "$st" = 0 ] || die 4 "$QE_REASON (checked after the gates ran). Nothing was pushed."
+  qe_hidden_changes
+  st=$?
+  [ "$st" = 0 ] || die 4 "$QE_REASON (checked after the gates ran). Nothing was pushed."
   qe_write "$C" "$T" 0 0 || die 5 "could not record the validation evidence. Nothing was pushed."
   qe_verify "$C" "$T" || die 5 "the evidence just written does not verify: $QE_REASON. Nothing was pushed."
   say "both gates passed for $C; evidence recorded."

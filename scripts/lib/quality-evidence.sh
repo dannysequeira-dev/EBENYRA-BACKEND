@@ -150,16 +150,77 @@ qe_rc_name() {
   esac
 }
 
+# qe_worktree_clean: 0 when git status succeeded and reports nothing (untracked files included); 1 when it reports
+# changes; 2 when git status itself failed. The exit code is read separately from the output: an empty output of a
+# failed command must never read as "clean". The cause is left in QE_REASON.
+qe_worktree_clean() {
+  QE_REASON=""
+  _qe_status=$(git status --porcelain --untracked-files=all)
+  _qe_rc=$?
+  if [ "$_qe_rc" != 0 ]; then
+    QE_REASON="git status failed (exit $_qe_rc), so the state of the worktree cannot be verified"
+    return 2
+  fi
+  if [ -n "$_qe_status" ]; then
+    QE_REASON="the worktree is not clean (commit or stash every change, including untracked files)"
+    return 1
+  fi
+  return 0
+}
+
 # Files that git status does not report although they may differ from HEAD: assume-unchanged, skip-worktree and
 # sparse checkout entries. A gate would then validate content that the evidence does not describe.
-# Returns 1 with the cause in QE_REASON.
+# Returns 0 when git ls-files succeeded and found none; 1 when it found one; 2 when git ls-files failed.
+# The cause is left in QE_REASON.
 qe_hidden_changes() {
   QE_REASON=""
-  _qe_hidden=$(git ls-files -v | grep -E '^[a-zS] ' | head -n 1 || :)
+  _qe_list=$(git ls-files -v)
+  _qe_rc=$?
+  if [ "$_qe_rc" != 0 ]; then
+    QE_REASON="git ls-files failed (exit $_qe_rc), so files hidden from git status cannot be ruled out"
+    return 2
+  fi
+  _qe_hidden=$(printf '%s\n' "$_qe_list" | grep -E '^[a-zS] ' | head -n 1 || :)
   if [ -n "$_qe_hidden" ]; then
     QE_REASON="a file is hidden from git status (assume-unchanged, skip-worktree or sparse checkout): ${_qe_hidden#? }"
     return 1
   fi
+  return 0
+}
+
+# The hook that verifies the evidence must be installed and usable here, or a plain git push is not checked at all.
+# Run from the repository root. Returns 1 with the cause in QE_REASON. Nothing is installed or changed.
+qe_hooks_installed() {
+  QE_REASON=""
+  _qe_hp=$(git config --get core.hooksPath 2>/dev/null)
+  _qe_rc=$?
+  # 1 means "not set"; anything above 1 means that git could not read its configuration.
+  if [ "$_qe_rc" -gt 1 ]; then
+    QE_REASON="git config failed (exit $_qe_rc), so the hook installation cannot be verified"
+    return 1
+  fi
+  if [ "$_qe_hp" != ".githooks" ]; then
+    QE_REASON="core.hooksPath is '${_qe_hp:-unset}', not .githooks, so git push is not verified by pre-push; run: sh scripts/install-hooks.sh (if it reports another value, unset that value first: git config --local --unset core.hooksPath)"
+    return 1
+  fi
+  if [ ! -f .githooks/pre-push ] || [ ! -r .githooks/pre-push ]; then
+    QE_REASON=".githooks/pre-push is missing or unreadable; restore it, then run: sh scripts/install-hooks.sh"
+    return 1
+  fi
+  _qe_idx=$(git ls-files -s -- .githooks/pre-push)
+  _qe_rc=$?
+  if [ "$_qe_rc" != 0 ]; then
+    QE_REASON="git ls-files failed (exit $_qe_rc), so the mode of .githooks/pre-push cannot be verified"
+    return 1
+  fi
+  case "$_qe_idx" in
+    "100755 "*) ;;
+    *) QE_REASON=".githooks/pre-push is not committed with mode 100755, which Git on Linux and macOS ignores; fix it, then run: sh scripts/install-hooks.sh"; return 1 ;;
+  esac
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*) ;;
+    *) [ -x .githooks/pre-push ] || { QE_REASON=".githooks/pre-push is not executable; run: sh scripts/install-hooks.sh"; return 1; } ;;
+  esac
   return 0
 }
 

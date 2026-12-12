@@ -8,6 +8,7 @@
 # A hook runs with GIT_DIR and friends set; they would redirect every git command of the fixtures.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
 unset GIT_SSH_COMMAND GIT_SSH
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_TERMINAL_PROMPT=0
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -142,8 +143,9 @@ if kill -0 "$(cat "$FX/gatepid" 2>/dev/null || echo 0)" 2>/dev/null; then bad "i
 
 new_fixture
 behave local 'i=0; while [ $i -lt 3000 ]; do echo "gate line $i"; i=$((i + 1)); done'
-( (cd "$W" && sh scripts/push-checked.sh origin 2>&1; echo $? > "$FX/rc") | head -n 1 > /dev/null )
+( (cd "$W" && sh scripts/push-checked.sh origin 2>&1; echo $? > "$FX/rc") | head -n 3 > /dev/null )
 check_ne "closed output stream: not reported as success" "$(cat "$FX/rc")" 0
+check_eq "closed output stream: the gate had started before the stream closed" "$(runs_of local)" 1
 check_eq "closed output stream: no evidence" "$(has_evidence "$C")" no
 check_eq "closed output stream: nothing published" "$(remote_main)" none
 check_eq "closed output stream: lock released" "$(lock_present)" no
@@ -205,10 +207,10 @@ refused() {
   out_has "$1: reason" "$2"
 }
 now=$(date +%s)
-new_fixture; lib "qe_write_custom 2 1 $C $T check-local.sh,check-images.sh 0 0 passed $now"; refused "wrong schema" "schema"
+new_fixture; lib "qe_write_custom 2 1 $C $T check-local.sh,check-images.sh 0 0 passed $now"; refused "wrong schema" "evidence schema"
 new_fixture; lib "qe_write_custom 1 99 $C $T check-local.sh,check-images.sh 0 0 passed $now"; refused "wrong gate policy" "policy"
 new_fixture; lib "qe_write_custom 1 1 $C $T check-local.sh 0 0 passed $now"; refused "fewer gates" "other gates"
-new_fixture; lib "qe_write_custom 1 1 $C 1111111111111111111111111111111111111111 check-local.sh,check-images.sh 0 0 passed $now"; refused "other tree" "tree"
+new_fixture; lib "qe_write_custom 1 1 $C 1111111111111111111111111111111111111111 check-local.sh,check-images.sh 0 0 passed $now"; refused "other tree" "evidence belongs to tree"
 new_fixture; lib "qe_write_custom 1 1 $C $T check-local.sh,check-images.sh 0 0 failed $now"; refused "failed result" "not passed"
 new_fixture; lib "qe_write_custom 1 1 $C $T check-local.sh,check-images.sh 1 0 passed $now"; refused "local gate exit 1" "Local Quality Gate exit code"
 new_fixture; lib "qe_write_custom 1 1 $C $T check-local.sh,check-images.sh 0 141 passed $now"; refused "image gate exit 141" "Image Gate exit code"
@@ -247,19 +249,23 @@ lib "qe_write $C $T 0 0"
 git -C "$W" branch other "$C0"
 gpush origin other
 check_ne "ref that is not the checked-out HEAD is refused" "$GP_RC" 0
+out_has "other ref: reason" "Only checked-out HEAD"
 check_eq "other ref: nothing published" "$(git --git-dir="$R" for-each-ref | wc -l | tr -d ' ')" 0
 gpush origin main
 check_eq "then the validated branch is accepted" "$GP_RC" 0
 gpush origin :main
 check_ne "deleting a remote branch is refused" "$GP_RC" 0
+out_has "deletion: reason" "Only checked-out HEAD"
 check_eq "deletion: the remote branch survives" "$(remote_main)" "$C"
 git -C "$W" tag -a v1 -m annotated "$C0"
 gpush origin v1
 check_ne "an annotated tag is refused" "$GP_RC" 0
+out_has "annotated tag: reason" "Only branches"
 check_eq "tag: nothing published" "$(git --git-dir="$R" tag | wc -l | tr -d ' ')" 0
 git -C "$W" tag lightweight "$C"
 gpush origin lightweight
 check_ne "a lightweight tag at HEAD is refused (only branches are published)" "$GP_RC" 0
+out_has "lightweight tag: reason" "Only branches"
 gpush origin "$C:refs/tags/by-hand"
 check_ne "HEAD pushed to a tag ref is refused" "$GP_RC" 0
 check_eq "tag refs: nothing published" "$(git --git-dir="$R" tag | wc -l | tr -d ' ')" 0
@@ -270,7 +276,7 @@ behave local "git -C \"$W\" commit -q --allow-empty -m moved"
 pc origin
 check_eq "HEAD moved during the gates: refused" "$PC_RC" 4
 check_eq "HEAD moved: nothing published" "$(remote_main)" none
-check_eq "HEAD moved: no evidence for either commit" "$(has_evidence "$C")" no
+check_eq "HEAD moved: no evidence for either commit" "$(has_evidence "$C")/$(has_evidence "$(git -C "$W" rev-parse HEAD)")" "no/no"
 
 new_fixture
 behave images "echo changed >> \"$W/a\""
@@ -351,6 +357,75 @@ check_eq "refused remote: no gate ran" "$(runs_of local)" 0
 # Creation time: a zero-padded or over-long number must not slip past the future check.
 new_fixture; lib "qe_write_custom 1 1 $C $T check-local.sh,check-images.sh 0 0 passed 0001"; refused "zero-padded creation time" "creation time"
 new_fixture; lib "qe_write_custom 1 1 $C $T check-local.sh,check-images.sh 0 0 passed 99999999999999999999"; refused "over-long creation time" "creation time"
+
+
+echo "== state hidden from git status, Compose inputs, evidence bytes =="
+new_fixture
+git -C "$W" update-index --assume-unchanged a
+pc origin
+check_eq "assume-unchanged file: push-checked refuses" "$PC_RC" 2
+out_has "assume-unchanged file: reason" "hidden from git status"
+check_eq "assume-unchanged file: no gate ran" "$(runs_of local)" 0
+lib "qe_write $C $T 0 0"
+gpush origin main
+check_ne "assume-unchanged file: the hook refuses" "$GP_RC" 0
+out_has "assume-unchanged file: hook reason" "hidden from git status"
+check_eq "assume-unchanged file: nothing published" "$(remote_main)" none
+
+new_fixture
+git -C "$W" update-index --skip-worktree a
+pc origin
+check_eq "skip-worktree file: push-checked refuses" "$PC_RC" 2
+
+new_fixture
+(cd "$W" && COMPOSE_FILE=other.yaml sh scripts/push-checked.sh origin) > "$FX/out" 2>&1
+check_eq "COMPOSE_FILE in the environment: refused" "$?" 2
+out_has "COMPOSE_FILE: reason" "COMPOSE_FILE is set"
+check_eq "COMPOSE_FILE: no gate ran" "$(runs_of local)" 0
+
+new_fixture
+printf 'compose.override.yaml\n.env\n' >> "$W/.git/info/exclude"
+echo "services: {}" > "$W/compose.override.yaml"
+pc origin
+check_eq "an excluded compose.override.yaml is refused" "$PC_RC" 2
+out_has "override file: reason" "compose.override.yaml"
+rm -f "$W/compose.override.yaml"
+echo "COMPOSE_PROFILES=none" > "$W/.env"
+pc origin
+check_eq "a COMPOSE_ variable in an ignored .env is refused" "$PC_RC" 2
+out_has ".env: reason" ".env sets a COMPOSE_"
+echo "UNRELATED=1" > "$W/.env"
+pc origin
+check_eq "an ignored .env without COMPOSE_ variables is accepted" "$PC_RC" 0
+
+new_fixture
+lib "qe_write $C $T 0 0"
+printf 'extra bytes' >> "$(evidence_file "$C")"
+refused "evidence with bytes after the checksum" "corrupted"
+
+new_fixture
+lib "qe_write $C $T 0 0"
+git -C "$W" branch other "$C0"
+gpush origin main other
+check_ne "pushing HEAD together with another ref is refused as a whole" "$GP_RC" 0
+out_has "multi-ref push: reason" "Only checked-out HEAD"
+check_eq "multi-ref push: nothing published" "$(git --git-dir="$R" for-each-ref | wc -l | tr -d ' ')" 0
+
+# The real gates start long-running children (docker compose run). Interruption stops the gate's shell and
+# push-checked, not necessarily those children: that is the documented behaviour, asserted here without exec.
+new_fixture
+behave local "sleep 30 & echo \$! > \"$FX/grandchild\"; touch \"$FX/started\"; wait"
+(cd "$W" && exec sh scripts/push-checked.sh origin) > "$FX/out" 2>&1 &
+pcpid=$!
+n=0
+while [ ! -f "$FX/started" ] && [ "$n" -lt 40 ]; do sleep 1; n=$((n + 1)); done
+kill -TERM "$pcpid" 2>/dev/null
+wait "$pcpid"
+check_eq "interrupted with a grandchild running: exit 143" "$?" 143
+check_eq "interrupted with a grandchild: lock released" "$(lock_present)" no
+check_eq "interrupted with a grandchild: no evidence" "$(has_evidence "$C")" no
+check_eq "interrupted with a grandchild: nothing published" "$(remote_main)" none
+kill "$(cat "$FX/grandchild" 2>/dev/null || echo 0)" 2>/dev/null
 
 echo
 echo "passed: $PASS, failed: $FAILED"

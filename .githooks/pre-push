@@ -9,6 +9,7 @@ cd "$(git rev-parse --show-toplevel)"
 lib=scripts/lib/quality-evidence.sh
 [ -r "$lib" ] || { echo "Push refused: $lib is missing." >&2; exit 1; }
 . "./$lib"
+qe_hidden_changes || { echo "Push refused: $QE_REASON." >&2; exit 1; }
 head=$(git rev-parse HEAD)
 tree=$(git rev-parse 'HEAD^{tree}')
 seen=0

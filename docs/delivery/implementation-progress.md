@@ -1593,11 +1593,22 @@ with nothing published (the same had happened with PR #5). Cause, reproduced wit
 before it runs pre-push, the 15 to 20 minute hook leaves it idle, a dropped session then ends Git with SIGPIPE on its first write.
 The real server-side timeout was not measured. Repair: `scripts/push-checked.sh` (`.ps1` wrapper) runs both gates first, records
 checksummed evidence for the exact commit and tree outside tracked content, then pushes that commit; `.githooks/pre-push` only
-verifies the evidence, a clean tree and that the pushed ref is the checked-out HEAD on a branch. No gate was removed or changed.
+verifies the evidence, a clean tree and that the pushed ref is the checked-out HEAD on a branch. No gate step was removed; `check-local.sh` gained the hook regression suite and the hook checks.
 Details, commands and limits: [local-quality.md](../engineering/local-quality.md#checked-publication-and-the-exit-141-incident).
 
 | Item | Result |
 |---|---|
-| `sh tests/hooks/run.sh`, Windows (Git for Windows 2.43, Git Bash) | 137 passed, 0 failed |
-| `sh tests/hooks/run-linux.sh` (pinned Alpine container, BusyBox ash, Git 2.56.1) | 137 passed, 0 failed |
+| `sh tests/hooks/run.sh`, Windows (Git for Windows 2.43, Git Bash) | 167 passed, 0 failed |
+| `sh tests/hooks/run-linux.sh` (pinned Alpine container, BusyBox ash, Git 2.56.1) | 167 passed, 0 failed |
 | Independent review (architect, security-reviewer), read only | No critical or high finding. Fixed: lock race, destination refs other than branches, untracked files hidden by configuration, over-long evidence time, remote argument starting with `-`, timing margins of the tests, overstated documentation. Reverted: an edit of the constitution (outside its amendment procedure). Open: an interruption does not stop containers started by a gate (removed by the next run); the gates validate the live worktree |
+
+Second independent review (architect and security-reviewer, fresh, read only, exact commit `9dfd65b`): no critical and no high
+finding. Fixed afterwards: files hidden from `git status` (assume-unchanged, skip-worktree, sparse) are refused; `COMPOSE_*`
+variables, compose override files and a `.env` that sets `COMPOSE_*` are refused before the gates run; the evidence file is checked
+byte for byte; an empty lock gets 3 seconds before it is reclaimed and a failed pid write is an error; `pull-checked.sh` counts
+untracked files like the push path; hooks are syntax-checked and must be committed as mode 100755; tests that could pass without
+proving their label were made specific (reasons asserted, global Git configuration isolated, the closed-output case now starts the gate,
+an interruption case with a grandchild process). Documented, not changed: the gates read the live worktree (an exact-commit snapshot
+needs its own approval, trade-offs in local-quality.md), interrupted gates leave containers for the next run, the lock does not cover
+other clones or direct gate runs, the cleanup label of `check-local.sh` is the directory name, the evidence proves script exit codes for
+a commit and not image digests or scanner state.

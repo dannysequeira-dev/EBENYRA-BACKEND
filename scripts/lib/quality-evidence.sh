@@ -103,7 +103,9 @@ qe_verify() {
     eval "_qe_v_$_qe_key=\${_qe_line#\"\$_qe_key=\"}"
   done
   _qe_actual=$(head -n 9 "$_qe_f" | qe_sha256) || { QE_REASON="no sha256 tool"; return 1; }
-  if [ "$_qe_actual" != "$_qe_v_sha256" ]; then
+  [ -n "$_qe_actual" ] || { QE_REASON="no sha256 tool"; return 1; }
+  # Byte-exact: the file is the nine lines and the checksum line, with nothing after it.
+  if [ "$_qe_actual" != "$_qe_v_sha256" ] || [ "$(cat "$_qe_f")" != "$(head -n 9 "$_qe_f"; printf 'sha256=%s' "$_qe_actual")" ]; then
     QE_REASON="evidence is corrupted (checksum mismatch)"
     return 1
   fi
@@ -146,4 +148,42 @@ qe_rc_name() {
     127) echo "command not found" ;;
     *) echo "gate failure" ;;
   esac
+}
+
+# Files that git status does not report although they may differ from HEAD: assume-unchanged, skip-worktree and
+# sparse checkout entries. A gate would then validate content that the evidence does not describe.
+# Returns 1 with the cause in QE_REASON.
+qe_hidden_changes() {
+  QE_REASON=""
+  _qe_hidden=$(git ls-files -v | grep -E '^[a-zS] ' | head -n 1 || :)
+  if [ -n "$_qe_hidden" ]; then
+    QE_REASON="a file is hidden from git status (assume-unchanged, skip-worktree or sparse checkout): ${_qe_hidden#? }"
+    return 1
+  fi
+  return 0
+}
+
+# Inputs outside the commit that make Compose run other services than the committed ones. Refused before the gates
+# run: the evidence would name a tree whose gates were not the ones that ran. Run from the repository root.
+# Returns 1 with the cause in QE_REASON.
+qe_gate_environment() {
+  QE_REASON=""
+  for _qe_var in COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_PATH_SEPARATOR; do
+    eval "_qe_val=\${$_qe_var:-}"
+    if [ -n "$_qe_val" ]; then
+      QE_REASON="$_qe_var is set in the environment and changes which services Compose runs; unset it"
+      return 1
+    fi
+  done
+  for _qe_f in compose.override.yaml compose.override.yml docker-compose.override.yaml docker-compose.override.yml; do
+    if [ -e "$_qe_f" ]; then
+      QE_REASON="$_qe_f is merged into the gate's Compose project automatically; move it away for the run"
+      return 1
+    fi
+  done
+  if [ -f .env ] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?COMPOSE_(FILE|PROFILES|PROJECT_NAME|PATH_SEPARATOR)=' .env; then
+    QE_REASON=".env sets a COMPOSE_* variable that changes which services Compose runs; remove it for the run"
+    return 1
+  fi
+  return 0
 }

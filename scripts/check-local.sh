@@ -17,6 +17,11 @@ for script in $(git ls-files --cached --others --exclude-standard '*.sh'); do
 done
 # The checked-publication workflow (pre-push evidence, push-checked) is itself part of the gate.
 sh tests/hooks/run.sh
+# A hook that is not executable in the index is silently ignored by Git on Linux and macOS, and a hook is not covered by the "*.sh" syntax check above.
+for hook in .githooks/*; do
+  sh -n "$hook" || { echo "Shell syntax error in $hook" >&2; exit 1; }
+  case "$(git ls-files -s -- "$hook")" in "100755 "*) ;; *) echo "$hook must be committed with mode 100755." >&2; exit 1 ;; esac
+done
 # A gate that was killed (for example by the host running out of memory) leaves its containers running, and they
 # keep holding memory: remove only the containers of this Compose project before starting a new gate.
 stale=$(docker ps -aq --filter "label=com.docker.compose.project=$(basename "$PWD" | tr "[:upper:]" "[:lower:]")" --filter "label=com.docker.compose.service" 2>/dev/null || :)

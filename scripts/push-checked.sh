@@ -59,7 +59,7 @@ root=$(qe_root) || die 2 "no git directory"
 mkdir -p "$root" || die 2 "cannot create $root"
 if ! mkdir "$root/lock" 2>/dev/null; then
   other=$(cat "$root/lock/pid" 2>/dev/null || :)
-  if [ -z "$other" ]; then sleep 1; other=$(cat "$root/lock/pid" 2>/dev/null || :); fi
+  if [ -z "$other" ]; then sleep 3; other=$(cat "$root/lock/pid" 2>/dev/null || :); fi
   if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
     die 3 "another checked publication (pid $other) is running in this clone."
   fi
@@ -72,11 +72,13 @@ if ! mkdir "$root/lock" 2>/dev/null; then
 fi
 # Owned from here on: the lock is released only if it still holds this pid.
 LOCK="$root/lock"
-echo $$ > "$LOCK/pid"
+echo $$ > "$LOCK/pid" || die 3 "could not write the lock owner."
 
 [ -z "$(git status --porcelain --untracked-files=all)" ] || die 2 "the worktree must be clean (commit or stash every change, including untracked files)."
 C=$(git rev-parse HEAD) || die 2 "cannot read HEAD"
 T=$(git rev-parse 'HEAD^{tree}') || die 2 "cannot read the tree of HEAD"
+
+qe_hidden_changes || die 2 "$QE_REASON."
 
 run_gate() {
   say "running $1 for commit $C"
@@ -92,6 +94,7 @@ if qe_verify "$C" "$T"; then
   say "valid validation evidence exists for $C; the gates are not run again."
 else
   say "gates required: $QE_REASON"
+  qe_gate_environment || die 2 "$QE_REASON."
   qe_remove "$C"
   run_gate check-local.sh
   st=$?

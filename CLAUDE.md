@@ -34,3 +34,10 @@ Load quality-gates, docker-platform and relevant language/API/data skills before
 ## Local quality and self-hosted delivery
 Owner decision 2026-11-28: no GitHub Actions, including self-hosted runners, and no hosted CI/CD. GitHub is source control/PR review only. Mandatory local Docker checks before commit, push, PR, merge and pull. Install repo hooks with scripts/install-hooks.sh; publish with scripts/push-checked.sh (it runs both gates first unless valid evidence for that exact commit exists; pre-push only verifies that evidence); use scripts/pull-checked.sh because Git has no native pre-pull hook. Future pipeline controller and executors must be self-hosted on EBENYRA infrastructure, to be selected later. See docs/engineering/local-quality.md.
 Load quality-gates and docker-platform skills. Never create Actions workflows.
+
+## Knowledge graph (optional)
+Graphify is a local navigation aid, never an authority: accepted ADRs, specs, source and tests decide, and every finding is verified in the cited file. Rules: docs/engineering/knowledge-graph.md.
+- Run `sh scripts/graphify.sh status` before relying on it. If it is not FRESH, run `update` or use normal search.
+- For broad architecture, dependency and impact questions, start with bounded `graphify query "<question>" --budget 2000 --depth 2`, `explain`, `path` or `affected` (pipe `affected` through `head`). For a known file, just read it.
+- HTTP, event and SQL relationships, Markdown and migrations are not in the graph. Read financial, recovery and security code directly.
+- Refresh only through scripts/graphify.sh (this replaces the generic refresh script here). Never run `graphify claude install`, `graphify hook install`, semantic extraction or community labelling.

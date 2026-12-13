@@ -23,6 +23,8 @@ for script in $scripts; do
 done
 # The checked-publication workflow (pre-push evidence, push-checked) is itself part of the gate.
 sh tests/hooks/run.sh
+# The optional graph helper is tested with a stub: the gate neither needs nor runs Graphify.
+sh tests/graphify/run.sh
 # A hook that is not executable in the index is silently ignored by Git on Linux and macOS, and a hook is not covered by the "*.sh" syntax check above.
 for hook in .githooks/*; do
   sh -n "$hook" || { echo "Shell syntax error in $hook" >&2; exit 1; }

@@ -93,7 +93,7 @@ exact service allowlist. A Rich service first materialized after ADR-026 may not
   registration, nested-module and source/class discovery; no vacuous rules. Preserve all current
   specialized architecture rules and test that deliberately broken examples fail.
 - Run the repository's real local Docker gate (`sh scripts/check-local.sh`) before each commit
-  and its pre-push image gate (`sh scripts/check-images.sh`), including the synthetic financial
+  and its image gate (`sh scripts/check-images.sh`, run by `sh scripts/push-checked.sh` before a push), including the synthetic financial
   E2E, concurrency, fault-injection, restart, DB guarantees, isolated restore and coordinated
   DR drills. Never bypass hooks; use checked pulls. Preserve lint, compiler, dependency, secret,
   image scan and SBOM requirements. No GitHub Actions. Record commands, exact commit SHA, counts,

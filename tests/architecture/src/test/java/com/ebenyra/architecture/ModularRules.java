@@ -34,18 +34,23 @@ final class ModularRules {
      * Every rule of one service.
      *
      * @param kinds the module kinds that the registry gives the service
-     * @param trust whether its use cases verify recovery statements (spec 008, E1: Transactions only)
+     * @param transactions whether this is Transactions, which alone verifies recovery statements in its use cases and
+     *     has backlog gauges in its inbound module (spec 008, E1 and E2)
      * @param scope the classes in which implementations and users of ports are looked for
      */
-    static List<ArchRule> all(String root, Set<String> kinds, boolean trust, JavaClasses scope) {
+    static List<ArchRule> all(String root, Set<String> kinds, boolean transactions, JavaClasses scope) {
         boolean application = kinds.contains("application");
         boolean dataaccess = kinds.contains("dataaccess");
-        boolean remote = kinds.contains("integration") || kinds.contains("messaging");
+        boolean messaging = kinds.contains("messaging");
+        boolean remote = kinds.contains("integration") || messaging;
         boolean outbound = dataaccess || remote;
         return List.of(
                 coreIsPure(root),
-                domainServiceIsPure(root, trust),
-                admissionIsNotDecidedInTheDomain(root, trust),
+                domainServiceIsPure(root, transactions),
+                admissionIsNotDecidedInTheDomain(root, transactions),
+                ArchitectureRules.holdsNoSecrets(root + ".domain"),
+                adapterSlicesAreIndependent(root, application || outbound),
+                messagingHasNoRemoteClient(root, messaging),
                 applicationUsesOnlyInputPortsAndDtos(root, application),
                 outboundAdaptersAreIndependent(root, outbound),
                 outboundAdaptersSeeOnlyContracts(root, outbound),
@@ -59,7 +64,7 @@ final class ModularRules {
                 onlyTheContainerStartsTheApplication(root),
                 ArchitectureRules.theEntryPointOnlyStarts(root + ".container"),
                 classesSitInSemanticPackages(root),
-                applicationMetricsHoldOnlyBacklogGauges(root),
+                applicationMetricsHoldOnlyBacklogGauges(root, transactions),
                 remoteClientsRefuseOpenTransactions(root, remote),
                 ArchitectureRules.packagesAreFreeOfCycles(root));
     }
@@ -84,7 +89,10 @@ final class ModularRules {
                 .as("the core of " + root + " is pure");
     }
 
-    /** Use cases add the application contracts and a logging facade, and no framework, driver or protocol. */
+    /**
+     * Use cases add the application contracts and a logging facade, and no framework, driver or protocol: no Spring at
+     * all, stereotypes included (spec 008, D008-7).
+     */
     static ArchRule domainServiceIsPure(String root, boolean trust) {
         List<String> packages = new ArrayList<>(List.of(
                 "com.ebenyra.common.domain..",
@@ -220,7 +228,12 @@ final class ModularRules {
                 .resideInAPackage(root + ".dataaccess..")
                 .should()
                 .dependOnClassesThat(JavaClass.Predicates.resideInAnyPackage(
-                                "org.springframework.web..", "jakarta.servlet..", "java.net.http..")
+                                "org.springframework.web..",
+                                "org.springframework.http..",
+                                "jakarta.servlet..",
+                                "java.net.http..",
+                                // HTTP errors, security and transport of the services.
+                                "com.ebenyra.infrastructure.platform..")
                         .or(ArchitectureRules.anyOf("are remote clients", ArchitectureRules.REMOTE_CLIENTS)))
                 .allowEmptyShould(!present)
                 .as("the data access of " + root + " has no web or HTTP client API");
@@ -434,15 +447,15 @@ final class ModularRules {
                 .as("every class of " + root + " sits in a semantic package");
     }
 
-    /** Spec 008, E2. */
-    static ArchRule applicationMetricsHoldOnlyBacklogGauges(String root) {
+    /** Spec 008, E2: only Transactions has {@code application.metrics}, and it holds only {@code BacklogGauges}. */
+    static ArchRule applicationMetricsHoldOnlyBacklogGauges(String root, boolean transactions) {
         ArchCondition<JavaClass> beTheBacklogGauges = new ArchCondition<>("not add to application.metrics") {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
                 String name = type.getName()
                         .substring(type.getName().lastIndexOf('.') + 1)
                         .split("\\$", 2)[0];
-                if (within(type, root + ".application.metrics") && !"BacklogGauges".equals(name)) {
+                if (within(type, root + ".application.metrics") && !(transactions && "BacklogGauges".equals(name))) {
                     events.add(SimpleConditionEvent.violated(
                             type, type.getName() + " is not the one class application.metrics may hold"));
                 }
@@ -453,6 +466,80 @@ final class ModularRules {
                 .resideInAPackage(root + "..")
                 .should(beTheBacklogGauges)
                 .as("application.metrics of " + root + " holds only BacklogGauges");
+    }
+
+    /** Messaging publishes through a broker; calling another system is the work of an integration adapter. */
+    static ArchRule messagingHasNoRemoteClient(String root, boolean present) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + ".messaging..")
+                .should()
+                .dependOnClassesThat(JavaClass.Predicates.resideInAnyPackage(
+                                "java.net.http..",
+                                "org.springframework.web.client..",
+                                "org.springframework.web.reactive.function.client..")
+                        .or(ArchitectureRules.anyOf("are remote clients", ArchitectureRules.REMOTE_CLIENTS)))
+                .allowEmptyShould(!present)
+                .as("the messaging of " + root + " has no remote client");
+    }
+
+    /**
+     * The slice independence that the legacy layout has between adapter kinds. Each package below the application,
+     * integration and messaging modules is a slice, and in data access the outbox and the inbox stand apart from each
+     * other and from the aggregates. In messaging, the listeners, publishers and outbox share the message types and
+     * their mappers, which depend on no slice.
+     */
+    static ArchRule adapterSlicesAreIndependent(String root, boolean present) {
+        ArchCondition<JavaClass> standAlone = new ArchCondition<>("not depend on another slice of its module") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                String from = slice(root, type);
+                if (from == null) {
+                    return;
+                }
+                type.getDirectDependenciesFromSelf().stream()
+                        .filter(dependency -> {
+                            String to = slice(root, dependency.getTargetClass().getBaseComponentType());
+                            return to != null && !maySee(from, to);
+                        })
+                        .forEach(dependency ->
+                                events.add(SimpleConditionEvent.violated(type, dependency.getDescription())));
+            }
+        };
+        return classes()
+                .that()
+                .resideInAnyPackage(
+                        root + ".application..", root + ".dataaccess..", root + ".integration..", root + ".messaging..")
+                .should(standAlone)
+                .allowEmptyShould(!present)
+                .as("adapter slices of " + root + " do not depend on each other");
+    }
+
+    /** {@code module.slice}, or null for a class that is in no adapter module. */
+    private static String slice(String root, JavaClass type) {
+        for (String module : List.of("application", "dataaccess", "integration", "messaging")) {
+            String base = root + "." + module;
+            if (within(type, base)) {
+                String below = type.getPackageName().length() > base.length()
+                        ? type.getPackageName().substring(base.length() + 1).split("\\.", 2)[0]
+                        : "";
+                boolean aggregate = "dataaccess".equals(module) && !"outbox".equals(below) && !"inbox".equals(below);
+                return module + "." + (aggregate ? "aggregates" : below);
+            }
+        }
+        return null;
+    }
+
+    private static boolean maySee(String from, String to) {
+        // Dependencies between modules are judged by the other rules.
+        if (from.equals(to) || !from.split("\\.", 2)[0].equals(to.split("\\.", 2)[0])) {
+            return true;
+        }
+        if ("messaging.mappers".equals(from)) {
+            return "messaging.messages".equals(to);
+        }
+        return !"messaging.messages".equals(from)
+                && ("messaging.messages".equals(to) || "messaging.mappers".equals(to));
     }
 
     static ArchRule remoteClientsRefuseOpenTransactions(String root, boolean present) {

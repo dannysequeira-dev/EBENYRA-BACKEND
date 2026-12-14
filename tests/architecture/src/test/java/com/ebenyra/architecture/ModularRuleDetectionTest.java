@@ -42,6 +42,64 @@ class ModularRuleDetectionTest {
     static Stream<Arguments> violations() {
         return Stream.of(
                 violation(
+                        "domain service carries a Spring stereotype",
+                        "stereotype",
+                        (root, scope) -> ModularRules.domainServiceIsPure(root, true),
+                        "AnnotatedServiceImpl"),
+                violation(
+                        "domain service reads files",
+                        "servicefiles",
+                        (root, scope) -> ModularRules.domainServiceIsPure(root, true),
+                        "FileReadingServiceImpl"),
+                violation(
+                        "domain signs and reads the environment",
+                        "domainsecrets",
+                        (root, scope) -> ArchitectureRules.holdsNoSecrets(root + ".domain"),
+                        "SigningHandler",
+                        "EnvironmentPolicy"),
+                violation(
+                        "controller uses a worker",
+                        "sliceapplication",
+                        (root, scope) -> ModularRules.adapterSlicesAreIndependent(root, true),
+                        "WorkerCallingController"),
+                violation(
+                        "integration kinds depend on each other",
+                        "sliceintegration",
+                        (root, scope) -> ModularRules.adapterSlicesAreIndependent(root, true),
+                        "MeteredStep"),
+                violation(
+                        "listener uses a publisher",
+                        "slicemessaging",
+                        (root, scope) -> ModularRules.adapterSlicesAreIndependent(root, true),
+                        "ForwardingListener"),
+                violation(
+                        "outbox and aggregates depend on each other",
+                        "sliceoutbox",
+                        (root, scope) -> ModularRules.adapterSlicesAreIndependent(root, true),
+                        "TallyOutbox",
+                        "InboxReadingStore"),
+                violation(
+                        "data access maps HTTP statuses",
+                        "dataaccesshttp",
+                        (root, scope) -> ModularRules.dataaccessHasNoWeb(root, true),
+                        "StatusStore",
+                        "ErrorMappingStore"),
+                violation(
+                        "messaging calls another system",
+                        "messagingremote",
+                        (root, scope) -> ModularRules.messagingHasNoRemoteClient(root, true),
+                        "HttpPublisher"),
+                violation(
+                        "backlog gauges outside Transactions",
+                        "metricsoutside",
+                        (root, scope) -> ModularRules.applicationMetricsHoldOnlyBacklogGauges(root, false),
+                        "BacklogGauges"),
+                violation(
+                        "outbox relay restores",
+                        "relayrecovery",
+                        (root, scope) -> ArchitectureRules.routineSchedulingNeverReachesRecovery(root),
+                        "RestoringRelay"),
+                violation(
                         "core uses Spring",
                         "coreframework",
                         (root, scope) -> ModularRules.coreIsPure(root),
@@ -203,7 +261,7 @@ class ModularRuleDetectionTest {
                 violation(
                         "second class in application.metrics",
                         "metrics",
-                        (root, scope) -> ModularRules.applicationMetricsHoldOnlyBacklogGauges(root),
+                        (root, scope) -> ModularRules.applicationMetricsHoldOnlyBacklogGauges(root, true),
                         "RequestGauges"),
                 violation(
                         "remote client without a transaction check",
@@ -257,7 +315,10 @@ class ModularRuleDetectionTest {
     @Test
     void everyModularRuleAcceptsACompliantService() {
         JavaClasses compliant = classesOf(COMPLIANT);
-        ModularRules.all(COMPLIANT, ALL_KINDS, false, compliant).forEach(rule -> rule.check(compliant));
+        // As Transactions, the one service that may have application.metrics; the E1 rules also as any other.
+        ModularRules.all(COMPLIANT, ALL_KINDS, true, compliant).forEach(rule -> rule.check(compliant));
+        ModularRules.domainServiceIsPure(COMPLIANT, false).check(compliant);
+        ModularRules.admissionIsNotDecidedInTheDomain(COMPLIANT, false).check(compliant);
         List.of(
                         ArchitectureRules.persistenceFollowsTheRegistry(COMPLIANT, false),
                         ArchitectureRules.routineSchedulingNeverReachesRecovery(COMPLIANT),
@@ -288,6 +349,8 @@ class ModularRuleDetectionTest {
         ModularRules.outboundAdaptersAreIndependent(root, false).check(noAdapters);
         ModularRules.outboundAdaptersSeeOnlyContracts(root, false).check(noAdapters);
         ModularRules.dataaccessHasNoWeb(root, false).check(noAdapters);
+        ModularRules.adapterSlicesAreIndependent(root, false).check(noAdapters);
+        ModularRules.messagingHasNoRemoteClient(root, false).check(noAdapters);
         ModularRules.persistedEntitiesNeverSeeTheCore(root, false).check(noAdapters);
         ModularRules.adaptersImplementPorts(root, false).check(noAdapters);
         ModularRules.outputPortsAreImplementedAndUsed(root, noAdapters, false).check(noAdapters);
@@ -298,6 +361,8 @@ class ModularRuleDetectionTest {
                         ModularRules.applicationUsesOnlyInputPortsAndDtos(root, true),
                         ModularRules.outboundAdaptersAreIndependent(root, true),
                         ModularRules.dataaccessHasNoWeb(root, true),
+                        ModularRules.adapterSlicesAreIndependent(root, true),
+                        ModularRules.messagingHasNoRemoteClient(root, true),
                         ModularRules.persistedEntitiesNeverSeeTheCore(root, true),
                         ModularRules.adaptersImplementPorts(root, true),
                         ModularRules.outputPortsAreImplementedAndUsed(root, noAdapters, true),

@@ -96,6 +96,7 @@ class ProductionArchitectureTest {
                 ArchitectureRules.isFrameworkFree("com.ebenyra.common.application", "com.ebenyra.common.domain.."),
                 ArchitectureRules.isFrameworkFree("com.ebenyra.common.recoverytrust", "com.ebenyra.common.domain.."),
                 ArchitectureRules.reachesNoJdkEscape("com.ebenyra.common.domain"),
+                ArchitectureRules.reachesNoJdkEscape("com.ebenyra.common.application"),
                 ArchitectureRules.reachesNoJdkEscape("com.ebenyra.common.recoverytrust"),
                 ArchitectureRules.holdsNoSecrets("com.ebenyra.common.recoverytrust"));
         Stream<ArchRule> shared = SHARED.stream()
@@ -189,6 +190,24 @@ class ProductionArchitectureTest {
             assertThat(SourceTree.sourcesOutside(
                             root, Path.of(module.packageName().replace('.', '/'))))
                     .as("sources of %s outside %s", module.path(), module.packageName())
+                    .isEmpty();
+        }
+    }
+
+    /**
+     * A class is judged by its declared package, so it must be compiled by the module that owns that package. Read from
+     * the output of each module, where two modules that declare the same class cannot hide one another.
+     */
+    @Test
+    void everyCompiledClassBelongsToThePackageOfItsModule() {
+        for (Registry.RegisteredModule module : REGISTRY.modules()) {
+            Path classes = REPOSITORY.resolve(module.path()).resolve("target/classes");
+            Path packageDirectory = Path.of(module.packageName().replace('.', '/'));
+            assertThat(classes.resolve(packageDirectory))
+                    .as("compiled classes of %s", module.path())
+                    .isDirectory();
+            assertThat(SourceTree.classesOutside(classes, packageDirectory))
+                    .as("classes of %s outside %s", module.path(), module.packageName())
                     .isEmpty();
         }
     }

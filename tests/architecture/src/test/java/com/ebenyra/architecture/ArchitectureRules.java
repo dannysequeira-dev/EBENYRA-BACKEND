@@ -15,6 +15,7 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -175,15 +176,20 @@ final class ArchitectureRules {
             service + ".adapter.in.schedule..",
             service + ".adapter.in.scheduling..",
             service + ".domain.service..schedule..",
-            service + ".domain.service..scheduling.."
+            service + ".domain.service..scheduling..",
+            service + ".messaging.outbox.relay.."
         };
     }
 
     /**
      * Saga retry of unfinished pending operations is ordinary processing although its name says recovery (spec 008,
-     * D008-6). It is the one name that the scheduling rule lets through.
+     * D008-6). These are the only types that the scheduling rule lets through although their name says recovery: the
+     * legacy class, and the input port and its implementation that C6 turns it into.
      */
-    private static final String ORDINARY_SAGA_RETRY = "SagaRecoveryService";
+    static final Set<String> ORDINARY_SAGA_RETRY = Set.of(
+            "com.ebenyra.transactions.application.SagaRecoveryService",
+            "com.ebenyra.transactions.domain.service.ports.input.service.SagaRecoveryService",
+            "com.ebenyra.transactions.domain.service.services.SagaRecoveryServiceImpl");
 
     /**
      * Routine scheduling is not incident recovery. What runs on a schedule may not depend on anything of recovery: the
@@ -193,15 +199,19 @@ final class ArchitectureRules {
      * nothing to select; that a scheduler cannot sit elsewhere is {@link #schedulersLiveInSchedulingPackages}.
      */
     static ArchRule routineSchedulingNeverReachesRecovery(String service) {
+        return routineSchedulingNeverReachesRecovery(service, ORDINARY_SAGA_RETRY);
+    }
+
+    /** The same rule with the exempted types named by a fixture, which cannot live in the transactions packages. */
+    static ArchRule routineSchedulingNeverReachesRecovery(String service, Set<String> ordinaryRetry) {
         Pattern recovery = Pattern.compile(
                 ".*(Recovery|Reopen|Lift|Quarantine|Compensat|Reassert|Restore|Ticket|Evidence|Unfinished).*");
         DescribedPredicate<JavaClass> recoveryCode =
                 DescribedPredicate.describe("are code of incident recovery", target -> {
                     JavaClass type = target.getBaseComponentType();
-                    String name = type.getSimpleName();
                     return within(type, "com.ebenyra.common.recoverytrust")
-                            || (!ORDINARY_SAGA_RETRY.equals(name)
-                                    && recovery.matcher(name).matches());
+                            || (!ordinaryRetry.contains(type.getName())
+                                    && recovery.matcher(type.getSimpleName()).matches());
                 });
         return noClasses()
                 .that()
@@ -234,8 +244,11 @@ final class ArchitectureRules {
 
     static boolean schedules(JavaClass type) {
         boolean annotated = type.getMethods().stream()
-                .anyMatch(method -> method.isAnnotatedWith("org.springframework.scheduling.annotation.Scheduled")
-                        || method.isAnnotatedWith("org.springframework.scheduling.annotation.Schedules"));
+                .anyMatch(method -> Stream.of(
+                                "org.springframework.scheduling.annotation.Scheduled",
+                                "org.springframework.scheduling.annotation.Schedules")
+                        .anyMatch(scheduled ->
+                                method.isAnnotatedWith(scheduled) || method.isMetaAnnotatedWith(scheduled)));
         return annotated
                 || Stream.concat(type.getMethodCallsFromSelf().stream(), type.getMethodReferencesFromSelf().stream())
                         .anyMatch(access -> {
@@ -587,14 +600,14 @@ final class ArchitectureRules {
     }
 
     /**
-     * Pure shared code reaches no file, reflection or machine. {@code java.nio.charset} holds the character set
-     * constants and reaches nothing, so it alone of {@code java.nio} is permitted.
+     * Pure shared code reaches no file, reflection or machine. {@code StandardCharsets} holds the character set
+     * constants and reaches nothing, so that type alone of {@code java.nio} is permitted.
      */
     static ArchRule reachesNoJdkEscape(String library) {
         DescribedPredicate<JavaClass> escapes = DescribedPredicate.describe("escape the program", target -> {
             JavaClass type = target.getBaseComponentType();
             return JavaClass.Predicates.resideInAnyPackage(JDK_ESCAPES).test(type)
-                    && !"java.nio.charset".equals(type.getPackageName());
+                    && !"java.nio.charset.StandardCharsets".equals(type.getName());
         });
         return noClasses()
                 .that()

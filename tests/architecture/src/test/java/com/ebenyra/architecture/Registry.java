@@ -26,7 +26,10 @@ record Registry(int schemaVersion, List<Service> services, List<SharedModule> sh
     static final String NATIVE = "profile-native";
     static final String MODULAR = "modular";
 
-    /** The only services that existed with a package-only Rich layout when ADR-026 was accepted. */
+    /**
+     * The services that may still have the package-only Rich layout: those that had it when ADR-026 was accepted and are
+     * not yet modular. A migration removes its service here.
+     */
     static final Set<String> MAY_BE_LEGACY = Set.of("wallet", "ledger", "transactions");
 
     private static final String RICH = "rich-ddd-hexagonal";
@@ -174,6 +177,9 @@ record Registry(int schemaVersion, List<Service> services, List<SharedModule> sh
             return;
         }
         boolean rich = RICH.equals(service.profile());
+        if (service.modular() && MAY_BE_LEGACY.contains(name)) {
+            violations.add(name + " is modular: remove it from MAY_BE_LEGACY, which only shrinks");
+        }
         switch (service.layoutState()) {
             case LEGACY -> {
                 if (!MAY_BE_LEGACY.contains(name)) {

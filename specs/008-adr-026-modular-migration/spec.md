@@ -34,6 +34,7 @@ schema, financial rule, runtime, broker or persistence technology change.
 | D008-4 | Application services become an interface plus a separate `Impl`; persisted representations are separate `Row` types with mappers. |
 | D008-5 | The container wires adapters explicitly through constructors; no component scanning across modules. |
 | D008-6 | For the routine scheduling rule, incident recovery is evidence, run tickets, reassertion, restore, quarantine, lift, reopening, compensation and unfinished-operation resolution, plus everything in `common-recovery-trust`. Retrying unfinished pending operations (`SagaRecoveryService`, driven by `RecoveryWorker`) is ordinary saga processing although its name contains "Recovery"; the rule names that one type. |
+| D008-7 | Domain-service uses no Spring at all, stereotypes included; the container wires every use case. This is stricter than ADR-026 permits, not an exception to it (recorded after the C3 architecture review). |
 
 ## Invariants (compatibility surfaces)
 

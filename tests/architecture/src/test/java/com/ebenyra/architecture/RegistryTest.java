@@ -13,6 +13,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Controlled violations of the registry and of the agreement between registry, reactor and files. */
 class RegistryTest {
@@ -96,6 +98,14 @@ class RegistryTest {
                                 module("services/wallet/x", "container"))),
                 Arguments.of(
                         "exactly one module", service("wallet", RICH, Registry.LEGACY, "existing", single("ledger"))),
+                Arguments.of(
+                        "remove it from MAY_BE_LEGACY",
+                        service(
+                                "wallet",
+                                RICH,
+                                Registry.MODULAR,
+                                "existing",
+                                modular("wallet", "domain-core", "domain-service", "container"))),
                 Arguments.of("unknown layout_state", service("wallet", RICH, "flat", "existing", single("wallet"))),
                 Arguments.of("only one of", service("wallet", RICH, Registry.LEGACY, "existing")));
     }
@@ -148,6 +158,35 @@ class RegistryTest {
                 .contains("common-domain must live below common/: libs/money")
                 .anyMatch(violation -> violation.startsWith("common-domain must own a package"))
                 .anyMatch(violation -> violation.startsWith("shared module of unknown kind"));
+    }
+
+    /** The services that ADR-027 makes ORM-first. Changing the set takes an accepted ADR, not a registry edit. */
+    private static final List<String> ORM_FIRST = List.of("S01", "S03", "S06", "S10", "S15");
+
+    private static List<String> ormFirstIds(String json) {
+        List<String> ids = new ArrayList<>();
+        for (JsonNode service : JsonMapper.builder().build().readTree(json).path("services")) {
+            if (service.get("persistence").asString().startsWith("orm-first")) {
+                ids.add(service.get("id").asString());
+            }
+        }
+        return ids;
+    }
+
+    @Test
+    void theOrmFirstServicesAreThoseOfAdr027() throws IOException {
+        assertThat(ormFirstIds(Files.readString(Path.of("..", "..", "docs/architecture/service-profiles.json"))))
+                .containsExactlyElementsOf(ORM_FIRST);
+    }
+
+    @Test
+    void anotherOrmFirstServiceIsNoticed() {
+        String json = """
+                {"services": [{"id": "S01", "persistence": "orm-first-hybrid-permitted"},
+                              {"id": "S24", "persistence": "orm-first-hybrid-permitted"},
+                              {"id": "S25", "persistence": "jdbc"}]}""";
+
+        assertThat(ormFirstIds(json)).containsExactly("S01", "S24").isNotEqualTo(ORM_FIRST);
     }
 
     // ---- reactor against registry and files ----

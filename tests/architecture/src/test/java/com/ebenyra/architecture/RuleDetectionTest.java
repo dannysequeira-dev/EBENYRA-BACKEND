@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -331,6 +332,21 @@ class RuleDetectionTest {
                         "escapingtrust",
                         "FileReadingVerifier"),
                 violation(
+                        "meta annotated scheduler outside a scheduling package",
+                        ArchitectureRules.schedulersLiveInSchedulingPackages(VIOLATIONS + "metascheduler"),
+                        "metascheduler",
+                        "MetaScheduledEndpoint"),
+                violation(
+                        "schedule reaches a retry type of another package",
+                        ArchitectureRules.routineSchedulingNeverReachesRecovery(VIOLATIONS + "impostorretry"),
+                        "impostorretry",
+                        "ImpostorWorker"),
+                violation(
+                        "verification code chooses a charset",
+                        ArchitectureRules.reachesNoJdkEscape(VIOLATIONS + "escapingcharset"),
+                        "escapingcharset",
+                        "CharsetChoosingVerifier"),
+                violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
                         "placeholder",
@@ -362,9 +378,35 @@ class RuleDetectionTest {
                         ArchitectureRules.theCompositionRootOnlyWires(COMPLIANT),
                         ArchitectureRules.packagesAreFreeOfCycles(COMPLIANT),
                         ArchitectureRules.noPlaceholderTypes(COMPLIANT),
-                        ArchitectureRules.routineSchedulingNeverReachesRecovery(COMPLIANT),
+                        ArchitectureRules.routineSchedulingNeverReachesRecovery(
+                                COMPLIANT, Set.of(COMPLIANT + ".application.SagaRecoveryService")),
                         ArchitectureRules.schedulersLiveInSchedulingPackages(COMPLIANT))
                 .forEach(rule -> rule.check(compliant));
+    }
+
+    /** Spec 008, D008-6: the exemption is these types and no other with the name. */
+    @Test
+    void theOrdinarySagaRetryIsNamedByItsFullNames() {
+        assertThat(ArchitectureRules.ORDINARY_SAGA_RETRY)
+                .containsExactlyInAnyOrder(
+                        "com.ebenyra.transactions.application.SagaRecoveryService",
+                        "com.ebenyra.transactions.domain.service.ports.input.service.SagaRecoveryService",
+                        "com.ebenyra.transactions.domain.service.services.SagaRecoveryServiceImpl");
+    }
+
+    @Test
+    void aCompiledClassOutsideThePackageOfItsModuleIsReported(@TempDir Path classes) throws IOException {
+        Path own = Files.createDirectories(classes.resolve("com/example/application"));
+        Path foreign = Files.createDirectories(classes.resolve("com/example/dataaccess"));
+        Files.writeString(own.resolve("Own.class"), "");
+        Files.writeString(classes.resolve("com/example/application.yaml"), "");
+        assertThat(SourceTree.classesOutside(classes, Path.of("com/example/application")))
+                .isEmpty();
+
+        Files.writeString(foreign.resolve("Foreign.class"), "");
+
+        assertThat(SourceTree.classesOutside(classes, Path.of("com/example/application")))
+                .containsExactly(foreign.resolve("Foreign.class"));
     }
 
     @Test

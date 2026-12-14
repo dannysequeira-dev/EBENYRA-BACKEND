@@ -31,7 +31,11 @@ of services or shared modules. Each materialized service or deployable has a `la
   are `tests/*`, `build/*`, `services/parent` and aggregators, none of which may hold production
   sources.
 - Main source roots come from the reactor. Every registered module has sources, all below the package
-  of the module, and its classes are on the classpath of the gate, taken from its own `target`.
+  of the module, and its classes are on the classpath of the gate, taken from its own `target`. Every
+  class file in the output of a module is below that package too, so a class cannot declare the package
+  of another module and be judged as part of it.
+- The allowlist of legacy services only shrinks: a service that is modular and still listed fails. The
+  ORM-first services of ADR-027 (S01, S03, S06, S10, S15) are pinned against the registry.
 
 ## Module dependency graph
 
@@ -59,6 +63,10 @@ carries the Spring Boot repackage execution. Common, domain-core and domain-serv
 `build/pure-parent`, whose Enforcer `bannedDependencies` rule also refuses Spring, Jakarta, drivers,
 Flyway, Jackson, Micrometer, Hibernate and Kafka, transitively.
 
+`BuildGuards` keeps both plugins in place: only the root POM configures `maven-dependency-plugin`, and
+only it and `build/pure-parent` configure `maven-enforcer-plugin`; no POM or `.mvn` file sets a
+property that skips or filters them; and the pure parent keeps its ban.
+
 ## Rules
 
 Cross-cutting and shared code:
@@ -67,7 +75,7 @@ Cross-cutting and shared code:
 |---|---|
 | Every class belongs to a registered service or shared module; no package cycle; no empty placeholder type; no empty or `package-info`-only source directory | all |
 | Common modules depend only on Java and, except common-domain itself, common-domain | `common` |
-| No file, reflection or machine API; `java.nio.charset` alone of `java.nio` is permitted | common-domain, common-recovery-trust |
+| No file, reflection or machine API; the type `StandardCharsets` alone of `java.nio` is permitted | common modules |
 | No private key, key pair, key store, `javax.crypto`, signing, environment or system property access | common-recovery-trust |
 | Shared code depends on no service and declares no type named after a business concept | shared modules |
 | Shared remote mechanisms refuse an open transaction | `infrastructure` |
@@ -92,17 +100,20 @@ Modular Rich services (`ModularRules`, packages below the service root):
 | Rule | Scope |
 |---|---|
 | The core depends only on plain Java, common-domain and itself, so on no technical port | `domain.core` |
-| The domain service adds common-application and SLF4J, and common-recovery-trust in Transactions only | `domain.service` |
+| The domain service adds common-application and SLF4J, and common-recovery-trust in Transactions only; no Spring, stereotypes included (D008-7) | `domain.service` |
+| No private key, key pair, key store, `javax.crypto`, signing, environment or system property access | `domain` |
 | Admission and fence types are not visible to the domain. The domain service states an `AdmissionMode` through the application contracts (plan 008); Transactions also verifies lift and reopening statements (E1) | `domain` |
 | Inbound code uses only input ports and DTOs of its service, and no JDBC, transaction, HTTP client, technical port or shared mechanism | `application` |
 | Outbound adapters depend on no other adapter, application or container, and see only ports, DTOs and the core | `dataaccess`, `integration`, `messaging` |
-| Data access has no web or HTTP client API; persisted `entities` never depend on the core | `dataaccess` |
+| Data access has no web, HTTP or HTTP client API and nothing of `infrastructure.platform`; persisted `entities` never depend on the core | `dataaccess` |
+| Each package below application, integration and messaging is an independent slice; in data access the outbox, the inbox and the aggregates are. Messaging slices share `messages` and `mappers` | adapter modules |
+| Messaging has no remote client | `messaging` |
 | Port packages hold only interfaces and their nested types | `domain.service.ports` |
 | Every input service port has a separate `...Impl` in the domain service, outside the ports | input ports |
 | Every adapter implements an output or data access port (listeners and relays call an input port); rows, repositories, mappers and messages are excluded by package | adapters |
 | Every output port is implemented by an adapter, not by the container, and used by the domain service | output ports |
 | The container only wires; only it holds a Spring Boot application, whose entry point only starts | `container` |
-| Every class sits in a semantic package of the modular standard; `application.metrics` holds only `BacklogGauges` (E2) | service |
+| Every class sits in a semantic package of the modular standard; only Transactions has `application.metrics`, holding only `BacklogGauges` (E2) | service |
 | Remote clients in integration and messaging refuse an open transaction; no package cycle | service |
 
 A rule over an optional adapter module may select nothing only when the registry gives the service no
@@ -113,10 +124,12 @@ The purity rules are allow lists, so a new framework is refused without naming i
 ### Routine scheduling
 
 The rule selects `schedule` and `scheduling` packages of both layouts (`application`, `adapter.in`
-and `domain.service`). Forbidden are types named for recovery, reopening, lift, quarantine,
+and `domain.service`) and `messaging.outbox.relay`; `@Scheduled` counts also as a meta annotation. Forbidden are types named for recovery, reopening, lift, quarantine,
 compensation, reassertion, restore, run tickets, evidence or unfinished operations, and everything in
-`common-recovery-trust`. The one permitted name is `SagaRecoveryService`, the ordinary saga retry
-(spec 008, D008-6). A second test requires the rule to select classes in every service that has a
+`common-recovery-trust`. The ordinary saga retry (spec 008, D008-6) is permitted by its full names
+only: `transactions.application.SagaRecoveryService` and, after C6, the input port
+`transactions.domain.service.ports.input.service.SagaRecoveryService` and
+`transactions.domain.service.services.SagaRecoveryServiceImpl`. A second test requires the rule to select classes in every service that has a
 scheduler, Reconciliation and Transactions among them.
 
 ## Controlled violations

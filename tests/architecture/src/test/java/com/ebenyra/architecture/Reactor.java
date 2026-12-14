@@ -63,18 +63,22 @@ final class Reactor {
         }
     }
 
-    private static Pom parse(Path file, String path) {
-        Element project;
+    /** The root element of a POM. */
+    static Element project(Path file) {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            project = factory.newDocumentBuilder().parse(file.toFile()).getDocumentElement();
+            return factory.newDocumentBuilder().parse(file.toFile()).getDocumentElement();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (ParserConfigurationException | SAXException e) {
             throw new IllegalStateException("Unreadable POM " + file, e);
         }
+    }
+
+    private static Pom parse(Path file, String path) {
+        Element project = project(file);
         List<String> modules = children(project, "modules").stream()
                 .flatMap(list -> children(list, "module").stream())
                 .map(module -> module.getTextContent().strip())

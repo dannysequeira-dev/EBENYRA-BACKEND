@@ -66,15 +66,27 @@ final class SourceTree {
                 .toList();
     }
 
-    /** Java sources of a source root that do not live below the given package directory. */
-    static List<Path> sourcesOutside(Path sourceRoot, Path packageDirectory) {
-        try (Stream<Path> files = Files.walk(sourceRoot)) {
-            return files.filter(file -> file.toString().endsWith(".java"))
-                    .filter(file -> !file.startsWith(sourceRoot.resolve(packageDirectory)))
+    /**
+     * Compiled classes of a module output that are not below the package of the module. The compiler places a class by
+     * its declared package, whatever directory its source is in, so this is what the rules will judge it as.
+     */
+    static List<Path> classesOutside(Path classesDirectory, Path packageDirectory) {
+        return filesOutside(classesDirectory, packageDirectory, ".class");
+    }
+
+    private static List<Path> filesOutside(Path root, Path packageDirectory, String suffix) {
+        try (Stream<Path> files = Files.walk(root)) {
+            return files.filter(file -> file.toString().endsWith(suffix))
+                    .filter(file -> !file.startsWith(root.resolve(packageDirectory)))
                     .sorted()
                     .toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** Java sources of a source root that do not live below the given package directory. */
+    static List<Path> sourcesOutside(Path sourceRoot, Path packageDirectory) {
+        return filesOutside(sourceRoot, packageDirectory, ".java");
     }
 }

@@ -41,8 +41,8 @@ No existing rule was removed or relaxed. The former checks "no module nested bel
 - Admission in modular domains: the core sees no admission or fence type. The domain service sees
   `AdmissionGate` and `AdmissionMode` (plan 008 says its use cases use them) and, in Transactions only,
   `ReopeningVerifier` and `LiftVerifier` (E1). The legacy rule over `<service>.domain` is unchanged.
-- `java.nio.charset` is permitted to common-domain and common-recovery-trust: both use
-  `StandardCharsets`. Every other JDK escape package is refused to them.
+- The type `java.nio.charset.StandardCharsets` is permitted to the common modules: common-domain and
+  common-recovery-trust use it. Everything else of the JDK escape packages is refused to them.
 - The dependency list holds all scopes, not only `includeScope=runtime`; every scope but `test` is
   judged, so a `provided` dependency is seen.
 - Added beyond the task list: outbound adapters see only ports, DTOs and the core of their domain
@@ -69,6 +69,43 @@ Architecture tests: 284 run, 0 failures, 0 errors, 0 skipped (`ProductionArchite
 
 Not run: integration and end-to-end tests (`-DskipITs`), the full local gate, the image gate and the
 independent architecture review of T3.5.
+
+## Follow-up of the independent architecture review
+
+The review of commit `e2deb35` found no blocker and these gaps, closed here.
+
+| Finding | Change |
+|---|---|
+| M1 declared package not tied to the compiling module | every class file of a module output lies below the module package |
+| M2 modular services lost slice independence | `adapterSlicesAreIndependent`; messaging slices share `messages` and `mappers` |
+| M3 data access could use HTTP types | `org.springframework.http` and `infrastructure.platform` refused |
+| M4 Spring stereotypes in domain-service | decision D008-7: none, the container wires everything. Stricter than ADR-026 permits, not an exception |
+| M5 domain secrets | `holdsNoSecrets` on `<root>.domain`; JDK escapes were already refused by the purity rules |
+| Low | no remote client in messaging; `outbox.relay` is a scheduling package; meta annotated `@Scheduled`; saga retry exemption by full name; `application.metrics` for Transactions only; escape check on common-application; `BuildGuards`; ORM-first ids pinned; legacy allowlist only shrinks; `StandardCharsets` type only |
+
+Wallet, Ledger and Transactions domain and application sources use no key factory, signature, key,
+environment or property access, no JDK escape API and no Spring, so no exception is needed for the
+modular layout.
+
+C6 note: the saga retry exemption names the input port
+`com.ebenyra.transactions.domain.service.ports.input.service.SagaRecoveryService` and
+`...domain.service.services.SagaRecoveryServiceImpl`; other names would be judged as recovery.
+`JdbcIntentDecisions` uses `HttpStatus` and `HttpErrors`, which the modular data access refuses.
+
+### Follow-up results
+
+Run on the working tree on top of `e2deb35`, not yet committed.
+
+| Check | Result |
+|---|---|
+| `sh scripts/format.sh` | exit 0 |
+| `mvn -DskipITs verify` in the Compose `test` service on the working tree | BUILD SUCCESS |
+| Same from a fresh copy without `target`, `-Dmaven.repo.local=/tmp/m2empty -DskipITs` | BUILD SUCCESS, 3:04 min |
+
+Architecture tests: 310 run, 0 failures, 0 errors, 0 skipped (`ProductionArchitectureTest` 112,
+`RuleDetectionTest` 65, `ModuleGraphTest` 55, `ModularRuleDetectionTest` 51, `RegistryTest` 20,
+`BuildGuardsTest` 5, `FlywayHistoryTest` 2). Not run: integration and end-to-end tests, the full local
+gate and the image gate.
 
 ## Gate test relocation
 

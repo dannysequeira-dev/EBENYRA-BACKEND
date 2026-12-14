@@ -1,13 +1,13 @@
 package com.ebenyra.transactions.config;
 
-import com.ebenyra.platform.CallerPolicy;
-import com.ebenyra.platform.FenceConfiguration;
-import com.ebenyra.platform.FenceMonitor;
-import com.ebenyra.platform.FenceProperties;
-import com.ebenyra.platform.ServiceAuthProperties;
-import com.ebenyra.platform.TransportPolicy;
-import com.ebenyra.platform.core.AdmissionGate;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.infrastructure.platform.CallerPolicy;
+import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.infrastructure.recoveryadmission.FenceConfiguration;
+import com.ebenyra.infrastructure.recoveryadmission.FenceMonitor;
+import com.ebenyra.infrastructure.recoveryadmission.FenceProperties;
 import com.ebenyra.transactions.adapter.out.http.HttpOwnerReceipts;
 import com.ebenyra.transactions.adapter.out.http.HttpRecoveryEvidence;
 import com.ebenyra.transactions.adapter.out.http.HttpSagaSteps;

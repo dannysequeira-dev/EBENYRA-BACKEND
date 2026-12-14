@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.adapter.in.web;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.recoverycontrol.domain.EvidenceLimits;
 import java.util.Base64;
 import java.util.regex.Pattern;

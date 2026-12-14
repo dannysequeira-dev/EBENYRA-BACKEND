@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol.application;
 
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import java.util.function.Supplier;
 import org.slf4j.Logger;

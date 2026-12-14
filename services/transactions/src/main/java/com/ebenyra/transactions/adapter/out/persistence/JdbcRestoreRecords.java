@@ -1,6 +1,6 @@
 package com.ebenyra.transactions.adapter.out.persistence;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.application.port.RestoreRecords;
 import com.ebenyra.transactions.domain.Escalation;
 import com.ebenyra.transactions.domain.EscalationResolution;

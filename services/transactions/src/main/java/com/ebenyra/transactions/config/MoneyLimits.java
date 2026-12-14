@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.config;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

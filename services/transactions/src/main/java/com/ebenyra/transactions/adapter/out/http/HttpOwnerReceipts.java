@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.adapter.out.http;
 
-import com.ebenyra.platform.CorrelationFilter;
-import com.ebenyra.platform.TransportPolicy;
+import com.ebenyra.infrastructure.platform.CorrelationFilter;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.transactions.application.port.OwnerReceipts;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.OwnerAnswer;

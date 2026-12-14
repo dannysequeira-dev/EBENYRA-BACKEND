@@ -12,12 +12,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.AdmissionGate;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.application.port.IncidentLock;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.RecoveryControlEvidence;
@@ -375,8 +375,8 @@ class ReassertionServiceTest {
                 .filter(text -> text.startsWith("ebenyra-recovery-reassertion-pass/2\n"))
                 .reduce((earlier, later) -> later)
                 .orElseThrow();
-        String expected =
-                com.ebenyra.platform.core.Digests.sha256Hex(java.util.stream.Stream.of(first.line(), second.line())
+        String expected = com.ebenyra.common.domain.identity.Digests.sha256Hex(
+                java.util.stream.Stream.of(first.line(), second.line())
                         .sorted()
                         .collect(java.util.stream.Collectors.joining("\n")));
         assertThat(lastPass)
@@ -427,7 +427,8 @@ class ReassertionServiceTest {
         assertThat(statedTexts())
                 .anyMatch(text -> text.startsWith("ebenyra-recovery-reassertion-pass/2\n")
                         && text.contains("inventory-count=0\n")
-                        && text.contains("inventory-digest=" + com.ebenyra.platform.core.Digests.sha256Hex("") + "\n")
+                        && text.contains(
+                                "inventory-digest=" + com.ebenyra.common.domain.identity.Digests.sha256Hex("") + "\n")
                         && text.contains("examined=0\n"));
         assertThat(statedTexts()).noneMatch(text -> text.startsWith("ebenyra-recovery-operation/1\n"));
     }

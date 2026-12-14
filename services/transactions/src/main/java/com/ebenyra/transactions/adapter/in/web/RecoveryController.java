@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.adapter.in.web;
 
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.transactions.application.RecoveryService;
 import com.ebenyra.transactions.domain.UnfinishedOperation;
 import java.util.List;

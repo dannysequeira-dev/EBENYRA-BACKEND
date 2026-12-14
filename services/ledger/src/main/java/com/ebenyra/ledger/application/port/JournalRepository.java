@@ -1,8 +1,8 @@
 package com.ebenyra.ledger.application.port;
 
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.Journal;
-import com.ebenyra.platform.core.Scope;
 import java.util.Optional;
 import java.util.UUID;
 

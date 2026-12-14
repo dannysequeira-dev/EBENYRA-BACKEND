@@ -1,6 +1,6 @@
 package com.ebenyra.reconciliation.adapter.out.sweeps;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.application.port.SweepScopes;
 import java.util.LinkedHashSet;
 import java.util.List;

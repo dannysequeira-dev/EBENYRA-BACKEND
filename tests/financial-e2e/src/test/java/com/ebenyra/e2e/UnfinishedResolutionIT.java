@@ -6,12 +6,12 @@ import static com.ebenyra.e2e.Kernel.pending;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
-import com.ebenyra.platform.core.AdmissionGate;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.UnitOfWork;
 import com.ebenyra.transactions.application.UnfinishedOperationResolver;
 import com.ebenyra.transactions.application.port.MoneyMetrics;
 import com.ebenyra.transactions.application.port.MoneyOperations;

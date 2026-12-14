@@ -1,12 +1,12 @@
 package com.ebenyra.e2e;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.LeaseStatement;
-import com.ebenyra.platform.core.RecoveryApproval;
-import com.ebenyra.platform.core.RecoveryTrust;
-import com.ebenyra.platform.core.ReopeningVerifier;
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
+import com.ebenyra.common.recoverytrust.LeaseStatement;
+import com.ebenyra.common.recoverytrust.RecoveryApproval;
+import com.ebenyra.common.recoverytrust.RecoveryTrust;
+import com.ebenyra.common.recoverytrust.ReopeningVerifier;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;

@@ -1,6 +1,6 @@
 package com.ebenyra.transactions.domain;
 
-import com.ebenyra.platform.core.DerivedId;
+import com.ebenyra.common.domain.identity.DerivedId;
 import java.util.UUID;
 
 /** A refused or denied step that nothing repairs automatically. A person decides what happens to it. */

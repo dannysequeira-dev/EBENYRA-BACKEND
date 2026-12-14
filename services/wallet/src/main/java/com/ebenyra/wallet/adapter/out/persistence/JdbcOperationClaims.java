@@ -1,6 +1,6 @@
 package com.ebenyra.wallet.adapter.out.persistence;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.wallet.application.port.OperationClaims;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;

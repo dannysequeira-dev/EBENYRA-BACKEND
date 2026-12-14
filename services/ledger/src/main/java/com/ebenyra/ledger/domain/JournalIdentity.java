@@ -1,7 +1,7 @@
 package com.ebenyra.ledger.domain;
 
-import com.ebenyra.platform.core.DerivedId;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.identity.DerivedId;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import java.util.UUID;
 
 /**

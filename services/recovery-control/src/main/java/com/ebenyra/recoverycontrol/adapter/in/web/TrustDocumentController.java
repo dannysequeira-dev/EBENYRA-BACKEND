@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.adapter.in.web;
 
-import com.ebenyra.platform.Caller;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.recoverycontrol.application.TrustRegistration;
 import com.ebenyra.recoverycontrol.application.TrustRegistryService;
 import com.ebenyra.recoverycontrol.domain.SignedTrustDocument;

@@ -3,8 +3,8 @@ package com.ebenyra.recoverycontrol;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.LeaseStatement;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.recoverytrust.LeaseStatement;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;

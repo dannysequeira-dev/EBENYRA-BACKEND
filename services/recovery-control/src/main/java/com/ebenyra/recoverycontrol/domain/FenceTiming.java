@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.FenceTimeouts;
+import com.ebenyra.common.recoverytrust.FenceTimeouts;
 import java.time.Duration;
 
 /**

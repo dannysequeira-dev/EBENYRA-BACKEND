@@ -1,14 +1,14 @@
 package com.ebenyra.ledger.config;
 
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.infrastructure.recoveryadmission.FenceConfiguration;
+import com.ebenyra.infrastructure.recoveryadmission.FenceMonitor;
+import com.ebenyra.infrastructure.recoveryadmission.RecoveryEpochHeaderFilter;
 import com.ebenyra.ledger.application.JournalCommandService;
 import com.ebenyra.ledger.application.LedgerQueryService;
 import com.ebenyra.ledger.application.port.JournalEventPublisher;
 import com.ebenyra.ledger.application.port.JournalRepository;
 import com.ebenyra.ledger.application.port.PlayerCashPositions;
-import com.ebenyra.platform.FenceConfiguration;
-import com.ebenyra.platform.FenceMonitor;
-import com.ebenyra.platform.RecoveryEpochHeaderFilter;
-import com.ebenyra.platform.core.UnitOfWork;
 import java.util.List;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;

@@ -1,7 +1,9 @@
 {
   "inventory" : {
     "ApiExceptionHandler" : "ApiExceptionHandler",
+    "DataaccessAutoConfiguration" : "DataaccessAutoConfiguration",
     "FenceConfiguration" : "FenceConfiguration",
+    "OutboxAutoConfiguration" : "OutboxAutoConfiguration",
     "PlatformAutoConfiguration" : "PlatformAutoConfiguration",
     "admissionGate" : "JdbcAdmissionGate",
     "backlogGauges" : "BacklogGauges",

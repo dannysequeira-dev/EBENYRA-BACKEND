@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.application;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import com.ebenyra.transactions.domain.Escalation;
 import com.ebenyra.transactions.domain.Quarantine;
 import java.util.ArrayList;

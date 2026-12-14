@@ -16,7 +16,7 @@
       <Field type="com.ebenyra.wallet.application.WalletQueryService"/>
       <Field type="com.ebenyra.wallet.application.FreezeReleaseService"/>
       <!-- Outbound ports: single collaborators wired by the composition root, never data. -->
-      <Field type="com.ebenyra.platform.core.OutboxWriter"/>
+      <Field type="com.ebenyra.common.application.ports.OutboxWriter"/>
       <Field type="com.ebenyra.wallet.application.port.WalletRepository"/>
       <Field type="com.ebenyra.ledger.application.port.JournalRepository"/>
       <Field type="com.ebenyra.transactions.application.port.MoneyOperations"/>
@@ -38,7 +38,7 @@
   </Match>
   <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->
   <Match>
-    <Class name="com.ebenyra.platform.CorrelationFilter"/>
+    <Class name="com.ebenyra.infrastructure.platform.CorrelationFilter"/>
     <Method name="doFilterInternal"/>
     <Bug pattern="HRS_REQUEST_PARAMETER_TO_HTTP_HEADER"/>
   </Match>

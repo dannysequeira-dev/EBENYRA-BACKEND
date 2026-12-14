@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol.adapter.out.crypto;
 
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.recoverycontrol.application.port.StateSigner;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

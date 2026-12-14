@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;

@@ -1,7 +1,7 @@
 package com.ebenyra.wallet.application.port;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.wallet.domain.Hold;
 import com.ebenyra.wallet.domain.Movement;
 import com.ebenyra.wallet.domain.OperationEffects;

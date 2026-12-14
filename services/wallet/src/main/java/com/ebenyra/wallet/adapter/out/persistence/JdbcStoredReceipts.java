@@ -1,7 +1,7 @@
 package com.ebenyra.wallet.adapter.out.persistence;
 
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.wallet.application.CommandResult;
 import com.ebenyra.wallet.application.port.StoredReceipts;
 import java.util.Optional;

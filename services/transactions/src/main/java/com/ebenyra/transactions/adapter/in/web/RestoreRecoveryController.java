@@ -1,8 +1,8 @@
 package com.ebenyra.transactions.adapter.in.web;
 
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.transactions.application.MoneyPermissions;
 import com.ebenyra.transactions.application.QuarantineService;
 import com.ebenyra.transactions.application.ReassertionService;

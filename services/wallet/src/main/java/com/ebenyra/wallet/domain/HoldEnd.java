@@ -1,6 +1,6 @@
 package com.ebenyra.wallet.domain;
 
-import com.ebenyra.money.Money;
+import com.ebenyra.common.domain.money.Money;
 import java.util.UUID;
 
 /** The single terminal transition of a hold. */

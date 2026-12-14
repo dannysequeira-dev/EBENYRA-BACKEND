@@ -1,5 +1,8 @@
 package com.ebenyra.ledger.adapter.in.web;
 
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.ledger.application.JournalCommandService;
 import com.ebenyra.ledger.application.JournalView;
 import com.ebenyra.ledger.application.LedgerQueryService;
@@ -9,9 +12,6 @@ import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.JournalFact;
 import com.ebenyra.ledger.domain.PlayerCashReference;
 import com.ebenyra.ledger.domain.PostingInstruction;
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.Problem;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;

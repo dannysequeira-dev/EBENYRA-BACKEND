@@ -1,6 +1,6 @@
 package com.ebenyra.ledger.domain;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 import java.util.UUID;
 import java.util.regex.Pattern;
 

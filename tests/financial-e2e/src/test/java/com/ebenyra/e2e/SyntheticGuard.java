@@ -1,6 +1,6 @@
 package com.ebenyra.e2e;
 
-import com.ebenyra.platform.core.ErrorKind;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.transactions.application.port.ProtectionGuard;
 import java.util.Map;
 import java.util.Set;

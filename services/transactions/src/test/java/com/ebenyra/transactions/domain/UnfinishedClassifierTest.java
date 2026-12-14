@@ -22,8 +22,8 @@ import static com.ebenyra.transactions.domain.UnfinishedClassification.UNCERTAIN
 import static com.ebenyra.transactions.domain.UnfinishedClassification.UNDISPATCHED;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;

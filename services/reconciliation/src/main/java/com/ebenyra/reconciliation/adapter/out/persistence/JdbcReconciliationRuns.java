@@ -1,7 +1,7 @@
 package com.ebenyra.reconciliation.adapter.out.persistence;
 
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.application.port.ReconciliationRuns;
 import com.ebenyra.reconciliation.domain.Discrepancy;
 import com.ebenyra.reconciliation.domain.Evaluator;

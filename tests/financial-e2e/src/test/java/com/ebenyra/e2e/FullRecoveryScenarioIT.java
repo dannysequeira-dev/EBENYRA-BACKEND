@@ -6,11 +6,11 @@ import static com.ebenyra.e2e.Kernel.succeeded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
 import com.ebenyra.recoverycontrol.domain.BackupManifest;
 import com.ebenyra.recoverycontrol.domain.ExpectedScopes;
 import java.net.URI;

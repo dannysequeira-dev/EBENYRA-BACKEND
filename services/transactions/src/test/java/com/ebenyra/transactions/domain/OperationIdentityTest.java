@@ -2,8 +2,8 @@ package com.ebenyra.transactions.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.platform.core.DerivedId;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.identity.DerivedId;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

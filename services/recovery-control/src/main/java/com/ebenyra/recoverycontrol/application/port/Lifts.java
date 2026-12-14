@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.application.port;
 
-import com.ebenyra.platform.core.LiftStatements;
+import com.ebenyra.common.recoverytrust.LiftStatements;
 import com.ebenyra.recoverycontrol.domain.KeptLiftApproval;
 import java.util.List;
 import java.util.Optional;

@@ -1,9 +1,9 @@
 package com.ebenyra.recoverycontrol.application;
 
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.LeaseStatement;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.recoverytrust.LeaseStatement;
 import com.ebenyra.recoverycontrol.application.port.Approvals;
 import com.ebenyra.recoverycontrol.application.port.ControlClock;
 import com.ebenyra.recoverycontrol.application.port.ControlHeads;

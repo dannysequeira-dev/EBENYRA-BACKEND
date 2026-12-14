@@ -1,8 +1,8 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import java.util.Base64;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;

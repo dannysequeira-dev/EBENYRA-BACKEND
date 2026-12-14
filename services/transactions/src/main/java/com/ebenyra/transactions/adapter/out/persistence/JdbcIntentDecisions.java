@@ -1,8 +1,8 @@
 package com.ebenyra.transactions.adapter.out.persistence;
 
-import com.ebenyra.platform.HttpErrors;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.platform.HttpErrors;
 import com.ebenyra.transactions.application.port.IntentDecisions;
 import com.ebenyra.transactions.domain.IntentDenial;
 import com.ebenyra.transactions.domain.MoneyOperation;

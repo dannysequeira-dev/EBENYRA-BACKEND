@@ -3,8 +3,8 @@ package com.ebenyra.recoverycontrol;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Actor;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.application.ports.Actor;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.recoverycontrol.application.EvidenceService;
 import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;
 import com.ebenyra.recoverycontrol.config.RecoveryControlProperties;

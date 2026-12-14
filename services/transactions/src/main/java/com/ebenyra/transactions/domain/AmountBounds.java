@@ -1,8 +1,8 @@
 package com.ebenyra.transactions.domain;
 
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.Money;
 import java.util.Map;
 
 /** Mandatory technical bound on any single amount. It is not an approved commercial limit. */

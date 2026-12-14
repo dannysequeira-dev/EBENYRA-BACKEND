@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.application.port;
 
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.domain.IntentDenial;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.OperationType;

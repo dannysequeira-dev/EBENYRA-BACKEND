@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
 import java.util.Optional;
 import java.util.UUID;
 

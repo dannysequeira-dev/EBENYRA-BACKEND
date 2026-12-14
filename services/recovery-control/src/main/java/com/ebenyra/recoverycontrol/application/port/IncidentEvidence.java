@@ -42,7 +42,7 @@ public interface IncidentEvidence {
      * the run, in the same transaction. The database counts the limits again, against {@code recovery_limits}, which
      * the runtime role can read and cannot change.
      *
-     * @throws com.ebenyra.platform.core.Problem {@code EVIDENCE_LIMIT} (409) when the database refuses a limit
+     * @throws com.ebenyra.common.domain.exceptions.Problem {@code EVIDENCE_LIMIT} (409) when the database refuses a limit
      */
     void keep(SubmittedEvidence evidence, long logSequence);
 

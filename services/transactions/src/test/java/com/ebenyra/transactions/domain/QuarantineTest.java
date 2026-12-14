@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 

@@ -3,7 +3,7 @@ package com.ebenyra.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.FenceTimeouts;
+import com.ebenyra.common.recoverytrust.FenceTimeouts;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;

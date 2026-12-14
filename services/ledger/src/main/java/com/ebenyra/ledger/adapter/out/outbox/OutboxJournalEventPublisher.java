@@ -1,10 +1,10 @@
 package com.ebenyra.ledger.adapter.out.outbox;
 
+import com.ebenyra.common.application.ports.OutboxWriter;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.ledger.application.port.JournalEventPublisher;
 import com.ebenyra.ledger.domain.Journal;
 import com.ebenyra.ledger.domain.JournalEvent;
-import com.ebenyra.platform.core.OutboxWriter;
-import com.ebenyra.platform.core.Scope;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 

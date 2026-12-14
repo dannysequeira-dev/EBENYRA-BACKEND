@@ -3,7 +3,7 @@ package com.ebenyra.recoverycontrol.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.FenceTimeouts;
+import com.ebenyra.common.recoverytrust.FenceTimeouts;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 

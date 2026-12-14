@@ -3,12 +3,12 @@ package com.ebenyra.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Response;
-import com.ebenyra.platform.FenceMonitor;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.infrastructure.recoveryadmission.FenceMonitor;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import java.io.IOException;

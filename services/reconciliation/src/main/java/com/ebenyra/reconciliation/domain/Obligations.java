@@ -1,6 +1,6 @@
 package com.ebenyra.reconciliation.domain;
 
-import com.ebenyra.money.Money;
+import com.ebenyra.common.domain.money.Money;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;

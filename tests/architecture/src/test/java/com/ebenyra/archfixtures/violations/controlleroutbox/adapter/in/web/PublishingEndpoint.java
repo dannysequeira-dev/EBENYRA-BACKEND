@@ -1,6 +1,6 @@
 package com.ebenyra.archfixtures.violations.controlleroutbox.adapter.in.web;
 
-import com.ebenyra.platform.Outbox;
+import com.ebenyra.infrastructure.outbox.Outbox;
 
 public final class PublishingEndpoint {
 

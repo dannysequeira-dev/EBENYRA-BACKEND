@@ -1,6 +1,6 @@
 package com.ebenyra.ledger.domain;
 
-import com.ebenyra.money.Money;
+import com.ebenyra.common.domain.money.Money;
 import java.util.UUID;
 
 /** The effect of one journal on a wallet's player cash liability. */

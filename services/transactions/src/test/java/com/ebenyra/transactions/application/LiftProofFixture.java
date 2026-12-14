@@ -1,11 +1,11 @@
 package com.ebenyra.transactions.application;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.LiftStatements;
-import com.ebenyra.platform.core.LiftVerifier;
-import com.ebenyra.platform.core.ReopeningVerifier;
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
+import com.ebenyra.common.recoverytrust.LiftStatements;
+import com.ebenyra.common.recoverytrust.LiftVerifier;
+import com.ebenyra.common.recoverytrust.ReopeningVerifier;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import com.ebenyra.transactions.domain.Quarantine;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;

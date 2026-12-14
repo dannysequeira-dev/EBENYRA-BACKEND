@@ -1,8 +1,8 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;

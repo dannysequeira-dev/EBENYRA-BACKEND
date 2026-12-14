@@ -1,7 +1,7 @@
 package com.ebenyra.reconciliation.adapter.out.outbox;
 
-import com.ebenyra.platform.core.OutboxWriter;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.application.ports.OutboxWriter;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.application.port.ReconciliationEvents;
 import com.ebenyra.reconciliation.domain.Evaluator;
 import com.ebenyra.reconciliation.domain.RunStatus;

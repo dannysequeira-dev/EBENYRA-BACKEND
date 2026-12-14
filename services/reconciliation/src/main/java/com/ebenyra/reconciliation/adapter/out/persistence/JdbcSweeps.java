@@ -1,6 +1,6 @@
 package com.ebenyra.reconciliation.adapter.out.persistence;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.application.port.Sweeps;
 import com.ebenyra.reconciliation.domain.Sweep;
 import com.ebenyra.reconciliation.domain.SweepOutcome;

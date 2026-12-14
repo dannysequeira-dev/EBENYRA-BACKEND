@@ -1,8 +1,8 @@
 package com.ebenyra.transactions.adapter.in.web;
 
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.LiftVerifier;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.recoverytrust.LiftVerifier;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.transactions.application.MoneyPermissions;
 import com.ebenyra.transactions.application.QuarantineLiftService;
 import com.ebenyra.transactions.domain.QuarantineLift;

@@ -1,6 +1,6 @@
 package com.ebenyra.archfixtures.violations.nestedport.domain;
 
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.UnitOfWork;
 
 public final class NestedPortRule {
 

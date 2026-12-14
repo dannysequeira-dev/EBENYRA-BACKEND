@@ -47,18 +47,32 @@ final class SourceTree {
     }
 
     static List<Path> mainSourceRoots(Path repository) {
-        return Stream.of("libs", "services")
+        Stream<String> services =
+                modules(repository.resolve("services")).stream().map(name -> "services/" + name);
+        return Stream.concat(sharedModules(repository).stream(), services)
+                .map(module -> repository.resolve(module).resolve("src/main/java"))
+                .filter(Files::isDirectory)
+                .toList();
+    }
+
+    /** Every module at any depth below common and infrastructure, as a repository path with forward slashes. */
+    static List<String> sharedModules(Path repository) {
+        return Stream.of("common", "infrastructure")
                 .flatMap(group -> {
-                    try (Stream<Path> modules = Files.list(repository.resolve(group))) {
-                        return modules
-                                .map(module -> module.resolve("src/main/java"))
-                                .filter(Files::isDirectory)
+                    try (Stream<Path> files = Files.walk(repository.resolve(group))) {
+                        return files
+                                .filter(file -> file.getFileName().toString().equals("pom.xml"))
+                                .map(file -> repository
+                                        .relativize(file.getParent())
+                                        .toString()
+                                        .replace('\\', '/'))
                                 .toList()
                                 .stream();
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }
                 })
+                .sorted()
                 .toList();
     }
 

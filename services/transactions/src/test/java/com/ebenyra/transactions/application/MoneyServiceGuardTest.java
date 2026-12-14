@@ -6,12 +6,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Actor;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.Actor;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.application.port.IntentDecisions;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.ProtectionGuard;

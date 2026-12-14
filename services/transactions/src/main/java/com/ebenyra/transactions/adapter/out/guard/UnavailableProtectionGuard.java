@@ -1,8 +1,8 @@
 package com.ebenyra.transactions.adapter.out.guard;
 
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.application.port.ProtectionGuard;
 import com.ebenyra.transactions.domain.OperationType;
 import java.util.UUID;

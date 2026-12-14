@@ -1,15 +1,15 @@
 package com.ebenyra.transactions.application;
 
-import com.ebenyra.platform.core.AdmissionGate;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.LiftStatements;
-import com.ebenyra.platform.core.LiftVerifier;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.ReopeningVerifier;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.common.recoverytrust.LiftStatements;
+import com.ebenyra.common.recoverytrust.LiftVerifier;
+import com.ebenyra.common.recoverytrust.ReopeningVerifier;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.QuarantineLifts;
 import com.ebenyra.transactions.application.port.Quarantines;

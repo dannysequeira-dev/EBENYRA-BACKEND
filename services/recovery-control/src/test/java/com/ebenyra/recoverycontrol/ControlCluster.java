@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol;
 
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;

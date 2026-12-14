@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.adapter.out.persistence;
 
-import com.ebenyra.platform.core.LiftStatements;
+import com.ebenyra.common.recoverytrust.LiftStatements;
 import com.ebenyra.recoverycontrol.application.port.Lifts;
 import com.ebenyra.recoverycontrol.domain.KeptLiftApproval;
 import com.ebenyra.recoverycontrol.domain.SignedLiftApproval;

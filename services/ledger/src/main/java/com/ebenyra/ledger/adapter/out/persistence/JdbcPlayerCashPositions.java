@@ -1,12 +1,12 @@
 package com.ebenyra.ledger.adapter.out.persistence;
 
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.ledger.application.port.PlayerCashPositions;
 import com.ebenyra.ledger.domain.JournalFact;
 import com.ebenyra.ledger.domain.PlayerCashMovement;
 import com.ebenyra.ledger.domain.PlayerCashReference;
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Scope;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;

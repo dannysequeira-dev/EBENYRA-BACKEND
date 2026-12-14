@@ -1,14 +1,14 @@
 package com.ebenyra.ledger.adapter.out.persistence;
 
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.ledger.application.port.JournalRepository;
 import com.ebenyra.ledger.domain.Account;
 import com.ebenyra.ledger.domain.IntentClaim;
 import com.ebenyra.ledger.domain.Journal;
 import com.ebenyra.ledger.domain.JournalEntry;
 import com.ebenyra.ledger.domain.Side;
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Scope;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;

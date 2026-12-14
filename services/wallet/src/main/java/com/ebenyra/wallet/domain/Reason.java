@@ -1,6 +1,6 @@
 package com.ebenyra.wallet.domain;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 
 /** The stated reason of a freeze or of a release request. It is stored as evidence. */
 public record Reason(String text) {

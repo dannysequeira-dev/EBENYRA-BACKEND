@@ -1,8 +1,8 @@
 package com.ebenyra.recoverycontrol.adapter.in.web;
 
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.LiftStatements;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.recoverytrust.LiftStatements;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.recoverycontrol.application.ControlState;
 import com.ebenyra.recoverycontrol.application.EvidenceService;
 import com.ebenyra.recoverycontrol.application.IncidentBinding;

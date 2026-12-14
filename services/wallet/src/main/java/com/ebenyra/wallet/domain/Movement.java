@@ -1,6 +1,6 @@
 package com.ebenyra.wallet.domain;
 
-import com.ebenyra.money.Money;
+import com.ebenyra.common.domain.money.Money;
 import java.util.UUID;
 
 /** One append-only entry of the balance control journal. */

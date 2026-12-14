@@ -15,7 +15,7 @@ public interface Quarantines {
 
     /**
      * @return false when the same finding is already quarantined with the same content
-     * @throws com.ebenyra.platform.core.Problem when it is quarantined with other content
+     * @throws com.ebenyra.common.domain.exceptions.Problem when it is quarantined with other content
      */
     boolean add(Quarantine quarantine);
 }

@@ -3,7 +3,7 @@ package com.ebenyra.recoverycontrol;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.recoverycontrol.adapter.out.persistence.JdbcIncidentEvidence;
 import com.ebenyra.recoverycontrol.domain.EvidenceEntry;
 import com.ebenyra.recoverycontrol.domain.EvidenceItem;

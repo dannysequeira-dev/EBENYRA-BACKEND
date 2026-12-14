@@ -1,8 +1,8 @@
 package com.ebenyra.transactions.domain;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
 import java.util.UUID;
 
 /** Funds set aside for a product until exactly one decision settles them. */

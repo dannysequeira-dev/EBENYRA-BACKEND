@@ -3,8 +3,8 @@ package com.ebenyra.recoverycontrol;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.LeaseSource;
-import com.ebenyra.platform.core.LeaseStatement;
+import com.ebenyra.common.recoverytrust.LeaseStatement;
+import com.ebenyra.infrastructure.recoveryadmission.LeaseSource;
 import com.ebenyra.recoverycontrol.application.LeaseService;
 import com.ebenyra.recoverycontrol.domain.WatermarkRegression;
 import io.micrometer.core.instrument.MeterRegistry;

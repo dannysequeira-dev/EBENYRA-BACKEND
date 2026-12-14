@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;

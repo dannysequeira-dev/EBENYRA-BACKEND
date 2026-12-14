@@ -18,8 +18,13 @@
   <name>EBENYRA Backend</name>
 
   <modules>
-    <module>libs/money</module>
-    <module>libs/platform</module>
+    <module>common/java/common-domain</module>
+    <module>common/java/common-application</module>
+    <module>common/java/common-recovery-trust</module>
+    <module>infrastructure/platform/java</module>
+    <module>infrastructure/dataaccess/java</module>
+    <module>infrastructure/outbox/java</module>
+    <module>infrastructure/recovery-admission/java</module>
     <module>services/parent</module>
     <module>services/wallet</module>
     <module>services/ledger</module>
@@ -47,12 +52,37 @@
     <dependencies>
       <dependency>
         <groupId>com.ebenyra</groupId>
-        <artifactId>ebenyra-money</artifactId>
+        <artifactId>ebenyra-common-domain</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
         <groupId>com.ebenyra</groupId>
-        <artifactId>ebenyra-platform</artifactId>
+        <artifactId>ebenyra-common-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-common-recovery-trust</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-platform</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-dataaccess</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-outbox</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-recovery-admission</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

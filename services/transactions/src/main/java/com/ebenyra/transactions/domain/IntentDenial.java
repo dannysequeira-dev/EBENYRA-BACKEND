@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.domain;
 
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
 
 /** The final refusal recorded as the verdict of an idempotency key. */
 public record IntentDenial(String payloadHash, ErrorKind kind, String code, String message) {

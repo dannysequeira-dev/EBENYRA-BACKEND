@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.domain;
 
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import java.util.UUID;
 
 /**

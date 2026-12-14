@@ -1,10 +1,10 @@
 package com.ebenyra.wallet.application;
 
-import com.ebenyra.platform.core.Actor;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.Actor;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.wallet.application.port.WalletEventPublisher;
 import com.ebenyra.wallet.application.port.WalletRepository;
 import com.ebenyra.wallet.domain.Reason;

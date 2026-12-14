@@ -3,8 +3,8 @@ package com.ebenyra.reconciliation.application.schedule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.application.port.SweepAdmission;
 import com.ebenyra.reconciliation.application.port.SweepMetrics;
 import com.ebenyra.reconciliation.application.port.SweepScopes;

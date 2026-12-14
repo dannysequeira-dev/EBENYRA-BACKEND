@@ -1,7 +1,7 @@
 package com.ebenyra.wallet.domain;
 
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.Money;
 
 /**
  * How a hold ends against a confirmed journal: {@code capture} leaves the wallet, {@code release}

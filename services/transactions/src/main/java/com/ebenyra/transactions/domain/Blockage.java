@@ -1,6 +1,6 @@
 package com.ebenyra.transactions.domain;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 
 /** Whether a pending operation is blocked, and the lease epoch that identifies the blockage. */
 public record Blockage(boolean blocked, long leaseEpoch) {

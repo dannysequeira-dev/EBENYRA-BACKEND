@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;

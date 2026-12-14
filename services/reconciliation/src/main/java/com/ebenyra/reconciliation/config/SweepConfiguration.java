@@ -1,7 +1,7 @@
 package com.ebenyra.reconciliation.config;
 
-import com.ebenyra.platform.FenceMonitor;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.recoveryadmission.FenceMonitor;
 import com.ebenyra.reconciliation.adapter.in.schedule.RoutineSweepScheduler;
 import com.ebenyra.reconciliation.adapter.out.metrics.MicrometerSweepMetrics;
 import com.ebenyra.reconciliation.adapter.out.sweeps.ConfiguredSweepScopes;

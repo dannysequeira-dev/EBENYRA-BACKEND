@@ -1,5 +1,11 @@
 package com.ebenyra.ledger.application;
 
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.RequestHash;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.ledger.application.port.JournalEventPublisher;
 import com.ebenyra.ledger.application.port.JournalRepository;
 import com.ebenyra.ledger.domain.IntentClaim;
@@ -7,12 +13,6 @@ import com.ebenyra.ledger.domain.Journal;
 import com.ebenyra.ledger.domain.JournalEntry;
 import com.ebenyra.ledger.domain.JournalIdentity;
 import com.ebenyra.ledger.domain.PostingInstruction;
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.RequestHash;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;

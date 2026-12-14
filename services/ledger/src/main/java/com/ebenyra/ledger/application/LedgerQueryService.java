@@ -1,14 +1,14 @@
 package com.ebenyra.ledger.application;
 
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.ledger.application.port.JournalRepository;
 import com.ebenyra.ledger.application.port.PlayerCashPositions;
 import com.ebenyra.ledger.domain.JournalFact;
 import com.ebenyra.ledger.domain.PlayerCashMovement;
 import com.ebenyra.ledger.domain.PlayerCashReference;
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
 import java.util.List;
 import java.util.UUID;
 

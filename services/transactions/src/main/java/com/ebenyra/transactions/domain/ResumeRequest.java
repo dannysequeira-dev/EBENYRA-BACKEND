@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.domain;
 
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
 import java.util.UUID;
 
 /** A request to resume a blocked operation. Another principal must approve it. */

@@ -1,8 +1,8 @@
 package com.ebenyra.recoverycontrol.adapter.in.web;
 
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.LiftVerifier;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.recoverytrust.LiftVerifier;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.recoverycontrol.application.ApprovalReceipt;
 import com.ebenyra.recoverycontrol.application.LiftService;
 import com.ebenyra.recoverycontrol.application.RecoveryPermissions;

@@ -1,11 +1,11 @@
 package com.ebenyra.transactions.adapter.out.http;
 
-import com.ebenyra.platform.CorrelationFilter;
-import com.ebenyra.platform.FenceMonitor;
-import com.ebenyra.platform.RecoveryEpochHeaderFilter;
-import com.ebenyra.platform.TransportPolicy;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.FenceLease;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.infrastructure.platform.CorrelationFilter;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.infrastructure.recoveryadmission.FenceLease;
+import com.ebenyra.infrastructure.recoveryadmission.FenceMonitor;
+import com.ebenyra.infrastructure.recoveryadmission.RecoveryEpochHeaderFilter;
 import com.ebenyra.transactions.application.port.SagaSteps;
 import com.ebenyra.transactions.domain.MoneyOperation;
 import com.ebenyra.transactions.domain.StepCommand;

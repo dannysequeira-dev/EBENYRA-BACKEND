@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 import java.util.List;
 import java.util.Set;
 
@@ -198,7 +198,7 @@ public sealed interface EvidenceItem {
 
         /** In the form of the proposal of a finding, which it must equal: the digest of its four values. */
         public String proposal() {
-            return com.ebenyra.platform.core.Digests.sha256Hex(
+            return com.ebenyra.common.domain.identity.Digests.sha256Hex(
                     String.join(":", category, subject, expectedOperation, intentHash));
         }
 

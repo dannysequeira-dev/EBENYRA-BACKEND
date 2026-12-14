@@ -31,7 +31,18 @@ class ProductionArchitectureTest {
             "com.ebenyra.reconciliation", Profile.MODERATE_DDD,
             "com.ebenyra.recoverycontrol", Profile.MODERATE_DDD);
 
-    private static final List<String> SHARED = List.of("com.ebenyra.money", "com.ebenyra.platform");
+    /** The shared modules, by repository path, with the package each one owns. */
+    private static final Map<String, String> SHARED_MODULES = Map.of(
+            "common/java/common-domain", "com.ebenyra.common.domain",
+            "common/java/common-application", "com.ebenyra.common.application",
+            "common/java/common-recovery-trust", "com.ebenyra.common.recoverytrust",
+            "infrastructure/platform/java", "com.ebenyra.infrastructure.platform",
+            "infrastructure/dataaccess/java", "com.ebenyra.infrastructure.dataaccess",
+            "infrastructure/outbox/java", "com.ebenyra.infrastructure.outbox",
+            "infrastructure/recovery-admission/java", "com.ebenyra.infrastructure.recoveryadmission");
+
+    private static final List<String> SHARED =
+            SHARED_MODULES.values().stream().sorted().toList();
 
     private static final Path REPOSITORY = Path.of("..", "..");
 
@@ -77,9 +88,10 @@ class ProductionArchitectureTest {
                 ArchitectureRules.everyClassHasAnOwner("com.ebenyra", owners),
                 ArchitectureRules.packagesAreFreeOfCycles("com.ebenyra"),
                 ArchitectureRules.noPlaceholderTypes("com.ebenyra"),
-                ArchitectureRules.isFrameworkFree("com.ebenyra.money"),
-                // The part of the shared code that domain and application layers may use.
-                ArchitectureRules.isFrameworkFree("com.ebenyra.platform.core", "com.ebenyra.money.."));
+                // What domain and application layers may use is plain Java.
+                ArchitectureRules.isFrameworkFree("com.ebenyra.common.domain"),
+                ArchitectureRules.isFrameworkFree("com.ebenyra.common.application", "com.ebenyra.common.domain.."),
+                ArchitectureRules.isFrameworkFree("com.ebenyra.common.recoverytrust", "com.ebenyra.common.domain.."));
         Stream<ArchRule> shared = SHARED.stream()
                 .flatMap(library -> Stream.of(
                         ArchitectureRules.sharedCodeDependsOnNoService(library, services()),
@@ -117,7 +129,7 @@ class ProductionArchitectureTest {
 
     @Test
     void sharedRemoteMechanismsRefuseOpenTransactions() {
-        ArchitectureRules.sharedRemoteMechanismsRefuseOpenTransactions("com.ebenyra.platform")
+        ArchitectureRules.sharedRemoteMechanismsRefuseOpenTransactions("com.ebenyra.infrastructure..")
                 .check(PRODUCTION);
     }
 
@@ -129,17 +141,13 @@ class ProductionArchitectureTest {
                     .as("sources under %s outside com.ebenyra", root)
                     .isEmpty();
         }
-        assertThat(SourceTree.modules(REPOSITORY.resolve("libs")))
-                .as("every shared library is registered")
-                .containsExactlyElementsOf(SHARED.stream()
-                        .map(library -> library.substring(library.lastIndexOf('.') + 1))
-                        .sorted()
-                        .toList());
-        for (String directory : List.of("services", "libs")) {
-            assertThat(SourceTree.nestedModules(REPOSITORY.resolve(directory)))
-                    .as("modules nested below %s would be invisible", directory)
-                    .isEmpty();
-        }
+        assertThat(SourceTree.sharedModules(REPOSITORY))
+                .as("every shared module is registered, and no other module hides below common or infrastructure")
+                .containsExactlyElementsOf(
+                        SHARED_MODULES.keySet().stream().sorted().toList());
+        assertThat(SourceTree.nestedModules(REPOSITORY.resolve("services")))
+                .as("modules nested below services would be invisible")
+                .isEmpty();
     }
 
     /** The gate must judge the code in this tree, never an artifact installed earlier. */

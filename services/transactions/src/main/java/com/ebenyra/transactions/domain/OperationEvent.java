@@ -1,6 +1,6 @@
 package com.ebenyra.transactions.domain;
 
-import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.CurrencyUnit;
 import java.util.UUID;
 
 /** The facts of the money sagas. */

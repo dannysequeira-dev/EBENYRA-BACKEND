@@ -1,6 +1,6 @@
 package com.ebenyra.transactions.adapter.out.persistence;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.transactions.application.port.QuarantineLifts;
 import com.ebenyra.transactions.domain.QuarantineLift;
 import java.util.Optional;

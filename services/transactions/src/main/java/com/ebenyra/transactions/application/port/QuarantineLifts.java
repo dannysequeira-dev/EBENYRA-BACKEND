@@ -15,7 +15,7 @@ public interface QuarantineLifts {
      * Adds the lift, which the database proves again before it accepts it.
      *
      * @return false when the same lift is already recorded
-     * @throws com.ebenyra.platform.core.Problem {@code LIFT_CONFLICT} when the quarantine was lifted otherwise
+     * @throws com.ebenyra.common.domain.exceptions.Problem {@code LIFT_CONFLICT} when the quarantine was lifted otherwise
      */
     boolean add(QuarantineLift lift);
 }

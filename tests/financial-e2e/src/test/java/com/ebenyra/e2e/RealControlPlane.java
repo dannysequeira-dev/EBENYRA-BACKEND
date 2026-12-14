@@ -2,7 +2,7 @@ package com.ebenyra.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.recoverycontrol.RecoveryControlApplication;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

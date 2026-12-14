@@ -1,8 +1,8 @@
 package com.ebenyra.transactions.adapter.out.outbox;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.OutboxWriter;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.application.ports.OutboxWriter;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.application.port.OperationEvents;
 import com.ebenyra.transactions.domain.OperationEvent;
 import com.ebenyra.transactions.domain.OperationType;

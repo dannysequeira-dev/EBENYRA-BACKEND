@@ -1,8 +1,8 @@
 package com.ebenyra.wallet.adapter.out.persistence;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.wallet.application.port.WalletRepository;
 import com.ebenyra.wallet.domain.Balance;
 import com.ebenyra.wallet.domain.BalanceChange;

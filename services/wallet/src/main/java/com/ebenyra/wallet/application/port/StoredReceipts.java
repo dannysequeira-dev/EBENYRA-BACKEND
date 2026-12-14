@@ -1,6 +1,6 @@
 package com.ebenyra.wallet.application.port;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import java.util.Optional;
 import java.util.UUID;
 

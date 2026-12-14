@@ -1,11 +1,11 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.ApprovalWindow;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.LiftStatements;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.ApprovalWindow;
+import com.ebenyra.common.recoverytrust.LiftStatements;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import java.time.Duration;
 import java.util.List;
 import java.util.stream.Collectors;

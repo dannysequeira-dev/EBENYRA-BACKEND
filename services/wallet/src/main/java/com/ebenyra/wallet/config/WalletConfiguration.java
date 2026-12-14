@@ -1,13 +1,13 @@
 package com.ebenyra.wallet.config;
 
-import com.ebenyra.platform.CallerPolicy;
-import com.ebenyra.platform.CommandReceipts;
-import com.ebenyra.platform.FenceConfiguration;
-import com.ebenyra.platform.FenceMonitor;
-import com.ebenyra.platform.RecoveryEpochHeaderFilter;
-import com.ebenyra.platform.ServiceAuthProperties;
-import com.ebenyra.platform.core.IdempotentCommands;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.IdempotentCommands;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.infrastructure.dataaccess.CommandReceipts;
+import com.ebenyra.infrastructure.platform.CallerPolicy;
+import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
+import com.ebenyra.infrastructure.recoveryadmission.FenceConfiguration;
+import com.ebenyra.infrastructure.recoveryadmission.FenceMonitor;
+import com.ebenyra.infrastructure.recoveryadmission.RecoveryEpochHeaderFilter;
 import com.ebenyra.wallet.application.FreezeReleaseService;
 import com.ebenyra.wallet.application.WalletCommandService;
 import com.ebenyra.wallet.application.WalletPermissions;

@@ -6,10 +6,10 @@ import static com.ebenyra.e2e.Kernel.key;
 import static com.ebenyra.e2e.Kernel.pending;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
-import com.ebenyra.platform.core.CanonicalStatement;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Base64;

@@ -1,6 +1,6 @@
 package com.ebenyra.wallet.domain;
 
-import com.ebenyra.money.Money;
+import com.ebenyra.common.domain.money.Money;
 import java.util.Objects;
 
 /** Spendable and held funds of one wallet. Neither can ever be negative. */

@@ -1,8 +1,8 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;

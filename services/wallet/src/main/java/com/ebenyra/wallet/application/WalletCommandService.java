@@ -1,14 +1,14 @@
 package com.ebenyra.wallet.application;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.IdempotentCommands;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.RequestHash;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.IdempotentCommands;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.RequestHash;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.wallet.application.port.OperationClaims;
 import com.ebenyra.wallet.application.port.StoredReceipts;
 import com.ebenyra.wallet.application.port.WalletEventPublisher;

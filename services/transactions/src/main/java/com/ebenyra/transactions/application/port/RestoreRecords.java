@@ -1,6 +1,6 @@
 package com.ebenyra.transactions.application.port;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.domain.Escalation;
 import com.ebenyra.transactions.domain.EscalationResolution;
 import com.ebenyra.transactions.domain.MoneyOperation;

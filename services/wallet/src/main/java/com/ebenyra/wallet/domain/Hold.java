@@ -1,7 +1,7 @@
 package com.ebenyra.wallet.domain;
 
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.Money;
 import java.util.UUID;
 
 /** Funds set aside for one obligation. It ends exactly once, and its end accounts for all of it. */

@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.adapter.out.anchor;
 
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import com.ebenyra.recoverycontrol.application.port.HeadAnchor;
 import com.ebenyra.recoverycontrol.domain.AnchorFailure;
 import com.ebenyra.recoverycontrol.domain.AnchoredCommitment;

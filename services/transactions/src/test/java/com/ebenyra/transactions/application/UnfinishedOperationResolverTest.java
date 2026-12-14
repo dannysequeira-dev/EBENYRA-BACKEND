@@ -13,10 +13,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.application.port.MoneyMetrics;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.OperationEvents;
@@ -172,8 +172,8 @@ class UnfinishedOperationResolverTest {
             assertThat(stated.line()).isEqualTo(operation.id() + ":WALLET_CREDIT:CONFIRMED:DONE");
         });
         assertThat(result.inventoryDigest())
-                .isEqualTo(
-                        com.ebenyra.platform.core.Digests.sha256Hex(operation.id() + ":WALLET_CREDIT:CONFIRMED:DONE"));
+                .isEqualTo(com.ebenyra.common.domain.identity.Digests.sha256Hex(
+                        operation.id() + ":WALLET_CREDIT:CONFIRMED:DONE"));
         InOrder order = inOrder(operations, events, records);
         order.verify(operations).resolveAdvance(operation, Step.DONE, null);
         order.verify(operations).resolveReceipt(operation.id(), Step.WALLET_CREDIT, "movement");
@@ -272,7 +272,7 @@ class UnfinishedOperationResolverTest {
         assertThat(result.escalations()).isEmpty();
         // An operation that was not examined is not stated as examined.
         assertThat(result.operations()).isEmpty();
-        assertThat(result.inventoryDigest()).isEqualTo(com.ebenyra.platform.core.Digests.sha256Hex(""));
+        assertThat(result.inventoryDigest()).isEqualTo(com.ebenyra.common.domain.identity.Digests.sha256Hex(""));
         assertThat(transaction.rolledBack).isOne();
         verify(records, never()).recordOperation(any(), anyLong(), anyInt(), any(), any(), any(), any(), any());
         verify(events, never()).publish(any(), any(), any());

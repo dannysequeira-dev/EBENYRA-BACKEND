@@ -1,7 +1,7 @@
 package com.ebenyra.archfixtures.violations.domainadmission.domain;
 
-import com.ebenyra.platform.core.AdmissionGate;
-import com.ebenyra.platform.core.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.application.ports.AdmissionMode;
 
 public final class AdmittingRule {
 

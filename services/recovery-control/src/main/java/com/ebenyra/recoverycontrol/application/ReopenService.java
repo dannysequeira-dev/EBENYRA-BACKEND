@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.application;
 
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.recoverycontrol.application.port.Approvals;
 import com.ebenyra.recoverycontrol.application.port.ControlHeads;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;

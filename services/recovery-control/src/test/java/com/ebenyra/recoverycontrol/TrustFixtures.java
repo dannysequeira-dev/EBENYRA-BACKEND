@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import com.ebenyra.recoverycontrol.domain.AuthorityRole;
 import com.ebenyra.recoverycontrol.domain.SignedTrustDocument;
 import com.ebenyra.recoverycontrol.domain.TrustDocument;

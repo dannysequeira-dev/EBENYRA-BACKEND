@@ -1,7 +1,7 @@
 package com.ebenyra.wallet.domain;
 
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.Money;
 
 /** Rules about amounts that a command names. */
 public final class Amounts {

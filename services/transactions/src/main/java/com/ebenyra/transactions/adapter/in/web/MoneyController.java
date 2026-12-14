@@ -1,9 +1,9 @@
 package com.ebenyra.transactions.adapter.in.web;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.transactions.application.MoneyService;
 import com.ebenyra.transactions.application.OperationView;
 import com.ebenyra.transactions.domain.OperationStatus;

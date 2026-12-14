@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
 
 /**
  * A submission that would exceed a limit on the evidence of one incident. It is a 409 with the code

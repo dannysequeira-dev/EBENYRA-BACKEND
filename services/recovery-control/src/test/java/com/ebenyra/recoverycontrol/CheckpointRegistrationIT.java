@@ -7,8 +7,8 @@ import static com.ebenyra.recoverycontrol.ManifestFixtures.with;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.recoverycontrol.application.CheckpointRegistrationService;
 import com.ebenyra.recoverycontrol.domain.BackupManifest;
 import java.util.List;

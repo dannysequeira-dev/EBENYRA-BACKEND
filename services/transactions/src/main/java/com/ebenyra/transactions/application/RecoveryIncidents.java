@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.application;
 
-import com.ebenyra.platform.core.AdmissionGate;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.domain.exceptions.Problem;
 import java.util.UUID;
 
 /** A command of a recovery names the incident of the epoch that this service holds a lease for. */

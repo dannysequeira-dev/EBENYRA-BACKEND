@@ -1,8 +1,8 @@
 package com.ebenyra.ledger.domain;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;

@@ -1,8 +1,8 @@
 package com.ebenyra.transactions.adapter.out.http;
 
-import com.ebenyra.platform.FenceProperties;
-import com.ebenyra.platform.TransportPolicy;
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.infrastructure.recoveryadmission.FenceProperties;
 import com.ebenyra.transactions.application.port.RecoveryControlEvidence;
 import java.net.http.HttpClient;
 import java.util.Base64;

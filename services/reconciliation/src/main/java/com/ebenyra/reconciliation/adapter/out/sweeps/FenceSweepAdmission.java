@@ -1,7 +1,7 @@
 package com.ebenyra.reconciliation.adapter.out.sweeps;
 
-import com.ebenyra.platform.FenceMonitor;
-import com.ebenyra.platform.core.FenceLease;
+import com.ebenyra.infrastructure.recoveryadmission.FenceLease;
+import com.ebenyra.infrastructure.recoveryadmission.FenceMonitor;
 import com.ebenyra.reconciliation.application.port.SweepAdmission;
 
 /**

@@ -38,23 +38,23 @@ final class ArchitectureRules {
 
     /** The technical ports of the shared core. A decision never needs them. */
     private static final List<String> TECHNICAL_PORTS = List.of(
-            "com.ebenyra.platform.core.UnitOfWork",
-            "com.ebenyra.platform.core.OutboxWriter",
-            "com.ebenyra.platform.core.IdempotentCommands",
-            "com.ebenyra.platform.core.AdmissionGate",
-            "com.ebenyra.platform.core.AdmissionMode");
+            "com.ebenyra.common.application.ports.UnitOfWork",
+            "com.ebenyra.common.application.ports.OutboxWriter",
+            "com.ebenyra.common.application.ports.IdempotentCommands",
+            "com.ebenyra.common.application.ports.AdmissionGate",
+            "com.ebenyra.common.application.ports.AdmissionMode");
 
     /** What decides whether a command is admitted. The domain never sees any of it. */
     private static final List<String> ADMISSION = List.of(
-            "com.ebenyra.platform.core.AdmissionGate",
-            "com.ebenyra.platform.core.AdmissionMode",
-            "com.ebenyra.platform.core.FenceLease",
-            "com.ebenyra.platform.core.GateView",
-            "com.ebenyra.platform.core.LeaseSource",
-            "com.ebenyra.platform.core.ReopeningVerifier",
-            "com.ebenyra.platform.FenceMonitor",
-            "com.ebenyra.platform.JdbcAdmissionGate",
-            "com.ebenyra.platform.FenceCoordinator");
+            "com.ebenyra.common.application.ports.AdmissionGate",
+            "com.ebenyra.common.application.ports.AdmissionMode",
+            "com.ebenyra.infrastructure.recoveryadmission.FenceLease",
+            "com.ebenyra.infrastructure.recoveryadmission.GateView",
+            "com.ebenyra.infrastructure.recoveryadmission.LeaseSource",
+            "com.ebenyra.common.recoverytrust.ReopeningVerifier",
+            "com.ebenyra.infrastructure.recoveryadmission.FenceMonitor",
+            "com.ebenyra.infrastructure.recoveryadmission.JdbcAdmissionGate",
+            "com.ebenyra.infrastructure.recoveryadmission.FenceCoordinator");
 
     /** The types through which a class calls another system. */
     private static final List<String> REMOTE_CLIENTS = List.of(
@@ -66,14 +66,14 @@ final class ArchitectureRules {
 
     /** The shared classes that carry out persistence, publication and transactions. */
     private static final List<String> SHARED_MECHANISMS = List.of(
-            "com.ebenyra.platform.Outbox",
-            "com.ebenyra.platform.CommandReceipts",
-            "com.ebenyra.platform.SpringUnitOfWork",
-            "com.ebenyra.platform.FenceMonitor",
-            "com.ebenyra.platform.HttpFenceLeaseClient",
-            "com.ebenyra.platform.JdbcAdmissionGate",
-            "com.ebenyra.platform.JdbcGateView",
-            "com.ebenyra.platform.FenceCoordinator");
+            "com.ebenyra.infrastructure.outbox.Outbox",
+            "com.ebenyra.infrastructure.dataaccess.CommandReceipts",
+            "com.ebenyra.infrastructure.dataaccess.SpringUnitOfWork",
+            "com.ebenyra.infrastructure.recoveryadmission.FenceMonitor",
+            "com.ebenyra.infrastructure.recoveryadmission.HttpFenceLeaseClient",
+            "com.ebenyra.infrastructure.recoveryadmission.JdbcAdmissionGate",
+            "com.ebenyra.infrastructure.recoveryadmission.JdbcGateView",
+            "com.ebenyra.infrastructure.recoveryadmission.FenceCoordinator");
 
     /** Libraries through which a class queries, transacts or calls a remote system. */
     private static final String[] IO_LIBRARIES = {
@@ -133,10 +133,7 @@ final class ArchitectureRules {
     /** Domain: no application, adapter, framework, persistence, messaging, files, network or HTTP. */
     static ArchRule domainIsPure(String service) {
         DescribedPredicate<JavaClass> shared = allowed(
-                "are plain Java, shared primitives or the own domain",
-                "com.ebenyra.money..",
-                "com.ebenyra.platform.core..",
-                service + ".domain..");
+                "are plain Java, shared primitives or the own domain", "com.ebenyra.common..", service + ".domain..");
         DescribedPredicate<JavaClass> forbidden =
                 JavaClass.Predicates.resideInAnyPackage(JDK_ESCAPES).or(anyOf("are technical ports", TECHNICAL_PORTS));
         return classes()
@@ -153,8 +150,7 @@ final class ArchitectureRules {
     static ArchRule applicationDependsOnNoAdapterOrFramework(String service) {
         DescribedPredicate<JavaClass> listed = allowed(
                 "are plain Java, shared primitives, logging, domain or application",
-                "com.ebenyra.money..",
-                "com.ebenyra.platform.core..",
+                "com.ebenyra.common..",
                 "org.slf4j..",
                 service + ".domain..",
                 service + ".application..");

@@ -3,8 +3,8 @@ package com.ebenyra.recoverycontrol.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.recoverycontrol.EvidenceFixtures;
 import java.time.Duration;
 import java.time.Instant;

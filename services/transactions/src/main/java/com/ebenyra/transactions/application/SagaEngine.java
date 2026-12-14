@@ -1,7 +1,7 @@
 package com.ebenyra.transactions.application;
 
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.transactions.application.port.MoneyMetrics;
 import com.ebenyra.transactions.application.port.MoneyOperations;
 import com.ebenyra.transactions.application.port.OperationEvents;

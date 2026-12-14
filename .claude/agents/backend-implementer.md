@@ -12,3 +12,5 @@ Before structural work load `service-architecture-migration`, `ddd-hexagonal`,
 services, preserve other profiles and approved runtime/persistence (ADR-027), and migrate one reviewed checkpoint at a
 time. Never bypass local gates or weaken financial/recovery behavior; no feature expansion until
 the architecture migration is independently reviewed and accepted.
+
+Graph context (optional, docs/engineering/knowledge-graph.md): before a structural change you may run `sh scripts/graphify.sh status` and bounded `sh scripts/graphify.sh query`, `explain`, `path` or `affected` calls; after an approved change you may run `sh scripts/graphify.sh update`. Verify findings in source. Never run an installer, `label`, semantic extraction or any command with a provider backend.

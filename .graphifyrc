@@ -1,0 +1,3 @@
+# Project defaults for `graphify query`. Explicit command-line options override them.
+query_budget=2000
+query_depth=2

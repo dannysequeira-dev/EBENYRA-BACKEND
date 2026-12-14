@@ -596,7 +596,7 @@ No Critical finding is open. FH-1 is the only open High finding.
 
 - In Git Bash, set `MSYS_NO_PATHCONV=1` when passing container paths to `docker`.
 - `jqwik` is not used; property tests are seeded JUnit tests.
-- Refresh the graph with `pwsh -File ~/.claude/scripts/graphify-refresh.ps1` after structural changes.
+- Refresh the graph with `sh scripts/graphify.sh update` after structural changes (docs/engineering/knowledge-graph.md).
 
 ### Commit 11: reassertion, quarantine, legacy (2026-12-03, synthetic data)
 

@@ -15,7 +15,7 @@
     "fenceMetrics" : "FenceMetrics",
     "fenceMonitor" : "FenceMonitor",
     "freezeReleaseController" : "FreezeReleaseController",
-    "freezeReleaseService" : "FreezeReleaseService",
+    "freezeReleaseService" : "FreezeReleaseServiceImpl",
     "gateDatabase" : "GateDatabase",
     "gateView" : "JdbcGateView",
     "idempotentCommands" : "CommandReceipts",
@@ -31,10 +31,10 @@
     "transportPolicy" : "TransportPolicy",
     "unitOfWork" : "SpringUnitOfWork",
     "walletApplication" : "WalletApplication",
-    "walletCommandService" : "WalletCommandService",
+    "walletCommandService" : "WalletCommandServiceImpl",
     "walletConfiguration" : "WalletConfiguration",
     "walletController" : "WalletController",
     "walletCredentialRules" : "InitializingBean",
-    "walletQueryService" : "WalletQueryService"
+    "walletQueryService" : "WalletQueryServiceImpl"
   }
 }

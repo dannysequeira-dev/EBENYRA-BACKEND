@@ -215,8 +215,14 @@
       "layout": "modular",
       "state_at_audit": "legacy-rich-migration-pending",
       "persistence": "jdbc",
-      "layout_state": "legacy-rich-allowed",
-      "modules": [{"path": "services/wallet", "kind": "service"}]
+      "layout_state": "modular",
+      "modules": [
+        {"path": "services/wallet/wallet-domain/wallet-domain-core", "kind": "domain-core"},
+        {"path": "services/wallet/wallet-domain/wallet-domain-service", "kind": "domain-service"},
+        {"path": "services/wallet/wallet-application", "kind": "application"},
+        {"path": "services/wallet/wallet-dataaccess", "kind": "dataaccess"},
+        {"path": "services/wallet/wallet-container", "kind": "container"}
+      ]
     },
     {
       "id": "S25",

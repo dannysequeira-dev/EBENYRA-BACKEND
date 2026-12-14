@@ -38,10 +38,10 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 
 ## C4 Wallet (I)
 
-- [ ] T4.1 Domain-core module and packages.
-- [ ] T4.2 Domain-service: input ports and Impl, DTOs, output and dataaccess ports.
-- [ ] T4.3 Application, dataaccess (Row types, mappers, outbox), container and resources.
-- [ ] T4.4 Dockerfile, E2E launcher, relocated tests; set `layout_state` to `modular`.
+- [x] T4.1 Domain-core module and packages.
+- [x] T4.2 Domain-service: input ports and Impl, DTOs, output and dataaccess ports.
+- [x] T4.3 Application, dataaccess (Row types, mappers, outbox), container and resources.
+- [x] T4.4 Dockerfile, E2E launcher, relocated tests; set `layout_state` to `modular`.
 - [ ] T4.5 Financial and security review.
 
 ## C5 Ledger (I)

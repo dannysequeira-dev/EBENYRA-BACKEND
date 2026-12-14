@@ -30,7 +30,7 @@ record Registry(int schemaVersion, List<Service> services, List<SharedModule> sh
      * The services that may still have the package-only Rich layout: those that had it when ADR-026 was accepted and are
      * not yet modular. A migration removes its service here.
      */
-    static final Set<String> MAY_BE_LEGACY = Set.of("wallet", "ledger", "transactions");
+    static final Set<String> MAY_BE_LEGACY = Set.of("ledger", "transactions");
 
     private static final String RICH = "rich-ddd-hexagonal";
 

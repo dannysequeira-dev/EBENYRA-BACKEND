@@ -6,7 +6,7 @@ import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.ledger.LedgerApplication;
 import com.ebenyra.reconciliation.ReconciliationApplication;
 import com.ebenyra.transactions.TransactionsApplication;
-import com.ebenyra.wallet.WalletApplication;
+import com.ebenyra.wallet.container.WalletApplication;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;

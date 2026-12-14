@@ -14,9 +14,9 @@ COPY services services
 COPY tests/architecture/pom.xml tests/architecture/pom.xml
 COPY tests/financial-e2e/pom.xml tests/financial-e2e/pom.xml
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn --batch-mode --no-transfer-progress --strict-checksums -pl services/wallet -am package \
+    mvn --batch-mode --no-transfer-progress --strict-checksums -pl services/wallet/wallet-container -am package \
       -DskipTests -Dspotless.check.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true \
-    && java -Djarmode=tools -jar services/wallet/target/ebenyra-wallet-0.1.0-SNAPSHOT-exec.jar \
+    && java -Djarmode=tools -jar services/wallet/wallet-container/target/ebenyra-wallet-0.1.0-SNAPSHOT-exec.jar \
       extract --layers --application-filename app.jar --destination /layers
 
 # eclipse-temurin:25-jre-alpine

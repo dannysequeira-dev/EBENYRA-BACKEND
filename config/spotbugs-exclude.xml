@@ -12,12 +12,12 @@
     <Bug pattern="EI_EXPOSE_REP2"/>
     <Or>
       <Field type="io.micrometer.core.instrument.MeterRegistry"/>
-      <Field type="com.ebenyra.wallet.application.WalletCommandService"/>
-      <Field type="com.ebenyra.wallet.application.WalletQueryService"/>
-      <Field type="com.ebenyra.wallet.application.FreezeReleaseService"/>
+      <Field type="com.ebenyra.wallet.domain.service.ports.input.service.WalletCommandService"/>
+      <Field type="com.ebenyra.wallet.domain.service.ports.input.service.WalletQueryService"/>
+      <Field type="com.ebenyra.wallet.domain.service.ports.input.service.FreezeReleaseService"/>
       <!-- Outbound ports: single collaborators wired by the composition root, never data. -->
       <Field type="com.ebenyra.common.application.ports.OutboxWriter"/>
-      <Field type="com.ebenyra.wallet.application.port.WalletRepository"/>
+      <Field type="com.ebenyra.wallet.domain.service.ports.dataaccess.WalletRepository"/>
       <Field type="com.ebenyra.ledger.application.port.JournalRepository"/>
       <Field type="com.ebenyra.transactions.application.port.MoneyOperations"/>
       <Field type="com.ebenyra.transactions.application.port.ResumeRequests"/>

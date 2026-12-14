@@ -59,13 +59,16 @@ class RegistryTest {
         return Stream.of(
                 Arguments.of(
                         "may keep the legacy Rich layout",
+                        service("wallet", RICH, Registry.LEGACY, "existing", single("wallet"))),
+                Arguments.of(
+                        "may keep the legacy Rich layout",
                         service("pricing-engine", RICH, Registry.LEGACY, "existing", single("pricing-engine"))),
                 Arguments.of(
                         "can never be legacy",
-                        service("wallet", RICH, Registry.LEGACY, "not-materialized", single("wallet"))),
+                        service("ledger", RICH, Registry.LEGACY, "not-materialized", single("ledger"))),
                 Arguments.of(
                         "cannot be legacy Rich",
-                        service("wallet", MODERATE, Registry.LEGACY, "existing", single("wallet"))),
+                        service("ledger", MODERATE, Registry.LEGACY, "existing", single("ledger"))),
                 Arguments.of(
                         "is a Rich service",
                         service("cashier", RICH, Registry.NATIVE, "not-materialized", single("cashier"))),
@@ -97,17 +100,18 @@ class RegistryTest {
                                 "existing",
                                 module("services/wallet/x", "container"))),
                 Arguments.of(
-                        "exactly one module", service("wallet", RICH, Registry.LEGACY, "existing", single("ledger"))),
+                        "exactly one module",
+                        service("ledger", RICH, Registry.LEGACY, "existing", single("transactions"))),
                 Arguments.of(
                         "remove it from MAY_BE_LEGACY",
                         service(
-                                "wallet",
+                                "ledger",
                                 RICH,
                                 Registry.MODULAR,
                                 "existing",
-                                modular("wallet", "domain-core", "domain-service", "container"))),
-                Arguments.of("unknown layout_state", service("wallet", RICH, "flat", "existing", single("wallet"))),
-                Arguments.of("only one of", service("wallet", RICH, Registry.LEGACY, "existing")));
+                                modular("ledger", "domain-core", "domain-service", "container"))),
+                Arguments.of("unknown layout_state", service("ledger", RICH, "flat", "existing", single("ledger"))),
+                Arguments.of("only one of", service("ledger", RICH, Registry.LEGACY, "existing")));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -122,7 +126,7 @@ class RegistryTest {
                                 3,
                                 List.of(shared(
                                         "common/java/common-domain", "common-domain", "com.ebenyra.common.domain")),
-                                service("wallet", RICH, Registry.LEGACY, "legacy", single("wallet")),
+                                service("ledger", RICH, Registry.LEGACY, "legacy", single("ledger")),
                                 service(
                                         "reconciliation",
                                         MODERATE,
@@ -142,19 +146,19 @@ class RegistryTest {
 
     @Test
     void aWrongSchemaADuplicateAndAMisplacedSharedModuleAreNamed() {
-        String wallet = service("wallet", RICH, Registry.LEGACY, "legacy", single("wallet"));
+        String ledger = service("ledger", RICH, Registry.LEGACY, "legacy", single("ledger"));
         List<String> violations = Registry.parse(registry(
                         2,
                         List.of(
                                 shared("libs/money", "common-domain", "com.ebenyra.money"),
                                 shared("common/java/common-domain", "library", "com.ebenyra.common.domain")),
-                        wallet,
-                        wallet))
+                        ledger,
+                        ledger))
                 .violations();
 
         assertThat(violations)
                 .anyMatch(violation -> violation.startsWith("schema_version is 2"))
-                .contains("service listed twice: wallet", "module path listed twice: services/wallet")
+                .contains("service listed twice: ledger", "module path listed twice: services/ledger")
                 .contains("common-domain must live below common/: libs/money")
                 .anyMatch(violation -> violation.startsWith("common-domain must own a package"))
                 .anyMatch(violation -> violation.startsWith("shared module of unknown kind"));

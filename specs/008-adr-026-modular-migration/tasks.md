@@ -51,9 +51,9 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 
 ## C6 Transactions (I)
 
-- [ ] T6.1 Domain-core. T6.2 Domain-service including `saga/`. T6.3 Application, dataaccess, integration,
+- [x] T6.1 Domain-core. T6.2 Domain-service including `saga/`. T6.3 Application, dataaccess, integration,
   container. T6.4 Dockerfile, E2E, tests, registry.
-- [ ] T6.5 Verify both ADR-018 transactions and no remote call inside a transaction.
+- [x] T6.5 Verify both ADR-018 transactions and no remote call inside a transaction.
 - [ ] T6.6 Security and risk review.
 
 ## C7 Moderate services (I)

@@ -138,6 +138,31 @@
       </dependency>
       <dependency>
         <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-domain-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-domain-service</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-dataaccess</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-integration</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-transactions</artifactId>
         <version>${project.version}</version>
       </dependency>

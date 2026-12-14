@@ -231,8 +231,15 @@
       "layout": "modular",
       "state_at_audit": "legacy-rich-migration-pending",
       "persistence": "jdbc",
-      "layout_state": "legacy-rich-allowed",
-      "modules": [{"path": "services/transactions", "kind": "service"}]
+      "layout_state": "modular",
+      "modules": [
+        {"path": "services/transactions/transactions-domain/transactions-domain-core", "kind": "domain-core"},
+        {"path": "services/transactions/transactions-domain/transactions-domain-service", "kind": "domain-service"},
+        {"path": "services/transactions/transactions-application", "kind": "application"},
+        {"path": "services/transactions/transactions-dataaccess", "kind": "dataaccess"},
+        {"path": "services/transactions/transactions-integration", "kind": "integration"},
+        {"path": "services/transactions/transactions-container", "kind": "container"}
+      ]
     },
     {
       "id": "S26",

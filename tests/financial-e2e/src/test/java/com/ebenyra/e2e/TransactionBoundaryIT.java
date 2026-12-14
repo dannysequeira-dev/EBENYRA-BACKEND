@@ -12,12 +12,12 @@ import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.infrastructure.platform.TransportProperties;
 import com.ebenyra.infrastructure.recoveryadmission.GateView;
 import com.ebenyra.reconciliation.adapter.out.http.HttpSources;
-import com.ebenyra.transactions.adapter.out.http.HttpSagaSteps;
-import com.ebenyra.transactions.domain.MoneyOperation;
-import com.ebenyra.transactions.domain.OperationType;
-import com.ebenyra.transactions.domain.Product;
-import com.ebenyra.transactions.domain.Step;
-import com.ebenyra.transactions.domain.StepResult;
+import com.ebenyra.transactions.domain.core.entities.MoneyOperation;
+import com.ebenyra.transactions.domain.core.valueobjects.OperationType;
+import com.ebenyra.transactions.domain.core.valueobjects.Product;
+import com.ebenyra.transactions.domain.core.valueobjects.Step;
+import com.ebenyra.transactions.domain.core.valueobjects.StepResult;
+import com.ebenyra.transactions.integration.http.HttpSagaSteps;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -157,7 +157,7 @@ class TransactionBoundaryIT {
                 type == OperationType.REVERSE ? 250 : 0,
                 UUID.randomUUID(),
                 step,
-                com.ebenyra.transactions.domain.OperationStatus.PENDING,
+                com.ebenyra.transactions.domain.core.valueobjects.OperationStatus.PENDING,
                 null,
                 false,
                 0,

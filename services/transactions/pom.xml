@@ -5,22 +5,19 @@
   <modelVersion>4.0.0</modelVersion>
   <parent>
     <groupId>com.ebenyra</groupId>
-    <artifactId>ebenyra-service-parent</artifactId>
+    <artifactId>ebenyra-backend</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <relativePath>../parent/pom.xml</relativePath>
+    <relativePath>../../pom.xml</relativePath>
   </parent>
-  <artifactId>ebenyra-transactions</artifactId>
+  <artifactId>ebenyra-transactions-service</artifactId>
+  <packaging>pom</packaging>
   <name>EBENYRA S25 transactions</name>
 
-  <dependencies>
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-restclient</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-test</artifactId>
-      <scope>test</scope>
-    </dependency>
-  </dependencies>
+  <modules>
+    <module>transactions-domain</module>
+    <module>transactions-application</module>
+    <module>transactions-dataaccess</module>
+    <module>transactions-integration</module>
+    <module>transactions-container</module>
+  </modules>
 </project>

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,8 +42,11 @@ class RegistryTest {
                 {"schema_version": %d, "shared_modules": [%s], "services": [%s]}""".formatted(version, String.join(",", shared), String.join(",", services));
     }
 
+    /** Stands for the allowlist during the migration, so that the legacy rules stay proven now that it is empty. */
+    private static final Set<String> AUDITED = Set.of("transactions");
+
     private static List<String> violations(String... services) {
-        return Registry.parse(registry(3, List.of(), services)).violations();
+        return Registry.parse(registry(3, List.of(), services)).violations(AUDITED);
     }
 
     private static String single(String name) {
@@ -145,7 +149,7 @@ class RegistryTest {
                                         "not-materialized",
                                         modular("cashier", "domain-core", "domain-service", "container")),
                                 "{\"name\": \"planned\", \"profile\": \"" + RICH + "\"}"))
-                        .violations())
+                        .violations(AUDITED))
                 .isEmpty();
     }
 
@@ -159,7 +163,7 @@ class RegistryTest {
                                 shared("common/java/common-domain", "library", "com.ebenyra.common.domain")),
                         transactions,
                         transactions))
-                .violations();
+                .violations(AUDITED);
 
         assertThat(violations)
                 .anyMatch(violation -> violation.startsWith("schema_version is 2"))
@@ -167,6 +171,18 @@ class RegistryTest {
                 .contains("common-domain must live below common/: libs/money")
                 .anyMatch(violation -> violation.startsWith("common-domain must own a package"))
                 .anyMatch(violation -> violation.startsWith("shared module of unknown kind"));
+    }
+
+    @Test
+    void noServiceMayReturnToTheLegacyLayout() {
+        assertThat(Registry.MAY_BE_LEGACY).isEmpty();
+        for (String name : List.of("wallet", "ledger", "transactions")) {
+            Registry legacy = Registry.parse(
+                    registry(3, List.of(), service(name, RICH, Registry.LEGACY, "existing", single(name))));
+
+            assertThat(legacy.violations())
+                    .containsExactly(name + " is not one of the audited services that may keep the legacy Rich layout");
+        }
     }
 
     /** The services that ADR-027 makes ORM-first. Changing the set takes an accepted ADR, not a registry edit. */

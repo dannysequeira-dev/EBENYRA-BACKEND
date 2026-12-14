@@ -28,9 +28,9 @@ record Registry(int schemaVersion, List<Service> services, List<SharedModule> sh
 
     /**
      * The services that may still have the package-only Rich layout: those that had it when ADR-026 was accepted and are
-     * not yet modular. A migration removes its service here.
+     * not yet modular. A migration removes its service here. All three are modular now, so none may return to it.
      */
-    static final Set<String> MAY_BE_LEGACY = Set.of("transactions");
+    static final Set<String> MAY_BE_LEGACY = Set.of();
 
     private static final String RICH = "rich-ddd-hexagonal";
 
@@ -149,6 +149,11 @@ record Registry(int schemaVersion, List<Service> services, List<SharedModule> sh
 
     /** What makes the registry inconsistent in itself. Empty when it is sound. */
     List<String> violations() {
+        return violations(MAY_BE_LEGACY);
+    }
+
+    /** The same checks with the services that may be legacy named by a fixture. */
+    List<String> violations(Set<String> mayBeLegacy) {
         List<String> violations = new ArrayList<>();
         if (schemaVersion != SCHEMA_VERSION) {
             violations.add("schema_version is " + schemaVersion + ", the gate reads " + SCHEMA_VERSION);
@@ -161,13 +166,13 @@ record Registry(int schemaVersion, List<Service> services, List<SharedModule> sh
         modules().stream()
                 .filter(module -> !paths.add(module.path()))
                 .forEach(module -> violations.add("module path listed twice: " + module.path()));
-        services.forEach(service -> check(service, violations));
+        services.forEach(service -> check(service, mayBeLegacy, violations));
         Set<String> kinds = new HashSet<>();
         sharedModules.forEach(module -> check(module, kinds, violations));
         return violations;
     }
 
-    private static void check(Service service, List<String> violations) {
+    private static void check(Service service, Set<String> mayBeLegacy, List<String> violations) {
         if (!service.materialized()) {
             return;
         }
@@ -177,12 +182,12 @@ record Registry(int schemaVersion, List<Service> services, List<SharedModule> sh
             return;
         }
         boolean rich = RICH.equals(service.profile());
-        if (service.modular() && MAY_BE_LEGACY.contains(name)) {
+        if (service.modular() && mayBeLegacy.contains(name)) {
             violations.add(name + " is modular: remove it from MAY_BE_LEGACY, which only shrinks");
         }
         switch (service.layoutState()) {
             case LEGACY -> {
-                if (!MAY_BE_LEGACY.contains(name)) {
+                if (!mayBeLegacy.contains(name)) {
                     violations.add(name + " is not one of the audited services that may keep the legacy Rich layout");
                 }
                 if ("not-materialized".equals(service.stateAtAudit())) {

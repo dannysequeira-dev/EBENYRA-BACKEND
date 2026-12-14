@@ -1,0 +1,78 @@
+# Tasks 008: ADR-026 modular architecture migration
+
+Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). Every commit passes
+`sh scripts/check-local.sh`; rows marked (I) also pass `sh scripts/check-images.sh`. Evidence goes in
+`evidence/` and [implementation-progress](../../docs/delivery/implementation-progress.md).
+
+## C0 Baseline and specification
+
+- [x] T0.1 Verify baseline commit, clean tree, create branch.
+- [x] T0.2 Record baseline local gate and image gate results ([evidence](evidence/baseline.md)).
+- [x] T0.3 Record Flyway checksum manifest and test-method inventory.
+- [x] T0.4 Owner approves this spec, plan and tasks (2026-12-13, with clarifications).
+
+## C1 Characterization (test-only)
+
+- [ ] T1.1 HTTP goldens for every endpoint response and error (status, code, body).
+- [ ] T1.2 Receipt and outbox payload snapshots.
+- [ ] T1.3 Spring bean inventory (names and qualifiers) per service context.
+- [ ] T1.4 Status mapping test for `JdbcIntentDecisions`.
+- [ ] T1.5 Flyway checksum test for all 57 files against the manifest; registered meter names and labels.
+
+## C2 Shared modules (I)
+
+- [ ] T2.1 Create the three common modules; move types with history.
+- [ ] T2.2 Create the four infrastructure modules; split auto-configuration.
+- [ ] T2.3 Update imports, tests, gate shared rules, SpotBugs filter, Dockerfiles, `.graphifyignore`.
+- [ ] T2.4 Remove `libs/`; verify bean inventory unchanged.
+- [ ] T2.5 Security review of the trust and admission move.
+
+## C3 Architecture gate capability
+
+- [ ] T3.1 Registry `modules` and `layout_state`; reactor-derived discovery.
+- [ ] T3.2 Narrow parents, module-graph test, Enforcer guard.
+- [ ] T3.3 Rich modular rules; fix the vacuous scheduling rule for both layouts (D008-6); add
+  `LiftVerifier` to the admission list; anti-vacuity.
+- [ ] T3.4 Compliant and violating fixtures for every new or changed rule.
+- [ ] T3.5 Clean-repository build proof; architecture review.
+
+## C4 Wallet (I)
+
+- [ ] T4.1 Domain-core module and packages.
+- [ ] T4.2 Domain-service: input ports and Impl, DTOs, output and dataaccess ports.
+- [ ] T4.3 Application, dataaccess (Row types, mappers, outbox), container and resources.
+- [ ] T4.4 Dockerfile, E2E launcher, relocated tests; set `layout_state` to `modular`.
+- [ ] T4.5 Financial and security review.
+
+## C5 Ledger (I)
+
+- [ ] T5.1 to T5.4 As Wallet, keeping append-only journals, uniqueness and reversal semantics.
+- [ ] T5.5 Independent financial review.
+
+## C6 Transactions (I)
+
+- [ ] T6.1 Domain-core. T6.2 Domain-service including `saga/`. T6.3 Application, dataaccess, integration,
+  container. T6.4 Dockerfile, E2E, tests, registry.
+- [ ] T6.5 Verify both ADR-018 transactions and no remote call inside a transaction.
+- [ ] T6.6 Security and risk review.
+
+## C7 Moderate services (I)
+
+- [ ] T7.1 Narrow parents and imports for Reconciliation and Recovery Control; layout unchanged.
+- [ ] T7.2 Verify independent cluster, credentials, refusal codes and DR drill.
+- [ ] T7.3 Independent recovery and security review of the moderate-service compatibility changes.
+
+## C8 Cleanup
+
+- [ ] T8.1 Remove legacy allowance code and registry values; assert no legacy Rich service (with a
+  violating fixture).
+- [ ] T8.2 Remove obsolete parent content; refresh Graphify with an explicit rebuild; spot-check queries.
+
+## C9 Documentation and acceptance (I)
+
+- [ ] T9.1 Update registry, standards, architecture testing, knowledge graph, service READMEs,
+  migration handoff, progress and module diagram.
+- [ ] T9.2 Both gates on the exact final commit; test relocation mapping and coverage comparison.
+- [ ] T9.3 Independent architecture, security and financial reviews of the final diff; fix findings;
+  re-run gates.
+- [ ] T9.4 Final report and memory update.

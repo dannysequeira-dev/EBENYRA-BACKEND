@@ -1,0 +1,95 @@
+{
+  "reconciliation outbox" : [ {
+    "aggregate_id" : "<uuid-1>",
+    "aggregate_type" : "ReconciliationRun",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-3>",
+    "event_type" : "ReconciliationPassed",
+    "payload" : {
+      "discrepantWallets" : 0,
+      "orphanAccounts" : 0,
+      "status" : "PASSED"
+    },
+    "producer" : "reconciliation",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-5>",
+    "aggregate_type" : "Discrepancy",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-6>",
+    "event_type" : "DiscrepancyOpened",
+    "payload" : {
+      "kind" : "JOURNAL_WITHOUT_MOVEMENT",
+      "walletId" : "<uuid-7>"
+    },
+    "producer" : "reconciliation",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-8>",
+    "aggregate_type" : "Discrepancy",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-6>",
+    "event_type" : "DiscrepancyOpened",
+    "payload" : {
+      "kind" : "BALANCE_MISMATCH",
+      "walletId" : "<uuid-7>"
+    },
+    "producer" : "reconciliation",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-9>",
+    "aggregate_type" : "ReconciliationRun",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-6>",
+    "event_type" : "ReconciliationFailed",
+    "payload" : {
+      "discrepantWallets" : 1,
+      "orphanAccounts" : 0,
+      "status" : "DISCREPANCIES"
+    },
+    "producer" : "reconciliation",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  } ],
+  "wallet outbox" : [ {
+    "aggregate_id" : "<uuid-7>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-10>",
+    "event_type" : "WalletBalanceChanged",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-11>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-7>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 2,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-12>",
+    "event_type" : "WalletFrozen",
+    "payload" : {
+      "reason" : "Reconciliation run <uuid-9>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  } ]
+}

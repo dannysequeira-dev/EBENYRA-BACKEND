@@ -1,0 +1,288 @@
+{
+  "deposit: blocked" : {
+    "body" : {
+      "amount" : "25.00",
+      "currency" : "XTS",
+      "journalId" : "<uuid-1>",
+      "operationId" : "<uuid-2>",
+      "reason" : null,
+      "recoveryBlocked" : true,
+      "reservationId" : null,
+      "reservationState" : null,
+      "status" : "PENDING",
+      "type" : "DEPOSIT",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 202
+  },
+  "unfinished: listed" : {
+    "body" : {
+      "operations" : [ {
+        "attempts" : 0,
+        "createdAt" : "<instant>",
+        "lastReason" : "IDEMPOTENCY_CONFLICT",
+        "operationId" : "<uuid-2>",
+        "pendingResumeRequestId" : null,
+        "recoveryBlocked" : true,
+        "step" : "WALLET_CREDIT",
+        "type" : "DEPOSIT",
+        "walletId" : "<uuid-3>"
+      } ]
+    },
+    "status" : 200
+  },
+  "unfinished: limit" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-4>",
+      "message" : "The limit must be between 1 and 500",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "unfinished: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-5>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "in flight: wallets" : {
+    "body" : {
+      "walletIds" : [ "<uuid-3>" ]
+    },
+    "status" : 200
+  },
+  "in flight: limit" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-6>",
+      "message" : "The limit must be between 1 and 500",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "in flight: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-7>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "in flight: pending" : {
+    "body" : {
+      "blockedOperationIds" : [ "<uuid-2>" ],
+      "operationIds" : [ "<uuid-2>" ]
+    },
+    "status" : 200
+  },
+  "in flight: obligations" : {
+    "body" : {
+      "reservations" : [ {
+        "amount" : "4.00",
+        "reservationId" : "<uuid-18>",
+        "state" : "RESERVED"
+      }, {
+        "amount" : "6.00",
+        "reservationId" : "<uuid-19>",
+        "state" : "REVERSED"
+      } ],
+      "reversalOperationIds" : [ "<uuid-20>" ]
+    },
+    "status" : 200
+  },
+  "in flight: recorded operations" : {
+    "body" : {
+      "operations" : [ {
+        "blocked" : false,
+        "completedSteps" : [ "WALLET_BIND", "LEDGER_POST", "WALLET_CAPTURE" ],
+        "identityVersion" : 1,
+        "journalId" : "<uuid-21>",
+        "operationId" : "<uuid-22>",
+        "payloadHash" : "<hash-1>",
+        "reservationId" : "<uuid-19>",
+        "status" : "SUCCEEDED",
+        "step" : "DONE",
+        "type" : "FINALIZE_WIN"
+      }, {
+        "blocked" : false,
+        "completedSteps" : [ "WALLET_VERIFY", "LEDGER_POST", "WALLET_CREDIT" ],
+        "identityVersion" : 1,
+        "journalId" : "<uuid-23>",
+        "operationId" : "<uuid-24>",
+        "payloadHash" : "<hash-2>",
+        "reservationId" : null,
+        "status" : "SUCCEEDED",
+        "step" : "DONE",
+        "type" : "DEPOSIT"
+      }, {
+        "blocked" : false,
+        "completedSteps" : [ "WALLET_VERIFY", "LEDGER_POST", "WALLET_CREDIT" ],
+        "identityVersion" : 1,
+        "journalId" : "<uuid-25>",
+        "operationId" : "<uuid-26>",
+        "payloadHash" : "<hash-3>",
+        "reservationId" : null,
+        "status" : "SUCCEEDED",
+        "step" : "DONE",
+        "type" : "DEPOSIT"
+      }, {
+        "blocked" : false,
+        "completedSteps" : [ "WALLET_HOLD", "LEDGER_REVERSE", "WALLET_CAPTURE" ],
+        "identityVersion" : 1,
+        "journalId" : "<uuid-27>",
+        "operationId" : "<uuid-20>",
+        "payloadHash" : "<hash-4>",
+        "reservationId" : "<uuid-19>",
+        "status" : "SUCCEEDED",
+        "step" : "DONE",
+        "type" : "REVERSE"
+      }, {
+        "blocked" : false,
+        "completedSteps" : [ "WALLET_HOLD" ],
+        "identityVersion" : 1,
+        "journalId" : null,
+        "operationId" : "<uuid-28>",
+        "payloadHash" : "<hash-5>",
+        "reservationId" : "<uuid-18>",
+        "status" : "SUCCEEDED",
+        "step" : "DONE",
+        "type" : "RESERVE"
+      }, {
+        "blocked" : false,
+        "completedSteps" : [ "WALLET_HOLD" ],
+        "identityVersion" : 1,
+        "journalId" : null,
+        "operationId" : "<uuid-29>",
+        "payloadHash" : "<hash-6>",
+        "reservationId" : "<uuid-19>",
+        "status" : "SUCCEEDED",
+        "step" : "DONE",
+        "type" : "RESERVE"
+      }, {
+        "blocked" : true,
+        "completedSteps" : [ "WALLET_VERIFY", "LEDGER_POST" ],
+        "identityVersion" : 1,
+        "journalId" : "<uuid-1>",
+        "operationId" : "<uuid-2>",
+        "payloadHash" : "<hash-7>",
+        "reservationId" : null,
+        "status" : "PENDING",
+        "step" : "WALLET_CREDIT",
+        "type" : "DEPOSIT"
+      } ]
+    },
+    "status" : 200
+  },
+  "resume request: no reason" : {
+    "body" : {
+      "code" : "REASON_REQUIRED",
+      "correlationId" : "<uuid-8>",
+      "message" : "A reason of up to 500 characters is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "resume request: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-9>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "resume request: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-10>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "resume request: already finished" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-11>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "resume request: created" : {
+    "body" : {
+      "requestId" : "<uuid-12>"
+    },
+    "status" : 200
+  },
+  "resume request: again" : {
+    "body" : {
+      "code" : "RESUME_ALREADY_REQUESTED",
+      "correlationId" : "<uuid-13>",
+      "message" : "This blockage already has a request",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "unfinished: with a request" : {
+    "body" : {
+      "operations" : [ {
+        "attempts" : 0,
+        "createdAt" : "<instant>",
+        "lastReason" : "IDEMPOTENCY_CONFLICT",
+        "operationId" : "<uuid-2>",
+        "pendingResumeRequestId" : "<uuid-12>",
+        "recoveryBlocked" : true,
+        "step" : "WALLET_CREDIT",
+        "type" : "DEPOSIT",
+        "walletId" : "<uuid-3>"
+      } ]
+    },
+    "status" : 200
+  },
+  "resume approval: no request id" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-14>",
+      "message" : "A required identifier is missing",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "resume approval: unknown request" : {
+    "body" : {
+      "code" : "RESUME_REQUEST_NOT_PENDING",
+      "correlationId" : "<uuid-15>",
+      "message" : "No pending request matches this blockage",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "resume approval: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-16>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "resume approval: applied" : {
+    "body" : "<empty>",
+    "status" : 200
+  },
+  "resume request: not blocked" : {
+    "body" : {
+      "code" : "NOT_BLOCKED",
+      "correlationId" : "<uuid-17>",
+      "message" : "The operation is not blocked",
+      "retryable" : false
+    },
+    "status" : 409
+  }
+}

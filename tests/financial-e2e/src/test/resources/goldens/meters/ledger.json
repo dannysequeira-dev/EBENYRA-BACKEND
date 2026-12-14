@@ -1,0 +1,3 @@
+{
+  "inventory" : [ "ebenyra.recovery.epoch{} GAUGE", "ebenyra.recovery.lease.age{} GAUGE seconds", "ebenyra.recovery.phase{phase} GAUGE", "ebenyra.recovery.refusals{reason} COUNTER" ]
+}

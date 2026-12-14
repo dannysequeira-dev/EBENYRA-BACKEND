@@ -1,0 +1,1144 @@
+{
+  "transactions outbox" : [ {
+    "aggregate_id" : "<uuid-1>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-3>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "DEPOSIT"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-5>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-6>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "RESERVE"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-7>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-8>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "FINALIZE_WIN"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-9>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-10>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "RESERVE"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-11>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-12>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "FINALIZE_LOSS"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-13>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-14>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "REVERSE"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-15>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-16>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "REVERSE"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-17>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-18>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "RESERVE"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-19>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-20>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "CANCEL"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-21>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-22>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "RESERVE"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-23>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-24>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "FINALIZE_PAYOUT"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-25>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-26>",
+    "event_type" : "MoneyOperationRejected",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "RESERVE"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-27>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-28>",
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "RESERVE"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-29>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 2,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-30>",
+    "event_type" : "MoneyOperationRecoveryResumed",
+    "payload" : {
+      "requestId" : "<uuid-31>"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-29>",
+    "aggregate_type" : "MoneyOperation",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : null,
+    "event_type" : "MoneyOperationCommitted",
+    "payload" : {
+      "currency" : "XTS",
+      "type" : "DEPOSIT"
+    },
+    "producer" : "transactions",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  } ],
+  "wallet outbox" : [ {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-3>",
+    "event_type" : "WalletBalanceChanged",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-1>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 2,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-6>",
+    "event_type" : "FundsReserved",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-5>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 3,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-8>",
+    "event_type" : "ReservationCaptured",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-7>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 4,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-10>",
+    "event_type" : "FundsReserved",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-9>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 5,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-12>",
+    "event_type" : "ReservationCaptured",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-11>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 6,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-14>",
+    "event_type" : "FundsReserved",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-13>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 7,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-14>",
+    "event_type" : "ReservationCaptured",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-13>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 8,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-16>",
+    "event_type" : "WalletBalanceChanged",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-15>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 9,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-18>",
+    "event_type" : "FundsReserved",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-17>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 10,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-20>",
+    "event_type" : "FundsReleased",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-19>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 11,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-22>",
+    "event_type" : "FundsReserved",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-21>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 12,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-24>",
+    "event_type" : "ReservationCaptured",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-23>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 13,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-28>",
+    "event_type" : "FundsReserved",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-27>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 14,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-33>",
+    "event_type" : "WalletFrozen",
+    "payload" : {
+      "reason" : "synthetic drift"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 15,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-34>",
+    "event_type" : "WalletFreezeReaffirmed",
+    "payload" : {
+      "reason" : "synthetic drift again"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 16,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-35>",
+    "event_type" : "WalletUnfrozen",
+    "payload" : {
+      "requestId" : "<uuid-36>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-32>",
+    "aggregate_type" : "Wallet",
+    "aggregate_version" : 17,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-37>",
+    "event_type" : "WalletBalanceChanged",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-29>"
+    },
+    "producer" : "wallet",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  } ],
+  "ledger outbox" : [ {
+    "aggregate_id" : "<uuid-38>",
+    "aggregate_type" : "Journal",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-3>",
+    "event_type" : "JournalPosted",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-1>"
+    },
+    "producer" : "ledger",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-39>",
+    "aggregate_type" : "Journal",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-8>",
+    "event_type" : "JournalPosted",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-7>"
+    },
+    "producer" : "ledger",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-40>",
+    "aggregate_type" : "Journal",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-12>",
+    "event_type" : "JournalPosted",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-11>"
+    },
+    "producer" : "ledger",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-41>",
+    "aggregate_type" : "Journal",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-14>",
+    "event_type" : "JournalReversed",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-13>"
+    },
+    "producer" : "ledger",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-42>",
+    "aggregate_type" : "Journal",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-16>",
+    "event_type" : "JournalReversed",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-15>"
+    },
+    "producer" : "ledger",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-43>",
+    "aggregate_type" : "Journal",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-24>",
+    "event_type" : "JournalPosted",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-23>"
+    },
+    "producer" : "ledger",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  }, {
+    "aggregate_id" : "<uuid-44>",
+    "aggregate_type" : "Journal",
+    "aggregate_version" : 1,
+    "book_id" : "<uuid-2>",
+    "correlation_id" : "<uuid-45>",
+    "event_type" : "JournalPosted",
+    "payload" : {
+      "currency" : "XTS",
+      "operationId" : "<uuid-29>"
+    },
+    "producer" : "ledger",
+    "schema_version" : 1,
+    "tenant_id" : "<uuid-4>",
+    "unpublished" : true
+  } ],
+  "wallet command receipts" : [ {
+    "command_key" : "<uuid-11>:WALLET_BIND",
+    "intent_hash" : "<hash-1>",
+    "operation_id" : "<uuid-11>",
+    "payload_hash" : "<hash-2>",
+    "response" : {
+      "available" : "1110.00",
+      "currency" : "XTS",
+      "held" : "40.00",
+      "movementId" : null,
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 4
+    }
+  }, {
+    "command_key" : "<uuid-11>:WALLET_CAPTURE",
+    "intent_hash" : "<hash-1>",
+    "operation_id" : "<uuid-11>",
+    "payload_hash" : "<hash-3>",
+    "response" : {
+      "available" : "1110.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-46>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 5
+    }
+  }, {
+    "command_key" : "<uuid-13>:WALLET_CAPTURE",
+    "intent_hash" : "<hash-4>",
+    "operation_id" : "<uuid-13>",
+    "payload_hash" : "<hash-5>",
+    "response" : {
+      "available" : "960.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-47>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 7
+    }
+  }, {
+    "command_key" : "<uuid-13>:WALLET_HOLD",
+    "intent_hash" : "<hash-4>",
+    "operation_id" : "<uuid-13>",
+    "payload_hash" : "<hash-6>",
+    "response" : {
+      "available" : "960.00",
+      "currency" : "XTS",
+      "held" : "150.00",
+      "movementId" : "<uuid-48>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 6
+    }
+  }, {
+    "command_key" : "<uuid-15>:WALLET_CREDIT",
+    "intent_hash" : "<hash-7>",
+    "operation_id" : "<uuid-15>",
+    "payload_hash" : "<hash-8>",
+    "response" : {
+      "available" : "1000.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-49>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 8
+    }
+  }, {
+    "command_key" : "<uuid-17>:WALLET_HOLD",
+    "intent_hash" : "<hash-9>",
+    "operation_id" : "<uuid-17>",
+    "payload_hash" : "<hash-10>",
+    "response" : {
+      "available" : "970.00",
+      "currency" : "XTS",
+      "held" : "30.00",
+      "movementId" : "<uuid-50>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 9
+    }
+  }, {
+    "command_key" : "<uuid-19>:WALLET_BIND",
+    "intent_hash" : "<hash-11>",
+    "operation_id" : "<uuid-19>",
+    "payload_hash" : "<hash-12>",
+    "response" : {
+      "available" : "970.00",
+      "currency" : "XTS",
+      "held" : "30.00",
+      "movementId" : null,
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 9
+    }
+  }, {
+    "command_key" : "<uuid-19>:WALLET_RELEASE",
+    "intent_hash" : "<hash-11>",
+    "operation_id" : "<uuid-19>",
+    "payload_hash" : "<hash-13>",
+    "response" : {
+      "available" : "1000.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-51>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 10
+    }
+  }, {
+    "command_key" : "<uuid-1>:WALLET_CREDIT",
+    "intent_hash" : "<hash-14>",
+    "operation_id" : "<uuid-1>",
+    "payload_hash" : "<hash-15>",
+    "response" : {
+      "available" : "1000.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-52>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 1
+    }
+  }, {
+    "command_key" : "<uuid-21>:WALLET_HOLD",
+    "intent_hash" : "<hash-16>",
+    "operation_id" : "<uuid-21>",
+    "payload_hash" : "<hash-17>",
+    "response" : {
+      "available" : "980.00",
+      "currency" : "XTS",
+      "held" : "20.00",
+      "movementId" : "<uuid-53>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 11
+    }
+  }, {
+    "command_key" : "<uuid-23>:WALLET_BIND",
+    "intent_hash" : "<hash-18>",
+    "operation_id" : "<uuid-23>",
+    "payload_hash" : "<hash-19>",
+    "response" : {
+      "available" : "980.00",
+      "currency" : "XTS",
+      "held" : "20.00",
+      "movementId" : null,
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 11
+    }
+  }, {
+    "command_key" : "<uuid-23>:WALLET_CAPTURE",
+    "intent_hash" : "<hash-18>",
+    "operation_id" : "<uuid-23>",
+    "payload_hash" : "<hash-20>",
+    "response" : {
+      "available" : "980.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-54>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 12
+    }
+  }, {
+    "command_key" : "<uuid-25>:WALLET_HOLD",
+    "intent_hash" : "<hash-21>",
+    "operation_id" : "<uuid-25>",
+    "payload_hash" : "<hash-22>",
+    "response" : {
+      "available" : "980.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : null,
+      "reason" : "INSUFFICIENT_FUNDS",
+      "status" : "DENIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 12
+    }
+  }, {
+    "command_key" : "<uuid-27>:WALLET_HOLD",
+    "intent_hash" : "<hash-23>",
+    "operation_id" : "<uuid-27>",
+    "payload_hash" : "<hash-24>",
+    "response" : {
+      "available" : "975.00",
+      "currency" : "XTS",
+      "held" : "5.00",
+      "movementId" : "<uuid-55>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 13
+    }
+  }, {
+    "command_key" : "<uuid-29>:WALLET_CREDIT",
+    "intent_hash" : "<hash-25>",
+    "operation_id" : "<uuid-29>",
+    "payload_hash" : "<hash-26>",
+    "response" : {
+      "available" : "1000.00",
+      "currency" : "XTS",
+      "held" : "5.00",
+      "movementId" : "<uuid-56>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 17
+    }
+  }, {
+    "command_key" : "<uuid-5>:WALLET_HOLD",
+    "intent_hash" : "<hash-27>",
+    "operation_id" : "<uuid-5>",
+    "payload_hash" : "<hash-28>",
+    "response" : {
+      "available" : "900.00",
+      "currency" : "XTS",
+      "held" : "100.00",
+      "movementId" : "<uuid-57>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 2
+    }
+  }, {
+    "command_key" : "<uuid-7>:WALLET_BIND",
+    "intent_hash" : "<hash-29>",
+    "operation_id" : "<uuid-7>",
+    "payload_hash" : "<hash-30>",
+    "response" : {
+      "available" : "900.00",
+      "currency" : "XTS",
+      "held" : "100.00",
+      "movementId" : null,
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 2
+    }
+  }, {
+    "command_key" : "<uuid-7>:WALLET_CAPTURE",
+    "intent_hash" : "<hash-29>",
+    "operation_id" : "<uuid-7>",
+    "payload_hash" : "<hash-31>",
+    "response" : {
+      "available" : "1150.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-58>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 3
+    }
+  }, {
+    "command_key" : "<uuid-9>:WALLET_HOLD",
+    "intent_hash" : "<hash-32>",
+    "operation_id" : "<uuid-9>",
+    "payload_hash" : "<hash-33>",
+    "response" : {
+      "available" : "1110.00",
+      "currency" : "XTS",
+      "held" : "40.00",
+      "movementId" : "<uuid-59>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 4
+    }
+  }, {
+    "command_key" : "key-<uuid-60>",
+    "intent_hash" : "5555555555555555555555555555555555555555555555555555555555555555",
+    "operation_id" : "<uuid-61>",
+    "payload_hash" : "<hash-34>",
+    "response" : {
+      "available" : "975.00",
+      "currency" : "XTS",
+      "held" : "5.00",
+      "movementId" : null,
+      "reason" : "HOLD_DECIDED",
+      "status" : "DENIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 13
+    }
+  }, {
+    "command_key" : "key-<uuid-62>",
+    "intent_hash" : "5555555555555555555555555555555555555555555555555555555555555555",
+    "operation_id" : "<uuid-63>",
+    "payload_hash" : "<hash-35>",
+    "response" : {
+      "available" : "975.00",
+      "currency" : "XTS",
+      "held" : "5.00",
+      "movementId" : null,
+      "reason" : "WALLET_BLOCKED",
+      "status" : "DENIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 15
+    }
+  }, {
+    "command_key" : "key-<uuid-64>",
+    "intent_hash" : "5555555555555555555555555555555555555555555555555555555555555555",
+    "operation_id" : "<uuid-65>",
+    "payload_hash" : "<hash-36>",
+    "response" : {
+      "available" : "975.00",
+      "currency" : "XTS",
+      "held" : "5.00",
+      "movementId" : null,
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-32>",
+      "walletVersion" : 13
+    }
+  } ],
+  "transactions intent decisions" : [ {
+    "caller" : "cashier",
+    "code" : "DENIED",
+    "http_status" : 403,
+    "idempotency_key" : "key-<uuid-66>",
+    "message" : "The player is excluded",
+    "outcome" : "DENIED",
+    "payload_hash" : "<hash-37>",
+    "type" : "DEPOSIT"
+  }, {
+    "caller" : "cashier",
+    "code" : null,
+    "http_status" : null,
+    "idempotency_key" : "key-<uuid-67>",
+    "message" : null,
+    "outcome" : "ACCEPTED",
+    "payload_hash" : "<hash-14>",
+    "type" : "DEPOSIT"
+  }, {
+    "caller" : "cashier",
+    "code" : null,
+    "http_status" : null,
+    "idempotency_key" : "key-<uuid-68>",
+    "message" : null,
+    "outcome" : "ACCEPTED",
+    "payload_hash" : "<hash-16>",
+    "type" : "RESERVE"
+  }, {
+    "caller" : "cashier",
+    "code" : null,
+    "http_status" : null,
+    "idempotency_key" : "key-<uuid-69>",
+    "message" : null,
+    "outcome" : "ACCEPTED",
+    "payload_hash" : "<hash-25>",
+    "type" : "DEPOSIT"
+  }, {
+    "caller" : "casino-adapter",
+    "code" : "AMOUNT_ABOVE_MAXIMUM",
+    "http_status" : 400,
+    "idempotency_key" : "key-<uuid-70>",
+    "message" : "The amount exceeds the configured maximum",
+    "outcome" : "DENIED",
+    "payload_hash" : "<hash-38>",
+    "type" : "RESERVE"
+  }, {
+    "caller" : "casino-adapter",
+    "code" : null,
+    "http_status" : null,
+    "idempotency_key" : "key-<uuid-71>",
+    "message" : null,
+    "outcome" : "ACCEPTED",
+    "payload_hash" : "<hash-21>",
+    "type" : "RESERVE"
+  }, {
+    "caller" : "casino-adapter",
+    "code" : null,
+    "http_status" : null,
+    "idempotency_key" : "key-<uuid-72>",
+    "message" : null,
+    "outcome" : "ACCEPTED",
+    "payload_hash" : "<hash-23>",
+    "type" : "RESERVE"
+  }, {
+    "caller" : "casino-adapter",
+    "code" : null,
+    "http_status" : null,
+    "idempotency_key" : "key-<uuid-73>",
+    "message" : null,
+    "outcome" : "ACCEPTED",
+    "payload_hash" : "<hash-9>",
+    "type" : "RESERVE"
+  }, {
+    "caller" : "reversal-test",
+    "code" : null,
+    "http_status" : null,
+    "idempotency_key" : "key-<uuid-74>",
+    "message" : null,
+    "outcome" : "ACCEPTED",
+    "payload_hash" : "<hash-27>",
+    "type" : "RESERVE"
+  }, {
+    "caller" : "reversal-test",
+    "code" : null,
+    "http_status" : null,
+    "idempotency_key" : "key-<uuid-75>",
+    "message" : null,
+    "outcome" : "ACCEPTED",
+    "payload_hash" : "<hash-32>",
+    "type" : "RESERVE"
+  } ],
+  "transactions step receipts" : [ {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-11>",
+    "reference" : "<uuid-40>",
+    "step" : "LEDGER_POST"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-11>",
+    "reference" : "<uuid-46>",
+    "step" : "WALLET_CAPTURE"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-11>",
+    "reference" : null,
+    "step" : "WALLET_BIND"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-13>",
+    "reference" : "<uuid-41>",
+    "step" : "LEDGER_REVERSE"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-13>",
+    "reference" : "<uuid-47>",
+    "step" : "WALLET_CAPTURE"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-13>",
+    "reference" : "<uuid-48>",
+    "step" : "WALLET_HOLD"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-15>",
+    "reference" : "<uuid-42>",
+    "step" : "LEDGER_REVERSE"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-15>",
+    "reference" : "<uuid-49>",
+    "step" : "WALLET_CREDIT"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-17>",
+    "reference" : "<uuid-50>",
+    "step" : "WALLET_HOLD"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-19>",
+    "reference" : "<uuid-51>",
+    "step" : "WALLET_RELEASE"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-19>",
+    "reference" : null,
+    "step" : "WALLET_BIND"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-1>",
+    "reference" : "<uuid-32>",
+    "step" : "WALLET_VERIFY"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-1>",
+    "reference" : "<uuid-38>",
+    "step" : "LEDGER_POST"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-1>",
+    "reference" : "<uuid-52>",
+    "step" : "WALLET_CREDIT"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-21>",
+    "reference" : "<uuid-53>",
+    "step" : "WALLET_HOLD"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-23>",
+    "reference" : "<uuid-43>",
+    "step" : "LEDGER_POST"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-23>",
+    "reference" : "<uuid-54>",
+    "step" : "WALLET_CAPTURE"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-23>",
+    "reference" : null,
+    "step" : "WALLET_BIND"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-27>",
+    "reference" : "<uuid-55>",
+    "step" : "WALLET_HOLD"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-29>",
+    "reference" : "<uuid-32>",
+    "step" : "WALLET_VERIFY"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-29>",
+    "reference" : "<uuid-44>",
+    "step" : "LEDGER_POST"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-5>",
+    "reference" : "<uuid-57>",
+    "step" : "WALLET_HOLD"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-7>",
+    "reference" : "<uuid-39>",
+    "step" : "LEDGER_POST"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-7>",
+    "reference" : "<uuid-58>",
+    "step" : "WALLET_CAPTURE"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-7>",
+    "reference" : null,
+    "step" : "WALLET_BIND"
+  }, {
+    "lease_epoch" : 1,
+    "operation_id" : "<uuid-9>",
+    "reference" : "<uuid-59>",
+    "step" : "WALLET_HOLD"
+  }, {
+    "lease_epoch" : 3,
+    "operation_id" : "<uuid-29>",
+    "reference" : "<uuid-56>",
+    "step" : "WALLET_CREDIT"
+  } ]
+}

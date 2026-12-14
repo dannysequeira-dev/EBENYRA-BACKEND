@@ -1,0 +1,511 @@
+{
+  "post: created" : {
+    "body" : {
+      "currency" : "XTS",
+      "journalId" : "<uuid-1>",
+      "lines" : [ {
+        "account" : "SYNTHETIC_FUNDING_CLEARING",
+        "accountRef" : "",
+        "amount" : "10.00",
+        "side" : "D"
+      }, {
+        "account" : "PLAYER_CASH_LIABILITY",
+        "accountRef" : "<uuid-2>",
+        "amount" : "10.00",
+        "side" : "C"
+      } ],
+      "operationId" : "<uuid-3>",
+      "reversalOf" : null
+    },
+    "status" : 200
+  },
+  "post: replayed" : {
+    "body" : {
+      "currency" : "XTS",
+      "journalId" : "<uuid-1>",
+      "lines" : [ {
+        "account" : "SYNTHETIC_FUNDING_CLEARING",
+        "accountRef" : "",
+        "amount" : "10.00",
+        "side" : "D"
+      }, {
+        "account" : "PLAYER_CASH_LIABILITY",
+        "accountRef" : "<uuid-2>",
+        "amount" : "10.00",
+        "side" : "C"
+      } ],
+      "operationId" : "<uuid-3>",
+      "reversalOf" : null
+    },
+    "status" : 200
+  },
+  "post: same key, other payload" : {
+    "body" : {
+      "code" : "IDEMPOTENCY_CONFLICT",
+      "correlationId" : "<uuid-4>",
+      "message" : "The posting key was used with another payload",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "post: same operation, other intent" : {
+    "body" : {
+      "code" : "OPERATION_CONFLICT",
+      "correlationId" : "<uuid-5>",
+      "message" : "The operation was journaled for another intent",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "post: operation already journaled" : {
+    "body" : {
+      "code" : "DUPLICATE_EFFECT",
+      "correlationId" : "<uuid-6>",
+      "message" : "The operation or the reversed journal was already posted",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "post: one line" : {
+    "body" : {
+      "code" : "INVALID_JOURNAL",
+      "correlationId" : "<uuid-7>",
+      "message" : "A journal needs between 2 and 16 lines",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: no side" : {
+    "body" : {
+      "code" : "INVALID_JOURNAL",
+      "correlationId" : "<uuid-8>",
+      "message" : "Every line needs an account and a side",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: account reference" : {
+    "body" : {
+      "code" : "INVALID_JOURNAL",
+      "correlationId" : "<uuid-9>",
+      "message" : "The account reference is invalid",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: unknown account" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-10>",
+      "message" : "The request is malformed",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: not positive" : {
+    "body" : {
+      "code" : "INVALID_AMOUNT",
+      "correlationId" : "<uuid-11>",
+      "message" : "Line amounts must be positive",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: scale" : {
+    "body" : {
+      "code" : "INVALID_SCALE",
+      "correlationId" : "<uuid-12>",
+      "message" : "Amount has more decimals than the currency allows",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: unbalanced" : {
+    "body" : {
+      "code" : "UNBALANCED_JOURNAL",
+      "correlationId" : "<uuid-13>",
+      "message" : "Debits and credits differ",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: posting key" : {
+    "body" : {
+      "code" : "INVALID_COMMAND_KEY",
+      "correlationId" : "<uuid-14>",
+      "message" : "A well-formed posting key is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: intent fingerprint" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-15>",
+      "message" : "A well-formed intent fingerprint is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: no operation" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-16>",
+      "message" : "A required identifier is missing",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: currency" : {
+    "body" : {
+      "code" : "UNSUPPORTED_CURRENCY",
+      "correlationId" : "<uuid-17>",
+      "message" : "Unsupported currency code",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: no book" : {
+    "body" : {
+      "code" : "SCOPE_REQUIRED",
+      "correlationId" : "<uuid-18>",
+      "message" : "tenantId and bookId are required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: unknown mode" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-19>",
+      "message" : "The recovery mode of a command is REASSERT or absent",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: no token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-20>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "post: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-21>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "post: no epoch" : {
+    "body" : {
+      "code" : "RECOVERY_EPOCH_REQUIRED",
+      "correlationId" : "<uuid-22>",
+      "message" : "The recovery epoch of the sender is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "post: other epoch" : {
+    "body" : {
+      "code" : "RECOVERY_EPOCH_MISMATCH",
+      "correlationId" : "<uuid-23>",
+      "message" : "The sender is in another recovery epoch",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "reverse: created" : {
+    "body" : {
+      "currency" : "XTS",
+      "journalId" : "<uuid-24>",
+      "lines" : [ {
+        "account" : "SYNTHETIC_FUNDING_CLEARING",
+        "accountRef" : "",
+        "amount" : "10.00",
+        "side" : "C"
+      }, {
+        "account" : "PLAYER_CASH_LIABILITY",
+        "accountRef" : "<uuid-2>",
+        "amount" : "10.00",
+        "side" : "D"
+      } ],
+      "operationId" : "<uuid-25>",
+      "reversalOf" : "<uuid-1>"
+    },
+    "status" : 200
+  },
+  "reverse: twice" : {
+    "body" : {
+      "code" : "DUPLICATE_EFFECT",
+      "correlationId" : "<uuid-26>",
+      "message" : "The operation or the reversed journal was already posted",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "reverse: a reversal" : {
+    "body" : {
+      "code" : "NOT_REVERSIBLE",
+      "correlationId" : "<uuid-27>",
+      "message" : "A reversal cannot be reversed",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "reverse: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-28>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "reverse: posting key" : {
+    "body" : {
+      "code" : "INVALID_COMMAND_KEY",
+      "correlationId" : "<uuid-29>",
+      "message" : "A well-formed posting key is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "reverse: no operation" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-30>",
+      "message" : "A required identifier is missing",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "get: found" : {
+    "body" : {
+      "currency" : "XTS",
+      "journalId" : "<uuid-1>",
+      "lines" : [ {
+        "account" : "SYNTHETIC_FUNDING_CLEARING",
+        "accountRef" : "",
+        "amount" : "10.00",
+        "side" : "D"
+      }, {
+        "account" : "PLAYER_CASH_LIABILITY",
+        "accountRef" : "<uuid-2>",
+        "amount" : "10.00",
+        "side" : "C"
+      } ],
+      "operationId" : "<uuid-3>",
+      "reversalOf" : null
+    },
+    "status" : 200
+  },
+  "get: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-31>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "get: no token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-32>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "receipt: match" : {
+    "body" : {
+      "identity" : "MATCH",
+      "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+      "journal" : {
+        "currency" : "XTS",
+        "journalId" : "<uuid-1>",
+        "lines" : [ {
+          "account" : "SYNTHETIC_FUNDING_CLEARING",
+          "accountRef" : "",
+          "amount" : "10.00",
+          "side" : "D"
+        }, {
+          "account" : "PLAYER_CASH_LIABILITY",
+          "accountRef" : "<uuid-2>",
+          "amount" : "10.00",
+          "side" : "C"
+        } ],
+        "operationId" : "<uuid-3>",
+        "reversalOf" : null
+      },
+      "operationId" : "<uuid-3>",
+      "postingKey" : "key-<uuid-33>"
+    },
+    "status" : 200
+  },
+  "receipt: mismatch" : {
+    "body" : {
+      "identity" : "MISMATCH",
+      "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+      "journal" : null,
+      "operationId" : "<uuid-3>",
+      "postingKey" : "key-<uuid-33>"
+    },
+    "status" : 200
+  },
+  "receipt: unknown key" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-34>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "receipt: malformed key" : {
+    "body" : {
+      "code" : "INVALID_COMMAND_KEY",
+      "correlationId" : "<uuid-35>",
+      "message" : "A well-formed posting key is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "receipt: malformed intent" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-36>",
+      "message" : "A well-formed intent fingerprint is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "receipt: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-37>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "position: of a wallet" : {
+    "body" : {
+      "balance" : "0.00",
+      "currency" : "XTS",
+      "walletId" : "<uuid-2>"
+    },
+    "status" : 200
+  },
+  "position: currency" : {
+    "body" : {
+      "code" : "UNSUPPORTED_CURRENCY",
+      "correlationId" : "<uuid-38>",
+      "message" : "Unsupported currency code",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "position: no currency" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-39>",
+      "message" : "The request was rejected",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "position: unknown token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-40>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "references: all" : {
+    "body" : {
+      "references" : [ {
+        "accountRef" : "<uuid-2>",
+        "currency" : "XTS"
+      } ]
+    },
+    "status" : 200
+  },
+  "references: limit" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-41>",
+      "message" : "The limit must be between 1 and 1000",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "journals: all" : {
+    "body" : {
+      "journals" : [ {
+        "credit" : "0.00",
+        "debit" : "10.00",
+        "journalId" : "<uuid-24>",
+        "operationId" : "<uuid-25>"
+      }, {
+        "credit" : "10.00",
+        "debit" : "0.00",
+        "journalId" : "<uuid-1>",
+        "operationId" : "<uuid-3>"
+      } ],
+      "nextAfter" : null
+    },
+    "status" : 200
+  },
+  "journals: with limit" : {
+    "body" : {
+      "journals" : [ {
+        "credit" : "0.00",
+        "debit" : "10.00",
+        "journalId" : "<uuid-24>",
+        "operationId" : "<uuid-25>"
+      }, {
+        "credit" : "10.00",
+        "debit" : "0.00",
+        "journalId" : "<uuid-1>",
+        "operationId" : "<uuid-3>"
+      } ],
+      "nextAfter" : null
+    },
+    "status" : 200
+  },
+  "journals: limit" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-42>",
+      "message" : "The limit must be between 1 and 1000",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "journal facts: all" : {
+    "body" : {
+      "journals" : [ {
+        "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+        "journalId" : "<uuid-1>",
+        "operationId" : "<uuid-3>",
+        "reservationId" : null,
+        "reversalOf" : null
+      }, {
+        "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+        "journalId" : "<uuid-24>",
+        "operationId" : "<uuid-25>",
+        "reservationId" : null,
+        "reversalOf" : "<uuid-1>"
+      } ]
+    },
+    "status" : 200
+  }
+}

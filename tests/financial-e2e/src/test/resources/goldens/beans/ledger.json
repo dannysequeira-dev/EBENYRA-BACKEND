@@ -1,0 +1,32 @@
+{
+  "inventory" : {
+    "ApiExceptionHandler" : "ApiExceptionHandler",
+    "FenceConfiguration" : "FenceConfiguration",
+    "PlatformAutoConfiguration" : "PlatformAutoConfiguration",
+    "admissionGate" : "JdbcAdmissionGate",
+    "correlationFilter" : "FilterRegistrationBean of CorrelationFilter order -2147483648 urls []",
+    "ebenyra.auth-ServiceAuthProperties" : "ServiceAuthProperties",
+    "ebenyra.fence-FenceProperties" : "FenceProperties",
+    "ebenyra.gate-db-GateDatabaseProperties" : "GateDatabaseProperties",
+    "ebenyra.transport-TransportProperties" : "TransportProperties",
+    "fenceCoordinator" : "FenceCoordinator",
+    "fenceMetrics" : "FenceMetrics",
+    "fenceMonitor" : "FenceMonitor",
+    "gateDatabase" : "GateDatabase",
+    "gateView" : "JdbcGateView",
+    "jdbcJournalRepository" : "JdbcJournalRepository",
+    "jdbcPlayerCashPositions" : "JdbcPlayerCashPositions",
+    "journalCommandService" : "JournalCommandService",
+    "ledgerApplication" : "LedgerApplication",
+    "ledgerConfiguration" : "LedgerConfiguration",
+    "ledgerController" : "LedgerController",
+    "ledgerQueryService" : "LedgerQueryService",
+    "outbox" : "Outbox",
+    "outboxJournalEventPublisher" : "OutboxJournalEventPublisher",
+    "recoveryEpochFilter" : "FilterRegistrationBean of RecoveryEpochHeaderFilter order -2147483628 urls []",
+    "serviceAuthFilter" : "FilterRegistrationBean of ServiceAuthFilter order -2147483638 urls []",
+    "strictJsonCustomizer" : "StrictJsonCustomizer",
+    "transportPolicy" : "TransportPolicy",
+    "unitOfWork" : "SpringUnitOfWork"
+  }
+}

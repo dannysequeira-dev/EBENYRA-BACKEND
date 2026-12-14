@@ -1,0 +1,3 @@
+{
+  "inventory" : [ "ebenyra.reconciliation.discrepancies{kind} COUNTER", "ebenyra.reconciliation.discrepant.wallets{} GAUGE", "ebenyra.reconciliation.runs{status} COUNTER", "ebenyra.reconciliation.sweep.enabled{} GAUGE", "ebenyra.reconciliation.sweep.last.complete.timestamp.seconds{} GAUGE", "ebenyra.reconciliation.sweep.last.ended.timestamp.seconds{} GAUGE", "ebenyra.reconciliation.sweep.uncovered.scopes{} GAUGE", "ebenyra.recovery.epoch{} GAUGE", "ebenyra.recovery.lease.age{} GAUGE seconds", "ebenyra.recovery.phase{phase} GAUGE", "ebenyra.recovery.refusals{reason} COUNTER" ]
+}

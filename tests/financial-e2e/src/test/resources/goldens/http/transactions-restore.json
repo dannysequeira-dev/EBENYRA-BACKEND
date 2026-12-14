@@ -1,0 +1,323 @@
+{
+  "reassert: while open" : {
+    "body" : {
+      "code" : "RECOVERY_IN_PROGRESS",
+      "correlationId" : "<uuid-1>",
+      "message" : "A recovery is in progress for this work",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "quarantine: while open" : {
+    "body" : {
+      "code" : "RECOVERY_IN_PROGRESS",
+      "correlationId" : "<uuid-2>",
+      "message" : "A recovery is in progress for this work",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "money: deposit during an incident" : {
+    "body" : {
+      "code" : "RECOVERY_IN_PROGRESS",
+      "correlationId" : "<uuid-3>",
+      "message" : "A recovery is in progress for this work",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "money: cancel during an incident" : {
+    "body" : {
+      "code" : "RECOVERY_IN_PROGRESS",
+      "correlationId" : "<uuid-4>",
+      "message" : "A recovery is in progress for this work",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "wallet: hold during an incident" : {
+    "body" : {
+      "code" : "RECOVERY_IN_PROGRESS",
+      "correlationId" : "<uuid-5>",
+      "message" : "A recovery is in progress for this work",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "ledger: post during an incident" : {
+    "body" : {
+      "code" : "RECOVERY_IN_PROGRESS",
+      "correlationId" : "<uuid-6>",
+      "message" : "A recovery is in progress for this work",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "wallet: reasserted effect denied" : {
+    "body" : {
+      "code" : "REASSERT_DEFERRED",
+      "correlationId" : "<uuid-7>",
+      "message" : "The reasserted effect is denied: INSUFFICIENT_FUNDS",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "reassert: no incident" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-8>",
+      "message" : "A recovery names its incident",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "reassert: half a scope" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-9>",
+      "message" : "A scope names its tenant and its book",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "reassert: every scope without the permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-10>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "reassert: another incident" : {
+    "body" : {
+      "code" : "INCIDENT_MISMATCH",
+      "correlationId" : "<uuid-11>",
+      "message" : "The incident is not the one of the current recovery epoch",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "reassert: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-12>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "reassert: report" : {
+    "body" : {
+      "applied" : 7,
+      "escalations" : 0,
+      "evidenceKept" : true,
+      "examined" : 0,
+      "inventoryCount" : 0,
+      "passes" : 3,
+      "retrying" : 0,
+      "settled" : true,
+      "unfinishedAfter" : 0
+    },
+    "status" : 200
+  },
+  "quarantine: no incident" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-13>",
+      "message" : "A recovery names its incident",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "quarantine: no book" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-14>",
+      "message" : "A quarantine names the tenant and the book of its findings",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "quarantine: ill stated" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-15>",
+      "message" : "A quarantined finding is fully and well stated",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "quarantine: unknown category" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-16>",
+      "message" : "The request is malformed",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "quarantine: another incident" : {
+    "body" : {
+      "code" : "INCIDENT_MISMATCH",
+      "correlationId" : "<uuid-17>",
+      "message" : "The incident is not the one of the current recovery epoch",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "quarantine: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-18>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "quarantine: control plane refuses" : {
+    "body" : {
+      "code" : "QUARANTINE_NOT_KEPT",
+      "correlationId" : "<uuid-19>",
+      "message" : "The control plane did not keep the quarantine of finding-operation (REFUSED_409); nothing was applied for it",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "quarantine: control plane fails" : {
+    "body" : {
+      "code" : "QUARANTINE_NOT_KEPT",
+      "correlationId" : "<uuid-20>",
+      "message" : "The control plane did not keep the quarantine of finding-operation (UNAVAILABLE_500); nothing was applied for it",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "quarantine: applied" : {
+    "body" : {
+      "evidenceKept" : true,
+      "quarantined" : 1
+    },
+    "status" : 200
+  },
+  "quarantine: again" : {
+    "body" : {
+      "evidenceKept" : true,
+      "quarantined" : 0
+    },
+    "status" : 200
+  },
+  "quarantine: finding stated otherwise" : {
+    "body" : {
+      "code" : "QUARANTINE_CONFLICT",
+      "correlationId" : "<uuid-21>",
+      "message" : "The finding is quarantined otherwise",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "quarantine: a reservation" : {
+    "body" : {
+      "evidenceKept" : true,
+      "quarantined" : 1
+    },
+    "status" : 200
+  },
+  "status: active" : {
+    "body" : {
+      "findingId" : "finding-operation",
+      "status" : "ACTIVE"
+    },
+    "status" : 200
+  },
+  "status: unknown finding" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-22>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "status: of another scope" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-23>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "status: scope not granted" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-24>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "status: malformed finding" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-25>",
+      "message" : "A finding identifier is up to 64 letters, digits and . _ + -",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "status: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-26>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "lift: no proof" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-27>",
+      "message" : "A lift names its finding, its scope and its proof",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "lift: empty proof" : {
+    "body" : {
+      "code" : "RECOVERY_AUTHORIZATION_INVALID",
+      "correlationId" : "<uuid-28>",
+      "message" : "A lift is stated with its proof",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "lift: another incident" : {
+    "body" : {
+      "code" : "INCIDENT_MISMATCH",
+      "correlationId" : "<uuid-29>",
+      "message" : "The incident is not the one of the current recovery epoch",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "lift: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-30>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "money: another decision about a quarantined reservation" : {
+    "body" : {
+      "code" : "RESERVATION_UNDER_RECOVERY",
+      "correlationId" : "<uuid-31>",
+      "message" : "Only the recorded decision may complete this reservation",
+      "retryable" : false
+    },
+    "status" : 409
+  }
+}

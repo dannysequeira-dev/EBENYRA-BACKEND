@@ -1,0 +1,308 @@
+{
+  "run: passed" : {
+    "body" : {
+      "consistent" : 1,
+      "discrepant" : 0,
+      "finishedAt" : "<instant>",
+      "inFlight" : 0,
+      "inconclusive" : 0,
+      "orphanAccounts" : 0,
+      "runId" : "<uuid-1>",
+      "startedAt" : "<instant>",
+      "status" : "PASSED",
+      "walletsChecked" : 1
+    },
+    "status" : 200
+  },
+  "run: no tenant" : {
+    "body" : {
+      "code" : "SCOPE_REQUIRED",
+      "correlationId" : "<uuid-2>",
+      "message" : "tenantId and bookId are required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "run: scope not granted" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-3>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "run: unknown token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-4>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "run: malformed" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-5>",
+      "message" : "The request is malformed",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "get: found" : {
+    "body" : {
+      "consistent" : 1,
+      "discrepant" : 0,
+      "finishedAt" : "<instant>",
+      "inFlight" : 0,
+      "inconclusive" : 0,
+      "orphanAccounts" : 0,
+      "runId" : "<uuid-1>",
+      "startedAt" : "<instant>",
+      "status" : "PASSED",
+      "walletsChecked" : 1
+    },
+    "status" : 200
+  },
+  "get: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-6>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "get: scope not granted" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-7>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "discrepancies: none" : {
+    "body" : {
+      "discrepancies" : [ ]
+    },
+    "status" : 200
+  },
+  "discrepancies: limit" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-8>",
+      "message" : "The limit must be between 1 and 500",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "discrepancies: no token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-9>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "run: a wallet could not be read" : {
+    "body" : {
+      "consistent" : 0,
+      "discrepant" : 0,
+      "finishedAt" : "<instant>",
+      "inFlight" : 0,
+      "inconclusive" : 0,
+      "orphanAccounts" : 0,
+      "runId" : "<uuid-10>",
+      "startedAt" : "<instant>",
+      "status" : "FAILED",
+      "walletsChecked" : 0
+    },
+    "status" : 200
+  },
+  "run: a source is down" : {
+    "body" : {
+      "consistent" : 0,
+      "discrepant" : 0,
+      "finishedAt" : "<instant>",
+      "inFlight" : 0,
+      "inconclusive" : 0,
+      "orphanAccounts" : 0,
+      "runId" : "<uuid-11>",
+      "startedAt" : "<instant>",
+      "status" : "FAILED",
+      "walletsChecked" : 0
+    },
+    "status" : 200
+  },
+  "recovery run: no incident" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-12>",
+      "message" : "A recovery run names its incident and checkpoint",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "recovery run: negative checkpoint" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-13>",
+      "message" : "A recovery run names its incident and checkpoint",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "recovery run: unknown token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-14>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "recovery run: passed" : {
+    "body" : {
+      "checkpointSequence" : 0,
+      "epoch" : "<epoch>",
+      "evidenceDigest" : "<hash-1>",
+      "evidenceKept" : true,
+      "evidenceReceipt" : "KEPT",
+      "findings" : 0,
+      "incidentId" : "<uuid-15>",
+      "run" : {
+        "consistent" : 1,
+        "discrepant" : 0,
+        "finishedAt" : "<instant>",
+        "inFlight" : 0,
+        "inconclusive" : 0,
+        "orphanAccounts" : 0,
+        "runId" : "<uuid-16>",
+        "startedAt" : "<instant>",
+        "status" : "PASSED",
+        "walletsChecked" : 1
+      },
+      "uncertain" : 0
+    },
+    "status" : 200
+  },
+  "recovery run: evidence refused" : {
+    "body" : {
+      "checkpointSequence" : 0,
+      "epoch" : "<epoch>",
+      "evidenceDigest" : "<hash-2>",
+      "evidenceKept" : false,
+      "evidenceReceipt" : "REFUSED_409",
+      "findings" : 0,
+      "incidentId" : "<uuid-15>",
+      "run" : {
+        "consistent" : 1,
+        "discrepant" : 0,
+        "finishedAt" : "<instant>",
+        "inFlight" : 0,
+        "inconclusive" : 0,
+        "orphanAccounts" : 0,
+        "runId" : "<uuid-17>",
+        "startedAt" : "<instant>",
+        "status" : "PASSED",
+        "walletsChecked" : 1
+      },
+      "uncertain" : 0
+    },
+    "status" : 200
+  },
+  "recovery run: no ticket" : {
+    "body" : {
+      "checkpointSequence" : 0,
+      "epoch" : "<epoch>",
+      "evidenceDigest" : null,
+      "evidenceKept" : false,
+      "evidenceReceipt" : "NO_TICKET",
+      "findings" : 0,
+      "incidentId" : "<uuid-15>",
+      "run" : {
+        "consistent" : 0,
+        "discrepant" : 0,
+        "finishedAt" : "<instant>",
+        "inFlight" : 0,
+        "inconclusive" : 0,
+        "orphanAccounts" : 0,
+        "runId" : "<uuid-18>",
+        "startedAt" : "<instant>",
+        "status" : "FAILED",
+        "walletsChecked" : 0
+      },
+      "uncertain" : 0
+    },
+    "status" : 200
+  },
+  "recovery run: another is running" : {
+    "body" : {
+      "code" : "RECOVERY_RUN_IN_PROGRESS",
+      "correlationId" : "<uuid-19>",
+      "message" : "Another recovery run of this incident and scope has not finished",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "run: discrepancies" : {
+    "body" : {
+      "consistent" : 0,
+      "discrepant" : 1,
+      "finishedAt" : "<instant>",
+      "inFlight" : 0,
+      "inconclusive" : 0,
+      "orphanAccounts" : 1,
+      "runId" : "<uuid-20>",
+      "startedAt" : "<instant>",
+      "status" : "DISCREPANCIES",
+      "walletsChecked" : 1
+    },
+    "status" : 200
+  },
+  "discrepancies: listed" : {
+    "body" : {
+      "discrepancies" : [ {
+        "accountRef" : "<uuid-21>",
+        "currency" : "XTS",
+        "detail" : "Player cash lines that match no wallet of the scope",
+        "detectedAt" : "<instant>",
+        "discrepancyId" : "<uuid-22>",
+        "journalId" : null,
+        "kind" : "ORPHAN_LEDGER_ACCOUNT",
+        "quarantineProposal" : null,
+        "runId" : "<uuid-20>",
+        "walletFrozen" : false,
+        "walletId" : null
+      }, {
+        "accountRef" : null,
+        "currency" : null,
+        "detail" : "No Wallet movement for a net effect of 3.00 XTS",
+        "detectedAt" : "<instant>",
+        "discrepancyId" : "<uuid-23>",
+        "journalId" : "<uuid-24>",
+        "kind" : "JOURNAL_WITHOUT_MOVEMENT",
+        "quarantineProposal" : null,
+        "runId" : "<uuid-20>",
+        "walletFrozen" : true,
+        "walletId" : "<uuid-25>"
+      }, {
+        "accountRef" : null,
+        "currency" : null,
+        "detail" : "Wallet holds 100.00 XTS against Ledger 103.00 XTS",
+        "detectedAt" : "<instant>",
+        "discrepancyId" : "<uuid-26>",
+        "journalId" : null,
+        "kind" : "BALANCE_MISMATCH",
+        "quarantineProposal" : null,
+        "runId" : "<uuid-20>",
+        "walletFrozen" : true,
+        "walletId" : "<uuid-25>"
+      } ]
+    },
+    "status" : 200
+  }
+}

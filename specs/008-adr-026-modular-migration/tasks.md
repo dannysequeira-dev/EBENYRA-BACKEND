@@ -13,11 +13,11 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 
 ## C1 Characterization (test-only)
 
-- [ ] T1.1 HTTP goldens for every endpoint response and error (status, code, body).
-- [ ] T1.2 Receipt and outbox payload snapshots.
-- [ ] T1.3 Spring bean inventory (names and qualifiers) per service context.
-- [ ] T1.4 Status mapping test for `JdbcIntentDecisions`.
-- [ ] T1.5 Flyway checksum test for all 57 files against the manifest; registered meter names and labels.
+- [x] T1.1 HTTP goldens for every endpoint response and error (status, code, body).
+- [x] T1.2 Receipt and outbox payload snapshots.
+- [x] T1.3 Spring bean inventory (names and qualifiers) per service context.
+- [x] T1.4 Status mapping test for `JdbcIntentDecisions`.
+- [x] T1.5 Flyway checksum test for all 57 files against the manifest; registered meter names and labels.
 
 ## C2 Shared modules (I)
 

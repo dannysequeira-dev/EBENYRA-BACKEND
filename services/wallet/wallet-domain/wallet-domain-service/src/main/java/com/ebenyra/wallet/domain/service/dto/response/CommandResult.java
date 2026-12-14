@@ -3,8 +3,8 @@ package com.ebenyra.wallet.domain.service.dto.response;
 import java.util.UUID;
 
 /**
- * The recorded receipt of a Wallet command. {@code DENIED} means no balance changed. It is also the
- * stored receipt document and the response body, so its shape is a compatibility surface.
+ * The response of a Wallet command. {@code DENIED} means no balance changed. Its shape is part of the
+ * HTTP contract.
  */
 public record CommandResult(
         Status status,

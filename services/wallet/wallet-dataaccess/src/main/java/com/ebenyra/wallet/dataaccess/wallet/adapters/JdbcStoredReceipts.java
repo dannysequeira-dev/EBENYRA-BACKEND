@@ -2,7 +2,7 @@ package com.ebenyra.wallet.dataaccess.wallet.adapters;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
-import com.ebenyra.wallet.domain.service.dto.response.CommandResult;
+import com.ebenyra.wallet.domain.service.dto.receipt.ReceiptDocument;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.StoredReceipts;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,7 +32,7 @@ public class JdbcStoredReceipts implements StoredReceipts {
                 .param("book", scope.bookId())
                 .param("key", commandKey)
                 .query((row, n) -> {
-                    CommandResult stored = json.readValue(row.getString("response"), CommandResult.class);
+                    ReceiptDocument stored = json.readValue(row.getString("response"), ReceiptDocument.class);
                     return new Stored(
                             stored.status().name(),
                             stored.reason(),

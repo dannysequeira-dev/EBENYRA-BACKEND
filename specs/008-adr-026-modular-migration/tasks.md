@@ -42,7 +42,7 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 - [x] T4.2 Domain-service: input ports and Impl, DTOs, output and dataaccess ports.
 - [x] T4.3 Application, dataaccess (Row types, mappers, outbox), container and resources.
 - [x] T4.4 Dockerfile, E2E launcher, relocated tests; set `layout_state` to `modular`.
-- [ ] T4.5 Financial and security review.
+- [x] T4.5 Financial and security review.
 
 ## C5 Ledger (I)
 

@@ -103,3 +103,15 @@ Run on the working tree on top of `ed778e4`, not committed.
 
 The HTTP, persisted, meter and Flyway pins passed without a change. Not run: `sh scripts/check-local.sh`,
 `sh scripts/check-images.sh` and the financial and security review (T4.5).
+
+## Gates and independent review
+
+- Commit `081747d`: local gate exit 0 (architecture 321 tests, financial E2E 400, no failures or skips); image gate
+  exit 0 (smoke, coordinated disaster-recovery drill, per-database restore, SIGTERM drain, scans and SBOMs).
+- Independent financial, security and recovery review against `f8f54e0`: no behavioural regression found.
+- Follow-up from the review: the stored command receipt was still the HTTP response record (as before the
+  migration). It is now `domain.service.dto.receipt.ReceiptDocument`, with the same component names, order and
+  status names, mapped to `CommandResult` in the domain service. Ledger and Transactions follow this pattern.
+- Unchanged and noted by the review: `JdbcWalletHistory.holds`, `permanentMovements`, `save(StatusChange)`,
+  `findPendingRelease` and `approve` filter by identifier only; each caller has already passed a tenant-scoped
+  lookup in the same transaction.

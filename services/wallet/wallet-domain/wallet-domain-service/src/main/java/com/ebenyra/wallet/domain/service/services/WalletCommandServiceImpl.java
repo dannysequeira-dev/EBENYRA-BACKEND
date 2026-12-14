@@ -20,6 +20,7 @@ import com.ebenyra.wallet.domain.core.valueobjects.Denial;
 import com.ebenyra.wallet.domain.core.valueobjects.OperationClaim;
 import com.ebenyra.wallet.domain.core.valueobjects.Reason;
 import com.ebenyra.wallet.domain.service.dto.command.CaptureAmounts;
+import com.ebenyra.wallet.domain.service.dto.receipt.ReceiptDocument;
 import com.ebenyra.wallet.domain.service.dto.response.CommandResult;
 import com.ebenyra.wallet.domain.service.dto.response.WalletView;
 import com.ebenyra.wallet.domain.service.mappers.CommandResults;
@@ -206,10 +207,10 @@ public class WalletCommandServiceImpl implements WalletCommandService {
         OperationClaim claim = new OperationClaim(intentHash);
         return transaction.admittedCall(mode, () -> {
             claim.requireSameIntent(claims.claim(scope, operationId, claim.intentHash()));
-            return commands.execute(scope, commandKey, hash, CommandResult.class, () -> {
+            return CommandResults.response(commands.execute(scope, commandKey, hash, ReceiptDocument.class, () -> {
                 receipts.identify(scope, commandKey, operationId, claim.intentHash());
-                return deferred(mode, effect.get());
-            });
+                return CommandResults.document(deferred(mode, effect.get()));
+            }));
         });
     }
 

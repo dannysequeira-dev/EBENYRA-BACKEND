@@ -257,8 +257,14 @@
       "layout": "modular",
       "state_at_audit": "legacy-rich-migration-pending",
       "persistence": "jdbc",
-      "layout_state": "legacy-rich-allowed",
-      "modules": [{"path": "services/ledger", "kind": "service"}]
+      "layout_state": "modular",
+      "modules": [
+        {"path": "services/ledger/ledger-domain/ledger-domain-core", "kind": "domain-core"},
+        {"path": "services/ledger/ledger-domain/ledger-domain-service", "kind": "domain-service"},
+        {"path": "services/ledger/ledger-application", "kind": "application"},
+        {"path": "services/ledger/ledger-dataaccess", "kind": "dataaccess"},
+        {"path": "services/ledger/ledger-container", "kind": "container"}
+      ]
     },
     {
       "id": "S29",

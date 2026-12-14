@@ -18,7 +18,7 @@
       <!-- Outbound ports: single collaborators wired by the composition root, never data. -->
       <Field type="com.ebenyra.common.application.ports.OutboxWriter"/>
       <Field type="com.ebenyra.wallet.domain.service.ports.dataaccess.WalletRepository"/>
-      <Field type="com.ebenyra.ledger.application.port.JournalRepository"/>
+      <Field type="com.ebenyra.ledger.domain.service.ports.dataaccess.JournalRepository"/>
       <Field type="com.ebenyra.transactions.application.port.MoneyOperations"/>
       <Field type="com.ebenyra.transactions.application.port.ResumeRequests"/>
       <Field type="com.ebenyra.transactions.application.port.Quarantines"/>

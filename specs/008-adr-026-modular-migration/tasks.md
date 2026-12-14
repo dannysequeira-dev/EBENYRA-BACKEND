@@ -46,8 +46,8 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 
 ## C5 Ledger (I)
 
-- [ ] T5.1 to T5.4 As Wallet, keeping append-only journals, uniqueness and reversal semantics.
-- [ ] T5.5 Independent financial review.
+- [x] T5.1 to T5.4 As Wallet, keeping append-only journals, uniqueness and reversal semantics.
+- [x] T5.5 Independent financial review.
 
 ## C6 Transactions (I)
 

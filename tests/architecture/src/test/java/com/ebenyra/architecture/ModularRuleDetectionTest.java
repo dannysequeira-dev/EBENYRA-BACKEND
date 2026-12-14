@@ -1,0 +1,312 @@
+package com.ebenyra.architecture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.EvaluationResult;
+import java.util.List;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * Controlled violations of the modular Rich rules. No production service is modular yet, so these fixtures are what
+ * shows that each rule accepts a compliant service and names an offender.
+ */
+class ModularRuleDetectionTest {
+
+    private static final String MODULAR = "com.ebenyra.archfixtures.modular.";
+    private static final String COMPLIANT = MODULAR + "compliant";
+    private static final String VIOLATIONS = MODULAR + "violations.";
+
+    private static final Set<String> ALL_KINDS = Set.copyOf(Registry.MODULAR_KINDS.keySet());
+
+    private static JavaClasses classesOf(String root) {
+        JavaClasses classes = new ClassFileImporter().importPackages(root);
+        assertThat(classes).as("fixtures under %s", root).isNotEmpty();
+        return classes;
+    }
+
+    private static Arguments violation(
+            String name, String fixture, BiFunction<String, JavaClasses, ArchRule> rule, String... offenders) {
+        return Arguments.of(name, fixture, rule, List.of(offenders));
+    }
+
+    static Stream<Arguments> violations() {
+        return Stream.of(
+                violation(
+                        "core uses Spring",
+                        "coreframework",
+                        (root, scope) -> ModularRules.coreIsPure(root),
+                        "SpringAwareCounter"),
+                violation(
+                        "core uses a technical port",
+                        "coreport",
+                        (root, scope) -> ModularRules.coreIsPure(root),
+                        "TransactionalPolicy"),
+                violation(
+                        "core reads files",
+                        "corefiles",
+                        (root, scope) -> ModularRules.coreIsPure(root),
+                        "FileReadingPolicy"),
+                violation(
+                        "domain service queries",
+                        "servicedriver",
+                        (root, scope) -> ModularRules.domainServiceIsPure(root, false),
+                        "QueryingServiceImpl"),
+                violation(
+                        "domain service serializes",
+                        "servicejson",
+                        (root, scope) -> ModularRules.domainServiceIsPure(root, false),
+                        "SerializingMapper"),
+                violation(
+                        "domain service without E1 reads statements",
+                        "servicetrust",
+                        (root, scope) -> ModularRules.domainServiceIsPure(root, false),
+                        "TrustingHandler"),
+                violation(
+                        "domain service without E1 verifies",
+                        "verifierservice",
+                        (root, scope) -> ModularRules.admissionIsNotDecidedInTheDomain(root, false),
+                        "VerifyingHandler",
+                        "LiftVerifier",
+                        "ReopeningVerifier"),
+                violation(
+                        "core states an admission mode",
+                        "admissioncore",
+                        (root, scope) -> ModularRules.admissionIsNotDecidedInTheDomain(root, true),
+                        "AdmittingPolicy"),
+                violation(
+                        "domain service reads the fence",
+                        "admissionservice",
+                        (root, scope) -> ModularRules.admissionIsNotDecidedInTheDomain(root, true),
+                        "FenceReadingHandler"),
+                violation(
+                        "controller calls an Impl",
+                        "controllerimpl",
+                        (root, scope) -> ModularRules.applicationUsesOnlyInputPortsAndDtos(root, true),
+                        "ImplCallingController"),
+                violation(
+                        "controller reads an aggregate",
+                        "controllercore",
+                        (root, scope) -> ModularRules.applicationUsesOnlyInputPortsAndDtos(root, true),
+                        "AggregateReadingController"),
+                violation(
+                        "controller calls an adapter",
+                        "controlleradapter",
+                        (root, scope) -> ModularRules.applicationUsesOnlyInputPortsAndDtos(root, true),
+                        "AdapterCallingController"),
+                violation(
+                        "controller queries",
+                        "controllerjdbc",
+                        (root, scope) -> ModularRules.applicationUsesOnlyInputPortsAndDtos(root, true),
+                        "QueryingController"),
+                violation(
+                        "adapter depends on adapter",
+                        "adaptercoupling",
+                        (root, scope) -> ModularRules.outboundAdaptersAreIndependent(root, true),
+                        "CoupledStore"),
+                violation(
+                        "adapter uses an implementation",
+                        "adapterinternals",
+                        (root, scope) -> ModularRules.outboundAdaptersSeeOnlyContracts(root, true),
+                        "ImplReadingStore"),
+                violation(
+                        "data access calls HTTP",
+                        "dataaccessweb",
+                        (root, scope) -> ModularRules.dataaccessHasNoWeb(root, true),
+                        "CallingStore"),
+                violation(
+                        "row holds a domain type",
+                        "entitycore",
+                        (root, scope) -> ModularRules.persistedEntitiesNeverSeeTheCore(root, true),
+                        "LeakyRow"),
+                violation(
+                        "class in a port package",
+                        "classport",
+                        (root, scope) -> ModularRules.portsAreOnlyInterfaces(root),
+                        "ConcreteNotifier"),
+                violation(
+                        "input port without Impl",
+                        "noimpl",
+                        ModularRules::inputServicePortsHaveASeparateImpl,
+                        "UnimplementedApplicationService"),
+                violation(
+                        "implementation not named Impl",
+                        "implname",
+                        ModularRules::inputServicePortsHaveASeparateImpl,
+                        "NamedApplicationService"),
+                violation(
+                        "Impl inside the ports",
+                        "implinports",
+                        ModularRules::inputServicePortsHaveASeparateImpl,
+                        "PortedApplicationService"),
+                violation(
+                        "adapter without a port",
+                        "noport",
+                        (root, scope) -> ModularRules.adaptersImplementPorts(root, true),
+                        "PortlessStore"),
+                violation(
+                        "listener without an input port",
+                        "deaflistener",
+                        (root, scope) -> ModularRules.adaptersImplementPorts(root, true),
+                        "DeafListener"),
+                violation(
+                        "output port without an adapter",
+                        "orphanport",
+                        (root, scope) -> ModularRules.outputPortsAreImplementedAndUsed(root, scope, true),
+                        "OrphanNotifier has no implementation"),
+                violation(
+                        "output port that no use case needs",
+                        "unusedport",
+                        (root, scope) -> ModularRules.outputPortsAreImplementedAndUsed(root, scope, true),
+                        "UnusedRepository is used by no use case"),
+                violation(
+                        "container implements a port",
+                        "wiredport",
+                        (root, scope) -> ModularRules.outputPortsAreImplementedAndUsed(root, scope, true),
+                        "NotifierInContainer implements a port"),
+                violation(
+                        "container does the work",
+                        "containerworks",
+                        (root, scope) -> ModularRules.containerOnlyWires(root),
+                        "WorkingConfiguration"),
+                violation(
+                        "application class outside the container",
+                        "strayapplication",
+                        (root, scope) -> ModularRules.onlyTheContainerStartsTheApplication(root),
+                        "StrayApplication"),
+                violation(
+                        "entry point declares a bean",
+                        "entrypoint",
+                        (root, scope) -> ArchitectureRules.theEntryPointOnlyStarts(root + ".container"),
+                        "declares repair"),
+                violation(
+                        "class in no semantic package",
+                        "placement",
+                        (root, scope) -> ModularRules.classesSitInSemanticPackages(root),
+                        "RootedConcept",
+                        "StrayFacade",
+                        "UnplacedController",
+                        "FlatStore",
+                        "FlatClient",
+                        "FlatMessage",
+                        "StrayHelper",
+                        "StrayUtility"),
+                violation(
+                        "second class in application.metrics",
+                        "metrics",
+                        (root, scope) -> ModularRules.applicationMetricsHoldOnlyBacklogGauges(root),
+                        "RequestGauges"),
+                violation(
+                        "remote client without a transaction check",
+                        "unguarded",
+                        (root, scope) -> ModularRules.remoteClientsRefuseOpenTransactions(root, true),
+                        "UnguardedNotifier",
+                        "UnguardedPublisher"),
+                violation(
+                        "ORM in a JDBC service",
+                        "orm",
+                        (root, scope) -> ArchitectureRules.persistenceFollowsTheRegistry(root, false),
+                        "MappedRow"),
+                violation(
+                        "ORM in the domain of an ORM-first service",
+                        "ormdomain",
+                        (root, scope) -> ArchitectureRules.persistenceFollowsTheRegistry(root, true),
+                        "MappedTally"),
+                violation(
+                        "package cycle",
+                        "cycle",
+                        (root, scope) -> ArchitectureRules.packagesAreFreeOfCycles(root),
+                        "Chicken",
+                        "Egg"),
+                violation(
+                        "service imports another service",
+                        "crossservice",
+                        (root, scope) -> ArchitectureRules.servicesDoNotImportEachOther(
+                                root + ".alpha", List.of(root + ".alpha", root + ".beta")),
+                        "Borrowing"),
+                violation(
+                        "routine scheduling restores and reads recovery statements",
+                        "scheduling",
+                        (root, scope) -> ArchitectureRules.routineSchedulingNeverReachesRecovery(root),
+                        "RestoringWorker",
+                        "UnfinishedOperationSchedule"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("violations")
+    void everyModularRuleNamesItsControlledViolation(
+            String name, String fixture, BiFunction<String, JavaClasses, ArchRule> rule, List<String> offenders) {
+        String root = VIOLATIONS + fixture;
+        JavaClasses classes = classesOf(root);
+
+        EvaluationResult result = rule.apply(root, classes).evaluate(classes);
+
+        assertThat(result.hasViolation()).as(name).isTrue();
+        assertThat(result.getFailureReport().toString()).contains(offenders);
+    }
+
+    @Test
+    void everyModularRuleAcceptsACompliantService() {
+        JavaClasses compliant = classesOf(COMPLIANT);
+        ModularRules.all(COMPLIANT, ALL_KINDS, false, compliant).forEach(rule -> rule.check(compliant));
+        List.of(
+                        ArchitectureRules.persistenceFollowsTheRegistry(COMPLIANT, false),
+                        ArchitectureRules.routineSchedulingNeverReachesRecovery(COMPLIANT),
+                        ArchitectureRules.schedulersLiveInSchedulingPackages(COMPLIANT),
+                        ArchitectureRules.servicesDoNotImportEachOther(
+                                COMPLIANT, List.of(COMPLIANT, MODULAR + "violations")))
+                .forEach(rule -> rule.check(compliant));
+    }
+
+    /** E1: what is refused elsewhere is permitted to Transactions, and ORM to the adapter of an ORM-first service. */
+    @Test
+    void theRecordedExceptionsAreAccepted() {
+        for (String fixture : List.of("servicetrust", "verifierservice")) {
+            String root = VIOLATIONS + fixture;
+            ModularRules.domainServiceIsPure(root, true).check(classesOf(root));
+            ModularRules.admissionIsNotDecidedInTheDomain(root, true).check(classesOf(root));
+        }
+        ArchitectureRules.persistenceFollowsTheRegistry(VIOLATIONS + "orm", true)
+                .check(classesOf(VIOLATIONS + "orm"));
+    }
+
+    /** A rule over a module that the service has must select something; over an absent optional one it may not. */
+    @Test
+    void aRuleSelectsNothingOnlyForAnAbsentOptionalModule() {
+        JavaClasses noAdapters = classesOf(VIOLATIONS + "noimpl");
+        String root = VIOLATIONS + "noimpl";
+        ModularRules.applicationUsesOnlyInputPortsAndDtos(root, false).check(noAdapters);
+        ModularRules.outboundAdaptersAreIndependent(root, false).check(noAdapters);
+        ModularRules.outboundAdaptersSeeOnlyContracts(root, false).check(noAdapters);
+        ModularRules.dataaccessHasNoWeb(root, false).check(noAdapters);
+        ModularRules.persistedEntitiesNeverSeeTheCore(root, false).check(noAdapters);
+        ModularRules.adaptersImplementPorts(root, false).check(noAdapters);
+        ModularRules.outputPortsAreImplementedAndUsed(root, noAdapters, false).check(noAdapters);
+        ModularRules.remoteClientsRefuseOpenTransactions(root, false).check(noAdapters);
+
+        List.of(
+                        ModularRules.coreIsPure(root),
+                        ModularRules.applicationUsesOnlyInputPortsAndDtos(root, true),
+                        ModularRules.outboundAdaptersAreIndependent(root, true),
+                        ModularRules.dataaccessHasNoWeb(root, true),
+                        ModularRules.persistedEntitiesNeverSeeTheCore(root, true),
+                        ModularRules.adaptersImplementPorts(root, true),
+                        ModularRules.outputPortsAreImplementedAndUsed(root, noAdapters, true),
+                        ModularRules.containerOnlyWires(root),
+                        ModularRules.onlyTheContainerStartsTheApplication(root),
+                        ModularRules.remoteClientsRefuseOpenTransactions(root, true))
+                .forEach(rule -> assertThatThrownBy(() -> rule.check(noAdapters))
+                        .as(rule.getDescription())
+                        .isInstanceOf(AssertionError.class)
+                        .hasMessageContaining("failed to check any classes"));
+    }
+}

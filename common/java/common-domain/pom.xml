@@ -5,9 +5,9 @@
   <modelVersion>4.0.0</modelVersion>
   <parent>
     <groupId>com.ebenyra</groupId>
-    <artifactId>ebenyra-backend</artifactId>
+    <artifactId>ebenyra-pure-parent</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <relativePath>../../../pom.xml</relativePath>
+    <relativePath>../../../build/pure-parent/pom.xml</relativePath>
   </parent>
   <artifactId>ebenyra-common-domain</artifactId>
   <name>EBENYRA common domain primitives</name>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.ebenyra</groupId>
+    <artifactId>ebenyra-backend</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+  <artifactId>ebenyra-pure-parent</artifactId>
+  <packaging>pom</packaging>
+  <name>EBENYRA pure module parent</name>
+  <description>Parent of framework-free modules (ADR-026): refuses technical dependencies, also transitive ones.</description>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce-purity</id>
+            <goals><goal>enforce</goal></goals>
+            <configuration>
+              <rules>
+                <bannedDependencies>
+                  <searchTransitive>true</searchTransitive>
+                  <excludes>
+                    <exclude>org.springframework*</exclude>
+                    <exclude>jakarta.*</exclude>
+                    <exclude>org.postgresql</exclude>
+                    <exclude>org.flywaydb</exclude>
+                    <exclude>tools.jackson*</exclude>
+                    <exclude>com.fasterxml*</exclude>
+                    <exclude>io.micrometer</exclude>
+                    <exclude>org.hibernate*</exclude>
+                    <exclude>org.apache.kafka</exclude>
+                  </excludes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

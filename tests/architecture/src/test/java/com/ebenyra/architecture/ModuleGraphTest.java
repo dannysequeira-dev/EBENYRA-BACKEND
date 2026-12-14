@@ -1,0 +1,255 @@
+package com.ebenyra.architecture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/** The module dependency matrix: on the resolved dependencies of every module, and on controlled violations of it. */
+class ModuleGraphTest {
+
+    private static final Path REPOSITORY = Path.of("..", "..");
+
+    private static final Registry REGISTRY = Registry.of(REPOSITORY);
+
+    private static Map<String, Registry.RegisteredModule> byArtifact(Map<String, Reactor.Pom> reactor) {
+        return REGISTRY.modules().stream()
+                .collect(Collectors.toMap(module -> reactor.get(module.path()).artifactId(), module -> module));
+    }
+
+    @Test
+    void everyRegisteredModuleKeepsTheDependencyMatrix() {
+        Map<String, Reactor.Pom> reactor = Reactor.read(REPOSITORY);
+        Map<String, Registry.RegisteredModule> internal = byArtifact(reactor);
+        List<String> violations = new ArrayList<>();
+        for (Registry.RegisteredModule module : REGISTRY.modules()) {
+            List<ModuleGraph.Dependency> dependencies =
+                    ModuleGraph.read(REPOSITORY.resolve(module.path()).resolve("target/dependencies.txt"));
+            if ("service".equals(module.kind())) {
+                assertThat(dependencies)
+                        .as("resolved dependencies of %s", module.path())
+                        .extracting(ModuleGraph.Dependency::artifactId)
+                        .contains("ebenyra-infrastructure-platform", "spring-boot");
+            }
+            violations.addAll(ModuleGraph.violations(module, dependencies, internal));
+        }
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void onlyExecutablesRepackageAndPureModulesAreGuarded() {
+        assertThat(ModuleGraph.parentViolations(Reactor.read(REPOSITORY), REGISTRY.modules()))
+                .isEmpty();
+    }
+
+    // ---- controlled violations over synthetic modules and lists ----
+
+    private static final Registry.Service WALLET = service("wallet", "jdbc");
+    private static final Registry.Service LEDGER = service("ledger", "jdbc");
+    private static final Registry.Service TRANSACTIONS = service("transactions", "jdbc");
+    private static final Registry.Service CATALOG = service("catalog", "orm-first-hybrid-permitted");
+
+    private static Registry.Service service(String name, String persistence) {
+        return new Registry.Service(
+                name, "rich-ddd-hexagonal", persistence, "not-materialized", Registry.MODULAR, List.of());
+    }
+
+    private static final Map<String, Registry.RegisteredModule> INTERNAL = new LinkedHashMap<>();
+
+    private static Registry.RegisteredModule module(String artifact, String kind, Registry.Service service) {
+        Registry.RegisteredModule module = new Registry.RegisteredModule("fake/" + artifact, kind, service, "unused");
+        INTERNAL.put(artifact, module);
+        return module;
+    }
+
+    static {
+        for (String kind : Registry.SHARED_KINDS) {
+            module(kind, kind, null);
+        }
+        for (Registry.Service service : List.of(WALLET, LEDGER, TRANSACTIONS, CATALOG)) {
+            for (String kind : Registry.MODULAR_KINDS.keySet()) {
+                module(service.name() + "-" + kind, kind, service);
+            }
+        }
+        module("reconciliation", "service", service("reconciliation", "jdbc"));
+    }
+
+    private static ModuleGraph.Dependency internal(String artifact) {
+        return new ModuleGraph.Dependency("com.ebenyra", artifact, "jar", "", "compile");
+    }
+
+    private static ModuleGraph.Dependency external(String group, String artifact) {
+        return new ModuleGraph.Dependency(group, artifact, "jar", "", "compile");
+    }
+
+    private static Arguments refused(String module, ModuleGraph.Dependency dependency) {
+        return Arguments.of(module, dependency);
+    }
+
+    static Stream<Arguments> refusedEdges() {
+        ModuleGraph.Dependency slf4j = external("org.slf4j", "slf4j-api");
+        ModuleGraph.Dependency web = external("org.springframework", "spring-web");
+        return Stream.of(
+                refused("common-domain", slf4j),
+                refused("common-domain", internal("common-application")),
+                refused("common-application", internal("common-recovery-trust")),
+                refused("common-application", slf4j),
+                refused("common-recovery-trust", internal("common-application")),
+                refused("common-recovery-trust", web),
+                refused("infrastructure-platform", internal("infrastructure-dataaccess")),
+                refused("infrastructure-platform", internal("common-recovery-trust")),
+                refused("infrastructure-dataaccess", internal("infrastructure-platform")),
+                refused("infrastructure-outbox", internal("infrastructure-dataaccess")),
+                refused("infrastructure-recovery-admission", internal("infrastructure-outbox")),
+                refused("wallet-domain-core", internal("common-application")),
+                refused("wallet-domain-core", slf4j),
+                refused("wallet-domain-service", web),
+                refused("wallet-domain-service", external("org.slf4j", "slf4j-simple")),
+                refused("wallet-domain-service", internal("common-recovery-trust")),
+                refused("wallet-domain-service", internal("infrastructure-dataaccess")),
+                refused("wallet-domain-service", internal("wallet-dataaccess")),
+                refused("wallet-application", internal("wallet-dataaccess")),
+                refused("wallet-application", internal("wallet-container")),
+                refused("wallet-application", external("org.postgresql", "postgresql")),
+                refused("wallet-application", external("org.flywaydb", "flyway-core")),
+                refused("wallet-application", external("org.hibernate.orm", "hibernate-core")),
+                refused("wallet-dataaccess", internal("wallet-messaging")),
+                refused("wallet-messaging", internal("wallet-integration")),
+                refused("wallet-integration", internal("wallet-application")),
+                refused("wallet-container", internal("ledger-domain-core")),
+                refused("reconciliation", internal("wallet-container")),
+                refused("wallet-container", internal("unregistered")),
+                refused("wallet-container", external("jakarta.persistence", "jakarta.persistence-api")),
+                refused("wallet-dataaccess", external("org.hibernate.orm", "hibernate-core")),
+                refused("catalog-domain-service", external("jakarta.persistence", "jakarta.persistence-api")),
+                refused("catalog-application", external("org.springframework.data", "spring-data-jpa")),
+                // A test jar holds signing fixtures: never outside test scope, not even as provided.
+                refused(
+                        "infrastructure-recovery-admission",
+                        new ModuleGraph.Dependency("com.ebenyra", "common-recovery-trust", "jar", "tests", "compile")),
+                refused(
+                        "wallet-container",
+                        new ModuleGraph.Dependency("org.example", "fixtures", "test-jar", "", "runtime")),
+                refused("wallet-domain-core", new ModuleGraph.Dependency("org.example", "x", "jar", "", "provided")),
+                // Another service, not even for tests.
+                refused(
+                        "wallet-application",
+                        new ModuleGraph.Dependency("com.ebenyra", "ledger-domain-core", "jar", "", "test")));
+    }
+
+    @ParameterizedTest(name = "{0} may not take {1}")
+    @MethodSource("refusedEdges")
+    void aRefusedDependencyIsNamed(String module, ModuleGraph.Dependency dependency) {
+        assertThat(ModuleGraph.violations(INTERNAL.get(module), List.of(dependency), INTERNAL))
+                .isNotEmpty()
+                .allMatch(violation ->
+                        violation.startsWith("fake/" + module) && violation.contains(dependency.artifactId()));
+    }
+
+    static Stream<Arguments> compliantModules() {
+        List<ModuleGraph.Dependency> commons = List.of(internal("common-domain"), internal("common-application"));
+        ModuleGraph.Dependency slf4j = external("org.slf4j", "slf4j-api");
+        ModuleGraph.Dependency testLibrary = new ModuleGraph.Dependency("org.assertj", "assertj", "jar", "", "test");
+        ModuleGraph.Dependency signingFixtures =
+                new ModuleGraph.Dependency("com.ebenyra", "common-recovery-trust", "jar", "tests", "test");
+        return Stream.of(
+                Arguments.of("common-domain", List.of(testLibrary)),
+                Arguments.of("common-application", List.of(internal("common-domain"))),
+                Arguments.of("common-recovery-trust", List.of(internal("common-domain"))),
+                Arguments.of("infrastructure-platform", commons),
+                Arguments.of("infrastructure-outbox", List.of(internal("infrastructure-platform"), slf4j)),
+                Arguments.of(
+                        "infrastructure-recovery-admission",
+                        List.of(
+                                internal("common-recovery-trust"),
+                                internal("infrastructure-platform"),
+                                signingFixtures)),
+                Arguments.of("wallet-domain-core", List.of(internal("common-domain"), testLibrary)),
+                Arguments.of(
+                        "wallet-domain-service",
+                        List.of(internal("wallet-domain-core"), internal("common-application"), slf4j)),
+                Arguments.of("transactions-domain-service", List.of(internal("common-recovery-trust"))),
+                Arguments.of(
+                        "wallet-application",
+                        List.of(
+                                internal("wallet-domain-service"),
+                                internal("wallet-domain-core"),
+                                internal("infrastructure-platform"),
+                                external("org.springframework", "spring-web"))),
+                Arguments.of(
+                        "wallet-dataaccess",
+                        List.of(internal("wallet-domain-service"), external("org.springframework", "spring-jdbc"))),
+                Arguments.of(
+                        "wallet-container",
+                        List.of(
+                                internal("wallet-application"),
+                                internal("wallet-dataaccess"),
+                                external("org.postgresql", "postgresql"))),
+                Arguments.of("catalog-dataaccess", List.of(external("jakarta.persistence", "jakarta.persistence-api"))),
+                Arguments.of("reconciliation", List.of(internal("infrastructure-recovery-admission"))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("compliantModules")
+    void aCompliantModuleIsAccepted(String module, List<ModuleGraph.Dependency> dependencies) {
+        assertThat(ModuleGraph.violations(INTERNAL.get(module), dependencies, INTERNAL))
+                .isEmpty();
+    }
+
+    @Test
+    void theListOfThePluginIsReadAndAnythingElseFails() {
+        assertThat(ModuleGraph.parse(List.of(
+                        "",
+                        "The following files have been resolved:",
+                        "   org.slf4j:slf4j-api:jar:2.0.0:compile -- module org.slf4j",
+                        "   com.ebenyra:ebenyra-common-recovery-trust:jar:tests:0.1.0-SNAPSHOT:test",
+                        "")))
+                .containsExactly(
+                        new ModuleGraph.Dependency("org.slf4j", "slf4j-api", "jar", "", "compile"),
+                        new ModuleGraph.Dependency(
+                                "com.ebenyra", "ebenyra-common-recovery-trust", "jar", "tests", "test"));
+        assertThat(ModuleGraph.parse(List.of("The following files have been resolved:", "   none")))
+                .isEmpty();
+        assertThatThrownBy(() -> ModuleGraph.parse(List.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ModuleGraph.parse(List.of("The following files have been resolved:", "   x")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ModuleGraph.read(Path.of("target", "no-such-list.txt")))
+                .hasMessageContaining("No dependency list");
+    }
+
+    @Test
+    void aWrongParentOrABootPluginOutsideAnExecutableIsNamed() {
+        Map<String, Reactor.Pom> reactor = new LinkedHashMap<>();
+        reactor.put("", new Reactor.Pom("", "root", "pom", null, List.of("x"), false));
+        reactor.put(
+                "services/parent",
+                new Reactor.Pom("services/parent", ModuleGraph.SERVICE_PARENT, "pom", "root", List.of(), true));
+        reactor.put("fake/container", new Reactor.Pom("fake/container", "container", "jar", "root", List.of(), false));
+        reactor.put("fake/core", new Reactor.Pom("fake/core", "core", "jar", "root", List.of(), true));
+        reactor.put(
+                "fake/dataaccess",
+                new Reactor.Pom("fake/dataaccess", "data", "jar", ModuleGraph.SERVICE_PARENT, List.of(), false));
+
+        assertThat(ModuleGraph.parentViolations(
+                        reactor,
+                        List.of(
+                                new Registry.RegisteredModule("fake/container", "container", WALLET, "unused"),
+                                new Registry.RegisteredModule("fake/core", "domain-core", WALLET, "unused"),
+                                new Registry.RegisteredModule("fake/dataaccess", "dataaccess", WALLET, "unused"))))
+                .containsExactlyInAnyOrder(
+                        "fake/container is an executable and must have the parent ebenyra-service-parent",
+                        "fake/core is pure and must have the parent ebenyra-pure-parent",
+                        "fake/core names the Spring Boot plugin, which only executables use",
+                        "fake/dataaccess takes ebenyra-service-parent and is not an executable");
+    }
+}

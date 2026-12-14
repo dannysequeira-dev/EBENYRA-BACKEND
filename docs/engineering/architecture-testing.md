@@ -5,95 +5,149 @@ quality gate, built with ArchUnit 1.5.1 in the test-only module `tests/architect
 `mvn verify`, so it is part of `sh scripts/check-local.sh`, the Git hooks and the pull script. No
 hosted CI/CD is involved.
 
-## ADR-026 target and migration requirements
+## ADR-026 state
 
-The rules below describe the current implemented gate, not proof that modular boundaries already
-exist. [ADR-026](../adr/ADR-026-modular-service-architecture.md) and the
-[modular standard](modular-service-architecture.md) define the Rich target. Extend the gate as part
-of the [migration](../delivery/architecture-migration.md); do not disable its current checks.
+The gate understands profiles, layout states, nested Maven modules and the module dependency graph
+([spec 008](../../specs/008-adr-026-modular-migration/spec.md), checkpoint C3). No production service
+is modular yet: Wallet, Ledger and Transactions are `legacy-rich-allowed`, Reconciliation and
+Recovery Control are `profile-native`. The modular Rich rules are therefore proven only by fixtures
+until the first service is migrated. [ADR-026](../adr/ADR-026-modular-service-architecture.md) and
+the [modular standard](modular-service-architecture.md) define the Rich target. A separately approved
+non-Java runtime requires equivalent build and import graph enforcement, positive and negative
+fixtures, and integration into the same local gate.
 
-- Validate the [profile registry](../architecture/service-profiles.json) against ADR-018, ADR-020,
-  service cards and every materialized service. Only audited Wallet, Ledger and Transactions
-  may use the recorded legacy Rich layout temporarily. No new Rich service may use it.
-- Replace the blanket nested-module refusal with strict registration of the approved module
-  graph for migrated Rich services; keep the existing check for other profiles. Discover all
-  production classes from the current reactor/build; reject missing/duplicate module registration,
-  uninspected classes, empty placeholders and stale installed artifacts.
-- Check effective and transitive Maven dependencies (including parents/plugins), core purity,
-  declared module directions, semantic folders, interface-only ports, separate implementations,
-  DTO/message/persistence mapping boundaries, adapter independence, container-only executable
-  wiring, no cycles and no cross-service or shared-to-service dependencies.
-- Validate the ADR-027 registry persistence policy. Reject ORM dependencies/annotations in
-  domain modules and JDBC-only production services; allow JPA/Hibernate only in approved
-  persistence adapters and required container wiring. Include deliberate violations and compliant
-  fixtures; do not claim hybrid transaction safety from structural checks alone.
-- Keep the explicit `UnitOfWork`, SQL and remote-call transaction guard rules, all specialized
-  financial/recovery/schedule rules, and existing non-Rich profile checks. If Spring DI is used in
-  a migrated Rich domain-service, allow only the narrow ADR-026 DI exception; never transaction
-  APIs or technical imports. Do not relax the legacy/non-Rich rules.
-- For every rule or scope change, add a controlled violation and a compliant fixture. Include a
-  wrong module dependency, hidden inherited dependency, missing registration, wrong port shape,
-  direct controller-to-adapter call and cross-service/shared dependency. Require failure on an
-  intentionally broken fixture; no vacuous match or broad ignore. Independent review validates
-  semantics that structural tests cannot prove.
-- A separately approved non-Java runtime requires equivalent build/import-graph enforcement,
-  positive and negative fixtures, and integration into the existing local Docker gate. No new
-  toolchain or hosted CI is authorized by this document.
+## Registry, reactor and discovery
 
-## What it inspects
+The gate reads the [profile registry](../architecture/service-profiles.json); it hard-codes no list
+of services or shared modules. Each materialized service or deployable has a `layout_state` and its
+`modules`; each shared module has a path, a kind and the package it owns.
 
-The compiled production classes of every module under `com.ebenyra`, imported without test classes.
-The gate first checks that it sees every service: each service directory with code must be listed in
-the module descriptor and registered with a profile, and the import must not be empty.
+- Only `wallet`, `ledger` and `transactions` may be `legacy-rich-allowed`, never a service that did
+  not exist at the audit. Every other materialized Rich service is `modular`, with at least
+  domain-core, domain-service and container. Other profiles are `profile-native`, one module of kind
+  `service`.
+- The reactor is read recursively from the root POM. A `pom.xml` outside the reactor (anywhere but
+  `target`), a registered module the reactor lacks, and an unregistered module fail the gate. Exempt
+  are `tests/*`, `build/*`, `services/parent` and aggregators, none of which may hold production
+  sources.
+- Main source roots come from the reactor. Every registered module has sources, all below the package
+  of the module, and its classes are on the classpath of the gate, taken from its own `target`.
+
+## Module dependency graph
+
+The root POM binds `maven-dependency-plugin:list` at `process-test-classes`; `ModuleGraphTest` reads
+`target/dependencies.txt` of every registered module and fails if one is missing or unreadable. All
+scopes are listed; every scope but `test` is judged, so `provided` cannot hide a dependency.
+
+| Module | Internal dependencies | External dependencies |
+|---|---|---|
+| common-domain | none | none |
+| common-application, common-recovery-trust | common-domain | none |
+| infrastructure-platform, -dataaccess | common-domain, common-application | any |
+| infrastructure-outbox | the two commons, platform | any |
+| infrastructure-recovery-admission | the two commons, recovery-trust, platform | any |
+| domain-core | common-domain | none |
+| domain-service | own core, common-domain, common-application; recovery-trust in Transactions only | `org.slf4j:slf4j-api` |
+| application | own domain modules, commons, infrastructure | not PostgreSQL, Flyway or Hibernate |
+| dataaccess, messaging, integration | own domain modules, commons, infrastructure | any |
+| container, single-module service | own modules, commons, infrastructure | any |
+
+For every module: no other service's artifact, in any scope; no test jar outside test scope; no ORM
+unless the registry makes the service ORM-first and the module is dataaccess, container or the single
+service module (ADR-027). Only containers and single-module services take `services/parent`, which
+carries the Spring Boot repackage execution. Common, domain-core and domain-service modules take
+`build/pure-parent`, whose Enforcer `bannedDependencies` rule also refuses Spring, Jakarta, drivers,
+Flyway, Jackson, Micrometer, Hibernate and Kafka, transitively.
 
 ## Rules
 
+Cross-cutting and shared code:
+
 | Rule | Scope |
 |---|---|
-| Every class belongs to a registered service or shared library | all production code |
-| No package cycle | all production code |
-| No empty placeholder type; no empty or `package-info`-only source directory | all |
-| `libs/money` depends only on Java | `libs/money` |
-| Shared code depends on no service and declares no type named after a business concept | `libs` |
+| Every class belongs to a registered service or shared module; no package cycle; no empty placeholder type; no empty or `package-info`-only source directory | all |
+| Common modules depend only on Java and, except common-domain itself, common-domain | `common` |
+| No file, reflection or machine API; `java.nio.charset` alone of `java.nio` is permitted | common-domain, common-recovery-trust |
+| No private key, key pair, key store, `javax.crypto`, signing, environment or system property access | common-recovery-trust |
+| Shared code depends on no service and declares no type named after a business concept | shared modules |
+| Shared remote mechanisms refuse an open transaction | `infrastructure` |
 | No service imports another service | services |
-| `domain` depends only on plain Java, shared primitives and itself: no Spring, JPA, JDBC, Kafka, HTTP, serialization, file, network or reflection API, and no technical port | every service |
-| `application` depends on no adapter, framework, file or reflection API | every service |
-| Inbound adapters only call use cases: no database, transaction or HTTP client API, shared mechanism or outbound port. Broker publication is not yet covered | every service |
-| Adapters live in a package per kind, and kinds are independent | every service |
-| Domain and application name no adapter or configuration | every service |
-| Every top-level outbound adapter class implements a port of its service or a technical port; every port is implemented by a concrete outbound adapter and used by the application | every service |
-| The composition root may construct adapters, use cases and mechanisms, but calls no database, remote, messaging or transaction API, technical port, shared mechanism, or anything of its own domain, application or adapters, and implements no port | every service |
-| The entry point declares only `main` and `builder` and depends only on application start-up types | every service |
-| An outbound adapter that uses an HTTP client or socket checks that no transaction is open | every service |
-| Every class sits in a layer | every service |
+| Routine scheduling never reaches incident recovery or `common-recovery-trust` (below) | services |
+| Work is scheduled only in scheduling packages | services |
+| ORM follows the registry | services |
+
+Package layout services (legacy Rich and other profiles):
+
+| Rule | Scope |
+|---|---|
+| `domain` depends only on plain Java, shared primitives and itself: no framework, persistence, messaging, HTTP, serialization, file, network or reflection API, and no technical port | domain |
+| `application` depends on no adapter, framework, file or reflection API | application |
+| Inbound adapters only call use cases | `adapter.in` |
+| Adapters live in a package per kind, and kinds are independent; only the composition root names them | adapters |
+| Every top-level outbound adapter class implements a port; every port is implemented by an outbound adapter and used | ports |
+| The composition root only wires; the entry point only starts; admission is not decided in the domain; an outbound adapter with an HTTP client refuses an open transaction; every class sits in a layer | service |
+
+Modular Rich services (`ModularRules`, packages below the service root):
+
+| Rule | Scope |
+|---|---|
+| The core depends only on plain Java, common-domain and itself, so on no technical port | `domain.core` |
+| The domain service adds common-application and SLF4J, and common-recovery-trust in Transactions only | `domain.service` |
+| Admission and fence types are not visible to the domain. The domain service states an `AdmissionMode` through the application contracts (plan 008); Transactions also verifies lift and reopening statements (E1) | `domain` |
+| Inbound code uses only input ports and DTOs of its service, and no JDBC, transaction, HTTP client, technical port or shared mechanism | `application` |
+| Outbound adapters depend on no other adapter, application or container, and see only ports, DTOs and the core | `dataaccess`, `integration`, `messaging` |
+| Data access has no web or HTTP client API; persisted `entities` never depend on the core | `dataaccess` |
+| Port packages hold only interfaces and their nested types | `domain.service.ports` |
+| Every input service port has a separate `...Impl` in the domain service, outside the ports | input ports |
+| Every adapter implements an output or data access port (listeners and relays call an input port); rows, repositories, mappers and messages are excluded by package | adapters |
+| Every output port is implemented by an adapter, not by the container, and used by the domain service | output ports |
+| The container only wires; only it holds a Spring Boot application, whose entry point only starts | `container` |
+| Every class sits in a semantic package of the modular standard; `application.metrics` holds only `BacklogGauges` (E2) | service |
+| Remote clients in integration and messaging refuse an open transaction; no package cycle | service |
+
+A rule over an optional adapter module may select nothing only when the registry gives the service no
+such module. Every other rule fails on an empty selection.
 
 The purity rules are allow lists, so a new framework is refused without naming it.
 
-Three tests check what bytecode rules cannot: no main source lives outside `com.ebenyra`, no module
-is nested or unregistered under `libs` or `services`, and every inspected class comes from this
-build and never from an installed artifact.
+### Routine scheduling
+
+The rule selects `schedule` and `scheduling` packages of both layouts (`application`, `adapter.in`
+and `domain.service`). Forbidden are types named for recovery, reopening, lift, quarantine,
+compensation, reassertion, restore, run tickets, evidence or unfinished operations, and everything in
+`common-recovery-trust`. The one permitted name is `SagaRecoveryService`, the ordinary saga retry
+(spec 008, D008-6). A second test requires the rule to select classes in every service that has a
+scheduler, Reconciliation and Transactions among them.
 
 ## Controlled violations
 
-`RuleDetectionTest` runs each rule against fixture code that breaks it and requires the offender to
-be reported. A compliant fixture service must pass every layer rule, so a rule that rejects
-everything is also detected. The fixtures live in test sources under `com.ebenyra.archfixtures`.
+`RuleDetectionTest`, `ModularRuleDetectionTest`, `ModuleGraphTest` and `RegistryTest` run each rule
+or check against input that breaks it and require the offender to be named. Compliant fixtures of
+both layouts must pass, so a rule that rejects everything is also detected. The fixtures live in test
+sources under `com.ebenyra.archfixtures`; registry and reactor cases use synthetic JSON and temporary
+directories.
 
 ## Limits
 
 Structure is checkable; placement of a rule is not. "No business logic in controllers" and "no
-business ownership in shared code" are checked by proxy: what a controller may reach, and what
-shared code may depend on and be named. Independent review covers the rest. ArchUnit does not see
-SQL text, configuration files or test sources.
+business ownership in shared code" are checked by proxy. Independent review covers the rest. ArchUnit
+does not see SQL text, configuration files or test sources, nor classes named only in strings. The
+transaction guard check looks for the call, not for its position, and knows HTTP and socket clients
+only; no broker client exists yet. The scheduling rule judges direct dependencies and names, not what
+a permitted use case does.
+
+The dependency lists are those of the last build of each module; the local gate builds a fresh copy of
+the tree. A `pom.xml` anywhere outside `target`, `.git`, `graphify-out` and `node_modules` must be in
+the reactor, so a nested working copy inside the repository fails the gate.
 
 ## Changing a rule
 
 A rule change is an architecture change. Update this page or ADR-018, add or adjust its controlled
 violation, and request review. Never freeze or exclude a violation to make the gate pass.
 
-A service directory may contain a hyphen that its package cannot, so the registration check compares
-the directory name without hyphens with the last package segment (`recovery-control` and
-`recoverycontrol`, [ADR-020](../adr/ADR-020-recovery-control-plane.md)). No rule changed.
+A service directory may contain a hyphen that its package cannot, so the root package of a service is
+the directory name without hyphens
+(`recovery-control` and `recoverycontrol`, [ADR-020](../adr/ADR-020-recovery-control-plane.md)).
 
 These narrowings have been made:
 

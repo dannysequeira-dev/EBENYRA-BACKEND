@@ -14,6 +14,7 @@ import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -24,7 +25,7 @@ import java.util.stream.Stream;
 final class ArchitectureRules {
 
     /** Parts of the JDK through which a decision could reach files, reflection or the machine. */
-    private static final String[] JDK_ESCAPES = {
+    static final String[] JDK_ESCAPES = {
         "java.io..",
         "java.nio..",
         "java.lang.reflect..",
@@ -34,10 +35,10 @@ final class ArchitectureRules {
     };
 
     /** Parts of the JDK that are infrastructure. */
-    private static final String[] JDK_INFRASTRUCTURE = {"java.sql..", "java.net..", "java.rmi.."};
+    static final String[] JDK_INFRASTRUCTURE = {"java.sql..", "java.net..", "java.rmi.."};
 
     /** The technical ports of the shared core. A decision never needs them. */
-    private static final List<String> TECHNICAL_PORTS = List.of(
+    static final List<String> TECHNICAL_PORTS = List.of(
             "com.ebenyra.common.application.ports.UnitOfWork",
             "com.ebenyra.common.application.ports.OutboxWriter",
             "com.ebenyra.common.application.ports.IdempotentCommands",
@@ -45,19 +46,20 @@ final class ArchitectureRules {
             "com.ebenyra.common.application.ports.AdmissionMode");
 
     /** What decides whether a command is admitted. The domain never sees any of it. */
-    private static final List<String> ADMISSION = List.of(
+    static final List<String> ADMISSION = List.of(
             "com.ebenyra.common.application.ports.AdmissionGate",
             "com.ebenyra.common.application.ports.AdmissionMode",
             "com.ebenyra.infrastructure.recoveryadmission.FenceLease",
             "com.ebenyra.infrastructure.recoveryadmission.GateView",
             "com.ebenyra.infrastructure.recoveryadmission.LeaseSource",
             "com.ebenyra.common.recoverytrust.ReopeningVerifier",
+            "com.ebenyra.common.recoverytrust.LiftVerifier",
             "com.ebenyra.infrastructure.recoveryadmission.FenceMonitor",
             "com.ebenyra.infrastructure.recoveryadmission.JdbcAdmissionGate",
             "com.ebenyra.infrastructure.recoveryadmission.FenceCoordinator");
 
     /** The types through which a class calls another system. */
-    private static final List<String> REMOTE_CLIENTS = List.of(
+    static final List<String> REMOTE_CLIENTS = List.of(
             "org.springframework.web.client.RestClient",
             "org.springframework.web.client.RestTemplate",
             "org.springframework.web.reactive.function.client.WebClient",
@@ -65,7 +67,7 @@ final class ArchitectureRules {
             "java.net.Socket");
 
     /** The shared classes that carry out persistence, publication and transactions. */
-    private static final List<String> SHARED_MECHANISMS = List.of(
+    static final List<String> SHARED_MECHANISMS = List.of(
             "com.ebenyra.infrastructure.outbox.Outbox",
             "com.ebenyra.infrastructure.dataaccess.CommandReceipts",
             "com.ebenyra.infrastructure.dataaccess.SpringUnitOfWork",
@@ -76,7 +78,7 @@ final class ArchitectureRules {
             "com.ebenyra.infrastructure.recoveryadmission.FenceCoordinator");
 
     /** Libraries through which a class queries, transacts or calls a remote system. */
-    private static final String[] IO_LIBRARIES = {
+    static final String[] IO_LIBRARIES = {
         "java.sql..",
         "javax.sql..",
         "java.net.http..",
@@ -100,12 +102,12 @@ final class ArchitectureRules {
     };
 
     /** In the package or below it. A longer name that only shares the beginning is another package. */
-    private static boolean within(JavaClass type, String root) {
+    static boolean within(JavaClass type, String root) {
         return type.getPackageName().equals(root) || type.getPackageName().startsWith(root + ".");
     }
 
     /** The named types and the types nested in them. */
-    private static DescribedPredicate<JavaClass> anyOf(String description, List<String> names) {
+    static DescribedPredicate<JavaClass> anyOf(String description, List<String> names) {
         return DescribedPredicate.describe(description, target -> {
             String name = target.getBaseComponentType().getName();
             return names.stream().anyMatch(listed -> name.equals(listed) || name.startsWith(listed + "$"));
@@ -120,7 +122,7 @@ final class ArchitectureRules {
 
     private ArchitectureRules() {}
 
-    private static DescribedPredicate<JavaClass> allowed(String description, String... packages) {
+    static DescribedPredicate<JavaClass> allowed(String description, String... packages) {
         DescribedPredicate<JavaClass> listed = JavaClass.Predicates.resideInAnyPackage(packages);
         DescribedPredicate<JavaClass> jdk = JavaClass.Predicates.resideInAPackage("java..");
         DescribedPredicate<JavaClass> jdkInfrastructure = JavaClass.Predicates.resideInAnyPackage(JDK_INFRASTRUCTURE);
@@ -165,26 +167,87 @@ final class ArchitectureRules {
                 .as("the application layer of " + service + " depends on no concrete adapter or framework");
     }
 
+    /** Where scheduled work may live, in the legacy and in the modular layout. */
+    static String[] schedulingPackages(String service) {
+        return new String[] {
+            service + ".application.schedule..",
+            service + ".application.scheduling..",
+            service + ".adapter.in.schedule..",
+            service + ".adapter.in.scheduling..",
+            service + ".domain.service..schedule..",
+            service + ".domain.service..scheduling.."
+        };
+    }
+
     /**
-     * Routine scheduling is not incident recovery. What runs on a schedule (the use case and the inbound adapter in a
-     * {@code schedule} package) may not depend on anything of recovery: the evidence channel to the control plane, the
-     * sources that only a recovery run reads, run tickets, reassertion, restore, quarantine, lift, reopening or
-     * compensation. It may call the ordinary use case, whose writes the fence and the database admit as for anyone.
+     * Saga retry of unfinished pending operations is ordinary processing although its name says recovery (spec 008,
+     * D008-6). It is the one name that the scheduling rule lets through.
+     */
+    private static final String ORDINARY_SAGA_RETRY = "SagaRecoveryService";
+
+    /**
+     * Routine scheduling is not incident recovery. What runs on a schedule may not depend on anything of recovery: the
+     * evidence channel to the control plane, run tickets, reassertion, restore, quarantine, lift, reopening,
+     * compensation, the resolution of unfinished operations, or the signed statements of recovery. It may call the
+     * ordinary use case, whose writes the fence and the database admit as for anyone. A service without a scheduler has
+     * nothing to select; that a scheduler cannot sit elsewhere is {@link #schedulersLiveInSchedulingPackages}.
      */
     static ArchRule routineSchedulingNeverReachesRecovery(String service) {
-        Pattern recovery =
-                Pattern.compile(".*(Recovery|Reopen|Lift|Quarantine|Compensat|Reassert|Restore|Ticket|Evidence).*");
-        DescribedPredicate<JavaClass> recoveryCode = DescribedPredicate.describe(
-                "are code of incident recovery",
-                target -> recovery.matcher(target.getBaseComponentType().getSimpleName())
-                        .matches());
+        Pattern recovery = Pattern.compile(
+                ".*(Recovery|Reopen|Lift|Quarantine|Compensat|Reassert|Restore|Ticket|Evidence|Unfinished).*");
+        DescribedPredicate<JavaClass> recoveryCode =
+                DescribedPredicate.describe("are code of incident recovery", target -> {
+                    JavaClass type = target.getBaseComponentType();
+                    String name = type.getSimpleName();
+                    return within(type, "com.ebenyra.common.recoverytrust")
+                            || (!ORDINARY_SAGA_RETRY.equals(name)
+                                    && recovery.matcher(name).matches());
+                });
         return noClasses()
                 .that()
-                .resideInAnyPackage(service + ".application.schedule..", service + ".adapter.in.schedule..")
+                .resideInAnyPackage(schedulingPackages(service))
                 .should()
                 .dependOnClassesThat(recoveryCode)
                 .allowEmptyShould(true)
                 .as("routine scheduling of " + service + " never reaches incident recovery");
+    }
+
+    /** A scheduler outside the scheduling packages would escape the rule above. */
+    static ArchRule schedulersLiveInSchedulingPackages(String service) {
+        ArchCondition<JavaClass> scheduleThere = new ArchCondition<>("schedule only in a scheduling package") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                boolean there = JavaClass.Predicates.resideInAnyPackage(schedulingPackages(service))
+                        .test(type);
+                if (!there && schedules(type)) {
+                    events.add(SimpleConditionEvent.violated(
+                            type, type.getName() + " schedules work outside a scheduling package"));
+                }
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(service + "..")
+                .should(scheduleThere)
+                .as("work of " + service + " is scheduled only in scheduling packages");
+    }
+
+    static boolean schedules(JavaClass type) {
+        boolean annotated = type.getMethods().stream()
+                .anyMatch(method -> method.isAnnotatedWith("org.springframework.scheduling.annotation.Scheduled")
+                        || method.isAnnotatedWith("org.springframework.scheduling.annotation.Schedules"));
+        return annotated
+                || Stream.concat(type.getMethodCallsFromSelf().stream(), type.getMethodReferencesFromSelf().stream())
+                        .anyMatch(access -> {
+                            JavaClass owner = access.getTargetOwner();
+                            return (access.getName().startsWith("schedule")
+                                            && (owner.isAssignableTo("java.util.concurrent.ScheduledExecutorService")
+                                                    || owner.isAssignableTo(
+                                                            "org.springframework.scheduling.TaskScheduler")
+                                                    || owner.isAssignableTo("java.util.Timer")))
+                                    || owner.isAssignableTo(
+                                            "org.springframework.scheduling.config.ScheduledTaskRegistrar");
+                        });
     }
 
     /**
@@ -303,6 +366,16 @@ final class ArchitectureRules {
      * opens no transaction, publishes nothing and calls no remote system.
      */
     static ArchRule theCompositionRootOnlyWires(String service) {
+        return onlyWires(
+                        service + ".config..",
+                        service + ".domain..",
+                        service + ".application..",
+                        service + ".adapter..")
+                .allowEmptyShould(true)
+                .as("the composition root of " + service + " only wires");
+    }
+
+    static ArchRule onlyWires(String wiringPackage, String... service) {
         DescribedPredicate<JavaClass> working = JavaClass.Predicates.resideInAnyPackage(IO_LIBRARIES)
                 .or(JavaClass.Predicates.resideInAnyPackage(MESSAGING_LIBRARIES))
                 .or(anyOf("are technical ports", TECHNICAL_PORTS))
@@ -314,8 +387,7 @@ final class ArchitectureRules {
                         && !List.of("java.net.URI", "java.net.URISyntaxException")
                                 .contains(target.getName()));
         // Constructing a use case or an adapter is wiring. Calling one is doing its work.
-        DescribedPredicate<JavaClass> theServiceItself = JavaClass.Predicates.resideInAnyPackage(
-                service + ".domain..", service + ".application..", service + ".adapter..");
+        DescribedPredicate<JavaClass> theServiceItself = JavaClass.Predicates.resideInAnyPackage(service);
         ArchCondition<JavaClass> onlyWire = new ArchCondition<>("only wire") {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
@@ -330,12 +402,7 @@ final class ArchitectureRules {
                         .forEach(access -> events.add(SimpleConditionEvent.violated(type, access.getDescription())));
             }
         };
-        return classes()
-                .that()
-                .resideInAPackage(service + ".config..")
-                .should(onlyWire)
-                .allowEmptyShould(true)
-                .as("the composition root of " + service + " only wires");
+        return classes().that().resideInAPackage(wiringPackage).should(onlyWire);
     }
 
     /** Nothing may sit outside the layout, where no layer rule would see it. */
@@ -409,6 +476,11 @@ final class ArchitectureRules {
      * runtime check does the refusing; this rule makes sure that a new adapter has one.
      */
     static ArchRule remoteAdaptersRefuseOpenTransactions(String service) {
+        return refusesOpenTransactions(service + ".adapter.out..")
+                .as("remote adapters of " + service + " refuse to run inside a transaction");
+    }
+
+    static ArchRule refusesOpenTransactions(String... packages) {
         DescribedPredicate<JavaClass> remoteClient = anyOf("are remote clients", REMOTE_CLIENTS);
         ArchCondition<JavaClass> checkTheTransaction = new ArchCondition<>("check for an open transaction") {
             @Override
@@ -429,11 +501,10 @@ final class ArchitectureRules {
         };
         return classes()
                 .that()
-                .resideInAPackage(service + ".adapter.out..")
+                .resideInAnyPackage(packages)
                 .and()
                 .areTopLevelClasses()
-                .should(checkTheTransaction)
-                .as("remote adapters of " + service + " refuse to run inside a transaction");
+                .should(checkTheTransaction);
     }
 
     /**
@@ -513,6 +584,108 @@ final class ArchitectureRules {
                 .should()
                 .onlyDependOnClassesThat(allowed("are Java or listed shared primitives", packages))
                 .as(library + " is framework independent");
+    }
+
+    /**
+     * Pure shared code reaches no file, reflection or machine. {@code java.nio.charset} holds the character set
+     * constants and reaches nothing, so it alone of {@code java.nio} is permitted.
+     */
+    static ArchRule reachesNoJdkEscape(String library) {
+        DescribedPredicate<JavaClass> escapes = DescribedPredicate.describe("escape the program", target -> {
+            JavaClass type = target.getBaseComponentType();
+            return JavaClass.Predicates.resideInAnyPackage(JDK_ESCAPES).test(type)
+                    && !"java.nio.charset".equals(type.getPackageName());
+        });
+        return noClasses()
+                .that()
+                .resideInAPackage(library + "..")
+                .should()
+                .dependOnClassesThat(escapes)
+                .as(library + " reaches no file, reflection or machine API");
+    }
+
+    /**
+     * Verification code holds no secret and creates no signature: no private key, key pair, key store or cipher, and no
+     * configuration taken from the environment or system properties behind the back of its caller.
+     */
+    static ArchRule holdsNoSecrets(String library) {
+        List<String> secretTypes = List.of(
+                "java.security.KeyPair",
+                "java.security.KeyPairGenerator",
+                "java.security.KeyStore",
+                "java.security.spec.PKCS8EncodedKeySpec");
+        Map<String, List<String>> forbiddenCalls = Map.of(
+                "java.lang.System",
+                        List.of(
+                                "getenv",
+                                "getProperty",
+                                "getProperties",
+                                "setProperty",
+                                "setProperties",
+                                "clearProperty"),
+                "java.lang.Boolean", List.of("getBoolean"),
+                "java.lang.Integer", List.of("getInteger"),
+                "java.lang.Long", List.of("getLong"),
+                "java.security.Signature", List.of("initSign"),
+                "java.security.KeyFactory", List.of("generatePrivate"));
+        DescribedPredicate<JavaClass> secrets = anyOf("hold secrets", secretTypes);
+        ArchCondition<JavaClass> holdNone = new ArchCondition<>("hold no secret") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                type.getDirectDependenciesFromSelf().stream()
+                        .map(dependency -> dependency.getTargetClass().getBaseComponentType())
+                        .filter(target -> secrets.test(target)
+                                || within(target, "javax.crypto")
+                                || target.isAssignableTo("java.security.PrivateKey"))
+                        .distinct()
+                        .forEach(target -> events.add(SimpleConditionEvent.violated(
+                                type, type.getName() + " depends on " + target.getName())));
+                Stream.concat(type.getMethodCallsFromSelf().stream(), type.getMethodReferencesFromSelf().stream())
+                        .filter(access -> forbiddenCalls
+                                .getOrDefault(access.getTargetOwner().getName(), List.of())
+                                .contains(access.getName()))
+                        .forEach(access -> events.add(SimpleConditionEvent.violated(type, access.getDescription())));
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(library + "..")
+                .should(holdNone)
+                .as(library + " holds no secret");
+    }
+
+    /**
+     * ADR-027: a JDBC service uses no ORM anywhere. An ORM-first service uses it in its persistence adapter and its
+     * wiring only, so never in a domain.
+     */
+    static ArchRule persistenceFollowsTheRegistry(String service, boolean ormFirst) {
+        DescribedPredicate<JavaClass> orm = JavaClass.Predicates.resideInAnyPackage(
+                "jakarta.persistence..",
+                "org.hibernate..",
+                "org.springframework.orm..",
+                "org.springframework.data.jpa..");
+        DescribedPredicate<JavaClass> ormAllowed = JavaClass.Predicates.resideInAnyPackage(
+                service + ".dataaccess..",
+                service + ".container..",
+                service + ".adapter.out.persistence..",
+                service + ".config..");
+        ArchCondition<JavaClass> followTheRegistry = new ArchCondition<>("use ORM only where the registry allows") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                if (ormFirst && ormAllowed.test(type)) {
+                    return;
+                }
+                type.getDirectDependenciesFromSelf().stream()
+                        .filter(dependency -> orm.test(dependency.getTargetClass()))
+                        .forEach(dependency ->
+                                events.add(SimpleConditionEvent.violated(type, dependency.getDescription())));
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(service + "..")
+                .should(followTheRegistry)
+                .as("persistence of " + service + " follows the registry");
     }
 
     static ArchRule sharedCodeDependsOnNoService(String shared, List<String> services) {

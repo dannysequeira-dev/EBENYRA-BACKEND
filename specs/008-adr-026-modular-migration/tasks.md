@@ -21,19 +21,19 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 
 ## C2 Shared modules (I)
 
-- [ ] T2.1 Create the three common modules; move types with history.
-- [ ] T2.2 Create the four infrastructure modules; split auto-configuration.
-- [ ] T2.3 Update imports, tests, gate shared rules, SpotBugs filter, Dockerfiles, `.graphifyignore`.
-- [ ] T2.4 Remove `libs/`; verify bean inventory unchanged.
-- [ ] T2.5 Security review of the trust and admission move.
+- [x] T2.1 Create the three common modules; move types with history.
+- [x] T2.2 Create the four infrastructure modules; split auto-configuration.
+- [x] T2.3 Update imports, tests, gate shared rules, SpotBugs filter, Dockerfiles, `.graphifyignore`.
+- [x] T2.4 Remove `libs/`; verify bean inventory unchanged.
+- [x] T2.5 Security review of the trust and admission move.
 
 ## C3 Architecture gate capability
 
-- [ ] T3.1 Registry `modules` and `layout_state`; reactor-derived discovery.
-- [ ] T3.2 Narrow parents, module-graph test, Enforcer guard.
-- [ ] T3.3 Rich modular rules; fix the vacuous scheduling rule for both layouts (D008-6); add
+- [x] T3.1 Registry `modules` and `layout_state`; reactor-derived discovery.
+- [x] T3.2 Narrow parents, module-graph test, Enforcer guard.
+- [x] T3.3 Rich modular rules; fix the vacuous scheduling rule for both layouts (D008-6); add
   `LiftVerifier` to the admission list; anti-vacuity.
-- [ ] T3.4 Compliant and violating fixtures for every new or changed rule.
+- [x] T3.4 Compliant and violating fixtures for every new or changed rule.
 - [ ] T3.5 Clean-repository build proof; architecture review.
 
 ## C4 Wallet (I)

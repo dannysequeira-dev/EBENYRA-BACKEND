@@ -18,6 +18,7 @@
   <name>EBENYRA Backend</name>
 
   <modules>
+    <module>build/pure-parent</module>
     <module>common/java/common-domain</module>
     <module>common/java/common-application</module>
     <module>common/java/common-recovery-trust</module>
@@ -209,6 +210,24 @@
             <id>static-analysis</id>
             <phase>verify</phase>
             <goals><goal>check</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- The resolved dependencies of each module, read by the module graph test in tests/architecture. All scopes
+           are listed and the test judges them, so that a provided dependency cannot hide. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>module-graph</id>
+            <phase>process-test-classes</phase>
+            <goals><goal>list</goal></goals>
+            <configuration>
+              <excludeTransitive>false</excludeTransitive>
+              <outputFile>${project.build.directory}/dependencies.txt</outputFile>
+              <appendOutput>false</appendOutput>
+            </configuration>
           </execution>
         </executions>
       </plugin>

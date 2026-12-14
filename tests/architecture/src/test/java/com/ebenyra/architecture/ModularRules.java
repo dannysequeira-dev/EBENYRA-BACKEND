@@ -1,0 +1,463 @@
+package com.ebenyra.architecture;
+
+import static com.ebenyra.architecture.ArchitectureRules.within;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaModifier;
+import com.tngtech.archunit.lang.ArchCondition;
+import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+
+/**
+ * The package rules of a modular Rich service (ADR-026), below its root package. Each takes the root, so that the same
+ * rule object runs against production code and against the controlled violations. A rule over an optional adapter module
+ * may select nothing only when the service has no such module; every other rule must select something.
+ */
+final class ModularRules {
+
+    private static final String APPLICATION_ANNOTATION = "org.springframework.boot.autoconfigure.SpringBootApplication";
+
+    private static final String TRUST = "com.ebenyra.common.recoverytrust";
+
+    private ModularRules() {}
+
+    /**
+     * Every rule of one service.
+     *
+     * @param kinds the module kinds that the registry gives the service
+     * @param trust whether its use cases verify recovery statements (spec 008, E1: Transactions only)
+     * @param scope the classes in which implementations and users of ports are looked for
+     */
+    static List<ArchRule> all(String root, Set<String> kinds, boolean trust, JavaClasses scope) {
+        boolean application = kinds.contains("application");
+        boolean dataaccess = kinds.contains("dataaccess");
+        boolean remote = kinds.contains("integration") || kinds.contains("messaging");
+        boolean outbound = dataaccess || remote;
+        return List.of(
+                coreIsPure(root),
+                domainServiceIsPure(root, trust),
+                admissionIsNotDecidedInTheDomain(root, trust),
+                applicationUsesOnlyInputPortsAndDtos(root, application),
+                outboundAdaptersAreIndependent(root, outbound),
+                outboundAdaptersSeeOnlyContracts(root, outbound),
+                dataaccessHasNoWeb(root, dataaccess),
+                persistedEntitiesNeverSeeTheCore(root, dataaccess),
+                portsAreOnlyInterfaces(root),
+                inputServicePortsHaveASeparateImpl(root, scope),
+                adaptersImplementPorts(root, outbound),
+                outputPortsAreImplementedAndUsed(root, scope, outbound),
+                containerOnlyWires(root),
+                onlyTheContainerStartsTheApplication(root),
+                ArchitectureRules.theEntryPointOnlyStarts(root + ".container"),
+                classesSitInSemanticPackages(root),
+                applicationMetricsHoldOnlyBacklogGauges(root),
+                remoteClientsRefuseOpenTransactions(root, remote),
+                ArchitectureRules.packagesAreFreeOfCycles(root));
+    }
+
+    private static DescribedPredicate<JavaClass> plainJavaAnd(String description, String... packages) {
+        DescribedPredicate<JavaClass> listed = ArchitectureRules.allowed(description, packages);
+        DescribedPredicate<JavaClass> escapes = JavaClass.Predicates.resideInAnyPackage(ArchitectureRules.JDK_ESCAPES);
+        return DescribedPredicate.describe(
+                description, (JavaClass target) -> listed.test(target) && !escapes.test(target.getBaseComponentType()));
+    }
+
+    /** Decisions use plain Java, the shared domain primitives and themselves: so no technical port either. */
+    static ArchRule coreIsPure(String root) {
+        return classes()
+                .that()
+                .resideInAPackage(root + ".domain.core..")
+                .should()
+                .onlyDependOnClassesThat(plainJavaAnd(
+                        "are plain Java, shared domain primitives or the core",
+                        "com.ebenyra.common.domain..",
+                        root + ".domain.core.."))
+                .as("the core of " + root + " is pure");
+    }
+
+    /** Use cases add the application contracts and a logging facade, and no framework, driver or protocol. */
+    static ArchRule domainServiceIsPure(String root, boolean trust) {
+        List<String> packages = new ArrayList<>(List.of(
+                "com.ebenyra.common.domain..",
+                "com.ebenyra.common.application..",
+                "org.slf4j..",
+                root + ".domain.core..",
+                root + ".domain.service.."));
+        if (trust) {
+            packages.add(TRUST + "..");
+        }
+        return classes()
+                .that()
+                .resideInAPackage(root + ".domain.service..")
+                .should()
+                .onlyDependOnClassesThat(plainJavaAnd(
+                        "are plain Java, shared contracts, logging or the own domain", packages.toArray(String[]::new)))
+                .as("the domain service of " + root + " uses no framework, driver or protocol");
+    }
+
+    /**
+     * Admission and the fence are decided nowhere in the core. Use cases state the admission mode of a command through
+     * the application contracts (plan 008), and Transactions verifies lift and reopening statements (spec 008, E1); no
+     * other admission or fence type is visible to them.
+     */
+    static ArchRule admissionIsNotDecidedInTheDomain(String root, boolean trust) {
+        List<String> permitted = new ArrayList<>(List.of(
+                "com.ebenyra.common.application.ports.AdmissionGate",
+                "com.ebenyra.common.application.ports.AdmissionMode"));
+        if (trust) {
+            permitted.add(TRUST + ".ReopeningVerifier");
+            permitted.add(TRUST + ".LiftVerifier");
+        }
+        DescribedPredicate<JavaClass> anyAdmission =
+                ArchitectureRules.anyOf("take part in admission", ArchitectureRules.ADMISSION);
+        DescribedPredicate<JavaClass> beyondContracts = ArchitectureRules.anyOf(
+                "take part in admission",
+                ArchitectureRules.ADMISSION.stream()
+                        .filter(name -> !permitted.contains(name))
+                        .toList());
+        ArchCondition<JavaClass> notDecide = new ArchCondition<>("not decide admission") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                DescribedPredicate<JavaClass> forbidden =
+                        within(type, root + ".domain.core") ? anyAdmission : beyondContracts;
+                type.getDirectDependenciesFromSelf().stream()
+                        .filter(dependency -> forbidden.test(dependency.getTargetClass()))
+                        .forEach(dependency ->
+                                events.add(SimpleConditionEvent.violated(type, dependency.getDescription())));
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(root + ".domain..")
+                .should(notDecide)
+                .as("the domain of " + root + " does not decide admission");
+    }
+
+    /** Inbound code sees input ports and DTOs, and neither queries, transacts, publishes nor calls out. */
+    static ArchRule applicationUsesOnlyInputPortsAndDtos(String root, boolean present) {
+        DescribedPredicate<JavaClass> working = JavaClass.Predicates.resideInAnyPackage(ArchitectureRules.IO_LIBRARIES)
+                .or(ArchitectureRules.anyOf("are remote clients", ArchitectureRules.REMOTE_CLIENTS))
+                .or(ArchitectureRules.anyOf("are technical ports", ArchitectureRules.TECHNICAL_PORTS))
+                .or(ArchitectureRules.anyOf("are shared mechanisms", ArchitectureRules.SHARED_MECHANISMS));
+        DescribedPredicate<JavaClass> forbidden =
+                DescribedPredicate.describe("are past the input ports and DTOs", target -> {
+                    JavaClass type = target.getBaseComponentType();
+                    boolean pastThePorts = within(type, root)
+                            && !within(type, root + ".domain.service.ports.input")
+                            && !within(type, root + ".domain.service.dto")
+                            && !within(type, root + ".application");
+                    return pastThePorts || working.test(type);
+                });
+        return noClasses()
+                .that()
+                .resideInAPackage(root + ".application..")
+                .should()
+                .dependOnClassesThat(forbidden)
+                .allowEmptyShould(!present)
+                .as("the inbound application of " + root + " uses only input ports and DTOs");
+    }
+
+    private static final List<String> OUTBOUND = List.of("dataaccess", "integration", "messaging");
+
+    private static String[] outboundPackages(String root) {
+        return OUTBOUND.stream().map(kind -> root + "." + kind + "..").toArray(String[]::new);
+    }
+
+    static ArchRule outboundAdaptersAreIndependent(String root, boolean present) {
+        ArchCondition<JavaClass> standAlone = new ArchCondition<>("not depend on another adapter") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                List<String> others = Stream.concat(Stream.of("application", "container"), OUTBOUND.stream())
+                        .map(kind -> root + "." + kind)
+                        .filter(other -> !within(type, other))
+                        .toList();
+                type.getDirectDependenciesFromSelf().stream()
+                        .filter(dependency -> others.stream()
+                                .anyMatch(other ->
+                                        within(dependency.getTargetClass().getBaseComponentType(), other)))
+                        .forEach(dependency ->
+                                events.add(SimpleConditionEvent.violated(type, dependency.getDescription())));
+            }
+        };
+        return classes()
+                .that()
+                .resideInAnyPackage(outboundPackages(root))
+                .should(standAlone)
+                .allowEmptyShould(!present)
+                .as("outbound adapters of " + root + " depend on no other adapter, application or container");
+    }
+
+    /** The standard's matrix: of the domain service an adapter sees its ports and DTOs, never an implementation. */
+    static ArchRule outboundAdaptersSeeOnlyContracts(String root, boolean present) {
+        DescribedPredicate<JavaClass> internals =
+                DescribedPredicate.describe("are internals of the domain service", target -> {
+                    JavaClass type = target.getBaseComponentType();
+                    return within(type, root + ".domain.service")
+                            && !within(type, root + ".domain.service.ports")
+                            && !within(type, root + ".domain.service.dto");
+                });
+        return noClasses()
+                .that()
+                .resideInAnyPackage(outboundPackages(root))
+                .should()
+                .dependOnClassesThat(internals)
+                .allowEmptyShould(!present)
+                .as("outbound adapters of " + root + " see only ports and DTOs of the domain service");
+    }
+
+    static ArchRule dataaccessHasNoWeb(String root, boolean present) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + ".dataaccess..")
+                .should()
+                .dependOnClassesThat(JavaClass.Predicates.resideInAnyPackage(
+                                "org.springframework.web..", "jakarta.servlet..", "java.net.http..")
+                        .or(ArchitectureRules.anyOf("are remote clients", ArchitectureRules.REMOTE_CLIENTS)))
+                .allowEmptyShould(!present)
+                .as("the data access of " + root + " has no web or HTTP client API");
+    }
+
+    /** A persisted representation is its own type, mapped to the domain and never holding it. */
+    static ArchRule persistedEntitiesNeverSeeTheCore(String root, boolean present) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + ".dataaccess..entities..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage(root + ".domain.core..")
+                .allowEmptyShould(!present)
+                .as("persisted entities of " + root + " never depend on the core");
+    }
+
+    static ArchRule portsAreOnlyInterfaces(String root) {
+        return classes()
+                .that()
+                .resideInAPackage(root + ".domain.service.ports..")
+                .and()
+                .areTopLevelClasses()
+                .should()
+                .beInterfaces()
+                .as("ports of " + root + " are interfaces");
+    }
+
+    private static boolean concreteImplementationOf(JavaClass type, JavaClass port) {
+        return !type.isInterface()
+                && !type.getModifiers().contains(JavaModifier.ABSTRACT)
+                && type.getAllRawInterfaces().stream()
+                        .anyMatch(candidate -> candidate.getName().equals(port.getName()));
+    }
+
+    private static void refuseContainerImplementations(
+            String root, JavaClasses scope, JavaClass port, ConditionEvents events) {
+        scope.stream()
+                .filter(type -> within(type, root + ".container"))
+                .filter(type -> concreteImplementationOf(type, port))
+                .forEach(type -> events.add(SimpleConditionEvent.violated(
+                        type, type.getName() + " implements a port in the composition root")));
+    }
+
+    static ArchRule inputServicePortsHaveASeparateImpl(String root, JavaClasses scope) {
+        ArchCondition<JavaClass> haveAnImpl = new ArchCondition<>("have a separate Impl in the domain service") {
+            @Override
+            public void check(JavaClass port, ConditionEvents events) {
+                boolean implemented = scope.stream()
+                        .filter(type -> within(type, root + ".domain.service"))
+                        .filter(type -> !within(type, root + ".domain.service.ports"))
+                        .filter(type -> type.getSimpleName().endsWith("Impl"))
+                        .anyMatch(type -> concreteImplementationOf(type, port));
+                if (!implemented) {
+                    events.add(SimpleConditionEvent.violated(
+                            port, port.getName() + " has no separate Impl in the domain service"));
+                }
+                refuseContainerImplementations(root, scope, port, events);
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(root + ".domain.service.ports.input.service..")
+                .and()
+                .areInterfaces()
+                .and()
+                .areTopLevelClasses()
+                .should(haveAnImpl)
+                .as("every input service port of " + root + " has a separate implementation");
+    }
+
+    /**
+     * An adapter implements an output or data access port. A message listener and an outbox relay drive the application
+     * instead, so they call an input port. Rows, SQL details, mappers and message types are not adapters.
+     */
+    static ArchRule adaptersImplementPorts(String root, boolean present) {
+        String ports = root + ".domain.service.ports";
+        ArchCondition<JavaClass> beAnAdapter = new ArchCondition<>("implement a port, or drive an input port") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                boolean drives = JavaClass.Predicates.resideInAnyPackage(
+                                root + ".messaging.listeners..", root + ".messaging.outbox.relay..")
+                        .test(type);
+                if (drives) {
+                    boolean calls = type.getDirectDependenciesFromSelf().stream()
+                            .anyMatch(dependency -> within(dependency.getTargetClass(), ports + ".input"));
+                    if (!calls) {
+                        events.add(SimpleConditionEvent.violated(type, type.getName() + " calls no input port"));
+                    }
+                    return;
+                }
+                boolean implementsPort = type.getAllRawInterfaces().stream()
+                        .anyMatch(port -> within(port, ports + ".output")
+                                || within(port, ports + ".dataaccess")
+                                || ArchitectureRules.TECHNICAL_PORTS.contains(port.getName()));
+                if (!implementsPort) {
+                    events.add(SimpleConditionEvent.violated(type, type.getName() + " implements no port"));
+                }
+            }
+        };
+        return classes()
+                .that()
+                .resideInAnyPackage(outboundPackages(root))
+                .and()
+                .resideOutsideOfPackages(
+                        root + "..entities..", root + "..repositories..", root + "..mappers..", root + "..messages..")
+                .and()
+                .areTopLevelClasses()
+                .and()
+                .areNotInterfaces()
+                .and()
+                .areNotEnums()
+                .and()
+                .areNotAssignableTo(Throwable.class)
+                .should(beAnAdapter)
+                .allowEmptyShould(!present)
+                .as("adapters of " + root + " implement declared ports");
+    }
+
+    static ArchRule outputPortsAreImplementedAndUsed(String root, JavaClasses scope, boolean present) {
+        ArchCondition<JavaClass> beRealBoundaries = new ArchCondition<>("be implemented and used") {
+            @Override
+            public void check(JavaClass port, ConditionEvents events) {
+                boolean implemented = scope.stream()
+                        .filter(type -> OUTBOUND.stream().anyMatch(kind -> within(type, root + "." + kind)))
+                        .anyMatch(type -> concreteImplementationOf(type, port));
+                if (!implemented) {
+                    events.add(SimpleConditionEvent.violated(
+                            port, port.getName() + " has no implementation in an outbound adapter"));
+                }
+                refuseContainerImplementations(root, scope, port, events);
+                boolean used = port.getDirectDependenciesToSelf().stream()
+                        .map(dependency -> dependency.getOriginClass())
+                        .anyMatch(origin -> within(origin, root + ".domain.service")
+                                && !within(origin, root + ".domain.service.ports"));
+                if (!used) {
+                    events.add(SimpleConditionEvent.violated(port, port.getName() + " is used by no use case"));
+                }
+            }
+        };
+        return classes()
+                .that()
+                .resideInAnyPackage(
+                        root + ".domain.service.ports.output..", root + ".domain.service.ports.dataaccess..")
+                .and()
+                .areInterfaces()
+                .and()
+                .areTopLevelClasses()
+                .and(DescribedPredicate.describe(
+                        "are not sealed result types",
+                        (JavaClass type) -> !type.reflect().isSealed()))
+                .should(beRealBoundaries)
+                .allowEmptyShould(!present)
+                .as("every output port of " + root + " is implemented by an adapter and used");
+    }
+
+    static ArchRule containerOnlyWires(String root) {
+        return ArchitectureRules.onlyWires(
+                        root + ".container..",
+                        root + ".domain..",
+                        root + ".application..",
+                        root + ".dataaccess..",
+                        root + ".messaging..",
+                        root + ".integration..")
+                .as("the container of " + root + " only wires");
+    }
+
+    static ArchRule onlyTheContainerStartsTheApplication(String root) {
+        return classes()
+                .that()
+                .resideInAPackage(root + "..")
+                .and()
+                .areAnnotatedWith(APPLICATION_ANNOTATION)
+                .should()
+                .resideInAPackage(root + ".container")
+                .as("only the container of " + root + " is a Spring Boot application");
+    }
+
+    static ArchRule classesSitInSemanticPackages(String root) {
+        List<String> packages = new ArrayList<>();
+        Stream.of("entities", "valueobjects", "events", "exceptions", "services", "policies")
+                .forEach(name -> packages.add(root + ".domain.core." + name + ".."));
+        Stream.of("ports", "dto", "services", "handlers", "mappers", "saga", "outbox")
+                .forEach(name -> packages.add(root + ".domain.service." + name + ".."));
+        Stream.of("rest", "websocket", "scheduling", "metrics", "exceptions")
+                .forEach(name -> packages.add(root + ".application." + name + ".."));
+        Stream.of("entities", "repositories", "mappers", "adapters")
+                .forEach(name -> packages.add(root + ".dataaccess.*." + name + ".."));
+        packages.add(root + ".dataaccess.outbox..");
+        packages.add(root + ".dataaccess.inbox..");
+        packages.add(root + ".integration.*..");
+        Stream.of("listeners", "publishers", "messages", "mappers", "outbox.relay")
+                .forEach(name -> packages.add(root + ".messaging." + name + ".."));
+        packages.add(root + ".container.configuration..");
+        DescribedPredicate<JavaClass> placed = JavaClass.Predicates.resideInAnyPackage(packages.toArray(String[]::new));
+        ArchCondition<JavaClass> sitSomewhereNamed = new ArchCondition<>("sit in a semantic package") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                boolean entryPoint = type.getPackageName().equals(root + ".container")
+                        && type.isAnnotatedWith(APPLICATION_ANNOTATION);
+                if (!entryPoint && !placed.test(type)) {
+                    events.add(SimpleConditionEvent.violated(
+                            type, type.getName() + " is in no semantic package of its module"));
+                }
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(root + "..")
+                .should(sitSomewhereNamed)
+                .as("every class of " + root + " sits in a semantic package");
+    }
+
+    /** Spec 008, E2. */
+    static ArchRule applicationMetricsHoldOnlyBacklogGauges(String root) {
+        ArchCondition<JavaClass> beTheBacklogGauges = new ArchCondition<>("not add to application.metrics") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                String name = type.getName()
+                        .substring(type.getName().lastIndexOf('.') + 1)
+                        .split("\\$", 2)[0];
+                if (within(type, root + ".application.metrics") && !"BacklogGauges".equals(name)) {
+                    events.add(SimpleConditionEvent.violated(
+                            type, type.getName() + " is not the one class application.metrics may hold"));
+                }
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(root + "..")
+                .should(beTheBacklogGauges)
+                .as("application.metrics of " + root + " holds only BacklogGauges");
+    }
+
+    static ArchRule remoteClientsRefuseOpenTransactions(String root, boolean present) {
+        return ArchitectureRules.refusesOpenTransactions(root + ".integration..", root + ".messaging..")
+                .allowEmptyShould(!present)
+                .as("remote clients of " + root + " refuse to run inside a transaction");
+    }
+}

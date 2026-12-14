@@ -266,6 +266,71 @@ class RuleDetectionTest {
                         "schedulerecovery",
                         "RecoveringSweep"),
                 violation(
+                        "domain verifies a lift",
+                        ArchitectureRules.admissionIsNotDecidedInTheDomain(VIOLATIONS + "domainliftverifier"),
+                        "domainliftverifier",
+                        "LiftVerifier"),
+                violation(
+                        "schedule in a scheduling package reassert",
+                        ArchitectureRules.routineSchedulingNeverReachesRecovery(VIOLATIONS + "schedulingrecovery"),
+                        "schedulingrecovery",
+                        "ReassertingWorker"),
+                violation(
+                        "schedule reads recovery statements",
+                        ArchitectureRules.routineSchedulingNeverReachesRecovery(VIOLATIONS + "schedulingtrust"),
+                        "schedulingtrust",
+                        "StatementWorker"),
+                violation(
+                        "scheduler outside a scheduling package",
+                        ArchitectureRules.schedulersLiveInSchedulingPackages(VIOLATIONS + "strayscheduler"),
+                        "strayscheduler",
+                        "SelfSchedulingEndpoint"),
+                violation(
+                        "verification code signs",
+                        ArchitectureRules.holdsNoSecrets(VIOLATIONS + "secrettrust"),
+                        "secrettrust",
+                        "initSign"),
+                violation(
+                        "verification code holds a private key",
+                        ArchitectureRules.holdsNoSecrets(VIOLATIONS + "secrettrust"),
+                        "secrettrust",
+                        "java.security.PrivateKey"),
+                violation(
+                        "verification code creates key pairs",
+                        ArchitectureRules.holdsNoSecrets(VIOLATIONS + "secrettrust"),
+                        "secrettrust",
+                        "java.security.KeyPairGenerator"),
+                violation(
+                        "verification code opens a key store",
+                        ArchitectureRules.holdsNoSecrets(VIOLATIONS + "secrettrust"),
+                        "secrettrust",
+                        "java.security.KeyStore"),
+                violation(
+                        "verification code encrypts",
+                        ArchitectureRules.holdsNoSecrets(VIOLATIONS + "secrettrust"),
+                        "secrettrust",
+                        "javax.crypto.Cipher"),
+                violation(
+                        "verification code reads the environment",
+                        ArchitectureRules.holdsNoSecrets(VIOLATIONS + "secrettrust"),
+                        "secrettrust",
+                        "getenv"),
+                violation(
+                        "verification code reads system properties",
+                        ArchitectureRules.holdsNoSecrets(VIOLATIONS + "secrettrust"),
+                        "secrettrust",
+                        "getProperty"),
+                violation(
+                        "verification code reads a property through a wrapper",
+                        ArchitectureRules.holdsNoSecrets(VIOLATIONS + "secrettrust"),
+                        "secrettrust",
+                        "getBoolean"),
+                violation(
+                        "verification code reads files",
+                        ArchitectureRules.reachesNoJdkEscape(VIOLATIONS + "escapingtrust"),
+                        "escapingtrust",
+                        "FileReadingVerifier"),
+                violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
                         "placeholder",
@@ -297,8 +362,17 @@ class RuleDetectionTest {
                         ArchitectureRules.theCompositionRootOnlyWires(COMPLIANT),
                         ArchitectureRules.packagesAreFreeOfCycles(COMPLIANT),
                         ArchitectureRules.noPlaceholderTypes(COMPLIANT),
-                        ArchitectureRules.routineSchedulingNeverReachesRecovery(COMPLIANT))
+                        ArchitectureRules.routineSchedulingNeverReachesRecovery(COMPLIANT),
+                        ArchitectureRules.schedulersLiveInSchedulingPackages(COMPLIANT))
                 .forEach(rule -> rule.check(compliant));
+    }
+
+    @Test
+    void verificationWithPublicKeysAndCharsetsIsAccepted() {
+        String root = FIXTURES + ".sharedcompliant";
+        JavaClasses verifying = classesOf(root);
+        ArchitectureRules.holdsNoSecrets(root).check(verifying);
+        ArchitectureRules.reachesNoJdkEscape(root).check(verifying);
     }
 
     @Test

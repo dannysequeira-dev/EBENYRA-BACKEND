@@ -1,17 +1,21 @@
 #!/bin/sh
 # Optional local knowledge graph (Graphify) for code navigation. NOT a quality gate and never run by hooks.
 # Usage: sh scripts/graphify.sh status|update|rebuild
+#        sh scripts/graphify.sh query|explain|path|affected|god-nodes <arguments>
 #   status   report whether the graph matches this worktree; writes nothing
 #   update   incremental, local AST-only refresh
 #   rebuild  explicit full re-scan from nothing (large refactors, scope changes, corrupt graph or cache)
 # Exit codes: 0 fresh or refreshed; 1 refresh failed (previous graph restored); 2 usage or environment;
-#   3 another refresh is running; 10 stale; 11 graph or Graphify absent; 12 graph invalid.
+#   3 another refresh is running; 10 stale; 11 graph or Graphify absent; 12 graph invalid or contaminated.
+# The query commands pass Graphify's own exit code through (3 ambiguous name, 4 no match), or 2, 11, 12 as above.
 # Never passes --force to `update`, never selects an LLM backend, never labels communities, never installs.
 # See docs/engineering/knowledge-graph.md.
 set -eu
 
 GRAPHIFY=${GRAPHIFY_BIN:-graphify}
-OUT=graphify-out
+# A directory of its own: Graphify always scans <output>/memory/ and reads the learned-lessons overlay next to
+# graph.json, whatever the ignore rules say. Saved answers live in graphify-out/memory/, which this never reads.
+OUT=graphify-out/ebenyra-code-graph
 META=$OUT/.ebenyra-graph.env
 BACKUP=$OUT/.ebenyra-backup
 LOCK=$OUT/.ebenyra-lock
@@ -20,18 +24,32 @@ OWNS_LOCK=""
 say() { printf 'graphify: %s\n' "$*"; }
 die() { code=$1; shift; printf 'graphify: %s\n' "$*" >&2; exit "$code"; }
 
-# The refresh is local AST only. Drop anything that could redirect the output, force an overwrite or hand a
+# The refresh is local AST only. Drop anything that could force an overwrite or hand a
 # provider credential to the child process. GRAPHIFY_BACKEND=none is Graphify's own switch for every provider;
 # removing the provider variables is defence in depth.
-unset GRAPHIFY_OUT GRAPHIFY_FORCE GRAPHIFY_ALLOW_LOCAL_PROVIDERS
+unset GRAPHIFY_FORCE GRAPHIFY_ALLOW_LOCAL_PROVIDERS
 unset ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_API_KEY MOONSHOT_API_KEY DEEPSEEK_API_KEY
 unset AZURE_OPENAI_API_KEY AZURE_OPENAI_ENDPOINT AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION
 unset OLLAMA_BASE_URL OLLAMA_HOST OLLAMA_API_KEY
-export GRAPHIFY_BACKEND=none GRAPHIFY_VIZ_NODE_LIMIT=0 GRAPHIFY_NO_TIPS=1
+export GRAPHIFY_OUT="$OUT" GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 GRAPHIFY_VIZ_NODE_LIMIT=0 GRAPHIFY_NO_TIPS=1
 
-[ $# -eq 1 ] || die 2 "usage: sh scripts/graphify.sh status|update|rebuild"
+usage="usage: sh scripts/graphify.sh status|update|rebuild | query|explain|path|affected|god-nodes <arguments>"
+[ $# -ge 1 ] || die 2 "$usage"
 action=$1
-case "$action" in status | update | rebuild) ;; *) die 2 "usage: sh scripts/graphify.sh status|update|rebuild" ;; esac
+shift
+case "$action" in
+  status | update | rebuild) [ $# -eq 0 ] || die 2 "$usage" ;;
+  query | explain | affected) case "${1:--}" in -*) die 2 "$usage" ;; esac ;;
+  path)
+    case "${1:--}" in -*) die 2 "$usage" ;; esac
+    case "${2:--}" in -*) die 2 "$usage" ;; esac
+    ;;
+  god-nodes) ;;
+  *) die 2 "$usage" ;;
+esac
+for arg in "$@"; do
+  case "$arg" in --graph | --graph=*) die 2 "the script always reads $OUT/graph.json; --graph is not accepted." ;; esac
+done
 top=$(git rev-parse --show-toplevel) || die 2 "not inside a git work tree"
 cd "$top" || die 2 "cannot enter $top"
 
@@ -63,11 +81,20 @@ widened_scope() {
   [ -f "$OUT/.graphify_build.json" ] && grep -Eq '"gitignore": *false|"excludes": *\[ *"' "$OUT/.graphify_build.json"
 }
 
+# Graphify reads these from its output directory and merges them into the graph or into answers. Nothing here
+# writes them, so their presence means someone else did: refuse, and leave them for their owner to move.
+refuse_derived() {
+  for derived in "$OUT/memory" "$OUT/reflections" "$OUT/.graphify_learning.json"; do
+    [ ! -e "$derived" ] || die 12 "derived content in the graph directory: $derived. Move it out, then run: sh scripts/graphify.sh rebuild"
+  done
+}
+
 meta() { sed -n "s/^$1=//p" "$META" | head -n 1; }
 
 status() {
   have_graphify || { say "ABSENT: $install_hint"; exit 11; }
   [ -f "$OUT/graph.json" ] || { say "ABSENT: no graph. Build it with: sh scripts/graphify.sh update"; exit 11; }
+  refuse_derived
   current_state
   recorded=""
   [ ! -f "$META" ] || recorded=$(meta graph_hash)
@@ -166,12 +193,12 @@ run() {
 
 refresh() {
   have_graphify || die 11 "$install_hint"
+  refuse_derived
   trap on_exit EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
   take_lock
-  [ ! -d "$OUT/.refresh-backup" ] || die 3 "$OUT/.refresh-backup exists: another refresh tool is running or was interrupted."
   if [ -d "$BACKUP" ]; then
     say "recovering from an interrupted refresh"
     restore || die 1 "restore failed; inspect $BACKUP"
@@ -213,7 +240,20 @@ refresh() {
   say "refreshed for commit $S_commit ($action)."
 }
 
+# Runs a query command against this graph. STALE answers with a warning on stderr; ABSENT and INVALID refuse.
+ask() {
+  rc=0
+  note=$( (status) 2>&1) || rc=$?
+  case "$rc" in
+    0) ;;
+    10) printf '%s\n' "$note" >&2 ;;
+    *) printf '%s\n' "$note" >&2; exit "$rc" ;;
+  esac
+  exec "$GRAPHIFY" "$action" "$@" --graph "$OUT/graph.json"
+}
+
 case "$action" in
   status) status ;;
-  *) refresh ;;
+  update | rebuild) refresh ;;
+  *) ask "$@" ;;
 esac

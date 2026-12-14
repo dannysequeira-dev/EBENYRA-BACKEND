@@ -22,24 +22,27 @@ cat >"$TMP/graphify" <<'EOF'
 #!/bin/sh
 echo "$*" >>"$FX/calls"
 [ "${GRAPHIFY_BACKEND:-}" = none ] || echo backend >>"$FX/leak"
+[ "$1" = --version ] || [ "${GRAPHIFY_OUT:-}" = graphify-out/ebenyra-code-graph ] || echo output >>"$FX/leak"
+G=${GRAPHIFY_OUT:-graphify-out}/graph.json
 [ "${ANTHROPIC_API_KEY:-}${OPENAI_API_KEY:-}${GRAPHIFY_FORCE:-}" = "" ] || echo leak >>"$FX/leak"
 case "$1" in
   --version) cat "$FX/version"; exit 0 ;;
-  god-nodes) grep -q corrupt graphify-out/graph.json && exit 1; exit 0 ;;
+  god-nodes) grep -q corrupt "$G" && exit 1; echo "answer: $*"; exit 0 ;;
+  query | explain | path | affected) echo "answer: $*"; exit 0 ;;
 esac
 if [ -f "$FX/fail" ] && [ "$(cat "$FX/fail")" = "$1" ]; then
-  echo partial-corrupt >graphify-out/graph.json
+  echo partial-corrupt >"$G"
   echo "stub failure"
   exit 1
 fi
 if [ -f "$FX/hang" ]; then
-  echo partial-corrupt >graphify-out/graph.json
-  kill -TERM "$(cat graphify-out/.ebenyra-lock/pid)"
+  echo partial-corrupt >"$G"
+  kill -TERM "$(cat "${GRAPHIFY_OUT}/.ebenyra-lock/pid")"
   exit 0
 fi
 # Like the real CLI, `update` and `extract` merge into an existing graph and refuse a corrupt one.
 case "$1" in
-  update | extract) if grep -q corrupt graphify-out/graph.json 2>/dev/null; then exit 1; fi; n=$(cat "$FX/builds"); echo $((n + 1)) >"$FX/builds"; echo "graph $n" >graphify-out/graph.json ;;
+  update | extract) if grep -q corrupt "$G" 2>/dev/null; then exit 1; fi; n=$(cat "$FX/builds"); echo $((n + 1)) >"$FX/builds"; echo "graph $n" >"$G" ;;
 esac
 exit 0
 EOF
@@ -69,7 +72,7 @@ new_fixture() {
 }
 # gf <action>: output in $FX/out, exit code in RC.
 gf() { (cd "$W" && GRAPHIFY_BIN="${BIN:-$TMP/graphify}" sh scripts/graphify.sh "$@") >"$FX/out" 2>&1; RC=$?; }
-graph() { cat "$W/graphify-out/graph.json" 2>/dev/null || echo none; }
+graph() { cat "$W/graphify-out/ebenyra-code-graph/graph.json" 2>/dev/null || echo none; }
 exists() { if [ -e "$W/$1" ]; then echo yes; else echo no; fi; }
 
 new_fixture
@@ -87,8 +90,8 @@ gf bogus; check_eq "unknown action" "$RC" 2
 gf update; check_eq "first update builds" "$RC" 0
 out_has "first build is reported" "refreshed for commit"
 gf status; check_eq "fresh after update" "$RC" 0
-check_eq "no lock left" "$(exists graphify-out/.ebenyra-lock)" no
-check_eq "no backup left" "$(exists graphify-out/.ebenyra-backup)" no
+check_eq "no lock left" "$(exists graphify-out/ebenyra-code-graph/.ebenyra-lock)" no
+check_eq "no backup left" "$(exists graphify-out/ebenyra-code-graph/.ebenyra-backup)" no
 check_eq "worktree stays clean" "$(git -C "$W" status --porcelain)" ""
 
 echo two >"$W/a"
@@ -119,9 +122,9 @@ gf update; echo "graphify 9.9.9" >"$FX/version"
 gf status; check_eq "stale on version change" "$RC" 10
 out_has "reason names the version" "graphify-version"
 
-gf update; echo tampered >"$W/graphify-out/graph.json"
+gf update; echo tampered >"$W/graphify-out/ebenyra-code-graph/graph.json"
 gf status; check_eq "stale when the graph changed outside the script" "$RC" 10
-echo corrupt >"$W/graphify-out/graph.json"
+echo corrupt >"$W/graphify-out/ebenyra-code-graph/graph.json"
 gf status; check_eq "invalid graph" "$RC" 12
 gf rebuild; check_eq "rebuild recovers a corrupt graph" "$RC" 0
 gf status; check_eq "fresh after recovery" "$RC" 0
@@ -131,8 +134,8 @@ gf update; before=$(graph)
 echo update >"$FX/fail"
 gf update; check_eq "failed update" "$RC" 1
 check_eq "failed update restores the graph" "$(graph)" "$before"
-check_eq "failed update keeps the previous record" "$(exists graphify-out/.ebenyra-graph.env)" yes
-check_eq "failed update releases the lock" "$(exists graphify-out/.ebenyra-lock)" no
+check_eq "failed update keeps the previous record" "$(exists graphify-out/ebenyra-code-graph/.ebenyra-graph.env)" yes
+check_eq "failed update releases the lock" "$(exists graphify-out/ebenyra-code-graph/.ebenyra-lock)" no
 rm "$FX/fail"
 echo cluster-only >"$FX/fail"
 gf rebuild; check_eq "failed rebuild" "$RC" 1
@@ -140,17 +143,17 @@ check_eq "failed rebuild restores the graph" "$(graph)" "$before"
 rm "$FX/fail"
 gf rebuild; check_eq "rebuild" "$RC" 0
 
-mkdir -p "$W/graphify-out/cache"; echo kept >"$W/graphify-out/cache/entry"
+mkdir -p "$W/graphify-out/ebenyra-code-graph/cache"; echo kept >"$W/graphify-out/ebenyra-code-graph/cache/entry"
 echo extract >"$FX/fail"
-gf rebuild; check_eq "failed rebuild keeps the cache" "$(cat "$W/graphify-out/cache/entry" 2>/dev/null)" kept
+gf rebuild; check_eq "failed rebuild keeps the cache" "$(cat "$W/graphify-out/ebenyra-code-graph/cache/entry" 2>/dev/null)" kept
 rm "$FX/fail"
 
-echo '{"gitignore": false}' >"$W/graphify-out/.graphify_build.json"
+echo '{"gitignore": false}' >"$W/graphify-out/ebenyra-code-graph/.graphify_build.json"
 gf status; check_eq "saved --no-gitignore is stale" "$RC" 10
 out_has "it asks for a rebuild" "rebuild"
 gf update; check_eq "update refuses saved --no-gitignore" "$RC" 1
 gf rebuild; check_eq "rebuild drops the saved settings" "$RC" 0
-check_eq "settings are gone" "$(exists graphify-out/.graphify_build.json)" no
+check_eq "settings are gone" "$(exists graphify-out/ebenyra-code-graph/.graphify_build.json)" no
 
 before=$(graph)
 : >"$FX/hang"
@@ -159,21 +162,21 @@ check_eq "terminated refresh restores the graph" "$(graph)" "$before"
 rm "$FX/hang"
 
 # A refresh killed without running its trap leaves a backup, a dead lock and no record.
-mkdir "$W/graphify-out/.ebenyra-backup" "$W/graphify-out/.ebenyra-lock"
-cp "$W/graphify-out/graph.json" "$W/graphify-out/.ebenyra-backup/graph.json"
-: >"$W/graphify-out/.ebenyra-backup/.complete"
-echo 999999 >"$W/graphify-out/.ebenyra-lock/pid"
-rm "$W/graphify-out/.ebenyra-graph.env"
-echo partial-corrupt >"$W/graphify-out/graph.json"
+mkdir "$W/graphify-out/ebenyra-code-graph/.ebenyra-backup" "$W/graphify-out/ebenyra-code-graph/.ebenyra-lock"
+cp "$W/graphify-out/ebenyra-code-graph/graph.json" "$W/graphify-out/ebenyra-code-graph/.ebenyra-backup/graph.json"
+: >"$W/graphify-out/ebenyra-code-graph/.ebenyra-backup/.complete"
+echo 999999 >"$W/graphify-out/ebenyra-code-graph/.ebenyra-lock/pid"
+rm "$W/graphify-out/ebenyra-code-graph/.ebenyra-graph.env"
+echo partial-corrupt >"$W/graphify-out/ebenyra-code-graph/graph.json"
 gf status; check_eq "killed refresh is never fresh" "$RC" 12
 gf update; check_eq "next refresh recovers" "$RC" 0
 out_has "recovery is reported" "recovering"
 
-mkdir "$W/graphify-out/.ebenyra-lock"
-echo $$ >"$W/graphify-out/.ebenyra-lock/pid"
+mkdir "$W/graphify-out/ebenyra-code-graph/.ebenyra-lock"
+echo $$ >"$W/graphify-out/ebenyra-code-graph/.ebenyra-lock/pid"
 gf update; check_eq "live lock is respected" "$RC" 3
-check_eq "foreign lock is kept" "$(exists graphify-out/.ebenyra-lock)" yes
-rm -r "$W/graphify-out/.ebenyra-lock"
+check_eq "foreign lock is kept" "$(exists graphify-out/ebenyra-code-graph/.ebenyra-lock)" yes
+rm -r "$W/graphify-out/ebenyra-code-graph/.ebenyra-lock"
 
 : >"$FX/calls"
 ANTHROPIC_API_KEY=synthetic OPENAI_API_KEY=synthetic GRAPHIFY_FORCE=1
@@ -185,6 +188,41 @@ check_eq "no backend, labelling, hooks or global graph" \
   "$(grep -cE -e '--backend|--global|--postgres|^label|^hook|^install' "$FX/calls")" 0
 check_eq "update never forces" "$(grep -c '^update .*--force' "$FX/calls")" 0
 check_eq "rebuild is code-only" "$(grep -c '^extract . --code-only --force$' "$FX/calls")" 1
+
+# Saved answers, lessons and any graph made outside the script are never read, changed or removed.
+new_fixture
+mkdir -p "$W/graphify-out/memory" "$W/graphify-out/reflections"
+echo remembered >"$W/graphify-out/memory/answer.md"
+echo lesson >"$W/graphify-out/reflections/LESSONS.md"
+echo foreign >"$W/graphify-out/graph.json"
+user_data() { cat "$W/graphify-out/memory/answer.md" "$W/graphify-out/reflections/LESSONS.md" "$W/graphify-out/graph.json" | tr '\n' ' '; }
+gf query anything; check_eq "query without a graph" "$RC" 11
+gf update; gf rebuild
+echo update >"$FX/fail"; gf update; rm "$FX/fail"
+check_eq "user data is untouched" "$(user_data)" "remembered lesson foreign "
+check_eq "extraction output is isolated" "$(exists graphify-out/ebenyra-code-graph/graph.json)" yes
+gf query "a question" --budget 100; check_eq "query" "$RC" 0
+out_has "query reads the isolated graph" "answer: query a question --budget 100 --graph graphify-out/ebenyra-code-graph/graph.json"
+check_eq "a fresh query has no warning" "$(grep -c STALE "$FX/out")" 0
+echo two >"$W/a"
+gf affected a; check_eq "stale query still answers" "$RC" 0
+out_has "stale query warns" "STALE"
+gf god-nodes --top 2; out_has "god-nodes reads the isolated graph" "answer: god-nodes --top 2 --graph graphify-out/ebenyra-code-graph/graph.json"
+for bad_call in "query" "explain --x" "affected" "path onlyone" "query q --graph other.json" "query q --graph=other.json" "status extra"; do
+  # shellcheck disable=SC2086
+  gf $bad_call; check_eq "usage error: $bad_call" "$RC" 2
+done
+for derived in memory reflections .graphify_learning.json; do
+  mkdir -p "$W/graphify-out/ebenyra-code-graph/$derived"
+  gf status; check_eq "derived $derived: status refuses" "$RC" 12
+  gf query q; check_eq "derived $derived: query refuses" "$RC" 12
+  gf rebuild; check_eq "derived $derived: refresh refuses" "$RC" 12
+  check_eq "derived $derived: left in place" "$(exists "graphify-out/ebenyra-code-graph/$derived")" yes
+  rmdir "$W/graphify-out/ebenyra-code-graph/$derived"
+done
+echo corrupt >"$W/graphify-out/ebenyra-code-graph/graph.json"
+gf query q; check_eq "query refuses an invalid graph" "$RC" 12
+check_eq "every command got the isolated output and no backend" "$(exists ../leak)" no
 
 echo "graphify tests: $PASS passed, $FAILED failed"
 [ "$FAILED" = 0 ]

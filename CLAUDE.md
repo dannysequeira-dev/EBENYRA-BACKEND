@@ -38,6 +38,6 @@ Load quality-gates and docker-platform skills. Never create Actions workflows.
 ## Knowledge graph (optional)
 Graphify is a local navigation aid, never an authority: accepted ADRs, specs, source and tests decide, and every finding is verified in the cited file. Rules: docs/engineering/knowledge-graph.md.
 - Run `sh scripts/graphify.sh status` before relying on it. If it is not FRESH, run `update` or use normal search.
-- For broad architecture, dependency and impact questions, start with bounded `graphify query "<question>" --budget 2000 --depth 2`, `explain`, `path` or `affected` (pipe `affected` through `head`). For a known file, just read it.
+- For broad architecture, dependency and impact questions, start with bounded `sh scripts/graphify.sh query "<question>" --budget 2000 --depth 2`, `explain`, `path` or `affected` (pipe `affected` through `head`); plain `graphify` commands read an unmaintained graph. For a known file, just read it.
 - HTTP, event and SQL relationships, Markdown and migrations are not in the graph. Read financial, recovery and security code directly.
 - Refresh only through scripts/graphify.sh (this replaces the generic refresh script here). Never run `graphify claude install`, `graphify hook install`, semantic extraction or community labelling.

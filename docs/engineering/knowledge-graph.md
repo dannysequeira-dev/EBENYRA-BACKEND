@@ -28,24 +28,26 @@ not proof that no relationship exists. The graph never changes business rules or
 | Is the graph current? | `sh scripts/graphify.sh status` | `pwsh scripts/graphify.ps1 status` |
 | Incremental refresh | `sh scripts/graphify.sh update` | `pwsh scripts/graphify.ps1 update` |
 | Full rebuild | `sh scripts/graphify.sh rebuild` | `pwsh scripts/graphify.ps1 rebuild` |
+| Ask the graph | `sh scripts/graphify.sh query "..."` | `pwsh scripts/graphify.ps1 query "..."` |
 
 Exit codes: 0 fresh or refreshed; 1 refresh failed (previous graph restored); 2 usage or environment;
-3 another refresh is running; 10 stale; 11 graph or Graphify absent; 12 graph invalid.
+3 another refresh is running; 10 stale; 11 graph or Graphify absent; 12 graph invalid or contaminated. The
+query commands return Graphify's own code (3 ambiguous name, 4 no match), or 2, 11 or 12 from the script.
 
 Use `update` for ordinary code changes. Use `rebuild` after a large refactor, a change to
 `.graphifyignore` or `.graphifyrc`, a Graphify upgrade, when `update` refuses a smaller graph, or when the
 graph or cache is invalid. An incremental result can differ slightly from a full rebuild. `rebuild` also
-discards the saved build settings, community labels, AST cache and any semantic layer. A failed rebuild
-restores them. Do not run a refresh while another tool, such as a personal refresh script, is writing to
-`graphify-out/`.
+discards the saved build settings, community labels, AST cache and any semantic layer of this graph. A
+failed rebuild restores them. Run one refresh at a time.
 
-`graphify-out/` is ignored by Git and excluded from container build contexts. Refresh is always explicit:
+The graph, its cache and its freshness record live in `graphify-out/ebenyra-code-graph/`. `graphify-out/` is
+ignored by Git and excluded from container build contexts. Refresh is always explicit:
 no Git hook, watcher or gate runs it. The local quality gate runs only `tests/graphify/run.sh`, which tests
 `scripts/graphify.sh` against a stub and neither needs nor starts Graphify.
 
 ## Freshness
 
-A successful refresh records, in `graphify-out/.ebenyra-graph.env`, the commit, branch, a fingerprint of
+A successful refresh records, in `.ebenyra-graph.env` beside the graph, the commit, branch, a fingerprint of
 uncommitted and untracked content, the extraction scope, the Graphify version and the hash of the graph.
 `status` reports `STALE` when any of them differs, and also when the graph was produced by running
 `graphify` directly or its saved build settings widen the scope (`--no-gitignore`, `--exclude`). A failed
@@ -55,14 +57,18 @@ extraction and says nothing about code freshness.
 
 ## Queries
 
-Run `status` first. Keep output bounded.
+Run `status` first. Keep output bounded. Ask through the script: it reads the maintained graph, keeps
+providers and the query log disabled, and rejects `--graph`. A stale graph still answers, with a warning on
+stderr and no change to the exit code; an absent or invalid graph is refused. Give seeds as repository-relative
+paths or names: `affected` does not resolve absolute paths. A plain `graphify query` reads
+`graphify-out/graph.json`, which this integration does not maintain.
 
 ```sh
-graphify query "<question>" --budget 2000 --depth 2
-graphify explain "<node>"
-graphify path "<source>" "<target>"           # add --undirected for shared dependencies
-graphify affected "<node>" --depth 2 | head -n 60
-graphify god-nodes --top 15
+sh scripts/graphify.sh query "<question>" --budget 2000 --depth 2
+sh scripts/graphify.sh explain "<node>"
+sh scripts/graphify.sh path "<source>" "<target>"     # add --undirected for shared dependencies
+sh scripts/graphify.sh affected "<node>" --depth 2 | head -n 60
+sh scripts/graphify.sh god-nodes --top 15
 ```
 
 - Exit code 3 means the name is ambiguous: retry with a full node id from the list. Exit code 4 means no
@@ -88,8 +94,16 @@ list of sensitive file names.
 
 These are scope rules, not a secret scanner: a credential written into an allowed source or configuration
 file would be read like any other line. Secret scanning remains the job of the local quality gate.
-Graphify always scans `graphify-out/memory/`, whatever the ignore rules say. It holds Markdown, which
-code-only extraction skips, but it must be deleted before any semantic run.
+
+Graphify always scans `memory/` inside its output directory and reads the learned-lessons overlay next to
+`graph.json`, whatever the ignore rules say. The script therefore uses its own output directory,
+`graphify-out/ebenyra-code-graph/`, so saved answers, corrections and reflections in `graphify-out/memory/`
+and `graphify-out/reflections/` are never indexed or merged into answers. Do not run `graphify save-result`
+or `graphify reflect` against that directory: the script refuses to run while `memory/`, `reflections/` or
+`.graphify_learning.json` is inside it, and leaves them for you to move.
+
+A checkout that used an earlier form of this script has unmaintained `graph.json`, `.ebenyra-*` and `cache`
+entries directly in `graphify-out/`. They can be deleted; keep `memory/` and `reflections/`.
 
 When you change the scope, test it in a throwaway repository with synthetic files, never with real
 secrets.
@@ -105,7 +119,8 @@ it by hand with an explicit `--backend`. Never let a provider be selected from A
 environment (API keys, or AWS, Azure or Ollama settings): `graphify extract` without `--code-only` or with
 `--dedup-llm`, `graphify label`, and `graphify cluster-only` without `--no-label` can all do that. Set
 `GRAPHIFY_BACKEND=none` when running `graphify` by hand. `update` keeps an existing semantic layer but `rebuild` discards it,
-and `status` does not describe it.
+and `status` does not describe it. Semantic coverage of the documentation may be evaluated as a separate,
+owner-approved change.
 
 Also prohibited here: Graphify Cloud, a hosted MCP server, `--global` or global graph merging,
 `--postgres` and any other live database extraction.
@@ -144,11 +159,11 @@ refuse commits.
 | `INVALID` | Run `rebuild` |
 | `STALE` with no matching record | The graph was built outside the script: run `update` |
 | `update` refuses a smaller graph | Check that the deletions are intended, then run `rebuild` |
-| Lock without an owner | Make sure no refresh is running, then remove `graphify-out/.ebenyra-lock` |
+| Lock without an owner | Make sure no refresh is running, then remove `graphify-out/ebenyra-code-graph/.ebenyra-lock` |
 
 ## Rollback
 
-Delete `graphify-out/` to discard all generated data. To remove the integration, revert the commits that
+Delete `graphify-out/ebenyra-code-graph/` to discard the generated graph. To remove the integration, revert the commits that
 added the integration. They cover `.graphifyignore`, `.graphifyrc`, `scripts/graphify.*`,
 `tests/graphify/`, the test line in `scripts/check-local.sh`, this document and the pointers to it in
 `CLAUDE.md`, `.claude/agents/`, `docs/engineering/` and `docs/delivery/implementation-progress.md`.

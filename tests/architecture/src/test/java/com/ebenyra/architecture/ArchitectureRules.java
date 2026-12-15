@@ -168,7 +168,7 @@ final class ArchitectureRules {
                 .as("the application layer of " + service + " depends on no concrete adapter or framework");
     }
 
-    /** Where scheduled work may live, in the legacy and in the modular layout. */
+    /** Where scheduled work may live, in the package and in the modular layout. */
     static String[] schedulingPackages(String service) {
         return new String[] {
             service + ".application.schedule..",
@@ -184,10 +184,9 @@ final class ArchitectureRules {
     /**
      * Saga retry of unfinished pending operations is ordinary processing although its name says recovery (spec 008,
      * D008-6). These are the only types that the scheduling rule lets through although their name says recovery: the
-     * legacy class, and the input port and its implementation that C6 turns it into.
+     * input port and its implementation.
      */
     static final Set<String> ORDINARY_SAGA_RETRY = Set.of(
-            "com.ebenyra.transactions.application.SagaRecoveryService",
             "com.ebenyra.transactions.domain.service.ports.input.service.SagaRecoveryService",
             "com.ebenyra.transactions.domain.service.services.SagaRecoveryServiceImpl");
 

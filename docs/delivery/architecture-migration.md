@@ -69,9 +69,9 @@ never copy its service-specific Kafka dependency, ORM choices or financial seman
    commit. Record actual evidence, open issues and rollback. Resume functional expansion only
    after owner review of the completed migration; no real-money or production claim.
 
-The registry's `state_at_audit` records the baseline, not passing evidence. In the implementation
-change, replace or supplement it with explicit machine-readable migration state and validate the
-exact service allowlist. A Rich service first materialized after ADR-026 may not use legacy layout.
+The registry records the machine-readable layout of each materialized service in `layout_state`
+(spec 008). The audit-time field and the legacy Rich allowance were removed at checkpoint C8: every
+materialized Rich service is modular.
 
 ## Required invariants and evidence
 

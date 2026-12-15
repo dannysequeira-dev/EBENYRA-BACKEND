@@ -64,9 +64,9 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 
 ## C8 Cleanup
 
-- [ ] T8.1 Remove legacy allowance code and registry values; assert no legacy Rich service (with a
+- [x] T8.1 Remove legacy allowance code and registry values; assert no legacy Rich service (with a
   violating fixture).
-- [ ] T8.2 Remove obsolete parent content; refresh Graphify with an explicit rebuild; spot-check queries.
+- [x] T8.2 Remove obsolete parent content; refresh Graphify with an explicit rebuild; spot-check queries.
 
 ## C9 Documentation and acceptance (I)
 

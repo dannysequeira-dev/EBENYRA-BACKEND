@@ -389,7 +389,6 @@ class RuleDetectionTest {
     void theOrdinarySagaRetryIsNamedByItsFullNames() {
         assertThat(ArchitectureRules.ORDINARY_SAGA_RETRY)
                 .containsExactlyInAnyOrder(
-                        "com.ebenyra.transactions.application.SagaRecoveryService",
                         "com.ebenyra.transactions.domain.service.ports.input.service.SagaRecoveryService",
                         "com.ebenyra.transactions.domain.service.services.SagaRecoveryServiceImpl");
     }

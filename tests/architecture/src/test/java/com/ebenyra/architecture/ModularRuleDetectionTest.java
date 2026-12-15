@@ -17,8 +17,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Controlled violations of the modular Rich rules. No production service is modular yet, so these fixtures are what
- * shows that each rule accepts a compliant service and names an offender.
+ * Controlled violations of the modular Rich rules. The production services pass them, so these fixtures are what shows
+ * that each rule can fail: it accepts a compliant service and names an offender.
  */
 class ModularRuleDetectionTest {
 

@@ -1,13 +1,14 @@
 package com.ebenyra.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,10 +24,10 @@ class RegistryTest {
     private static final String RICH = "rich-ddd-hexagonal";
     private static final String MODERATE = "moderate-or-light-ddd-hexagonal";
 
-    private static String service(String name, String profile, String state, String audit, String... modules) {
+    private static String service(String name, String profile, String state, String... modules) {
         return """
-                {"name": "%s", "profile": "%s", "persistence": "jdbc", "state_at_audit": "%s",
-                 "layout_state": "%s", "modules": [%s]}""".formatted(name, profile, audit, state, String.join(",", modules));
+                {"name": "%s", "profile": "%s", "persistence": "jdbc",
+                 "layout_state": "%s", "modules": [%s]}""".formatted(name, profile, state, String.join(",", modules));
     }
 
     private static String module(String path, String kind) {
@@ -42,11 +43,8 @@ class RegistryTest {
                 {"schema_version": %d, "shared_modules": [%s], "services": [%s]}""".formatted(version, String.join(",", shared), String.join(",", services));
     }
 
-    /** Stands for the allowlist during the migration, so that the legacy rules stay proven now that it is empty. */
-    private static final Set<String> AUDITED = Set.of("transactions");
-
     private static List<String> violations(String... services) {
-        return Registry.parse(registry(3, List.of(), services)).violations(AUDITED);
+        return Registry.parse(registry(3, List.of(), services)).violations();
     }
 
     private static String single(String name) {
@@ -62,30 +60,14 @@ class RegistryTest {
     static Stream<Arguments> inconsistentServices() {
         return Stream.of(
                 Arguments.of(
-                        "may keep the legacy Rich layout",
-                        service("wallet", RICH, Registry.LEGACY, "existing", single("wallet"))),
-                Arguments.of(
-                        "may keep the legacy Rich layout",
-                        service("ledger", RICH, Registry.LEGACY, "existing", single("ledger"))),
-                Arguments.of(
-                        "may keep the legacy Rich layout",
-                        service("pricing-engine", RICH, Registry.LEGACY, "existing", single("pricing-engine"))),
-                Arguments.of(
-                        "can never be legacy",
-                        service("transactions", RICH, Registry.LEGACY, "not-materialized", single("transactions"))),
-                Arguments.of(
-                        "cannot be legacy Rich",
-                        service("transactions", MODERATE, Registry.LEGACY, "existing", single("transactions"))),
-                Arguments.of(
-                        "is a Rich service",
-                        service("cashier", RICH, Registry.NATIVE, "not-materialized", single("cashier"))),
+                        "cashier is a materialized Rich service and must be modular",
+                        service("cashier", RICH, Registry.NATIVE, single("cashier"))),
                 Arguments.of(
                         "takes no Rich modules",
                         service(
                                 "reporting",
                                 MODERATE,
                                 Registry.MODULAR,
-                                "existing",
                                 modular("reporting", "domain-core", "domain-service", "container"))),
                 Arguments.of(
                         "has no container module",
@@ -93,34 +75,17 @@ class RegistryTest {
                                 "cashier",
                                 RICH,
                                 Registry.MODULAR,
-                                "existing",
                                 modular("cashier", "domain-core", "domain-service"))),
                 Arguments.of(
-                        "unknown kind saga",
-                        service("cashier", RICH, Registry.MODULAR, "existing", modular("cashier", "saga"))),
+                        "unknown kind saga", service("cashier", RICH, Registry.MODULAR, modular("cashier", "saga"))),
                 Arguments.of(
                         "outside services/cashier",
-                        service(
-                                "cashier",
-                                RICH,
-                                Registry.MODULAR,
-                                "existing",
-                                module("services/wallet/x", "container"))),
+                        service("cashier", RICH, Registry.MODULAR, module("services/wallet/x", "container"))),
                 Arguments.of(
                         "exactly one module",
-                        service("transactions", RICH, Registry.LEGACY, "existing", single("reconciliation"))),
-                Arguments.of(
-                        "remove it from MAY_BE_LEGACY",
-                        service(
-                                "transactions",
-                                RICH,
-                                Registry.MODULAR,
-                                "existing",
-                                modular("transactions", "domain-core", "domain-service", "container"))),
-                Arguments.of(
-                        "unknown layout_state",
-                        service("transactions", RICH, "flat", "existing", single("transactions"))),
-                Arguments.of("only one of", service("transactions", RICH, Registry.LEGACY, "existing")));
+                        service("reconciliation", MODERATE, Registry.NATIVE, single("transactions"))),
+                Arguments.of("unknown layout_state", service("transactions", RICH, "flat", single("transactions"))),
+                Arguments.of("only one of", service("reconciliation", MODERATE, Registry.NATIVE)));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -135,54 +100,139 @@ class RegistryTest {
                                 3,
                                 List.of(shared(
                                         "common/java/common-domain", "common-domain", "com.ebenyra.common.domain")),
-                                service("transactions", RICH, Registry.LEGACY, "legacy", single("transactions")),
-                                service(
-                                        "reconciliation",
-                                        MODERATE,
-                                        Registry.NATIVE,
-                                        "existing",
-                                        single("reconciliation")),
+                                service("reconciliation", MODERATE, Registry.NATIVE, single("reconciliation")),
                                 service(
                                         "cashier",
                                         RICH,
                                         Registry.MODULAR,
-                                        "not-materialized",
                                         modular("cashier", "domain-core", "domain-service", "container")),
                                 "{\"name\": \"planned\", \"profile\": \"" + RICH + "\"}"))
-                        .violations(AUDITED))
+                        .violations())
                 .isEmpty();
     }
 
     @Test
     void aWrongSchemaADuplicateAndAMisplacedSharedModuleAreNamed() {
-        String transactions = service("transactions", RICH, Registry.LEGACY, "legacy", single("transactions"));
+        String reconciliation = service("reconciliation", MODERATE, Registry.NATIVE, single("reconciliation"));
         List<String> violations = Registry.parse(registry(
                         2,
                         List.of(
                                 shared("libs/money", "common-domain", "com.ebenyra.money"),
                                 shared("common/java/common-domain", "library", "com.ebenyra.common.domain")),
-                        transactions,
-                        transactions))
-                .violations(AUDITED);
+                        reconciliation,
+                        reconciliation))
+                .violations();
 
         assertThat(violations)
                 .anyMatch(violation -> violation.startsWith("schema_version is 2"))
-                .contains("service listed twice: transactions", "module path listed twice: services/transactions")
+                .contains("service listed twice: reconciliation", "module path listed twice: services/reconciliation")
                 .contains("common-domain must live below common/: libs/money")
                 .anyMatch(violation -> violation.startsWith("common-domain must own a package"))
                 .anyMatch(violation -> violation.startsWith("shared module of unknown kind"));
     }
 
+    /** Spec 008, C8: the allowance for a package-only Rich layout is gone, for the migrated services and any other. */
     @Test
-    void noServiceMayReturnToTheLegacyLayout() {
-        assertThat(Registry.MAY_BE_LEGACY).isEmpty();
-        for (String name : List.of("wallet", "ledger", "transactions")) {
-            Registry legacy = Registry.parse(
-                    registry(3, List.of(), service(name, RICH, Registry.LEGACY, "existing", single(name))));
-
-            assertThat(legacy.violations())
-                    .containsExactly(name + " is not one of the audited services that may keep the legacy Rich layout");
+    void noRichServiceMayUseAPackageLayout() {
+        for (String name : List.of("wallet", "ledger", "transactions", "cashier")) {
+            assertThat(violations(service(name, RICH, "legacy-rich-allowed", single(name))))
+                    .containsExactly(name + " has an unknown layout_state legacy-rich-allowed");
+            assertThat(violations(service(name, RICH, Registry.NATIVE, single(name))))
+                    .containsExactly(name + " is a materialized Rich service and must be modular");
         }
+    }
+
+    @Test
+    void everyMaterializedRichServiceOfTheRepositoryIsModular() {
+        assertThat(Registry.of(Path.of("..", "..")).materialized())
+                .filteredOn(service -> RICH.equals(service.profile()))
+                .extracting(Registry.Service::name, Registry.Service::modular)
+                .containsExactlyInAnyOrder(tuple("wallet", true), tuple("ledger", true), tuple("transactions", true));
+    }
+
+    /**
+     * The profile of every service and deployable (ADR-018, ADR-020). A change of profile needs a superseding ADR, so it
+     * is stated twice: a registry edit alone cannot move a Rich service out of the Rich rules, nor rename it away.
+     */
+    private static final Map<String, List<String>> PROFILES = Map.of(
+            RICH,
+            List.of(
+                    "S04 compliance",
+                    "S05 responsible-gaming",
+                    "S07 event-lifecycle",
+                    "S09 official-results",
+                    "S10 market-catalog",
+                    "S12 pricing-engine",
+                    "S15 bet-product-rules",
+                    "S17 wager-order",
+                    "S19 exposure-risk",
+                    "S21 promotions",
+                    "S22 settlement",
+                    "S23 cashout",
+                    "S24 wallet",
+                    "S25 transactions",
+                    "S26 cashier",
+                    "S28 ledger"),
+            MODERATE,
+            List.of(
+                    "S01 tenancy-policy",
+                    "S02 identity",
+                    "S03 player-account",
+                    "S06 sports-catalog",
+                    "S13 trading-operations",
+                    "S18 operational-limits",
+                    "S20 player-trading-risk",
+                    "S29 reconciliation",
+                    "S31 integrity",
+                    "S32 operations",
+                    "recovery-control"),
+            "functional-core-adapters",
+            List.of(
+                    "S08 sports-feed-adapter",
+                    "S11 probability-model",
+                    "S27 payment-adapter",
+                    "S30 casino-adapter",
+                    "S34 communications"),
+            "simplified-cqrs-orchestration",
+            List.of("S14 market-publication", "S16 bet-quote", "S33 reporting", "S35 experience-query"),
+            "infrastructure-oriented",
+            List.of("api-gateway", "websocket-gateway"));
+
+    /** Every entry of the registry as its profile and its label: id and name, or the name of a deployable. */
+    private static List<String> profileAssignments(String json) {
+        JsonNode root = JsonMapper.builder().build().readTree(json);
+        List<String> assignments = new ArrayList<>();
+        for (String section : List.of("services", "technical_deployables")) {
+            for (JsonNode node : root.path(section)) {
+                String id = node.has("id") ? node.get("id").asString() + " " : "";
+                assignments.add(node.get("profile").asString() + ": " + id
+                        + node.get("name").asString());
+            }
+        }
+        return assignments;
+    }
+
+    private static List<String> approvedAssignments() {
+        return PROFILES.entrySet().stream()
+                .flatMap(profile -> profile.getValue().stream().map(label -> profile.getKey() + ": " + label))
+                .toList();
+    }
+
+    @Test
+    void theProfileAssignmentsAreThoseOfAdr018AndAdr020() throws IOException {
+        assertThat(profileAssignments(Files.readString(Path.of("..", "..", "docs/architecture/service-profiles.json"))))
+                .containsExactlyInAnyOrderElementsOf(approvedAssignments());
+    }
+
+    @Test
+    void aReclassifiedOrRelabelledServiceIsNoticed() {
+        String json = """
+                {"services": [{"id": "S24", "name": "wallet", "profile": "moderate-or-light-ddd-hexagonal"},
+                              {"id": "S28", "name": "journal", "profile": "rich-ddd-hexagonal"}]}""";
+
+        assertThat(profileAssignments(json))
+                .containsExactly("moderate-or-light-ddd-hexagonal: S24 wallet", "rich-ddd-hexagonal: S28 journal")
+                .noneMatch(approvedAssignments()::contains);
     }
 
     /** The services that ADR-027 makes ORM-first. Changing the set takes an accepted ADR, not a registry edit. */
@@ -234,10 +284,8 @@ class RegistryTest {
     }
 
     private static Registry modularCashier(String... kinds) {
-        return Registry.parse(registry(
-                3,
-                List.of(),
-                service("cashier", RICH, Registry.MODULAR, "not-materialized", modular("cashier", kinds))));
+        return Registry.parse(
+                registry(3, List.of(), service("cashier", RICH, Registry.MODULAR, modular("cashier", kinds))));
     }
 
     private static final String[] MANDATORY = {"domain-core", "domain-service", "container"};

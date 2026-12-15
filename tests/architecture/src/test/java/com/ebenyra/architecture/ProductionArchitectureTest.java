@@ -8,9 +8,13 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.EvaluationResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -119,7 +123,7 @@ class ProductionArchitectureTest {
                         .map(ProductionArchitectureTest::test));
     }
 
-    /** The package rules of the legacy Rich layout and of the other profiles. */
+    /** The package rules of the profiles other than Rich DDD. */
     @TestFactory
     Stream<DynamicTest> layerRulesHoldForEveryPackageLayoutService() {
         return REGISTRY.materialized().stream()
@@ -141,7 +145,7 @@ class ProductionArchitectureTest {
                         .map(ProductionArchitectureTest::test));
     }
 
-    /** Empty until a service is migrated; the fixtures of {@link ModularRuleDetectionTest} prove the rules. */
+    /** The modular Rich rules of ADR-026; {@link ModularRuleDetectionTest} proves that each can fail. */
     @TestFactory
     Stream<DynamicTest> modularRulesHoldForEveryModularService() {
         return REGISTRY.materialized().stream()
@@ -171,6 +175,39 @@ class ProductionArchitectureTest {
                     .as("classes of %s that the scheduling rule selects", service)
                     .isNotEmpty();
         }
+    }
+
+    /**
+     * The exemption of the saga retry is used by the real classes: without it the scheduling rule refuses the worker of
+     * Transactions, so the rule selects that worker and the exemption is what lets it through.
+     */
+    @Test
+    void theSagaRetryExemptionIsWhatAdmitsTheRecoveryWorker() {
+        EvaluationResult result = ArchitectureRules.routineSchedulingNeverReachesRecovery(
+                        "com.ebenyra.transactions", Set.of())
+                .evaluate(PRODUCTION);
+
+        assertThat(result.getFailureReport().getDetails())
+                .isNotEmpty()
+                .allMatch(detail -> detail.contains("com.ebenyra.transactions.application.scheduling.RecoveryWorker")
+                        && detail.contains("ports.input.service.SagaRecoveryService"));
+    }
+
+    /** A rule that names a class which was moved or deleted forbids or exempts nothing. */
+    @Test
+    void everyProductionTypeThatARuleNamesExists() {
+        Set<String> present = PRODUCTION.stream().map(JavaClass::getName).collect(Collectors.toSet());
+
+        assertThat(present)
+                .containsAll(Stream.of(
+                                ArchitectureRules.TECHNICAL_PORTS,
+                                ArchitectureRules.ADMISSION,
+                                ArchitectureRules.SHARED_MECHANISMS,
+                                ArchitectureRules.ORDINARY_SAGA_RETRY)
+                        .flatMap(Collection::stream)
+                        .toList())
+                // The check can fail: the class that the retry exemption named before C6 is gone.
+                .doesNotContain("com.ebenyra.transactions.application.SagaRecoveryService");
     }
 
     @Test

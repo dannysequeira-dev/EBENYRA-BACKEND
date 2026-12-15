@@ -8,10 +8,10 @@ hosted CI/CD is involved.
 ## ADR-026 state
 
 The gate understands profiles, layout states, nested Maven modules and the module dependency graph
-([spec 008](../../specs/008-adr-026-modular-migration/spec.md), checkpoint C3). No production service
-is modular yet: Wallet, Ledger and Transactions are `legacy-rich-allowed`, Reconciliation and
-Recovery Control are `profile-native`. The modular Rich rules are therefore proven only by fixtures
-until the first service is migrated. [ADR-026](../adr/ADR-026-modular-service-architecture.md) and
+([spec 008](../../specs/008-adr-026-modular-migration/spec.md)). Wallet, Ledger and Transactions are
+`modular`; Reconciliation and Recovery Control keep their profile and are `profile-native`. No Rich
+service may use a package-only layout (checkpoint C8).
+[ADR-026](../adr/ADR-026-modular-service-architecture.md) and
 the [modular standard](modular-service-architecture.md) define the Rich target. A separately approved
 non-Java runtime requires equivalent build and import graph enforcement, positive and negative
 fixtures, and integration into the same local gate.
@@ -22,10 +22,11 @@ The gate reads the [profile registry](../architecture/service-profiles.json); it
 of services or shared modules. Each materialized service or deployable has a `layout_state` and its
 `modules`; each shared module has a path, a kind and the package it owns.
 
-- Only `wallet`, `ledger` and `transactions` may be `legacy-rich-allowed`, never a service that did
-  not exist at the audit. Every other materialized Rich service is `modular`, with at least
-  domain-core, domain-service and container. Other profiles are `profile-native`, one module of kind
-  `service`.
+- Every materialized Rich service is `modular`, with at least domain-core, domain-service and
+  container. Other profiles are `profile-native`, one module of kind `service`. No other
+  `layout_state` exists.
+- The profile of every service and technical deployable (ADR-018, ADR-020) is pinned in
+  `RegistryTest` by id and name, so a registry edit alone cannot reclassify or rename a service.
 - The reactor is read recursively from the root POM. A `pom.xml` outside the reactor (anywhere but
   `target`), a registered module the reactor lacks, and an unregistered module fail the gate. Exempt
   are `tests/*`, `build/*`, `services/parent` and aggregators, none of which may hold production
@@ -34,8 +35,7 @@ of services or shared modules. Each materialized service or deployable has a `la
   of the module, and its classes are on the classpath of the gate, taken from its own `target`. Every
   class file in the output of a module is below that package too, so a class cannot declare the package
   of another module and be judged as part of it.
-- The allowlist of legacy services only shrinks: a service that is modular and still listed fails. The
-  ORM-first services of ADR-027 (S01, S03, S06, S10, S15) are pinned against the registry.
+- The ORM-first services of ADR-027 (S01, S03, S06, S10, S15) are pinned against the registry.
 
 ## Module dependency graph
 
@@ -84,7 +84,7 @@ Cross-cutting and shared code:
 | Work is scheduled only in scheduling packages | services |
 | ORM follows the registry | services |
 
-Package layout services (legacy Rich and other profiles):
+Package layout services (profiles other than Rich DDD):
 
 | Rule | Scope |
 |---|---|
@@ -127,10 +127,12 @@ The rule selects `schedule` and `scheduling` packages of both layouts (`applicat
 and `domain.service`) and `messaging.outbox.relay`; `@Scheduled` counts also as a meta annotation. Forbidden are types named for recovery, reopening, lift, quarantine,
 compensation, reassertion, restore, run tickets, evidence or unfinished operations, and everything in
 `common-recovery-trust`. The ordinary saga retry (spec 008, D008-6) is permitted by its full names
-only: `transactions.application.SagaRecoveryService` and, after C6, the input port
+only: the input port
 `transactions.domain.service.ports.input.service.SagaRecoveryService` and
-`transactions.domain.service.services.SagaRecoveryServiceImpl`. A second test requires the rule to select classes in every service that has a
-scheduler, Reconciliation and Transactions among them.
+`transactions.domain.service.services.SagaRecoveryServiceImpl`. Further tests require the rule to
+select classes in every service that has a scheduler, Reconciliation and Transactions among them, show
+that without the exemption it refuses the recovery worker of Transactions, and require every
+production type that a rule names to exist.
 
 ## Controlled violations
 

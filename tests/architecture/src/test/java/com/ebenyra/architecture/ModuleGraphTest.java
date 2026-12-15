@@ -60,8 +60,7 @@ class ModuleGraphTest {
     private static final Registry.Service CATALOG = service("catalog", "orm-first-hybrid-permitted");
 
     private static Registry.Service service(String name, String persistence) {
-        return new Registry.Service(
-                name, "rich-ddd-hexagonal", persistence, "not-materialized", Registry.MODULAR, List.of());
+        return new Registry.Service(name, "rich-ddd-hexagonal", persistence, Registry.MODULAR, List.of());
     }
 
     private static final Map<String, Registry.RegisteredModule> INTERNAL = new LinkedHashMap<>();

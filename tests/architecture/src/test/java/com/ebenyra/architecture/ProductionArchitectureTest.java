@@ -136,7 +136,9 @@ class ProductionArchitectureTest {
                         "com.ebenyra.transactions",
                         "com.ebenyra.wallet");
         return fenced.stream()
-                .map(ArchitectureRules::fencedServicesWriteOnlyAdmitted)
+                .flatMap(service -> Stream.of(
+                        ArchitectureRules.fencedServicesWriteOnlyAdmitted(service),
+                        ArchitectureRules.fencedServicesOpenNoTransactionAndDoNotReflect(service)))
                 .map(ProductionArchitectureTest::test);
     }
 

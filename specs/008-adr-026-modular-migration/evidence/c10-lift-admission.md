@@ -72,6 +72,9 @@ fenced set is still asserted (`ledger`, `reconciliation`, `transactions`, `walle
 Fixtures: violations `RequiringHandler`, `RunningHandler` (existing) and `CallingHandler`, `CallReferencingHandler`
 (new, `call` direct and by reference); compliant `AdmittedContextHandler` (every admitted entry point and `snapshot`).
 
+Hardened afterwards (`c10-hardening.md`): the allow list is matched by full signature (name and parameter types), so a new
+overload of an allowed name is refused too, and `AdmittedContext` is in the inventory of admission types.
+
 ## 5. Tests
 
 - `QuarantineLiftServiceTest` (unit): admission is the first action and the evidence is stated after it; epoch change and
@@ -79,11 +82,16 @@ Fixtures: violations `RequiringHandler`, `RunningHandler` (existing) and `Callin
   and a conflicting one are answered without admission; a concurrent winner is answered without a second record;
   refusals of the quarantine and the resolution now follow the admission.
 - `JdbcAdmissionGateTest`: the returned context equals the lease used and the GUC value; a refusal returns no context.
-- ``QuarantineLiftAdmissionRaceIT` and `QuarantineLiftAdmissionIT` (real PostgreSQL, control plane and services; replace the reproduction; two sandboxes because replacing the epoch ends the authorization): lease lost, a
+- `QuarantineLiftAdmissionRaceIT` and `QuarantineLiftAdmissionIT` (real PostgreSQL, control plane and services; replace the reproduction; two sandboxes because replacing the epoch ends the authorization): lease lost, a
   later incident replacing the epoch, the later refusal, then a valid lift under the correct context requested
   concurrently with the first statement to the control plane interrupted, retried and repeated; the stored incident and epoch
   equal the admitted context; no evidence call inside a transaction; balance, ledger position, wallet status, holds,
   operations and reservations unchanged.
+  After the review (`c10-hardening.md`) the race test waits, with a bounded poll and no sleep, until the lease is at the
+  later epoch in `RECONCILING` and the gate row agrees, then asserts unconditionally that an admitted context exists, that
+  it differs from the signed request, that the refusal is `INCIDENT_MISMATCH` or `LIFT_MISMATCH` from the comparison inside
+  the transaction, and that no lift row and no evidence call exist; the positive test asserts that the repeated calls took
+  no admission.
 - `ModularRuleDetectionTest`: the new violating and compliant fixtures.
 
 ## 6. Deferred, outside the lift scope (reported, not fixed)

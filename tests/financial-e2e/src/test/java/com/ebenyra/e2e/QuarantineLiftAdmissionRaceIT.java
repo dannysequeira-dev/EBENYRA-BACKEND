@@ -18,7 +18,6 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.e2e.LiftSandbox.HookedGate;
 import com.ebenyra.e2e.LiftSandbox.ObservedEvidence;
 import com.ebenyra.transactions.domain.service.ports.output.RecoveryControlEvidence;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
@@ -42,9 +41,6 @@ import org.junit.jupiter.api.TestMethodOrder;
  */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class QuarantineLiftAdmissionRaceIT {
-
-    private static final Set<String> REFUSED_AS_CHANGED =
-            Set.of("LIFT_MISMATCH", "INCIDENT_MISMATCH", "RECOVERY_EPOCH_MISMATCH");
 
     @BeforeAll
     static void openTheSandbox() throws Exception {
@@ -83,8 +79,23 @@ class QuarantineLiftAdmissionRaceIT {
         AtomicReference<UUID> later = new AtomicReference<>();
         raced.armAfterEpochRead(() -> {
             try {
-                later.set(flow.reconciling(
-                        "regression: a later incident replaces the one that the lift was verified in"));
+                UUID incident =
+                        flow.reconciling("regression: a later incident replaces the one that the lift was verified in");
+                later.set(incident);
+                // Deterministic: do not let the lift reach its admission before the service holds the lease of the
+                // later epoch in RECONCILING and its gate row carries the same epoch (the row stays fenced while the
+                // lease is reconciling, which is what admits a quarantine or a lift), so that an admitted context
+                // exists and the refusal comes from the comparison inside the transaction.
+                long epoch = Long.parseLong(flow.state("epoch"));
+                Kernel.await(
+                        () -> monitor.lease()
+                                .filter(lease -> lease.epoch() == epoch
+                                        && lease.statement().phase().equals("RECONCILING")
+                                        && incident.toString()
+                                                .equals(lease.statement().incident()))
+                                .isPresent(),
+                        held -> held);
+                Kernel.await(() -> RealControlPlane.gate("transactions"), gate -> gate.startsWith(epoch + "|"));
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
@@ -95,13 +106,15 @@ class QuarantineLiftAdmissionRaceIT {
         UUID third = later.get();
         assertThat(third).isNotNull().isNotEqualTo(second);
         assertThat(Long.parseLong(flow.state("epoch"))).isGreaterThan(epochB);
-        // Either the gate row already carries the later epoch (refused before a context exists) or the lease is the
-        // later one and the context differs from the signed request: never a record under the earlier authorization.
-        assertThat(refused.code()).isIn(REFUSED_AS_CHANGED);
-        if (raced.admitted.get() != null) {
-            assertThat(raced.admitted.get().epoch()).isNotEqualTo(epochB);
-            assertThat(raced.admitted.get().incident()).isEqualTo(third.toString());
-        }
+        // The write was admitted under the later incident and epoch, which differ from the signed request: the refusal
+        // is the comparison inside the transaction, never an earlier refusal and never a record under epoch B.
+        assertThat(raced.admitted.get()).as("an admitted context exists").isNotNull();
+        assertThat(raced.admitted.get().epoch()).isNotEqualTo(epochB);
+        assertThat(raced.admitted.get().incident())
+                .isNotEqualTo(second.toString())
+                .isEqualTo(third.toString());
+        assertThat(raced.refusal.get()).isNull();
+        assertThat(refused.code()).isIn("INCIDENT_MISMATCH", "LIFT_MISMATCH");
         assertThat(lifts()).isZero();
         assertThat(evidence.insideTransaction).isEmpty();
     }

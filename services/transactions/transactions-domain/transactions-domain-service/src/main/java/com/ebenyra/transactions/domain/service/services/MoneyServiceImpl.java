@@ -122,7 +122,7 @@ public class MoneyServiceImpl implements MoneyService, ExpiryCancellation {
             throw Problem.invalid("INVALID_REQUEST", "A product is required");
         }
         Product product = Product.valueOf(requested.name());
-        caller.require(MoneyPermissions.reserve(product));
+        caller.require(MoneyPermissions.reserve(product.name()));
         String hash =
                 RequestHash.of("RESERVE", walletId, product, amount.currency().code(), amount.minorUnits());
         Optional<MoneyOperation> replay = replayOfCaller(scope, caller.name(), OperationType.RESERVE, key, hash);
@@ -174,7 +174,7 @@ public class MoneyServiceImpl implements MoneyService, ExpiryCancellation {
         OperationType type = OperationType.valueOf(decision.name());
         Reservation reservation =
                 reservations.find(scope, caller.name(), reservationId).orElseThrow(Problem::notFound);
-        caller.require(MoneyPermissions.reserve(reservation.product()));
+        caller.require(MoneyPermissions.reserve(reservation.product().name()));
         reservation.requireAllows(type);
         SettlementTerms terms = reservation.terms(type, stated);
         Money capture = terms.capture();

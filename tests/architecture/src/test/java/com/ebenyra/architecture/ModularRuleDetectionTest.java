@@ -212,7 +212,36 @@ class ModularRuleDetectionTest {
                         "RequiringHandler",
                         "RunningHandler",
                         "CallingHandler",
-                        "CallReferencingHandler"),
+                        "CallReferencingHandler",
+                        // An overload of an allowed name that the interface does not declare.
+                        "OverloadingHandler"),
+                violation(
+                        "fenced service opens a transaction of its own or reflects",
+                        "transactionapi",
+                        (root, scope) -> ArchitectureRules.fencedServicesOpenNoTransactionAndDoNotReflect(root),
+                        "TemplatingHandler",
+                        "ManagingHandler",
+                        "AnnotatedHandler",
+                        "SynchronizingHandler",
+                        "ReflectingHandler"),
+                violation(
+                        "core sees what admission granted",
+                        "admissioncontext",
+                        (root, scope) -> ModularRules.admissionIsNotDecidedInTheDomain(root, true),
+                        "ContextDecidingPolicy"),
+                violation(
+                        "use case stores command documents",
+                        "storeddocuments",
+                        (root, scope) -> ModularRules.domainServiceHoldsNoStoredDocuments(root),
+                        "DocumentStoringServiceImpl"),
+                violation(
+                        "permission names know ports, use cases, DTOs or the core",
+                        "policydeps",
+                        (root, scope) -> ModularRules.policiesKnowOnlyThePrimitives(root),
+                        "PortAwarePermissions",
+                        "ServiceAwarePermissions",
+                        "DtoAwarePermissions",
+                        "CoreAwarePermissions"),
                 violation(
                         "data access calls HTTP",
                         "dataaccessweb",
@@ -306,6 +335,9 @@ class ModularRuleDetectionTest {
                         "NestedController",
                         "NestedRow",
                         "NestedOutbox",
+                        // The outbox and the inbox of data access are flat: not aggregates.
+                        "OutboxRow",
+                        "StrayInboxAdapter",
                         "StrayRemote",
                         "StrayMessage"),
                 violation(
@@ -434,6 +466,69 @@ class ModularRuleDetectionTest {
                         ArchitectureRules.servicesDoNotImportEachOther(
                                 COMPLIANT, List.of(COMPLIANT, MODULAR + "violations")))
                 .forEach(rule -> rule.check(compliant));
+    }
+
+    /**
+     * The compliant service passes the hardening rules for a reason: it holds a use case that sees the admitted
+     * context, a read of the transaction state, permission names and a flat outbox and inbox, so that each rule
+     * selects something and would name a violation.
+     */
+    @Test
+    void theHardeningRulesAcceptACompliantServiceThatTheyActuallyInspect() {
+        JavaClasses compliant = classesOf(COMPLIANT);
+        String admitted = "com.ebenyra.common.application.ports.AdmittedContext";
+
+        assertThat(ArchitectureRules.ADMISSION).contains(admitted);
+        assertThat(compliant.stream()
+                        .filter(type -> type.getPackageName().equals(COMPLIANT + ".domain.service.handlers.command"))
+                        .flatMap(type -> type.getDirectDependenciesFromSelf().stream())
+                        .map(dependency -> dependency.getTargetClass().getName()))
+                .contains(admitted);
+        assertThat(compliant.stream()
+                        .flatMap(type -> type.getCodeUnitAccessesFromSelf().stream())
+                        .filter(access -> access.getTargetOwner()
+                                .getName()
+                                .equals("org.springframework.transaction.support.TransactionSynchronizationManager"))
+                        .map(access -> access.getName()))
+                .containsExactly("isActualTransactionActive");
+        assertThat(compliant.stream()
+                        .map(type -> type.getPackageName())
+                        .filter(name -> name.endsWith(".domain.service.policies")
+                                || name.endsWith(".dataaccess.outbox")
+                                || name.endsWith(".dataaccess.inbox")))
+                .containsExactlyInAnyOrder(
+                        COMPLIANT + ".domain.service.policies",
+                        COMPLIANT + ".dataaccess.outbox",
+                        COMPLIANT + ".dataaccess.inbox");
+        ArchitectureRules.fencedServicesOpenNoTransactionAndDoNotReflect(COMPLIANT)
+                .check(compliant);
+        ArchitectureRules.fencedServicesWriteOnlyAdmitted(COMPLIANT).check(compliant);
+        ModularRules.admissionIsNotDecidedInTheDomain(COMPLIANT, false).check(compliant);
+        ModularRules.domainServiceHoldsNoStoredDocuments(COMPLIANT).check(compliant);
+        ModularRules.policiesKnowOnlyThePrimitives(COMPLIANT).check(compliant);
+        ModularRules.classesSitInSemanticPackages(COMPLIANT).check(compliant);
+    }
+
+    /** The allowed entry points are the whole signatures of the interface, so a new overload is not one of them. */
+    @Test
+    void theAllowedUnitOfWorkEntryPointsAreExactlyTheAdmittedAndReadOnlyOnesOfTheInterface() {
+        Set<String> declared = java.util.Arrays.stream(
+                        com.ebenyra.common.application.ports.UnitOfWork.class.getMethods())
+                .map(method -> method.getName()
+                        + "("
+                        + java.util.Arrays.stream(method.getParameterTypes())
+                                .map(Class::getName)
+                                .collect(java.util.stream.Collectors.joining(","))
+                        + ")")
+                .collect(java.util.stream.Collectors.toSet());
+
+        assertThat(declared).containsAll(ArchitectureRules.ADMITTED_OR_READ_ONLY_ENTRY_POINTS);
+        assertThat(declared)
+                .filteredOn(signature -> !ArchitectureRules.ADMITTED_OR_READ_ONLY_ENTRY_POINTS.contains(signature))
+                .containsExactlyInAnyOrder(
+                        "required(java.util.function.Function)",
+                        "run(java.lang.Runnable)",
+                        "call(java.util.function.Supplier)");
     }
 
     /** E1: what is refused elsewhere is permitted to Transactions, and ORM to the adapter of an ORM-first service. */

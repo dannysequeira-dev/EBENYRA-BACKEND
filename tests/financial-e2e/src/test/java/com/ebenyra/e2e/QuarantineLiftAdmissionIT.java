@@ -93,12 +93,15 @@ class QuarantineLiftAdmissionIT {
                 });
 
         // The interrupted statement: the record is there, the same call again records nothing and states it.
+        int admissionsBeforeReplays = gate.admissions.get();
         LiftReport retried = lifting.lift(second, finding, scope, proofB);
         assertThat(retried.recorded()).isFalse();
         assertThat(retried.applicationStated()).isTrue();
         LiftReport repeated = lifting.lift(second, finding, scope, proofB);
         assertThat(repeated.recorded()).isFalse();
         assertThat(lifts()).isOne();
+        // A replay writes nothing and takes no admission.
+        assertThat(gate.admissions.get()).isEqualTo(admissionsBeforeReplays);
 
         // What was stored is exactly what was admitted and signed, and the statement never left inside a transaction.
         AdmittedContext admitted = gate.admitted.get();

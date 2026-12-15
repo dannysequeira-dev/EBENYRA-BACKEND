@@ -50,10 +50,10 @@ class MoneyViewsTest {
     @Test
     void theReservePermissionIsNamedAsTheProductIsForEveryProduct() {
         for (Product product : Product.values()) {
-            assertThat(MoneyPermissions.reserve(product)).isEqualTo("money:reserve:" + product.name());
+            assertThat(MoneyPermissions.reserve(product.name())).isEqualTo("money:reserve:" + product.name());
         }
-        assertThat(MoneyPermissions.reserve(ReservationProduct.CASINO)).isEqualTo("money:reserve:CASINO");
-        assertThat(MoneyPermissions.reserve(ReservationProduct.CASHIER_WITHDRAWAL))
+        assertThat(MoneyPermissions.reserve(ReservationProduct.CASINO.name())).isEqualTo("money:reserve:CASINO");
+        assertThat(MoneyPermissions.reserve(ReservationProduct.CASHIER_WITHDRAWAL.name()))
                 .isEqualTo("money:reserve:CASHIER_WITHDRAWAL");
     }
 }

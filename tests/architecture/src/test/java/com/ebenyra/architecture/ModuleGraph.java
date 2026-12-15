@@ -294,6 +294,27 @@ final class ModuleGraph {
     }
 
     /**
+     * A dependency is named by literal coordinates. A property in the group or the artifact would let the matrix and the
+     * justified lists be judged on a name that is not the one that resolves, so every POM of the reactor, the parents
+     * and the profiles included, refuses it.
+     */
+    static List<String> coordinateViolations(Map<String, Reactor.Pom> reactor) {
+        List<String> violations = new ArrayList<>();
+        for (Reactor.Pom pom : reactor.values()) {
+            for (Reactor.Declared declared : pom.dependencies()) {
+                if (declared.groupId() == null
+                        || declared.artifactId() == null
+                        || declared.groupId().contains("${")
+                        || declared.artifactId().contains("${")) {
+                    violations.add(pom.path() + " declares a dependency whose coordinates are missing or computed: "
+                            + declared.coordinates());
+                }
+            }
+        }
+        return violations;
+    }
+
+    /**
      * What an executable declares in its own POM must be justified for its service, and the libraries of an executable
      * declare no Spring Boot starter.
      */

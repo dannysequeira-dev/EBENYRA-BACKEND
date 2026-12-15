@@ -44,8 +44,8 @@ final class Reactor {
     /**
      * A module of the reactor. {@code path} is relative to the repository; the root is the empty string.
      *
-     * @param dependencies the entries of the {@code dependencies} element of this POM only, not of its parents and not
-     *     the managed ones
+     * @param dependencies the entries of the {@code dependencies} element of this POM and of its profiles only, not of
+     *     its parents and not the managed ones
      */
     record Pom(
             String path,
@@ -120,8 +120,21 @@ final class Reactor {
                 declared(project));
     }
 
+    /** The dependencies that the POM at this path declares, in its profiles as well as directly. */
+    static List<Declared> declaredIn(Path file) {
+        return declared(project(file));
+    }
+
+    /**
+     * What a POM declares itself: the {@code dependencies} of the project and of every profile, so that a dependency
+     * cannot be hidden in a profile that a build activates. Both are judged alike.
+     */
     private static List<Declared> declared(Element project) {
-        return children(project, "dependencies").stream()
+        List<Element> lists = new ArrayList<>(children(project, "dependencies"));
+        children(project, "profiles").stream()
+                .flatMap(profiles -> children(profiles, "profile").stream())
+                .forEach(profile -> lists.addAll(children(profile, "dependencies")));
+        return lists.stream()
                 .flatMap(list -> children(list, "dependency").stream())
                 .map(dependency -> {
                     String scope = text(dependency, "scope");

@@ -7,6 +7,7 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
@@ -50,6 +51,7 @@ final class ArchitectureRules {
     static final List<String> ADMISSION = List.of(
             "com.ebenyra.common.application.ports.AdmissionGate",
             "com.ebenyra.common.application.ports.AdmissionMode",
+            "com.ebenyra.common.application.ports.AdmittedContext",
             "com.ebenyra.infrastructure.recoveryadmission.FenceLease",
             "com.ebenyra.infrastructure.recoveryadmission.GateView",
             "com.ebenyra.infrastructure.recoveryadmission.LeaseSource",
@@ -203,32 +205,48 @@ final class ArchitectureRules {
     }
 
     /**
-     * The entry points of {@code UnitOfWork} that a fenced service may use: the admitted writes
-     * ({@code admitted}, {@code admittedWith}, {@code admittedCall}, {@code admittedRun}) and the read-only ones
-     * ({@code readOnly}, {@code snapshot}), which write nothing. Every other method of the interface is refused, so that
-     * {@code required}, {@code run} and {@code call}, which open a writing transaction without admission, and any
-     * entry point added later, cannot be used unadmitted. The comparison is on the interface, which sees direct calls
-     * and method references alike.
+     * The entry points of {@code UnitOfWork} that a fenced service may use, each by its full signature (name and
+     * parameter types): the admitted writes ({@code admitted}, {@code admittedWith}, {@code admittedCall},
+     * {@code admittedRun}) and the read-only ones ({@code readOnly}, {@code snapshot}), which write nothing. Every other
+     * method of the interface is refused, so that {@code required}, {@code run} and {@code call}, which open a writing
+     * transaction without admission, any entry point added later and any overload of an allowed name that opens one
+     * (an {@code admitted} without the mode, say) cannot be used unadmitted. The comparison is on the interface, which
+     * sees direct calls and method references alike.
      */
-    static final Set<String> ADMITTED_OR_READ_ONLY_ENTRY_POINTS =
-            Set.of("admitted", "admittedWith", "admittedCall", "admittedRun", "readOnly", "snapshot");
+    static final Set<String> ADMITTED_OR_READ_ONLY_ENTRY_POINTS = Set.of(
+            "admitted(com.ebenyra.common.application.ports.AdmissionMode,java.util.function.Function)",
+            "admittedWith(com.ebenyra.common.application.ports.AdmissionMode,java.util.function.Function)",
+            "admittedCall(com.ebenyra.common.application.ports.AdmissionMode,java.util.function.Supplier)",
+            "admittedRun(com.ebenyra.common.application.ports.AdmissionMode,java.lang.Runnable)",
+            "readOnly(java.util.function.Supplier)",
+            "snapshot(java.util.function.Supplier)");
+
+    /** The name and the parameter types of the method that an access targets. */
+    private static String signature(JavaCodeUnitAccess<?> access) {
+        return access.getName()
+                + "("
+                + access.getTarget().getRawParameterTypes().stream()
+                        .map(JavaClass::getName)
+                        .collect(java.util.stream.Collectors.joining(","))
+                + ")";
+    }
 
     /**
      * A fenced service writes only through {@code admitted*}. The rule refuses every unadmitted writing entry point of
      * {@code UnitOfWork}: {@code required}, {@code run} and {@code call}, by direct call or by method reference, and
-     * any other method that the interface may gain, with no exception for any service. {@code readOnly} and
+     * any other method or overload that the interface may gain, with no exception for any service. {@code readOnly} and
      * {@code snapshot} open read-only transactions and stay allowed.
      */
     static ArchRule fencedServicesWriteOnlyAdmitted(String service) {
         ArchCondition<JavaClass> writeAdmitted =
                 new ArchCondition<>(
                         "not open a writing transaction without admission (only admitted, admittedWith, admittedCall,"
-                                + " admittedRun, readOnly and snapshot of UnitOfWork are allowed)") {
+                                + " admittedRun, readOnly and snapshot of UnitOfWork, by their signatures, are allowed)") {
                     @Override
                     public void check(JavaClass type, ConditionEvents events) {
                         type.getCodeUnitAccessesFromSelf().stream()
                                 .filter(access -> access.getTargetOwner().isAssignableTo(UNIT_OF_WORK))
-                                .filter(access -> !ADMITTED_OR_READ_ONLY_ENTRY_POINTS.contains(access.getName()))
+                                .filter(access -> !ADMITTED_OR_READ_ONLY_ENTRY_POINTS.contains(signature(access)))
                                 .filter(access ->
                                         !access.getTargetOwner().getName().equals("java.lang.Object"))
                                 .filter(access -> !OBJECT_METHODS.contains(access.getName()))
@@ -242,6 +260,49 @@ final class ArchitectureRules {
                 .should(writeAdmitted)
                 .as("the fenced service " + service
                         + " opens a writing transaction only under admission (read-only entry points are allowed)");
+    }
+
+    private static final String TRANSACTION_SYNCHRONIZATION =
+            "org.springframework.transaction.support.TransactionSynchronizationManager";
+
+    /**
+     * A fenced service neither starts, joins nor manages a transaction itself, and does not reflect: the shared
+     * infrastructure, which this rule does not select, owns both. Using {@code TransactionTemplate},
+     * {@code PlatformTransactionManager}, {@code @Transactional} or anything else of {@code org.springframework.transaction}
+     * would open a writing transaction that no admission covers, and {@code java.lang.reflect} could reach what the
+     * other rules refuse by name. The one allowed use is the read of {@code isActualTransactionActive} on
+     * {@code TransactionSynchronizationManager}, with which a remote client refuses to run inside a transaction.
+     */
+    static ArchRule fencedServicesOpenNoTransactionAndDoNotReflect(String service) {
+        DescribedPredicate<JavaClass> forbidden =
+                JavaClass.Predicates.resideInAnyPackage("org.springframework.transaction..", "java.lang.reflect..");
+        ArchCondition<JavaClass> useNeither =
+                new ArchCondition<>("not use org.springframework.transaction or java.lang.reflect (only the read of"
+                        + " TransactionSynchronizationManager.isActualTransactionActive is allowed)") {
+                    @Override
+                    public void check(JavaClass type, ConditionEvents events) {
+                        type.getDirectDependenciesFromSelf().stream()
+                                .filter(dependency -> {
+                                    JavaClass target =
+                                            dependency.getTargetClass().getBaseComponentType();
+                                    return forbidden.test(target)
+                                            && !TRANSACTION_SYNCHRONIZATION.equals(target.getName());
+                                })
+                                .forEach(dependency ->
+                                        events.add(SimpleConditionEvent.violated(type, dependency.getDescription())));
+                        type.getCodeUnitAccessesFromSelf().stream()
+                                .filter(access -> TRANSACTION_SYNCHRONIZATION.equals(
+                                        access.getTargetOwner().getName()))
+                                .filter(access -> !"isActualTransactionActive".equals(access.getName()))
+                                .forEach(access ->
+                                        events.add(SimpleConditionEvent.violated(type, access.getDescription())));
+                    }
+                };
+        return classes()
+                .that()
+                .resideInAPackage(service + "..")
+                .should(useNeither)
+                .as("the fenced service " + service + " opens no transaction of its own and does not reflect");
     }
 
     private static final Set<String> OBJECT_METHODS = Set.of("toString", "hashCode", "equals", "getClass", "<init>");

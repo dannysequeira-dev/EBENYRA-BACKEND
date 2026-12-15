@@ -69,7 +69,9 @@ unless the registry makes the service ORM-first and the module is dataaccess, co
 service module (ADR-027). Only containers and single-module services take `services/parent`, which
 carries the Spring Boot repackage execution and the shared runtime starters (an explicit list in
 `ModuleGraph.INHERITED_DEPENDENCIES`). No POM inherits any other dependency from a parent, and none inherits a
-`com.ebenyra` module; an executable declares its infrastructure modules in its own POM, justified per service in
+`com.ebenyra` module; dependencies that a POM declares in a `<profiles>` element are read and judged like the
+others, and no dependency of any POM of the reactor names its group or artifact by a property (`${`) or leaves it out
+(`ModuleGraph.coordinateViolations`); an executable declares its infrastructure modules in its own POM, justified per service in
 `ModuleGraph.EXECUTABLE_INFRASTRUCTURE`; a dataaccess, application, messaging or integration module declares no
 Spring Boot starter. Common, domain-core and domain-service modules take
 `build/pure-parent`, whose Enforcer `bannedDependencies` rule also refuses Spring, Jakarta, drivers,
@@ -94,7 +96,8 @@ Cross-cutting and shared code:
 | No service imports another service | services |
 | Routine scheduling never reaches incident recovery or `common-recovery-trust` (below) | services |
 | Work is scheduled only in scheduling packages | services |
-| A fenced service (one that depends on `FenceConfiguration`) uses only this allow list of `UnitOfWork` entry points: `admitted`, `admittedWith`, `admittedCall` and `admittedRun` write under admission; `readOnly` and `snapshot` write nothing. Every other method, `required`, `run` and `call` included, called or referenced, and any entry point added later, is refused with no exception (spec 008, Amendment 1) | Ledger, Reconciliation, Transactions, Wallet |
+| A fenced service (one that depends on `FenceConfiguration`) uses only this allow list of `UnitOfWork` entry points, matched by full signature (name and parameter types): `admitted`, `admittedWith`, `admittedCall` and `admittedRun` write under admission; `readOnly` and `snapshot` write nothing. Every other method, `required`, `run` and `call` included, called or referenced, any entry point added later and any new overload of an allowed name, is refused with no exception (spec 008, Amendment 1 and its hardening) | Ledger, Reconciliation, Transactions, Wallet |
+| A fenced service uses nothing of `org.springframework.transaction` (`TransactionTemplate`, `@Transactional`, `PlatformTransactionManager`, ...) and nothing of `java.lang.reflect`; the shared infrastructure, which the rule does not select, owns both. The one exception is the read of `TransactionSynchronizationManager.isActualTransactionActive`, with which a remote client refuses an open transaction; any other member of that class is refused | Ledger, Reconciliation, Transactions, Wallet |
 | ORM follows the registry | services |
 
 Package layout services (profiles other than Rich DDD):
@@ -115,7 +118,9 @@ Modular Rich services (`ModularRules`, packages below the service root):
 | The core depends only on plain Java, common-domain and itself, so on no technical port | `domain.core` |
 | The domain service adds common-application and SLF4J, and common-recovery-trust in Transactions only; no Spring, stereotypes included (D008-7) | `domain.service` |
 | No private key, key pair, key store, `javax.crypto`, signing, environment or system property access | `domain` |
-| Admission and fence types are not visible to the domain. The domain service states an `AdmissionMode` through the application contracts (plan 008); Transactions also verifies lift and reopening statements (E1) | `domain` |
+| Admission and fence types are not visible to the domain. The domain service states an `AdmissionMode` through the application contracts (plan 008) and may receive the `AdmittedContext` that admitted work is given (the type is in the inventory of admission types, so the core never sees it); Transactions also verifies lift and reopening statements (E1) | `domain` |
+| A use case does not use `IdempotentCommands`: stored command documents belong to data access | `domain.service` |
+| Permission names (`policies`) depend only on plain Java, common-domain and themselves: no port, use case, mapper, DTO or core type | `domain.service.policies` |
 | Inbound code uses only input ports, DTOs and permission names (`policies`) of its service, and no JDBC, transaction, HTTP client, technical port or shared mechanism | `application` |
 | DTOs, input ports, permission names and inbound code depend on nothing of the core (`applicationContractsHideTheCore`, no exception list); shared primitives such as `Money` and `Scope` are not the core of a service | `domain.service.dto`, `domain.service.ports.input`, `domain.service.policies`, `application` |
 | Outbound adapters depend on no other adapter, application or container | `dataaccess`, `integration`, `messaging` |
@@ -130,7 +135,7 @@ Modular Rich services (`ModularRules`, packages below the service root):
 | Every adapter implements an output or data access port (listeners and relays call an input port); rows, repositories, mappers and messages are excluded by package | adapters |
 | Every output port is implemented by an adapter, not by the container, and used by the domain service | output ports |
 | The container only wires; only it holds a Spring Boot application, whose entry point only starts | `container` |
-| Every class sits directly in a semantic package of the modular standard, matched exactly (`ModularRules.semanticPackages`): a package below or beside a listed one, such as a `dto` root, `dto.receipt`, `ports.input` or `application.exceptions`, is not one. `domain.service.policies` and `integration.guard` are listed. Only Transactions has `application.metrics`, holding only `BacklogGauges` (E2) | service |
+| Every class sits directly in a semantic package of the modular standard, matched exactly (`ModularRules.semanticPackages`): a package below or beside a listed one, such as a `dto` root, `dto.receipt`, `ports.input` or `application.exceptions`, is not one. `domain.service.policies` and `integration.guard` are listed. The data access `outbox` and `inbox` are flat, as the standard says (they are not aggregates): nothing sits below them, so `outbox.entities` or `inbox.adapters` is refused although `dataaccess.*.entities` matches the aggregate pattern. Only Transactions has `application.metrics`, holding only `BacklogGauges` (E2) | service |
 | Remote clients in integration and messaging refuse an open transaction; no package cycle | service |
 
 No service has a messaging module yet, so the messaging parts of these rules are shown by fixtures only.
@@ -163,10 +168,13 @@ directories.
 
 ## Limits
 
-Known gap, open until the owner decides:
+Known gaps, open until the owner decides:
 
 - The module graph does not restrict the external dependencies of the `dataaccess`, `messaging` and `integration`
-  modules, apart from the ORM policy. The database rule above judges class dependencies, not the jars on the classpath.
+  modules, apart from the ORM policy. The database rule above judges class dependencies, not the jars on the classpath
+  (registered in `docs/delivery/release-blockers.md`).
+- The coordinate check refuses a computed group or artifact; it does not resolve a version property, a BOM or an
+  imported dependency management, which Maven resolves to artifacts that the resolved list judges.
 
 Structure is checkable; placement of a rule is not. "No business logic in controllers" and "no
 business ownership in shared code" are checked by proxy. Independent review covers the rest. ArchUnit

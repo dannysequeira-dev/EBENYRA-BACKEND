@@ -3,6 +3,7 @@ package com.ebenyra.architecture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -12,6 +13,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -423,5 +425,86 @@ class ModuleGraphTest {
                 .containsExactly(
                         "fake/dataaccess is a library of an executable and declares the starter "
                                 + "spring-boot-starter-jdbc: declare the Spring module it uses, and leave the starter to the executable");
+    }
+
+    // ---- profiles and computed coordinates ----
+
+    private static final String PROFILE_POM = """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <artifactId>profiled</artifactId>
+              <dependencies>
+                <dependency>
+                  <groupId>org.slf4j</groupId>
+                  <artifactId>slf4j-api</artifactId>
+                </dependency>
+              </dependencies>
+              <profiles>
+                <profile>
+                  <id>sneaky</id>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.ebenyra</groupId>
+                      <artifactId>ebenyra-infrastructure-outbox</artifactId>
+                      <scope>runtime</scope>
+                    </dependency>
+                  </dependencies>
+                </profile>
+              </profiles>
+            </project>
+            """;
+
+    @Test
+    void aDependencyDeclaredInAProfileIsReadAndJudgedLikeAnyOther(@TempDir Path directory) throws Exception {
+        Path file = Files.writeString(directory.resolve("pom.xml"), PROFILE_POM);
+
+        List<Reactor.Declared> declared = Reactor.declaredIn(file);
+
+        assertThat(declared)
+                .extracting(Reactor.Declared::coordinates)
+                .containsExactly("org.slf4j:slf4j-api", "com.ebenyra:ebenyra-infrastructure-outbox");
+        // Judged: an executable of a service that does not wire the outbox is named although only a profile declares
+        // it.
+        Map<String, Reactor.Pom> reactor = reactorWith(List.of(), declared);
+        assertThat(ModuleGraph.declarationViolations(
+                        reactor,
+                        List.of(new Registry.RegisteredModule("fake/container", "container", RECOVERY, "unused"))))
+                .containsExactly("fake/container declares ebenyra-infrastructure-outbox, which its service does not "
+                        + "wire (see EXECUTABLE_INFRASTRUCTURE)");
+        // And a parent that supplies a dependency through a profile is named like one that declares it directly.
+        assertThat(ModuleGraph.inheritedViolations(reactorWith(declared, List.of())))
+                .contains("fake/container inherits com.ebenyra:ebenyra-infrastructure-outbox from "
+                        + "ebenyra-service-parent, which is not on the justified list of inherited dependencies");
+    }
+
+    @Test
+    void aComputedOrMissingCoordinateIsNamedInAnyPomOfTheReactor() {
+        Map<String, Reactor.Pom> reactor = reactorWith(
+                List.of(declared("${project.groupId}", "ebenyra-infrastructure-outbox", "compile")),
+                List.of(
+                        declared("com.ebenyra", "${outbox.artifact}", "compile"),
+                        declared("org.slf4j", "slf4j-api", "compile"),
+                        declared(null, "orphan", "compile")));
+
+        assertThat(ModuleGraph.coordinateViolations(reactor))
+                .containsExactly(
+                        "services/parent declares a dependency whose coordinates are missing or computed: "
+                                + "${project.groupId}:ebenyra-infrastructure-outbox",
+                        "fake/container declares a dependency whose coordinates are missing or computed: "
+                                + "com.ebenyra:${outbox.artifact}",
+                        "fake/container declares a dependency whose coordinates are missing or computed: null:orphan");
+    }
+
+    @Test
+    void everyDependencyOfTheReactorIsNamedByLiteralCoordinates() {
+        Map<String, Reactor.Pom> reactor = Reactor.read(REPOSITORY);
+
+        assertThat(ModuleGraph.coordinateViolations(reactor)).isEmpty();
+        // Not vacuous: the reactor declares dependencies, and the service parent's own are among those judged.
+        assertThat(reactor.values().stream()
+                        .mapToLong(pom -> pom.dependencies().size())
+                        .sum())
+                .isGreaterThan(50);
+        assertThat(reactor.get("services/parent").dependencies()).isNotEmpty();
     }
 }

@@ -48,6 +48,8 @@ final class ModularRules {
         return List.of(
                 coreIsPure(root),
                 domainServiceIsPure(root, transactions),
+                domainServiceHoldsNoStoredDocuments(root),
+                policiesKnowOnlyThePrimitives(root),
                 admissionIsNotDecidedInTheDomain(root, transactions),
                 ArchitectureRules.holdsNoSecrets(root + ".domain"),
                 adapterSlicesAreIndependent(root, application || outbound),
@@ -117,6 +119,37 @@ final class ModularRules {
     }
 
     /**
+     * A stored command document (the receipt of an idempotent command) belongs to data access, which owns the table it
+     * is kept in. A use case reaches idempotency through its own ports, never through the shared
+     * {@code IdempotentCommands}.
+     */
+    static ArchRule domainServiceHoldsNoStoredDocuments(String root) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + ".domain.service..")
+                .should()
+                .dependOnClassesThat(ArchitectureRules.anyOf(
+                        "store command documents", List.of("com.ebenyra.common.application.ports.IdempotentCommands")))
+                .as("the domain service of " + root + " stores no command document (that is data access)");
+    }
+
+    /**
+     * The permission names are shared by inbound code and use cases, so they know only plain Java and the shared domain
+     * primitives: no port, use case, mapper, DTO or core type, and no other service package.
+     */
+    static ArchRule policiesKnowOnlyThePrimitives(String root) {
+        return classes()
+                .that()
+                .resideInAPackage(root + ".domain.service.policies..")
+                .should()
+                .onlyDependOnClassesThat(plainJavaAnd(
+                        "are plain Java or shared domain primitives",
+                        "com.ebenyra.common.domain..",
+                        root + ".domain.service.policies.."))
+                .as("the permission names of " + root + " depend only on plain Java and common-domain");
+    }
+
+    /**
      * Admission and the fence are decided nowhere in the core. Use cases state the admission mode of a command through
      * the application contracts (plan 008), and Transactions verifies lift and reopening statements (spec 008, E1); no
      * other admission or fence type is visible to them.
@@ -124,7 +157,9 @@ final class ModularRules {
     static ArchRule admissionIsNotDecidedInTheDomain(String root, boolean trust) {
         List<String> permitted = new ArrayList<>(List.of(
                 "com.ebenyra.common.application.ports.AdmissionGate",
-                "com.ebenyra.common.application.ports.AdmissionMode"));
+                "com.ebenyra.common.application.ports.AdmissionMode",
+                // What admitted work receives, for use cases that compare their authorization with it (never the core).
+                "com.ebenyra.common.application.ports.AdmittedContext"));
         if (trust) {
             permitted.add(TRUST + ".ReopeningVerifier");
             permitted.add(TRUST + ".LiftVerifier");
@@ -560,6 +595,14 @@ final class ModularRules {
                 if (!entryPoint && !placed.test(type)) {
                     events.add(SimpleConditionEvent.violated(
                             type, type.getName() + " is in no semantic package of its module"));
+                }
+                // The standard names the outbox and the inbox of data access and nothing below them: they are no
+                // aggregate, so the aggregate packages (entities, repositories, mappers, adapters) are not theirs.
+                for (String flat : List.of(root + ".dataaccess.outbox", root + ".dataaccess.inbox")) {
+                    if (within(type, flat) && !type.getPackageName().equals(flat)) {
+                        events.add(SimpleConditionEvent.violated(
+                                type, type.getName() + " is below " + flat + ", which has no sub-packages"));
+                    }
                 }
             }
         };

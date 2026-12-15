@@ -19,8 +19,8 @@ public final class MoneyPermissions {
 
     private MoneyPermissions() {}
 
-    /** The permission to reserve for a product, named as the product is. */
-    public static String reserve(Enum<?> product) {
-        return "money:reserve:" + product.name();
+    /** The permission to reserve for a product, named as the product is (the name of the core product or of its request enum). */
+    public static String reserve(String productName) {
+        return "money:reserve:" + productName;
     }
 }

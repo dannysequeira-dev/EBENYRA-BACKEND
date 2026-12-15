@@ -33,7 +33,10 @@ Read [architecture testing](../../../docs/engineering/architecture-testing.md),
 4. Preserve every specialized financial, recovery, schedule and transaction guard. A fenced service opens
    writes only through the `UnitOfWork` allow list (`admitted`, `admittedWith`, `admittedCall`,
    `admittedRun`; `readOnly` and `snapshot` write nothing); every other entry point, `call` included, is
-   refused with no exception. Replace a rule only with an approved, equally strict or stronger one.
+   refused with no exception (matched by full signature). A fenced service also uses no Spring transaction
+   API and no reflection, a modular domain-service holds no stored documents (`IdempotentCommands`), `policies` know
+   only the JDK and common-domain, and reactor POMs (profiles included) declare no computed coordinates.
+   Replace a rule only with an approved, equally strict or stronger one.
    Every new or changed rule gets a compliant fixture and a controlled-negative fixture in the same
    change; prove the former passes and the latter fails and is named. Prevent vacuous checks,
    unregistered nested modules, placeholder types and stale build artifacts. Never freeze, ignore or

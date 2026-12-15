@@ -2,6 +2,7 @@ package com.ebenyra.infrastructure.recoveryadmission;
 
 import com.ebenyra.common.application.ports.AdmissionGate;
 import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import java.util.Objects;
@@ -28,6 +29,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *       {@code <epoch>:<mode>:<lease phase>}: the database admits a reassertion only when the lease
  *       itself is in the reassertion phase, not merely when the gate row is ready for it.
  * </ol>
+ *
+ * <p>It returns the {@link AdmittedContext} (epoch, incident, phase) of that very lease, so that a use case compares its
+ * authorization with what the database was told and not with a later read of the monitor.
  */
 public final class JdbcAdmissionGate implements AdmissionGate {
 
@@ -77,7 +81,7 @@ public final class JdbcAdmissionGate implements AdmissionGate {
     }
 
     @Override
-    public void admit(AdmissionMode mode) {
+    public AdmittedContext admit(AdmissionMode mode) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Admission happens inside the transaction of the effect");
         }
@@ -100,6 +104,8 @@ public final class JdbcAdmissionGate implements AdmissionGate {
             }
         }
         database.setAdmission(lease.epoch() + ":" + mode.name() + ":" + phase);
+        // The context is built from the lease and the gate row that the checks above used: no second read.
+        return new AdmittedContext(lease.epoch(), lease.statement().incident(), phase);
     }
 
     @Override

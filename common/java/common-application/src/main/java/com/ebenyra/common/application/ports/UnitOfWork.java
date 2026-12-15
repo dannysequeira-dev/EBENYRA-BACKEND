@@ -27,6 +27,18 @@ public interface UnitOfWork {
      */
     <T> T admitted(AdmissionMode mode, Function<Transaction, T> work);
 
+    /**
+     * As {@link #admitted}, and the work receives the context that admission was granted under, so that it can
+     * compare its own authorization with what the database was told.
+     *
+     * <p>Every method of this interface that opens a writing transaction without admission ({@link #required},
+     * {@link #run}, {@link #call}) is refused by the architecture gate in a fenced service; {@link #readOnly} and
+     * {@link #snapshot} write nothing and stay allowed.
+     *
+     * @throws IllegalStateException in a service that has no gate
+     */
+    <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work);
+
     default <T> T admittedCall(AdmissionMode mode, Supplier<T> work) {
         return admitted(mode, transaction -> work.get());
     }

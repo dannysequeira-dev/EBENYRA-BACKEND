@@ -2,6 +2,7 @@ package com.ebenyra.infrastructure.dataaccess;
 
 import com.ebenyra.common.application.ports.AdmissionGate;
 import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -38,13 +39,24 @@ public final class SpringUnitOfWork implements UnitOfWork {
 
     @Override
     public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
-        if (gate == null) {
-            throw new IllegalStateException("This service has no admission gate");
-        }
+        requireGate();
         return writing.execute(status -> {
             gate.admit(mode);
             return work.apply(status::setRollbackOnly);
         });
+    }
+
+    @Override
+    public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
+        requireGate();
+        // Admission is the first action of the writing transaction; the work sees what it was admitted under.
+        return writing.execute(status -> work.apply(gate.admit(mode)));
+    }
+
+    private void requireGate() {
+        if (gate == null) {
+            throw new IllegalStateException("This service has no admission gate");
+        }
     }
 
     @Override

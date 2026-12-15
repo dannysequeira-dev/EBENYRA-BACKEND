@@ -79,3 +79,20 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
   commit are T9.2.
 - [ ] T9.4 Final report and memory update.
   Note: follows the gate results of T9.2.
+
+## C10 Final acceptance corrections (Amendment 1)
+
+- [x] T10.1 Reproduce the lift admission and epoch race; design the correction (stop for owner approval if a schema
+  change is needed).
+- [x] T10.2 Fix the quarantine lift admission and refuse every unadmitted `UnitOfWork` entry point in the gate, with
+  fixtures; real-PostgreSQL regression tests.
+  Evidence: [c10-lift-admission.md](evidence/c10-lift-admission.md).
+- [ ] T10.3 Wallet receipt representation moves to wallet-dataaccess.
+- [ ] T10.4 Ledger and Transactions DTOs stop exposing service-owned core types.
+- [ ] T10.5 Semantic-package rules follow the standard; permission constants relocated.
+- [ ] T10.6 Parent POM and dependency narrowing, with gate detection of inherited dependencies.
+- [ ] T10.7 Skills, agent instructions and engineering documents consistent with the implemented architecture.
+- [ ] T10.8 Disposition of the nine recorded deviations; fresh architecture and security/recovery reviews.
+- [ ] T10.9 Both gates, DR and restore drills and clean build on the exact final commit; Graphify fresh; push to PR #9
+  and update it; closure report.
+

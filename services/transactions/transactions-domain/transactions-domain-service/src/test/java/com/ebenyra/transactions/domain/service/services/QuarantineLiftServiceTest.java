@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.ebenyra.common.application.ports.AdmissionGate;
 import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.money.CurrencyUnit;
@@ -53,16 +54,34 @@ class QuarantineLiftServiceTest {
     private static final String INTENT = "a".repeat(64);
 
     private final List<AdmissionMode> modes = new ArrayList<>();
+    /** What happened, in order: the admission and every read or write that the service made inside the transaction. */
+    private final List<String> events = new ArrayList<>();
+    /** What admission is granted under: by default the incident and epoch that the signed lift names. */
+    private AdmittedContext admittedAs = new AdmittedContext(3, INCIDENT.toString(), "RECONCILING");
+
+    private boolean inTransaction;
     private final UnitOfWork inline = new UnitOfWork() {
         @Override
         public <T> T required(Function<Transaction, T> work) {
-            return work.apply(() -> {});
+            throw new AssertionError("A lift is never written without admission");
         }
 
         @Override
         public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
             modes.add(mode);
             return work.apply(() -> {});
+        }
+
+        @Override
+        public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
+            modes.add(mode);
+            events.add("admit:" + mode);
+            inTransaction = true;
+            try {
+                return work.apply(admittedAs);
+            } finally {
+                inTransaction = false;
+            }
         }
 
         @Override
@@ -429,6 +448,216 @@ class QuarantineLiftServiceTest {
                         strangers.proof(LiftProofFixture.request(quarantine, INCIDENT, 3, SCOPE_TEXT))))
                 .isInstanceOf(Problem.class);
         verify(quarantines, never()).find(any());
+    }
+
+    private QuarantineLift recordedWithDigestOf(LiftStatements.Request request) {
+        return new QuarantineLift(
+                "finding-1",
+                INCIDENT,
+                3,
+                request.disposition(),
+                SCOPE_TEXT,
+                request.digest(),
+                "0".repeat(64),
+                "0".repeat(64),
+                "0".repeat(64),
+                "0".repeat(64),
+                request.basisRunDigest(),
+                request.basisRunSequence(),
+                1);
+    }
+
+    private void recordWhatHappens() {
+        when(quarantines.find("finding-1")).thenAnswer(call -> {
+            events.add(inTransaction ? "quarantines.find" : "quarantines.find OUTSIDE");
+            return Optional.of(quarantine);
+        });
+        when(lifts.find("finding-1")).thenAnswer(call -> {
+            events.add(inTransaction ? "lifts.find" : "lifts.find OUTSIDE");
+            return Optional.empty();
+        });
+        when(operations.find(operationId)).thenAnswer(call -> {
+            events.add(inTransaction ? "operations.find" : "operations.find OUTSIDE");
+            return succeeded();
+        });
+        when(lifts.add(any())).thenAnswer(call -> {
+            events.add(inTransaction ? "lifts.add" : "lifts.add OUTSIDE");
+            return true;
+        });
+        when(evidence.submit(any(), any())).thenAnswer(call -> {
+            events.add(inTransaction ? "evidence.submit IN TRANSACTION" : "evidence.submit");
+            return new RecoveryControlEvidence.Receipt(true, "KEPT");
+        });
+    }
+
+    @Test
+    void aNewLiftIsAdmittedBeforeAnyDatabaseWorkAndTheEvidenceIsStatedAfterTheTransaction() {
+        ready(quarantine, succeeded());
+        recordWhatHappens();
+
+        assertThat(service.lift(INCIDENT, "finding-1", SCOPE, proofFor(quarantine))
+                        .recorded())
+                .isTrue();
+
+        assertThat(events)
+                .containsExactly(
+                        "admit:LIFT",
+                        "quarantines.find",
+                        "lifts.find",
+                        "operations.find",
+                        "lifts.add",
+                        "evidence.submit");
+    }
+
+    @Test
+    void aLiftWhoseEpochChangedBeforeAdmissionIsRefusedAndNothingIsRead() {
+        ready(quarantine, succeeded());
+        recordWhatHappens();
+        // The advisory reads still saw epoch 3. The admission was granted under epoch 4.
+        admittedAs = new AdmittedContext(4, INCIDENT.toString(), "RECONCILING");
+
+        assertRefusedWith(() -> service.lift(INCIDENT, "finding-1", SCOPE, proofFor(quarantine)), "LIFT_MISMATCH");
+
+        assertThat(events).containsExactly("admit:LIFT");
+        verify(lifts, never()).add(any());
+        verify(evidence, never()).submit(any(), any());
+    }
+
+    @Test
+    void aLiftWhoseIncidentChangedBeforeAdmissionIsRefusedAndNothingIsRead() {
+        ready(quarantine, succeeded());
+        recordWhatHappens();
+        admittedAs = new AdmittedContext(3, UUID.randomUUID().toString(), "RECONCILING");
+
+        assertRefusedWith(() -> service.lift(INCIDENT, "finding-1", SCOPE, proofFor(quarantine)), "INCIDENT_MISMATCH");
+
+        assertThat(events).containsExactly("admit:LIFT");
+        verify(lifts, never()).add(any());
+        verify(evidence, never()).submit(any(), any());
+    }
+
+    @Test
+    void aRefusedAdmissionRecordsNothingAndStatesNothing() {
+        ready(quarantine, succeeded());
+        UnitOfWork refusing = new UnitOfWork() {
+            @Override
+            public <T> T required(Function<Transaction, T> work) {
+                throw new AssertionError("never without admission");
+            }
+
+            @Override
+            public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
+                throw new AssertionError("not used by a lift");
+            }
+
+            @Override
+            public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
+                throw new Problem(
+                        com.ebenyra.common.domain.exceptions.ErrorKind.UNAVAILABLE,
+                        "RECOVERY_FENCE_UNAVAILABLE",
+                        "No valid recovery lease is held",
+                        true);
+            }
+
+            @Override
+            public <T> T readOnly(Supplier<T> work) {
+                return work.get();
+            }
+
+            @Override
+            public <T> T snapshot(Supplier<T> work) {
+                return work.get();
+            }
+        };
+        QuarantineLiftService fenced = new QuarantineLiftServiceImpl(
+                quarantines, lifts, operations, reservations, evidence, gate, refusing, authorities.trust(), clock);
+
+        assertRefusedWith(
+                () -> fenced.lift(INCIDENT, "finding-1", SCOPE, proofFor(quarantine)), "RECOVERY_FENCE_UNAVAILABLE");
+
+        verify(quarantines, never()).find(any());
+        verify(lifts, never()).add(any());
+        verify(evidence, never()).submit(any(), any());
+    }
+
+    @Test
+    void aRecordedLiftIsAnsweredWithoutAdmissionAndWithoutANewWrite() {
+        ready(quarantine, succeeded());
+        recordWhatHappens();
+        LiftStatements.Request request = LiftProofFixture.request(quarantine, INCIDENT, 3, SCOPE_TEXT);
+        when(lifts.find("finding-1")).thenReturn(Optional.of(recordedWithDigestOf(request)));
+        when(lifts.recordedAt("finding-1")).thenReturn(Optional.of(now));
+        LiftProof proof = proofFor(quarantine);
+        events.clear();
+
+        LiftReport report = service.lift(INCIDENT, "finding-1", SCOPE, proof);
+
+        assertThat(report.recorded()).isFalse();
+        assertThat(modes).isEmpty();
+        verify(lifts, never()).add(any());
+        // Only reads, outside any admitted transaction, and then the statement to the control plane.
+        assertThat(events).doesNotContain("admit:LIFT", "lifts.add").endsWith("evidence.submit");
+    }
+
+    @Test
+    void aRecordedLiftOfAnotherRequestIsAConflictWithoutAdmission() {
+        ready(quarantine, succeeded());
+        LiftStatements.Request request = LiftProofFixture.request(quarantine, INCIDENT, 3, SCOPE_TEXT);
+        QuarantineLift other = new QuarantineLift(
+                "finding-1",
+                INCIDENT,
+                3,
+                request.disposition(),
+                SCOPE_TEXT,
+                "9".repeat(64),
+                "0".repeat(64),
+                "0".repeat(64),
+                "0".repeat(64),
+                "0".repeat(64),
+                request.basisRunDigest(),
+                request.basisRunSequence(),
+                1);
+        when(lifts.find("finding-1")).thenReturn(Optional.of(other));
+        when(lifts.recordedAt("finding-1")).thenReturn(Optional.of(now));
+
+        assertRefusedWith(() -> service.lift(INCIDENT, "finding-1", SCOPE, proofFor(quarantine)), "LIFT_CONFLICT");
+
+        assertThat(modes).isEmpty();
+        verify(evidence, never()).submit(any(), any());
+    }
+
+    @Test
+    void aConcurrentRequestThatRecordedTheLiftFirstIsAnsweredWithoutASecondRecord() {
+        ready(quarantine, succeeded());
+        LiftStatements.Request request = LiftProofFixture.request(quarantine, INCIDENT, 3, SCOPE_TEXT);
+        // Not recorded when the call started, recorded by another request by the time this one is admitted.
+        when(lifts.recordedAt("finding-1")).thenReturn(Optional.empty());
+        when(lifts.find("finding-1")).thenReturn(Optional.of(recordedWithDigestOf(request)));
+
+        LiftReport report = service.lift(INCIDENT, "finding-1", SCOPE, proofFor(quarantine));
+
+        assertThat(report.recorded()).isFalse();
+        assertThat(modes).containsExactly(AdmissionMode.LIFT);
+        verify(lifts, never()).add(any());
+        verify(evidence).submit(any(), any());
+    }
+
+    @Test
+    void aRefusalOfTheQuarantineOrItsResolutionNowHappensAfterAdmissionForANewLift() {
+        ready(quarantine, Optional.empty());
+        recordWhatHappens();
+        when(operations.find(operationId)).thenAnswer(call -> {
+            events.add("operations.find");
+            return Optional.empty();
+        });
+        LiftProof proof = proofFor(quarantine);
+        events.clear();
+
+        assertRefusedWith(() -> service.lift(INCIDENT, "finding-1", SCOPE, proof), "LIFT_REFUSED");
+
+        // Corrected precedence: the refusal is made inside the admitted transaction, after the admission.
+        assertThat(events).startsWith("admit:LIFT");
+        verify(lifts, never()).add(any());
     }
 
     private QuarantineLift recordedLift(String scope) {

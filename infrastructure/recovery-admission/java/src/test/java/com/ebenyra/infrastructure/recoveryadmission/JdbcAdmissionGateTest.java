@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.recoverytrust.LeaseStatement;
 import com.ebenyra.common.recoverytrust.OpeningFixture;
@@ -14,6 +15,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -137,6 +139,33 @@ class JdbcAdmissionGateTest {
         admission.admit(AdmissionMode.RECORD);
 
         assertThat(admissions).containsExactly("1:RECORD:FENCED");
+    }
+
+    @Test
+    void theAdmittedContextIsTheEpochIncidentAndPhaseOfTheLeaseThatTheCheckUsed() {
+        FenceMonitor monitor = monitor(true);
+        LeaseStatement used = monitor.lease().orElseThrow().statement();
+
+        AdmittedContext context = gateOf(monitor).admit(AdmissionMode.RECORD);
+
+        assertThat(context).isEqualTo(new AdmittedContext(used.epoch(), used.incident(), used.phase()));
+        assertThat(context.epoch()).isEqualTo(1);
+        assertThat(context.phase()).isEqualTo("FENCED");
+        // The same epoch and phase that the database was told: one lease, one source.
+        assertThat(admissions).containsExactly(context.epoch() + ":RECORD:" + context.phase());
+    }
+
+    @Test
+    void aRefusedAdmissionReturnsNoContext() {
+        FenceMonitor monitor = monitor(true);
+        gate = new JdbcAdmissionGate.Gate(0, "FENCED", null);
+        JdbcAdmissionGate admission = gateOf(monitor);
+        AtomicReference<AdmittedContext> returned = new AtomicReference<>();
+
+        assertCode(() -> returned.set(admission.admit(AdmissionMode.RECORD)), "RECOVERY_EPOCH_MISMATCH");
+
+        assertThat(returned.get()).isNull();
+        assertThat(admissions).isEmpty();
     }
 
     @Test

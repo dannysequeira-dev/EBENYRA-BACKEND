@@ -102,3 +102,31 @@ excluded to pass.
   gate checkpoint adds `LiftVerifier` (no domain depends on it today), keeps the recovery boundaries at
   least as strict, and refuses routine scheduling any dependency on `common-recovery-trust`.
 - Release blockers in [release-blockers.md](../../docs/delivery/release-blockers.md) stay open.
+
+## Amendment 1 (2026-12-15): final acceptance corrections
+
+The owner reviewed PR #9 at `44ce7e5`, accepted the physical migration and the architecture direction, and withheld merge
+approval until focused corrections are complete. Authorized scope, in the order of the owner message:
+
+1. A narrowly scoped security correction of the quarantine lift: the lift is written under LIFT admission, which
+   precedes database work in the transaction that performs the new write; the authorized incident, epoch and the
+   admitted context agree without separate monitor reads; the architecture rule refuses every unadmitted
+   `UnitOfWork` entry point (`required`, `run`, `call`), with no exception. A change in refusal precedence is allowed
+   only where needed to fail closed and is recorded (previous and corrected behaviour). Any schema change or forward
+   migration needs a separate owner approval; the 57 existing migration files are never modified.
+2. The deviations are closed: the Wallet receipt representation moves to wallet-dataaccess behind a port; Ledger and
+   Transactions DTOs stop exposing service-owned domain-core types (a recorded exception only where a value type is
+   genuinely preferable); semantic-package checks follow the standard and permission constants move; the persistent
+   service parent no longer gives every module every infrastructure dependency, and the gate detects unintended
+   inherited dependencies.
+3. Accepted limitations, recorded as follow-ups and not changed here: the status-to-HTTP table copy in
+   `IntentDecisionRowMapper` (its compatibility test stays), the row lock timeout answer, the resume answer for a
+   completed operation, the large-amount validation answer and the sandbox credential sharing.
+4. `.claude/skills/` and engineering documents match the implemented architecture (no user-global changes).
+5. Fresh independent architecture and security/recovery reviews of the corrected code (financial if monetary
+   coordination is affected), then both gates, the disaster-recovery and restore drills and a clean-repository build
+   on the exact final commit, serially. Publication to PR #9 with `sh scripts/push-checked.sh origin
+   refactor/adr-026-modular-architecture`; no replacement PR and no merge.
+
+Non-goals are unchanged. No G3/G6, production or real-money claim.
+

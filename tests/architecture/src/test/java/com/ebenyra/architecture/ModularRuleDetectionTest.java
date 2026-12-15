@@ -201,7 +201,9 @@ class ModularRuleDetectionTest {
                         "unadmitted",
                         (root, scope) -> ArchitectureRules.fencedServicesWriteOnlyAdmitted(root),
                         "RequiringHandler",
-                        "RunningHandler"),
+                        "RunningHandler",
+                        "CallingHandler",
+                        "CallReferencingHandler"),
                 violation(
                         "data access calls HTTP",
                         "dataaccessweb",

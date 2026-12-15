@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.money.CurrencyUnit;
 import com.ebenyra.common.domain.valueobjects.Scope;
@@ -71,6 +72,17 @@ class UnfinishedOperationResolverTest {
             inside = true;
             try {
                 return work.apply(() -> rolledBack++);
+            } finally {
+                inside = false;
+            }
+        }
+
+        @Override
+        public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
+            modes.add(mode);
+            inside = true;
+            try {
+                return work.apply(new AdmittedContext(0, "-", "OPEN"));
             } finally {
                 inside = false;
             }

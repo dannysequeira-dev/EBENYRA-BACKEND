@@ -1,6 +1,7 @@
 package com.ebenyra.transactions.domain.service.services;
 
 import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.domain.exceptions.Problem;
 import java.util.UUID;
 
@@ -15,6 +16,13 @@ final class RecoveryIncidents {
      */
     static void require(AdmissionGate gate, UUID incidentId) {
         if (!incidentId.toString().equals(gate.currentIncident())) {
+            throw Problem.conflict("INCIDENT_MISMATCH", "The incident is not the one of the current recovery epoch");
+        }
+    }
+
+    /** The same refusal against the context that admission returned, which is what the write is then made under. */
+    static void require(AdmittedContext context, UUID incidentId) {
+        if (!incidentId.toString().equals(context.incident())) {
             throw Problem.conflict("INCIDENT_MISMATCH", "The incident is not the one of the current recovery epoch");
         }
     }

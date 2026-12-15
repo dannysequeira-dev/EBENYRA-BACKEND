@@ -7,8 +7,12 @@ package com.ebenyra.common.application.ports;
  */
 public interface AdmissionGate {
 
-    /** Refuses unless the verified lease and the database gate both admit the mode. */
-    void admit(AdmissionMode mode);
+    /**
+     * Refuses unless the verified lease and the database gate both admit the mode.
+     *
+     * @return the context that admission was granted under, built from the same lease and gate row as the check
+     */
+    AdmittedContext admit(AdmissionMode mode);
 
     /** The epoch of the verified lease that admission is judged under. */
     long currentEpoch();

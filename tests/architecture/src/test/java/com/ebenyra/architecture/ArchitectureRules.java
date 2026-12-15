@@ -203,25 +203,48 @@ final class ArchitectureRules {
     }
 
     /**
-     * A fenced service writes through {@code admitted*}. {@code required} opens a write transaction without admission,
-     * and {@code run} is its shorthand.
+     * The entry points of {@code UnitOfWork} that a fenced service may use: the admitted writes
+     * ({@code admitted}, {@code admittedWith}, {@code admittedCall}, {@code admittedRun}) and the read-only ones
+     * ({@code readOnly}, {@code snapshot}), which write nothing. Every other method of the interface is refused, so that
+     * {@code required}, {@code run} and {@code call}, which open a writing transaction without admission, and any
+     * entry point added later, cannot be used unadmitted. The comparison is on the interface, which sees direct calls
+     * and method references alike.
+     */
+    static final Set<String> ADMITTED_OR_READ_ONLY_ENTRY_POINTS =
+            Set.of("admitted", "admittedWith", "admittedCall", "admittedRun", "readOnly", "snapshot");
+
+    /**
+     * A fenced service writes only through {@code admitted*}. The rule refuses every unadmitted writing entry point of
+     * {@code UnitOfWork}: {@code required}, {@code run} and {@code call}, by direct call or by method reference, and
+     * any other method that the interface may gain, with no exception for any service. {@code readOnly} and
+     * {@code snapshot} open read-only transactions and stay allowed.
      */
     static ArchRule fencedServicesWriteOnlyAdmitted(String service) {
-        ArchCondition<JavaClass> writeAdmitted = new ArchCondition<>("not open a write without admission") {
-            @Override
-            public void check(JavaClass type, ConditionEvents events) {
-                type.getCodeUnitAccessesFromSelf().stream()
-                        .filter(access -> access.getTargetOwner().isAssignableTo(UNIT_OF_WORK))
-                        .filter(access -> Set.of("required", "run").contains(access.getName()))
-                        .forEach(access -> events.add(SimpleConditionEvent.violated(type, access.getDescription())));
-            }
-        };
+        ArchCondition<JavaClass> writeAdmitted =
+                new ArchCondition<>(
+                        "not open a writing transaction without admission (only admitted, admittedWith, admittedCall,"
+                                + " admittedRun, readOnly and snapshot of UnitOfWork are allowed)") {
+                    @Override
+                    public void check(JavaClass type, ConditionEvents events) {
+                        type.getCodeUnitAccessesFromSelf().stream()
+                                .filter(access -> access.getTargetOwner().isAssignableTo(UNIT_OF_WORK))
+                                .filter(access -> !ADMITTED_OR_READ_ONLY_ENTRY_POINTS.contains(access.getName()))
+                                .filter(access ->
+                                        !access.getTargetOwner().getName().equals("java.lang.Object"))
+                                .filter(access -> !OBJECT_METHODS.contains(access.getName()))
+                                .forEach(access ->
+                                        events.add(SimpleConditionEvent.violated(type, access.getDescription())));
+                    }
+                };
         return classes()
                 .that()
                 .resideInAPackage(service + "..")
                 .should(writeAdmitted)
-                .as("the fenced service " + service + " writes only under admission");
+                .as("the fenced service " + service
+                        + " opens a writing transaction only under admission (read-only entry points are allowed)");
     }
+
+    private static final Set<String> OBJECT_METHODS = Set.of("toString", "hashCode", "equals", "getClass", "<init>");
 
     /**
      * Routine scheduling is not incident recovery. What runs on a schedule may not depend on anything of recovery: the

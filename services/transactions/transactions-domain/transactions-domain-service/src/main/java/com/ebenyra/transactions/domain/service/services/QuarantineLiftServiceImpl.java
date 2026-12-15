@@ -2,6 +2,7 @@ package com.ebenyra.transactions.domain.service.services;
 
 import com.ebenyra.common.application.ports.AdmissionGate;
 import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
@@ -43,6 +44,11 @@ import java.util.UUID;
  *
  * <p>A lift moves no balance, creates no operation, releases no hold, settles no reservation and unfreezes no
  * wallet, and it does not touch {@link Quarantine#requireAllows}: it never authorizes a competing decision.
+ *
+ * <p>The new write runs under LIFT admission, which is the first database action of its transaction and returns the
+ * context it was granted under. The epoch and incident of the lease are read before only to refuse the ordinary case
+ * early; the lift is recorded only if the admitted context equals the incident and epoch that the two authorities
+ * signed.
  *
  * <p>The record is written first and then stated to the control plane, which refuses to freeze the evidence of an
  * incident while an authorized lift is not stated as applied. An interruption between the two is repaired by the same
@@ -104,6 +110,9 @@ public class QuarantineLiftServiceImpl implements QuarantineLiftService {
 
     @Override
     public LiftReport lift(UUID incidentId, String findingId, Scope scope, LiftProof proof) {
+        // Everything up to the write is ADVISORY: it refuses the ordinary case early and cheaply, and it proves
+        // nothing, because the lease, the incident and the gate can change before the write is admitted. What
+        // authorizes a new lift is the context that admission itself returns, compared inside the transaction.
         RecoveryIncidents.require(gate, incidentId);
         long epoch = gate.currentEpoch();
         String scopeText = scope.tenantId() + "." + scope.bookId();
@@ -119,10 +128,11 @@ public class QuarantineLiftServiceImpl implements QuarantineLiftService {
             throw Problem.conflict(
                     "LIFT_MISMATCH", "The lift is for another incident, epoch, finding or scope than this call");
         }
+        // The stored epoch and incident are those of the signed request, which the admitted context must equal.
         QuarantineLift lift = new QuarantineLift(
                 findingId,
                 incidentId,
-                epoch,
+                request.epoch(),
                 request.disposition(),
                 scopeText,
                 request.digest(),
@@ -133,7 +143,11 @@ public class QuarantineLiftServiceImpl implements QuarantineLiftService {
                 request.basisRunDigest(),
                 request.basisRunSequence(),
                 verified.trustVersion());
-        boolean recorded = transaction.call(() -> record(lift, request, scope));
+        // A replay writes nothing and needs no admission. Anything else is written under LIFT admission.
+        Optional<Boolean> replayed =
+                earlier.isPresent() ? transaction.readOnly(() -> replay(lift, request)) : Optional.empty();
+        boolean recorded = replayed.orElseGet(() -> transaction.admittedWith(
+                AdmissionMode.LIFT, context -> write(context, incidentId, lift, request, scope)));
         boolean stated = state(lift, verified);
         if (!stated) {
             throw new Problem(
@@ -164,17 +178,41 @@ public class QuarantineLiftServiceImpl implements QuarantineLiftService {
                 proof.authorizationSignature());
     }
 
-    private boolean record(QuarantineLift lift, LiftStatements.Request request, Scope scope) {
-        Quarantine quarantine = quarantines
-                .find(lift.findingId())
-                .orElseThrow(() ->
-                        Problem.conflict("QUARANTINE_NOT_APPLIED", "This service holds no quarantine of that finding"));
+    /**
+     * The answer for a lift that is already recorded: the same request is not recorded twice and another request is a
+     * conflict. Empty when the record cannot be found, which sends the call to the admitted write.
+     */
+    private Optional<Boolean> replay(QuarantineLift lift, LiftStatements.Request request) {
+        Quarantine quarantine = held(lift.findingId());
+        requireSame(quarantine, request);
+        return lifts.find(lift.findingId()).map(kept -> {
+            requireSameRequest(kept, lift);
+            return false;
+        });
+    }
+
+    /**
+     * The new write, in the transaction that admission opened. Its first act is to require that what was admitted is
+     * what was authorized: the incident of the call and of the signed request, and the epoch of the signed request.
+     * A difference rolls back with nothing written.
+     */
+    private boolean write(
+            AdmittedContext context,
+            UUID incidentId,
+            QuarantineLift lift,
+            LiftStatements.Request request,
+            Scope scope) {
+        RecoveryIncidents.require(context, incidentId);
+        if (!request.incident().equals(context.incident()) || request.epoch() != context.epoch()) {
+            throw Problem.conflict(
+                    "LIFT_MISMATCH", "The lift is for another incident or epoch than the one it was admitted under");
+        }
+        Quarantine quarantine = held(lift.findingId());
         requireSame(quarantine, request);
         Optional<QuarantineLift> kept = lifts.find(lift.findingId());
         if (kept.isPresent()) {
-            if (!kept.get().liftRequestDigest().equals(lift.liftRequestDigest())) {
-                throw Problem.conflict("LIFT_CONFLICT", "The quarantine was lifted by another request");
-            }
+            // A concurrent request recorded it first.
+            requireSameRequest(kept.get(), lift);
             return false;
         }
         Optional<MoneyOperation> operation = operations.find(quarantine.expectedOperation());
@@ -183,7 +221,20 @@ public class QuarantineLiftServiceImpl implements QuarantineLiftService {
                         ? reservations.find(completed.scope(), completed.caller(), quarantine.subject())
                         : Optional.empty());
         quarantine.requireResolvedBy(operation, stake, scope);
-        return transaction.admittedCall(AdmissionMode.LIFT, () -> lifts.add(lift));
+        return lifts.add(lift);
+    }
+
+    private Quarantine held(String findingId) {
+        return quarantines
+                .find(findingId)
+                .orElseThrow(() ->
+                        Problem.conflict("QUARANTINE_NOT_APPLIED", "This service holds no quarantine of that finding"));
+    }
+
+    private static void requireSameRequest(QuarantineLift kept, QuarantineLift lift) {
+        if (!kept.liftRequestDigest().equals(lift.liftRequestDigest())) {
+            throw Problem.conflict("LIFT_CONFLICT", "The quarantine was lifted by another request");
+        }
     }
 
     /** The request states every value of the quarantine that this service holds, so that no other one is lifted. */

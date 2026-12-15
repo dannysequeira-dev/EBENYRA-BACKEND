@@ -10,6 +10,7 @@ import com.ebenyra.transactions.domain.core.events.OperationEvent;
 import com.ebenyra.transactions.domain.service.dto.MoneyPermissions;
 import com.ebenyra.transactions.domain.service.dto.response.UnfinishedOperationView;
 import com.ebenyra.transactions.domain.service.mappers.MoneyViews;
+import com.ebenyra.transactions.domain.service.mappers.OperationMessages;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.ResumeRequests;
 import com.ebenyra.transactions.domain.service.ports.input.service.RecoveryService;
 import com.ebenyra.transactions.domain.service.ports.output.OperationEvents;
@@ -74,7 +75,8 @@ public class RecoveryServiceImpl implements RecoveryService {
             request.requireApprover(caller.name());
             requests.approve(requestId, caller.name());
             requests.unblock(operationId);
-            events.publish(scope, operationId, new OperationEvent.RecoveryResumed(requestId, epoch));
+            events.publish(
+                    scope, OperationMessages.of(operationId, new OperationEvent.RecoveryResumed(requestId, epoch)));
         });
     }
 

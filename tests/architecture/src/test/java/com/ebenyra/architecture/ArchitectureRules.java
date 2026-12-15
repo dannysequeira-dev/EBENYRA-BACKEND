@@ -190,6 +190,39 @@ final class ArchitectureRules {
             "com.ebenyra.transactions.domain.service.ports.input.service.SagaRecoveryService",
             "com.ebenyra.transactions.domain.service.services.SagaRecoveryServiceImpl");
 
+    private static final String UNIT_OF_WORK = "com.ebenyra.common.application.ports.UnitOfWork";
+
+    /** The configuration that puts a service behind the recovery fence, where its database refuses other writes. */
+    static final String FENCE_CONFIGURATION = "com.ebenyra.infrastructure.recoveryadmission.FenceConfiguration";
+
+    static boolean importsTheFence(String service, JavaClasses scope) {
+        return scope.stream()
+                .filter(type -> within(type, service))
+                .flatMap(type -> type.getDirectDependenciesFromSelf().stream())
+                .anyMatch(dependency -> dependency.getTargetClass().getName().equals(FENCE_CONFIGURATION));
+    }
+
+    /**
+     * A fenced service writes through {@code admitted*}. {@code required} opens a write transaction without admission,
+     * and {@code run} is its shorthand.
+     */
+    static ArchRule fencedServicesWriteOnlyAdmitted(String service) {
+        ArchCondition<JavaClass> writeAdmitted = new ArchCondition<>("not open a write without admission") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                type.getCodeUnitAccessesFromSelf().stream()
+                        .filter(access -> access.getTargetOwner().isAssignableTo(UNIT_OF_WORK))
+                        .filter(access -> Set.of("required", "run").contains(access.getName()))
+                        .forEach(access -> events.add(SimpleConditionEvent.violated(type, access.getDescription())));
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(service + "..")
+                .should(writeAdmitted)
+                .as("the fenced service " + service + " writes only under admission");
+    }
+
     /**
      * Routine scheduling is not incident recovery. What runs on a schedule may not depend on anything of recovery: the
      * evidence channel to the control plane, run tickets, reassertion, restore, quarantine, lift, reopening,

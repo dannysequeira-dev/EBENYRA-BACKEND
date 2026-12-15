@@ -3,7 +3,6 @@ package com.ebenyra.transactions.domain.service.ports.input.service;
 import com.ebenyra.common.application.ports.Actor;
 import com.ebenyra.common.domain.money.Money;
 import com.ebenyra.common.domain.valueobjects.Scope;
-import com.ebenyra.transactions.domain.core.entities.Reservation;
 import com.ebenyra.transactions.domain.service.dto.command.DecisionType;
 import com.ebenyra.transactions.domain.service.dto.command.ReservationProduct;
 import com.ebenyra.transactions.domain.service.dto.response.OperationView;
@@ -27,12 +26,6 @@ public interface MoneyService {
      * settleable after logout or exclusion.
      */
     OperationView decide(Actor caller, Scope scope, String key, UUID reservationId, DecisionType type, Money stated);
-
-    /**
-     * Cancels an expired reservation on behalf of its owner. It competes at the commit decision
-     * point like any other decision.
-     */
-    void expire(Scope scope, Reservation reservation);
 
     /** A linked compensating reversal of a casino settlement. Journals are never edited. */
     OperationView reverse(Actor caller, Scope scope, String key, UUID originalId, String reason);

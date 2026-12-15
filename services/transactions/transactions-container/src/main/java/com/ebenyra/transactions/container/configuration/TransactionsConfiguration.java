@@ -53,6 +53,7 @@ import com.ebenyra.transactions.domain.service.ports.output.RecoveryControlEvide
 import com.ebenyra.transactions.domain.service.ports.output.SagaSteps;
 import com.ebenyra.transactions.domain.service.saga.SagaEngine;
 import com.ebenyra.transactions.domain.service.saga.UnfinishedOperationResolver;
+import com.ebenyra.transactions.domain.service.services.ExpiryCancellation;
 import com.ebenyra.transactions.domain.service.services.MoneyServiceImpl;
 import com.ebenyra.transactions.domain.service.services.QuarantineLiftServiceImpl;
 import com.ebenyra.transactions.domain.service.services.QuarantineServiceImpl;
@@ -247,7 +248,7 @@ public class TransactionsConfiguration {
     }
 
     @Bean
-    MoneyService moneyService(
+    MoneyServiceImpl moneyService(
             MoneyOperations operations,
             Reservations reservations,
             IntentDecisions decisions,
@@ -344,11 +345,11 @@ public class TransactionsConfiguration {
     @Bean
     ReservationExpiryService reservationExpiryService(
             Reservations reservations,
-            MoneyService money,
+            ExpiryCancellation cancellation,
             ReservationExpiry expiry,
             MoneyMetrics metrics,
             UnitOfWork transaction) {
-        return new ReservationExpiryServiceImpl(reservations, money, expiry, metrics, transaction);
+        return new ReservationExpiryServiceImpl(reservations, cancellation, expiry, metrics, transaction);
     }
 
     /** A dangerous grant stops the service, so configuration alone cannot introduce one. */

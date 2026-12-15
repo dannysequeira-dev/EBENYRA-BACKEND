@@ -177,6 +177,32 @@ class ModularRuleDetectionTest {
                         (root, scope) -> ModularRules.outboundAdaptersSeeOnlyContracts(root, true),
                         "ImplReadingStore"),
                 violation(
+                        "adapter that does not drive the application uses an input port",
+                        "drivingadapter",
+                        (root, scope) -> ModularRules.outboundAdaptersSeeOnlyContracts(root, true),
+                        "CommandingStore",
+                        "CommandingClient",
+                        "CommandingPublisher"),
+                violation(
+                        "integration and messaging use a database",
+                        "adapterdatabase",
+                        (root, scope) -> ModularRules.adaptersBeyondDataaccessUseNoDatabase(root, true),
+                        "QueryingNotifier",
+                        "PersistingPublisher"),
+                violation(
+                        "input port exposes an entity",
+                        "portentity",
+                        (root, scope) -> ModularRules.inputServicePortsExposeNoEntity(root),
+                        "expire(",
+                        "latest(",
+                        "all("),
+                violation(
+                        "fenced service writes without admission",
+                        "unadmitted",
+                        (root, scope) -> ArchitectureRules.fencedServicesWriteOnlyAdmitted(root),
+                        "RequiringHandler",
+                        "RunningHandler"),
+                violation(
                         "data access calls HTTP",
                         "dataaccessweb",
                         (root, scope) -> ModularRules.dataaccessHasNoWeb(root, true),
@@ -323,6 +349,7 @@ class ModularRuleDetectionTest {
                         ArchitectureRules.persistenceFollowsTheRegistry(COMPLIANT, false),
                         ArchitectureRules.routineSchedulingNeverReachesRecovery(COMPLIANT),
                         ArchitectureRules.schedulersLiveInSchedulingPackages(COMPLIANT),
+                        ArchitectureRules.fencedServicesWriteOnlyAdmitted(COMPLIANT),
                         ArchitectureRules.servicesDoNotImportEachOther(
                                 COMPLIANT, List.of(COMPLIANT, MODULAR + "violations")))
                 .forEach(rule -> rule.check(compliant));
@@ -355,6 +382,7 @@ class ModularRuleDetectionTest {
         ModularRules.adaptersImplementPorts(root, false).check(noAdapters);
         ModularRules.outputPortsAreImplementedAndUsed(root, noAdapters, false).check(noAdapters);
         ModularRules.remoteClientsRefuseOpenTransactions(root, false).check(noAdapters);
+        ModularRules.adaptersBeyondDataaccessUseNoDatabase(root, false).check(noAdapters);
 
         List.of(
                         ModularRules.coreIsPure(root),
@@ -368,7 +396,8 @@ class ModularRuleDetectionTest {
                         ModularRules.outputPortsAreImplementedAndUsed(root, noAdapters, true),
                         ModularRules.containerOnlyWires(root),
                         ModularRules.onlyTheContainerStartsTheApplication(root),
-                        ModularRules.remoteClientsRefuseOpenTransactions(root, true))
+                        ModularRules.remoteClientsRefuseOpenTransactions(root, true),
+                        ModularRules.adaptersBeyondDataaccessUseNoDatabase(root, true))
                 .forEach(rule -> assertThatThrownBy(() -> rule.check(noAdapters))
                         .as(rule.getDescription())
                         .isInstanceOf(AssertionError.class)

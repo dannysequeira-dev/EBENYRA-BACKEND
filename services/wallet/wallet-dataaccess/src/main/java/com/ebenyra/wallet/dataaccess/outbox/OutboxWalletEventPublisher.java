@@ -2,13 +2,10 @@ package com.ebenyra.wallet.dataaccess.outbox;
 
 import com.ebenyra.common.application.ports.OutboxWriter;
 import com.ebenyra.common.domain.valueobjects.Scope;
-import com.ebenyra.wallet.domain.core.entities.Wallet;
-import com.ebenyra.wallet.domain.core.events.WalletEvent;
+import com.ebenyra.wallet.domain.service.dto.message.WalletMessage;
 import com.ebenyra.wallet.domain.service.ports.output.WalletEventPublisher;
-import java.util.Map;
-import java.util.UUID;
 
-/** Translates wallet events to the versioned outbox contract of this producer. */
+/** Writes wallet facts to the versioned outbox envelope of this producer. */
 public class OutboxWalletEventPublisher implements WalletEventPublisher {
 
     private static final String AGGREGATE = "Wallet";
@@ -19,36 +16,9 @@ public class OutboxWalletEventPublisher implements WalletEventPublisher {
         this.outbox = outbox;
     }
 
-    private record Fact(String type, Map<String, Object> payload) {}
-
     @Override
-    public void publish(Scope scope, Wallet after, WalletEvent event) {
-        Fact fact = fact(after, event);
-        outbox.append(scope, fact.type(), AGGREGATE, after.id(), after.version(), fact.payload());
-    }
-
-    private static Fact fact(Wallet after, WalletEvent event) {
-        return switch (event) {
-            case WalletEvent.FundsReserved e -> moved("FundsReserved", after, e.operationId());
-            case WalletEvent.ReservationCaptured e -> moved("ReservationCaptured", after, e.operationId());
-            case WalletEvent.FundsReleased e -> moved("FundsReleased", after, e.operationId());
-            case WalletEvent.BalanceCredited e -> moved("WalletBalanceChanged", after, e.operationId());
-            case WalletEvent.Frozen e ->
-                new Fact("WalletFrozen", Map.of("reason", e.reason().text()));
-            case WalletEvent.FreezeReaffirmed e ->
-                new Fact("WalletFreezeReaffirmed", Map.of("reason", e.reason().text()));
-            case WalletEvent.Unfrozen e ->
-                new Fact("WalletUnfrozen", Map.of("requestId", e.requestId().toString()));
-        };
-    }
-
-    private static Fact moved(String type, Wallet after, UUID operationId) {
-        return new Fact(
-                type,
-                Map.of(
-                        "operationId",
-                        operationId.toString(),
-                        "currency",
-                        after.currency().code()));
+    public void publish(Scope scope, WalletMessage message) {
+        outbox.append(
+                scope, message.type(), AGGREGATE, message.aggregateId(), message.aggregateVersion(), message.payload());
     }
 }

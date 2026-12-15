@@ -8,6 +8,7 @@ import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaModifier;
+import com.tngtech.archunit.core.domain.JavaType;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
@@ -57,6 +58,8 @@ final class ModularRules {
                 dataaccessHasNoWeb(root, dataaccess),
                 persistedEntitiesNeverSeeTheCore(root, dataaccess),
                 portsAreOnlyInterfaces(root),
+                inputServicePortsExposeNoEntity(root),
+                adaptersBeyondDataaccessUseNoDatabase(root, remote),
                 inputServicePortsHaveASeparateImpl(root, scope),
                 adaptersImplementPorts(root, outbound),
                 outputPortsAreImplementedAndUsed(root, scope, outbound),
@@ -204,22 +207,88 @@ final class ModularRules {
                 .as("outbound adapters of " + root + " depend on no other adapter, application or container");
     }
 
-    /** The standard's matrix: of the domain service an adapter sees its ports and DTOs, never an implementation. */
+    /**
+     * The standard's matrix: of the domain service an adapter sees its ports and DTOs, never an implementation. Only
+     * what drives the application, a message listener or an outbox relay, sees an input port.
+     */
     static ArchRule outboundAdaptersSeeOnlyContracts(String root, boolean present) {
-        DescribedPredicate<JavaClass> internals =
-                DescribedPredicate.describe("are internals of the domain service", target -> {
-                    JavaClass type = target.getBaseComponentType();
-                    return within(type, root + ".domain.service")
-                            && !within(type, root + ".domain.service.ports")
-                            && !within(type, root + ".domain.service.dto");
-                });
-        return noClasses()
+        ArchCondition<JavaClass> seeContracts = new ArchCondition<>("see only the contracts that are theirs") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                boolean drives = drivesTheApplication(root).test(type);
+                type.getDirectDependenciesFromSelf().stream()
+                        .filter(dependency -> {
+                            JavaClass target = dependency.getTargetClass().getBaseComponentType();
+                            if (!within(target, root + ".domain.service")) {
+                                return false;
+                            }
+                            if (within(target, root + ".domain.service.ports.input")) {
+                                return !drives;
+                            }
+                            return !within(target, root + ".domain.service.ports")
+                                    && !within(target, root + ".domain.service.dto");
+                        })
+                        .forEach(dependency ->
+                                events.add(SimpleConditionEvent.violated(type, dependency.getDescription())));
+            }
+        };
+        return classes()
                 .that()
                 .resideInAnyPackage(outboundPackages(root))
-                .should()
-                .dependOnClassesThat(internals)
+                .should(seeContracts)
                 .allowEmptyShould(!present)
                 .as("outbound adapters of " + root + " see only ports and DTOs of the domain service");
+    }
+
+    private static DescribedPredicate<JavaClass> drivesTheApplication(String root) {
+        return JavaClass.Predicates.resideInAnyPackage(
+                root + ".messaging.listeners..", root + ".messaging.outbox.relay..");
+    }
+
+    /** Only data access stores. An integration or messaging adapter has no database of its own to talk to. */
+    static ArchRule adaptersBeyondDataaccessUseNoDatabase(String root, boolean present) {
+        return noClasses()
+                .that()
+                .resideInAnyPackage(root + ".integration..", root + ".messaging..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(
+                        "java.sql..",
+                        "javax.sql..",
+                        "org.springframework.jdbc..",
+                        "jakarta.persistence..",
+                        "org.hibernate..",
+                        "org.flywaydb..",
+                        "org.postgresql..")
+                .allowEmptyShould(!present)
+                .as("the integration and messaging of " + root + " use no database");
+    }
+
+    /** A caller of an input port speaks DTOs and values: an aggregate stays behind the port. */
+    static ArchRule inputServicePortsExposeNoEntity(String root) {
+        ArchCondition<JavaClass> exposeNoEntity = new ArchCondition<>("have no core entity in a method signature") {
+            @Override
+            public void check(JavaClass port, ConditionEvents events) {
+                port.getAllMethods().stream()
+                        .filter(method -> within(method.getOwner(), root))
+                        .forEach(method -> {
+                            Stream<JavaType> signature = Stream.concat(
+                                    Stream.of(method.getReturnType()), method.getParameterTypes().stream());
+                            signature
+                                    .flatMap(type -> type.getAllInvolvedRawTypes().stream())
+                                    .map(JavaClass::getBaseComponentType)
+                                    .filter(type -> within(type, root + ".domain.core.entities"))
+                                    .distinct()
+                                    .forEach(type -> events.add(SimpleConditionEvent.violated(
+                                            port, method.getFullName() + " exposes " + type.getName())));
+                        });
+            }
+        };
+        return classes()
+                .that()
+                .resideInAPackage(root + ".domain.service.ports.input.service..")
+                .should(exposeNoEntity)
+                .as("input service ports of " + root + " expose no core entity");
     }
 
     static ArchRule dataaccessHasNoWeb(String root, boolean present) {
@@ -314,9 +383,7 @@ final class ModularRules {
         ArchCondition<JavaClass> beAnAdapter = new ArchCondition<>("implement a port, or drive an input port") {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
-                boolean drives = JavaClass.Predicates.resideInAnyPackage(
-                                root + ".messaging.listeners..", root + ".messaging.outbox.relay..")
-                        .test(type);
+                boolean drives = drivesTheApplication(root).test(type);
                 if (drives) {
                     boolean calls = type.getDirectDependenciesFromSelf().stream()
                             .anyMatch(dependency -> within(dependency.getTargetClass(), ports + ".input"));

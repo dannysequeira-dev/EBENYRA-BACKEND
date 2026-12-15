@@ -20,7 +20,6 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.domain.core.entities.Escalation;
 import com.ebenyra.transactions.domain.core.entities.MoneyOperation;
 import com.ebenyra.transactions.domain.core.entities.OperationUnderResolution;
-import com.ebenyra.transactions.domain.core.events.OperationEvent;
 import com.ebenyra.transactions.domain.core.valueobjects.OperationStatus;
 import com.ebenyra.transactions.domain.core.valueobjects.OperationType;
 import com.ebenyra.transactions.domain.core.valueobjects.OwnerAnswer;
@@ -28,6 +27,7 @@ import com.ebenyra.transactions.domain.core.valueobjects.ReservationState;
 import com.ebenyra.transactions.domain.core.valueobjects.ReservationTransition;
 import com.ebenyra.transactions.domain.core.valueobjects.Step;
 import com.ebenyra.transactions.domain.core.valueobjects.UnfinishedClassification;
+import com.ebenyra.transactions.domain.service.dto.message.OperationMessage;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.MoneyOperations;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.Reservations;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.RestoreRecords;
@@ -36,6 +36,7 @@ import com.ebenyra.transactions.domain.service.ports.output.OperationEvents;
 import com.ebenyra.transactions.domain.service.ports.output.OwnerReceipts;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -178,7 +179,13 @@ class UnfinishedOperationResolverTest {
         order.verify(operations).resolveAdvance(operation, Step.DONE, null);
         order.verify(operations).resolveReceipt(operation.id(), Step.WALLET_CREDIT, "movement");
         order.verify(events)
-                .publish(SCOPE, operation.id(), new OperationEvent.Committed(OperationType.DEPOSIT, CurrencyUnit.XTS));
+                .publish(
+                        SCOPE,
+                        new OperationMessage(
+                                "MoneyOperationCommitted",
+                                operation.id(),
+                                1L,
+                                Map.of("type", "DEPOSIT", "currency", "XTS")));
         order.verify(records)
                 .recordOperation(
                         eq(INCIDENT),
@@ -217,7 +224,7 @@ class UnfinishedOperationResolverTest {
         assertThat(result.escalations().getFirst().step()).isEqualTo("WALLET_CREDIT");
         assertThat(result.escalations().getFirst().owner()).isEqualTo("wallet");
         assertThat(result.escalations().getFirst().reason()).isEqualTo("UNFINISHED_UNDISPATCHED");
-        verify(events, never()).publish(any(), any(), any());
+        verify(events, never()).publish(any(), any());
     }
 
     @Test
@@ -275,7 +282,7 @@ class UnfinishedOperationResolverTest {
         assertThat(result.inventoryDigest()).isEqualTo(com.ebenyra.common.domain.identity.Digests.sha256Hex(""));
         assertThat(transaction.rolledBack).isOne();
         verify(records, never()).recordOperation(any(), anyLong(), anyInt(), any(), any(), any(), any(), any());
-        verify(events, never()).publish(any(), any(), any());
+        verify(events, never()).publish(any(), any());
         verify(metrics, never()).operationFinished(any(), any());
     }
 
@@ -315,7 +322,7 @@ class UnfinishedOperationResolverTest {
         assertThat(repeated.ended()).containsExactly(operation.id());
         verify(records, times(1)).recordOperation(any(), anyLong(), anyInt(), any(), any(), any(), any(), any());
         // The crash came before the terminal event, so only the whole repeat published it.
-        verify(events, times(1)).publish(any(), any(), any());
+        verify(events, times(1)).publish(any(), any());
     }
 
     @Test
@@ -363,8 +370,11 @@ class UnfinishedOperationResolverTest {
         verify(events)
                 .publish(
                         SCOPE,
-                        operation.id(),
-                        new OperationEvent.Rejected(OperationType.FINALIZE_WIN, CurrencyUnit.XTS));
+                        new OperationMessage(
+                                "MoneyOperationRejected",
+                                operation.id(),
+                                1L,
+                                Map.of("type", "FINALIZE_WIN", "currency", "XTS")));
         verify(operations, never()).resolveAdvance(any(), any(), any());
         verify(metrics).operationFinished(OperationType.FINALIZE_WIN, OperationStatus.REJECTED);
     }
@@ -404,7 +414,7 @@ class UnfinishedOperationResolverTest {
             assertThat(stated.before()).isEqualTo(Step.WALLET_HOLD);
             assertThat(stated.after()).isEqualTo(Step.WALLET_HOLD);
         });
-        verify(events, never()).publish(any(), any(), any());
+        verify(events, never()).publish(any(), any());
         verify(metrics, never()).operationFinished(any(), any());
     }
 

@@ -10,12 +10,12 @@ import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.common.domain.money.CurrencyUnit;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.ledger.domain.core.entities.Journal;
-import com.ebenyra.ledger.domain.core.events.JournalEvent;
 import com.ebenyra.ledger.domain.core.valueobjects.Account;
 import com.ebenyra.ledger.domain.core.valueobjects.IntentClaim;
 import com.ebenyra.ledger.domain.core.valueobjects.Side;
 import com.ebenyra.ledger.domain.service.dto.command.IntentDeclaration;
 import com.ebenyra.ledger.domain.service.dto.command.PostingLine;
+import com.ebenyra.ledger.domain.service.dto.message.JournalMessage;
 import com.ebenyra.ledger.domain.service.dto.response.JournalView;
 import com.ebenyra.ledger.domain.service.ports.dataaccess.JournalRepository;
 import com.ebenyra.ledger.domain.service.ports.input.service.JournalCommandService;
@@ -41,7 +41,7 @@ class JournalCommandServiceTest {
     private final Map<UUID, Journal> stored = new HashMap<>();
     private final Map<String, JournalRepository.Posting> postings = new HashMap<>();
     private final Map<UUID, JournalRepository.RecordedIntent> intents = new HashMap<>();
-    private final List<JournalEvent> published = new ArrayList<>();
+    private final List<JournalMessage> published = new ArrayList<>();
     private boolean refuseEveryAdd;
 
     private final JournalRepository journals = new JournalRepository() {
@@ -100,7 +100,7 @@ class JournalCommandServiceTest {
     };
 
     private final JournalCommandService service =
-            new JournalCommandServiceImpl(journals, (scope, journal, event) -> published.add(event), inline);
+            new JournalCommandServiceImpl(journals, (scope, message) -> published.add(message), inline);
 
     private static final IntentDeclaration INTENT = new IntentDeclaration("a".repeat(64), null);
 

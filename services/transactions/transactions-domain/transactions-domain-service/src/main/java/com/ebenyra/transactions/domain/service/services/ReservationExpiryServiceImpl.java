@@ -6,7 +6,6 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.transactions.domain.core.valueobjects.Product;
 import com.ebenyra.transactions.domain.core.valueobjects.ReservationExpiry;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.Reservations;
-import com.ebenyra.transactions.domain.service.ports.input.service.MoneyService;
 import com.ebenyra.transactions.domain.service.ports.input.service.ReservationExpiryService;
 import com.ebenyra.transactions.domain.service.ports.output.MoneyMetrics;
 import org.slf4j.Logger;
@@ -22,19 +21,19 @@ public class ReservationExpiryServiceImpl implements ReservationExpiryService {
     private static final Logger LOG = LoggerFactory.getLogger(ReservationExpiryServiceImpl.class);
 
     private final Reservations reservations;
-    private final MoneyService money;
+    private final ExpiryCancellation cancellation;
     private final ReservationExpiry expiry;
     private final MoneyMetrics metrics;
     private final UnitOfWork transaction;
 
     public ReservationExpiryServiceImpl(
             Reservations reservations,
-            MoneyService money,
+            ExpiryCancellation cancellation,
             ReservationExpiry expiry,
             MoneyMetrics metrics,
             UnitOfWork transaction) {
         this.reservations = reservations;
-        this.money = money;
+        this.cancellation = cancellation;
         this.expiry = expiry;
         this.metrics = metrics;
         this.transaction = transaction;
@@ -52,7 +51,7 @@ public class ReservationExpiryServiceImpl implements ReservationExpiryService {
         for (Product product : expiry.timeToLive().keySet()) {
             for (Reservations.Expired expired : reservations.expired(product, expiry.batchSize())) {
                 try {
-                    money.expire(expired.scope(), expired.reservation());
+                    cancellation.expire(expired.scope(), expired.reservation());
                     metrics.reservationExpired(product);
                 } catch (Problem e) {
                     // A competing decision of the owner committed first.

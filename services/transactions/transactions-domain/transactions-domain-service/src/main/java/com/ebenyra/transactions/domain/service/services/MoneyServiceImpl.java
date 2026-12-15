@@ -46,7 +46,7 @@ import java.util.UUID;
  * Accepts monetary intents. Accepting persists the intent and, for a decision, moves the
  * reservation in the same transaction: that commit is the commit decision point of ADR-002.
  */
-public class MoneyServiceImpl implements MoneyService {
+public class MoneyServiceImpl implements MoneyService, ExpiryCancellation {
 
     private final MoneyOperations operations;
     private final Reservations reservations;

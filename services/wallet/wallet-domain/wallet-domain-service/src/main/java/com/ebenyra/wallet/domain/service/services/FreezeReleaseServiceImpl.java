@@ -10,6 +10,7 @@ import com.ebenyra.wallet.domain.core.entities.Wallet;
 import com.ebenyra.wallet.domain.core.valueobjects.Reason;
 import com.ebenyra.wallet.domain.core.valueobjects.ReleaseRequest;
 import com.ebenyra.wallet.domain.service.dto.WalletPermissions;
+import com.ebenyra.wallet.domain.service.mappers.WalletMessages;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.WalletRepository;
 import com.ebenyra.wallet.domain.service.ports.input.service.FreezeReleaseService;
 import com.ebenyra.wallet.domain.service.ports.output.WalletEventPublisher;
@@ -53,7 +54,7 @@ public class FreezeReleaseServiceImpl implements FreezeReleaseService {
                             "RELEASE_REQUEST_NOT_PENDING", "No pending request matches the current freeze"));
             StatusChange change = wallet.approveRelease(request, actor.name());
             wallets.save(change);
-            events.publish(scope, change.after(), change.event());
+            events.publish(scope, WalletMessages.of(change.after(), change.event()));
         });
     }
 

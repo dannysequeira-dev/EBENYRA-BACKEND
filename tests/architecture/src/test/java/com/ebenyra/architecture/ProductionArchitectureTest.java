@@ -123,6 +123,23 @@ class ProductionArchitectureTest {
                         .map(ProductionArchitectureTest::test));
     }
 
+    /** The fenced services are found, not listed, so that one which imports the fence later is held to the rule. */
+    @TestFactory
+    Stream<DynamicTest> fencedServicesWriteOnlyUnderAdmission() {
+        List<String> fenced = services().stream()
+                .filter(service -> ArchitectureRules.importsTheFence(service, PRODUCTION))
+                .toList();
+        assertThat(fenced)
+                .containsExactly(
+                        "com.ebenyra.ledger",
+                        "com.ebenyra.reconciliation",
+                        "com.ebenyra.transactions",
+                        "com.ebenyra.wallet");
+        return fenced.stream()
+                .map(ArchitectureRules::fencedServicesWriteOnlyAdmitted)
+                .map(ProductionArchitectureTest::test);
+    }
+
     /** The package rules of the profiles other than Rich DDD. */
     @TestFactory
     Stream<DynamicTest> layerRulesHoldForEveryPackageLayoutService() {

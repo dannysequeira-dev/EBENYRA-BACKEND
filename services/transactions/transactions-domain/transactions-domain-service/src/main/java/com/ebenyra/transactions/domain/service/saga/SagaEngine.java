@@ -9,6 +9,7 @@ import com.ebenyra.transactions.domain.core.valueobjects.OperationStatus;
 import com.ebenyra.transactions.domain.core.valueobjects.SagaDecision;
 import com.ebenyra.transactions.domain.core.valueobjects.Step;
 import com.ebenyra.transactions.domain.core.valueobjects.StepResult;
+import com.ebenyra.transactions.domain.service.mappers.OperationMessages;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.MoneyOperations;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.Reservations;
 import com.ebenyra.transactions.domain.service.ports.output.MoneyMetrics;
@@ -157,10 +158,11 @@ public final class SagaEngine {
         }
         events.publish(
                 operation.scope(),
-                operation.id(),
-                outcome == OperationStatus.SUCCEEDED
-                        ? new OperationEvent.Committed(operation.type(), operation.currency())
-                        : new OperationEvent.Rejected(operation.type(), operation.currency()));
+                OperationMessages.of(
+                        operation.id(),
+                        outcome == OperationStatus.SUCCEEDED
+                                ? new OperationEvent.Committed(operation.type(), operation.currency())
+                                : new OperationEvent.Rejected(operation.type(), operation.currency())));
         metrics.operationFinished(operation.type(), outcome);
     }
 }

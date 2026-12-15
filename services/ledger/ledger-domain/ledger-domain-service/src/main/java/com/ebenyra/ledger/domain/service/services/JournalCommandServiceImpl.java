@@ -13,6 +13,7 @@ import com.ebenyra.ledger.domain.core.valueobjects.IntentClaim;
 import com.ebenyra.ledger.domain.service.dto.command.IntentDeclaration;
 import com.ebenyra.ledger.domain.service.dto.command.PostingLine;
 import com.ebenyra.ledger.domain.service.dto.response.JournalView;
+import com.ebenyra.ledger.domain.service.mappers.JournalMessages;
 import com.ebenyra.ledger.domain.service.mappers.JournalViews;
 import com.ebenyra.ledger.domain.service.ports.dataaccess.JournalRepository;
 import com.ebenyra.ledger.domain.service.ports.input.service.JournalCommandService;
@@ -91,7 +92,7 @@ public class JournalCommandServiceImpl implements JournalCommandService {
         }
         claim.requireWellFormed();
         if (journals.add(scope, journal, postingKey, hash, claim)) {
-            events.publish(scope, journal, journal.event());
+            events.publish(scope, JournalMessages.of(journal, journal.event()));
             return stored(scope, journal.id());
         }
         // Checked after the insert lost: a journal that won a race is seen here too. It comes before the

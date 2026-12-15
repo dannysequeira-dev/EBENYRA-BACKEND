@@ -2,13 +2,13 @@ package com.ebenyra.ledger.dataaccess.outbox;
 
 import com.ebenyra.common.application.ports.OutboxWriter;
 import com.ebenyra.common.domain.valueobjects.Scope;
-import com.ebenyra.ledger.domain.core.entities.Journal;
-import com.ebenyra.ledger.domain.core.events.JournalEvent;
+import com.ebenyra.ledger.domain.service.dto.message.JournalMessage;
 import com.ebenyra.ledger.domain.service.ports.output.JournalEventPublisher;
-import java.util.Map;
 
-/** Translates ledger events to the versioned outbox contract of this producer. */
+/** Writes ledger facts to the versioned outbox envelope of this producer. */
 public class OutboxJournalEventPublisher implements JournalEventPublisher {
+
+    private static final String AGGREGATE = "Journal";
 
     private final OutboxWriter outbox;
 
@@ -17,22 +17,8 @@ public class OutboxJournalEventPublisher implements JournalEventPublisher {
     }
 
     @Override
-    public void publish(Scope scope, Journal journal, JournalEvent event) {
-        String type = switch (event) {
-            case JournalEvent.Posted posted -> "JournalPosted";
-            case JournalEvent.Reversed reversed -> "JournalReversed";
-        };
-        // A journal never changes, so it only ever has version 1.
+    public void publish(Scope scope, JournalMessage message) {
         outbox.append(
-                scope,
-                type,
-                "Journal",
-                journal.id(),
-                1L,
-                Map.of(
-                        "operationId",
-                        journal.operationId().toString(),
-                        "currency",
-                        journal.currency().code()));
+                scope, message.type(), AGGREGATE, message.aggregateId(), message.aggregateVersion(), message.payload());
     }
 }

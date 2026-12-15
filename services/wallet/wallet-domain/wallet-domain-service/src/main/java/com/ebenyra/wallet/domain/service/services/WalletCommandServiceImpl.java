@@ -24,6 +24,7 @@ import com.ebenyra.wallet.domain.service.dto.receipt.ReceiptDocument;
 import com.ebenyra.wallet.domain.service.dto.response.CommandResult;
 import com.ebenyra.wallet.domain.service.dto.response.WalletView;
 import com.ebenyra.wallet.domain.service.mappers.CommandResults;
+import com.ebenyra.wallet.domain.service.mappers.WalletMessages;
 import com.ebenyra.wallet.domain.service.mappers.WalletViews;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.OperationClaims;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.StoredReceipts;
@@ -188,7 +189,7 @@ public class WalletCommandServiceImpl implements WalletCommandService {
         transaction.admittedRun(AdmissionMode.FREEZE, () -> {
             StatusChange change = locked(scope, walletId).freeze(reason);
             wallets.save(change);
-            events.publish(scope, change.after(), change.event());
+            events.publish(scope, WalletMessages.of(change.after(), change.event()));
         });
     }
 
@@ -238,7 +239,7 @@ public class WalletCommandServiceImpl implements WalletCommandService {
         if (!wallets.save(scope, change)) {
             throw Problem.conflict("HOLD_EXISTS", "The hold identifier is already used");
         }
-        events.publish(scope, change.after(), change.event());
+        events.publish(scope, WalletMessages.of(change.after(), change.event()));
         return CommandResults.applied(change.after(), change.primaryMovement());
     }
 

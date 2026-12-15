@@ -54,13 +54,13 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 - [x] T6.1 Domain-core. T6.2 Domain-service including `saga/`. T6.3 Application, dataaccess, integration,
   container. T6.4 Dockerfile, E2E, tests, registry.
 - [x] T6.5 Verify both ADR-018 transactions and no remote call inside a transaction.
-- [ ] T6.6 Security and risk review.
+- [x] T6.6 Security and risk review.
 
 ## C7 Moderate services (I)
 
-- [ ] T7.1 Narrow parents and imports for Reconciliation and Recovery Control; layout unchanged.
-- [ ] T7.2 Verify independent cluster, credentials, refusal codes and DR drill.
-- [ ] T7.3 Independent recovery and security review of the moderate-service compatibility changes.
+- [x] T7.1 Narrow parents and imports for Reconciliation and Recovery Control; layout unchanged.
+- [x] T7.2 Verify independent cluster, credentials, refusal codes and DR drill.
+- [x] T7.3 Independent recovery and security review of the moderate-service compatibility changes.
 
 ## C8 Cleanup
 

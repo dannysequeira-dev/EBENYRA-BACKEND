@@ -162,3 +162,13 @@ Run on the working tree on top of `a25fda2`, not committed.
 The HTTP, persisted, meter, bean and Flyway pins passed with no golden change other than the bean type names above.
 
 Not run: `sh scripts/check-local.sh`, `sh scripts/check-images.sh` and the independent security and risk review (T6.6).
+
+## Gates and independent review
+
+- Commit `917658d`: local gate exit 0 (architecture 343 tests, financial E2E 400, no failures or skips); image gate
+  exit 0 (smoke, coordinated disaster-recovery drill, per-database restore, SIGTERM drain, scans and SBOMs).
+- Independent security, financial-integrity and recovery review against `f8f54e0`: no findings.
+- Independent money-correctness and saga-semantics review: no findings.
+- Review notes: the data-access module keeps its own error-kind to HTTP status table (pinned by the status test);
+  `MoneyService.expire` takes a domain entity on the input port.
+

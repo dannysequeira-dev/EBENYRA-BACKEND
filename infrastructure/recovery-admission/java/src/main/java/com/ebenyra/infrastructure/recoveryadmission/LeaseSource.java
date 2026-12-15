@@ -8,7 +8,7 @@ public interface LeaseSource {
     /**
      * The code of the one refusal that a service never retries into acceptance: its watermark is behind
      * the floor that the control plane signed for the same epoch (ADR-019 M5). It is raised as a
-     * non-retryable {@link Problem}; every other failure to get an answer is retryable.
+     * non-retryable {@link com.ebenyra.common.domain.exceptions.Problem}; every other failure to get an answer is retryable.
      */
     String WATERMARK_REGRESSION = "RECOVERY_WATERMARK_REGRESSION";
 

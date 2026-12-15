@@ -2,6 +2,17 @@
 
 Status: **approved by the owner on 2026-12-13**. See [spec.md](spec.md) and [tasks.md](tasks.md).
 
+Status note (2026-12-15): C0 to C9 are implemented and the C10 corrections of
+[Amendment 1](spec.md#amendment-1-2026-12-15-final-acceptance-corrections) are in
+[tasks](tasks.md). The sections below are the plan as approved: "Current state" is the baseline inventory, and
+the gate list, parents and module names are the intent. Where they differ from the result, the
+[modular standard](../../docs/engineering/modular-service-architecture.md#materialized-layout-spec-008) and
+[architecture testing](../../docs/engineering/architecture-testing.md) describe the implemented state. Known
+differences: the parents are `build/pure-parent` (common, domain-core, domain-service), `services/parent` (executables,
+declaring only the eight shared runtime starters) and the root POM (adapter libraries), each executable declaring its own
+infrastructure modules; and the fenced-service rule is an allow list of `UnitOfWork` entry points, not a ban of two
+methods.
+
 ## Stack
 
 Unchanged: Java 25 LTS, Spring Boot 4.1.3, Maven, PostgreSQL, Flyway, `JdbcClient` (ADR-013, ADR-027).

@@ -1,11 +1,13 @@
 # Hexagonal architecture standard
 
-Applies with the profile of [ADR-018](../adr/ADR-018-architecture-patterns.md). The layout and
-port/representation rules on this page are the standard for the profiles other than Rich DDD; in this repository
-Reconciliation and Recovery Control use it. Rich DDD services (Wallet, Ledger, Transactions) follow
-[ADR-026](../adr/ADR-026-modular-service-architecture.md) and the
-[modular service architecture standard](modular-service-architecture.md), and the gate refuses a package-only layout
-for them. The transaction, concurrency, dependency inversion, purity and recovery requirements apply to both.
+Applies with the profile of [ADR-018](../adr/ADR-018-architecture-patterns.md). The package layout and
+port/representation rules on this page are the standard for every profile other than Rich DDD (moderate or light
+DDD, functional core, simplified CQRS and infrastructure-oriented); in this repository the only materialized
+services that use it are Reconciliation and Recovery Control. Rich DDD services (Wallet, Ledger, Transactions
+and every future Rich service) follow [ADR-026](../adr/ADR-026-modular-service-architecture.md) and the
+[modular service architecture standard](modular-service-architecture.md); the gate refuses a package-only layout
+for them, and the `adapter.in`, `adapter.out` and `application.port` packages below do not apply to them. The
+transaction, concurrency, dependency inversion, purity and recovery requirements apply to both.
 
 ## Package layout
 

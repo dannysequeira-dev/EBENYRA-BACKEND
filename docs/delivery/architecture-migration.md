@@ -1,8 +1,8 @@
 # Architecture migration handoff — ADR-026
 
-Status (2026-12-14): the structural migration is implemented on branch `refactor/adr-026-modular-architecture`
-([spec 008](../../specs/008-adr-026-modular-migration/spec.md), checkpoints C0 to C9) and is pending owner review and
-merge. It is not a G3/G6 sign-off and no benchmark, deployment or production claim is made. Functional expansion stays
+Status (2026-12-15): the structural migration is implemented on branch `refactor/adr-026-modular-architecture`
+([spec 008](../../specs/008-adr-026-modular-migration/spec.md), checkpoints C0 to C9 and the C10 corrections of
+Amendment 1) and is pending owner review and merge. It is not a G3/G6 sign-off and no benchmark, deployment or production claim is made. Functional expansion stays
 paused until the owner accepts the migration. Acceptance evidence still open is listed in the
 [tasks](../../specs/008-adr-026-modular-migration/tasks.md) and in
 [c9-acceptance](../../specs/008-adr-026-modular-migration/evidence/c9-acceptance.md).

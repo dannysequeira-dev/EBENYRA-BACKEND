@@ -3,7 +3,7 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-12-14. Branch: `refactor/adr-026-modular-architecture` (spec 008, not merged).
+Last updated: 2026-12-15. Branch: `refactor/adr-026-modular-architecture` (spec 008, not merged).
 
 **Owner decisions of 2026-12-10 supersede every "open for the owner" statement below** (ADR-024 D1 to D5, the evidence defaults, the lift
 and the anchor): see the ADRs and [release-blockers.md](release-blockers.md), which is the one list of what stays open for production.
@@ -26,6 +26,7 @@ This entry supersedes the "next" wording of the 2026-12-10 checkpoint below.
 | C7 | `ce5a86b` | moderate services verified after the split |
 | C8 | `b91d760` | legacy Rich allowance removed |
 | C9 | `584c455` | final-review fixes |
+| C10 (Amendment 1) | `4172b91`, `5099f89`, `70e7842` | quarantine lift admission and the `UnitOfWork` allow list; receipt, DTO and semantic-package boundaries; per-module infrastructure dependencies; documentation consistency (T10.7); T10.8 and T10.9 are still open |
 
 | Point | Gate results recorded in the evidence files |
 |---|---|
@@ -41,8 +42,12 @@ Independent reviews recorded in the evidence: C3 (architecture), C4, C5 and C6 (
 C7 (recovery and security). The C2 security review is ticked in the tasks without a recorded result. The final
 architecture, security and money reviews, their fixes in `584c455` and the re-review are reported by the owner's
 session; the fixes are in [c9-review-fixes](../../specs/008-adr-026-modular-migration/evidence/c9-review-fixes.md).
-Deviations that need an owner decision, the open `UnitOfWork.call` gap among them, are in
-[c9-acceptance](../../specs/008-adr-026-modular-migration/evidence/c9-acceptance.md).
+Deviations that need an owner decision are in
+[c9-acceptance](../../specs/008-adr-026-modular-migration/evidence/c9-acceptance.md); the `UnitOfWork.call` gap it records
+was closed by `4172b91` ([c10-lift-admission](../../specs/008-adr-026-modular-migration/evidence/c10-lift-admission.md)),
+and the other C10 corrections are in [c10-boundaries](../../specs/008-adr-026-modular-migration/evidence/c10-boundaries.md)
+and [c10-dependencies](../../specs/008-adr-026-modular-migration/evidence/c10-dependencies.md). Both gates on the exact
+final commit are T10.9 and have not been run for C10.
 
 **Rollback:** revert the checkpoint commits in reverse order (newest first). No database, schema or wire format changed,
 so the previous code runs against the same data. After switching, delete any stale `services/*/target`.

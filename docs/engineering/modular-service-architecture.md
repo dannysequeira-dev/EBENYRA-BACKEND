@@ -50,7 +50,7 @@ Arrows are compile-time dependencies, not runtime invocation order. Within one s
 |---|---|---|
 | domain-core | own core; pure common-domain primitives | language standard library, restricted to pure operations |
 | domain-service | own core; pure common-domain and common-application contracts | minimal approved DI/logging facade; no driver, protocol or serialization dependency |
-| application | own domain-service public inbound ports and DTOs | inbound web/WS/scheduler framework; no core entities or outbound adapter |
+| application | own domain-service input ports, DTOs and permission names (`policies`); nothing of the core | inbound web/WS/scheduler framework; no outbound adapter |
 | dataaccess | own domain-service output/dataaccess ports and own core | approved JDBC or JPA/Hibernate adapter (ADR-027), transaction adapter and generic infrastructure |
 | messaging | own domain-service message ports and own core | approved message contracts, broker client, generic messaging infrastructure |
 | integration | own domain-service output ports and own core if required | approved remote-client/technical libraries, generic infrastructure |
@@ -68,7 +68,7 @@ not inherit the current service parent's Spring Boot web/JDBC/Flyway dependencie
 repackage execution. Use narrow parents/dependency management, explicitly declare allowed
 module dependencies and check effective/transitive graphs. Domain-service may optionally use
 minimal Spring DI annotations (`@Service`, constructor injection); prefer a plain implementation
-wired in container. Do not import Spring transaction APIs or replace the explicit `UnitOfWork`
+wired in container (this repository goes further: the gate allows no Spring in domain-service, spec 008 D008-7). Do not import Spring transaction APIs or replace the explicit `UnitOfWork`
 port with proxy-based transactions. Only container assembles concrete adapters and starts the
 app. Avoid duplicate beans and scanning unrelated modules. No business logic in container.
 

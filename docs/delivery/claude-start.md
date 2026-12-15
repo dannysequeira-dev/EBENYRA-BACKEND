@@ -1,9 +1,10 @@
 # Claude handoff
 
 For current work, read `CLAUDE.md`, [implementation progress](implementation-progress.md) and the
-[ADR-026 architecture migration handoff](architecture-migration.md). Stay in plan mode until the
-scoped migration spec, plan and tasks are approved. Functional expansion remains suspended until
-completion and independent review. ADR-013 governs runtime; ADR-027 governs persistence. Use the actual local
+[ADR-026 architecture migration handoff](architecture-migration.md). The scoped migration
+([spec 008](../../specs/008-adr-026-modular-migration/spec.md)) is approved and implemented on its branch; any
+further structural change needs its own approved scoped spec, plan and tasks, so stay in plan mode until they are.
+Functional expansion remains suspended until the owner accepts the migration after independent review. ADR-013 governs runtime; ADR-027 governs persistence. Use the actual local
 Docker gates and do not claim unrun evidence.
 
 ## Historical initial-phase handoff

@@ -95,7 +95,8 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
   Evidence: [c10-boundaries.md](evidence/c10-boundaries.md).
 - [x] T10.6 Parent POM and dependency narrowing, with gate detection of inherited dependencies.
   Evidence: [c10-dependencies.md](evidence/c10-dependencies.md).
-- [ ] T10.7 Skills, agent instructions and engineering documents consistent with the implemented architecture.
+- [x] T10.7 Skills, agent instructions and engineering documents consistent with the implemented architecture.
+  Evidence: [c10-consistency.md](evidence/c10-consistency.md).
 - [ ] T10.8 Disposition of the nine recorded deviations; fresh architecture and security/recovery reviews.
 - [ ] T10.9 Both gates, DR and restore drills and clean build on the exact final commit; Graphify fresh; push to PR #9
   and update it; closure report.

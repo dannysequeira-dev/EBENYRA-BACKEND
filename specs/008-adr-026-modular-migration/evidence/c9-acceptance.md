@@ -76,33 +76,34 @@ the message types in two tests ([c9-review-fixes](c9-review-fixes.md)) and the g
 [c8-cleanup](c8-cleanup.md). The executed count went from 1235 at the baseline to 1499 at the last recorded full run;
 neither figure is by itself proof of preserved coverage.
 
-## 2. Recorded deviations for owner decision
+## 2. Recorded deviations and their disposition
 
-Structure and gate:
+The nine deviations recorded at `44ce7e5` and how Amendment 1 (owner message of 2026-12-15) closed them. Detail is in
+[c10-lift-admission](c10-lift-admission.md), [c10-boundaries](c10-boundaries.md),
+[c10-dependencies](c10-dependencies.md) and [c10-consistency](c10-consistency.md).
 
-1. `ReceiptDocument`, the stored form of a Wallet command receipt, is in domain-service (`dto.receipt`), not in
-   dataaccess.
-2. Some application DTOs carry core types: Ledger `PostingLine` and `JournalView` (`Account`, `Side`) and several
-   Transactions response views (status, type, step and reservation state enums).
-3. The semantic-package rule accepts any package below `domain.service.dto`, not only `command`, `query`, `response`
-   and `message` (Wallet has `dto.receipt`, and Wallet and Transactions have a permissions class directly in `dto`),
-   and any package below `integration`.
-4. Permission names are handled differently per service: `WalletPermissions` and `MoneyPermissions` constants in
-   domain-service DTOs, string literals in `LedgerController`.
-5. There are no separate narrow parents for domain-service, adapters and containers: domain-core and domain-service
-   share `build/pure-parent`, adapters use the root POM, and every executable takes `services/parent`, which brings all
-   four infrastructure modules.
-6. `UnitOfWork.call` is not refused by the fenced-write rule. Its one use in a fenced service is
-   `QuarantineLiftServiceImpl.lift`, where the admission is therefore not the first statement of the transaction.
-7. The recorded `lift_epoch` is the epoch read before the transaction and is not bound to the epoch that is admitted
-   (pre-existing: the baseline service did the same). The database requires only that it is not earlier than the epoch of
-   the quarantine.
-8. `IntentDecisionRowMapper` repeats the error kind to HTTP status table of the platform, pinned by
-   `JdbcIntentDecisionsStatusTest`.
-9. The `architecture-testing` and `service-architecture-migration` skills under `.claude/skills` still describe a legacy
-   allowlist. They were not changed here.
+| # | Deviation | Disposition |
+|---|---|---|
+| 1 | `ReceiptDocument` in domain-service | Closed (`5099f89`). The stored document and its mapper are in `wallet-dataaccess`; domain-service owns the port `RecordedCommands` and the transport-neutral `CommandResult`. Receipt JSON, replay and order unchanged. |
+| 2 | Application DTOs carry core types | Closed (`5099f89`). Application-level enums and views with identical constant names; gate rule `applicationContractsHideTheCore` has no exception list. Wallet's capture amounts are stated through a new input-port method so the error precedence is unchanged. |
+| 3 | Loose semantic-package rule | Closed (`5099f89`). Exact packages of the standard; 12 violating placement fixtures. |
+| 4 | Permission constants handled differently | Closed (`5099f89`). All three services use `domain.service.policies` (`WalletPermissions`, `MoneyPermissions`, `LedgerPermissions`) with the same strings. The package is recorded in the standard. |
+| 5 | No narrow parents; every executable gets all infrastructure | Closed (`70e7842`) for the dependency model: `services/parent` declares no `com.ebenyra` module, each executable declares what it uses, adapters declare no Boot starters, and the gate refuses an inherited infrastructure dependency. Separate domain-service, adapter and container parents were not created: no shared configuration justifies them. Recovery Control lost its unused outbox module; its other dependencies are justified in c10-dependencies. |
+| 6 | `UnitOfWork.call` not refused | Closed (`4172b91`). The fenced-write rule is an allow-list of admitted and read-only entry points; no exception. |
+| 7 | `lift_epoch` not bound to the admitted epoch | Closed for the quarantine lift (`4172b91`): a new lift is written inside `admittedWith(LIFT, ...)` and compares the admitted incident and epoch with the signed request before any write. The race was reproduced first (a lift for incident B, epoch 3 was recorded under an admission of incident C, epoch 4). No schema change. A database-level check would need a forward migration and is not proposed. |
+| 8 | Status-to-HTTP table copy in `IntentDecisionRowMapper` | Accepted limitation (owner). Its compatibility test stays; no HTTP dependency enters the domain. |
+| 9 | Skills describe a legacy allowlist | Closed (T10.7). |
 
-Behaviour that predates the migration and is pinned as it is ([c1](c1-characterization.md)):
+Deferred, outside the lift scope (reported, not changed): `QuarantineServiceImpl` and `ReassertionServiceImpl` also read
+the epoch before admission and store it; `LIFT_NOT_STATED` is retryable even when the control plane refuses a
+statement with a 4xx; the module graph does not restrict the external dependencies of dataaccess, messaging and
+integration modules.
+
+Authorized security change (Amendment 1): for a new quarantine lift the refusals `QUARANTINE_NOT_APPLIED`,
+`LIFT_MISMATCH` (quarantine) and `LIFT_REFUSED` now come after admission. The previous and corrected order is in
+c10-lift-admission.
+
+Follow-up items, not changed here (historical behaviour pinned in [c1](c1-characterization.md)):
 
 1. A row lock that is not granted in time answers 500 `UNKNOWN` rather than 503 `UNAVAILABLE`.
 2. A resume request on a finished operation answers 404 `NOT_FOUND`.

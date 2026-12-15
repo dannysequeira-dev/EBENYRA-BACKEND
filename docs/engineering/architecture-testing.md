@@ -94,7 +94,7 @@ Cross-cutting and shared code:
 | No service imports another service | services |
 | Routine scheduling never reaches incident recovery or `common-recovery-trust` (below) | services |
 | Work is scheduled only in scheduling packages | services |
-| A fenced service (one that depends on `FenceConfiguration`) neither calls nor references `UnitOfWork.required` or `UnitOfWork.run` | Ledger, Reconciliation, Transactions, Wallet |
+| A fenced service (one that depends on `FenceConfiguration`) uses only this allow list of `UnitOfWork` entry points: `admitted`, `admittedWith`, `admittedCall` and `admittedRun` write under admission; `readOnly` and `snapshot` write nothing. Every other method, `required`, `run` and `call` included, called or referenced, and any entry point added later, is refused with no exception (spec 008, Amendment 1) | Ledger, Reconciliation, Transactions, Wallet |
 | ORM follows the registry | services |
 
 Package layout services (profiles other than Rich DDD):
@@ -116,7 +116,8 @@ Modular Rich services (`ModularRules`, packages below the service root):
 | The domain service adds common-application and SLF4J, and common-recovery-trust in Transactions only; no Spring, stereotypes included (D008-7) | `domain.service` |
 | No private key, key pair, key store, `javax.crypto`, signing, environment or system property access | `domain` |
 | Admission and fence types are not visible to the domain. The domain service states an `AdmissionMode` through the application contracts (plan 008); Transactions also verifies lift and reopening statements (E1) | `domain` |
-| Inbound code uses only input ports and DTOs of its service, and no JDBC, transaction, HTTP client, technical port or shared mechanism | `application` |
+| Inbound code uses only input ports, DTOs and permission names (`policies`) of its service, and no JDBC, transaction, HTTP client, technical port or shared mechanism | `application` |
+| DTOs, input ports, permission names and inbound code depend on nothing of the core (`applicationContractsHideTheCore`, no exception list); shared primitives such as `Money` and `Scope` are not the core of a service | `domain.service.dto`, `domain.service.ports.input`, `domain.service.policies`, `application` |
 | Outbound adapters depend on no other adapter, application or container | `dataaccess`, `integration`, `messaging` |
 | Of the domain service an outbound adapter sees only ports and DTOs, never an implementation; input ports are visible only to `messaging.listeners` and `messaging.outbox.relay`, which drive the application | `dataaccess`, `integration`, `messaging` |
 | No `java.sql`, `javax.sql`, Spring JDBC, Jakarta Persistence, Hibernate, Flyway or PostgreSQL class is used | `integration`, `messaging` |
@@ -129,7 +130,7 @@ Modular Rich services (`ModularRules`, packages below the service root):
 | Every adapter implements an output or data access port (listeners and relays call an input port); rows, repositories, mappers and messages are excluded by package | adapters |
 | Every output port is implemented by an adapter, not by the container, and used by the domain service | output ports |
 | The container only wires; only it holds a Spring Boot application, whose entry point only starts | `container` |
-| Every class sits in a semantic package of the modular standard; only Transactions has `application.metrics`, holding only `BacklogGauges` (E2) | service |
+| Every class sits directly in a semantic package of the modular standard, matched exactly (`ModularRules.semanticPackages`): a package below or beside a listed one, such as a `dto` root, `dto.receipt`, `ports.input` or `application.exceptions`, is not one. `domain.service.policies` and `integration.guard` are listed. Only Transactions has `application.metrics`, holding only `BacklogGauges` (E2) | service |
 | Remote clients in integration and messaging refuse an open transaction; no package cycle | service |
 
 No service has a messaging module yet, so the messaging parts of these rules are shown by fixtures only.
@@ -162,11 +163,8 @@ directories.
 
 ## Limits
 
-Known gaps, each open until the owner decides:
+Known gap, open until the owner decides:
 
-- `UnitOfWork.call` is also a shorthand for `required` and the fenced-write rule does not refuse it. There is one use in
-  a fenced service, `QuarantineLiftServiceImpl.lift` in Transactions: the outer transaction opens without admission and
-  reads, and its write joins it through `admittedCall(AdmissionMode.LIFT, ...)`.
 - The module graph does not restrict the external dependencies of the `dataaccess`, `messaging` and `integration`
   modules, apart from the ORM policy. The database rule above judges class dependencies, not the jars on the classpath.
 

@@ -3,7 +3,7 @@ package com.ebenyra.archfixtures.modular.compliant.container.configuration;
 import com.ebenyra.archfixtures.modular.compliant.dataaccess.counter.adapters.JdbcCounterRepository;
 import com.ebenyra.archfixtures.modular.compliant.domain.service.ports.input.service.CounterApplicationService;
 import com.ebenyra.archfixtures.modular.compliant.domain.service.services.CounterApplicationServiceImpl;
-import com.ebenyra.archfixtures.modular.compliant.integration.notify.HttpCounterNotifier;
+import com.ebenyra.archfixtures.modular.compliant.integration.http.HttpCounterNotifier;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

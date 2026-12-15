@@ -30,6 +30,13 @@ public interface WalletCommandService {
             String intentHash,
             boolean reassertion);
 
+    /**
+     * States the amounts of a capture. A caller states them where it builds the command, so that bad amounts are
+     * reported before anything stated after them. Refuses what the wallet refuses: a capture that is not positive and a
+     * negative release or credit.
+     */
+    CaptureAmounts captureAmounts(Money capture, Money release, Money credit);
+
     CommandResult capture(
             Scope scope,
             UUID walletId,

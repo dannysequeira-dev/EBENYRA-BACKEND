@@ -25,6 +25,7 @@
     "jdbcWalletRepository" : "JdbcWalletRepository",
     "outbox" : "Outbox",
     "outboxWalletEventPublisher" : "OutboxWalletEventPublisher",
+    "receiptRecordedCommands" : "ReceiptRecordedCommands",
     "recoveryEpochFilter" : "FilterRegistrationBean of RecoveryEpochHeaderFilter order -2147483628 urls []",
     "serviceAuthFilter" : "FilterRegistrationBean of ServiceAuthFilter order -2147483638 urls []",
     "strictJsonCustomizer" : "StrictJsonCustomizer",

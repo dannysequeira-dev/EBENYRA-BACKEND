@@ -10,6 +10,7 @@ import com.ebenyra.ledger.domain.service.dto.response.JournalView;
 import com.ebenyra.ledger.domain.service.dto.response.OwnerReceipt;
 import com.ebenyra.ledger.domain.service.dto.response.PlayerCashReferenceView;
 import com.ebenyra.ledger.domain.service.dto.response.WalletJournals;
+import com.ebenyra.ledger.domain.service.policies.LedgerPermissions;
 import com.ebenyra.ledger.domain.service.ports.input.service.JournalCommandService;
 import com.ebenyra.ledger.domain.service.ports.input.service.LedgerQueryService;
 import java.util.List;
@@ -61,7 +62,7 @@ public class LedgerController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @RequestHeader(name = MODE_HEADER, required = false) String mode,
             @RequestBody PostRequest request) {
-        caller.require("ledger:post");
+        caller.require(LedgerPermissions.POST);
         return commands.post(
                 caller.scope(request.tenantId(), request.bookId()),
                 request.postingKey(),
@@ -78,7 +79,7 @@ public class LedgerController {
             @PathVariable UUID journalId,
             @RequestHeader(name = MODE_HEADER, required = false) String mode,
             @RequestBody ReversalRequest request) {
-        caller.require("ledger:post");
+        caller.require(LedgerPermissions.POST);
         return commands.reverse(
                 caller.scope(request.tenantId(), request.bookId()),
                 journalId,
@@ -94,7 +95,7 @@ public class LedgerController {
             @PathVariable UUID journalId,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId) {
-        caller.require("ledger:read");
+        caller.require(LedgerPermissions.READ);
         return queries.get(caller.scope(tenantId, bookId), journalId);
     }
 
@@ -110,7 +111,7 @@ public class LedgerController {
             @RequestParam UUID bookId,
             @RequestParam UUID operationId,
             @RequestParam String intentHash) {
-        caller.require("ledger:receipt:read");
+        caller.require(LedgerPermissions.RECEIPT_READ);
         if (!intentHash.matches("[0-9a-f]{64}")) {
             throw Problem.invalid("INVALID_REQUEST", "A well-formed intent fingerprint is required");
         }
@@ -127,7 +128,7 @@ public class LedgerController {
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
             @RequestParam String currency) {
-        caller.require("ledger:read");
+        caller.require(LedgerPermissions.READ);
         CurrencyUnit unit = CurrencyUnit.of(currency);
         return new Position(
                 walletId, unit.code(), queries.playerCashPosition(caller.scope(tenantId, bookId), walletId, unit));
@@ -147,7 +148,7 @@ public class LedgerController {
             @RequestParam(defaultValue = "") String afterRef,
             @RequestParam(defaultValue = "") String afterCurrency,
             @RequestParam(defaultValue = "500") int limit) {
-        caller.require("ledger:read");
+        caller.require(LedgerPermissions.READ);
         return new PlayerCashReferences(
                 queries.playerCashReferences(caller.scope(tenantId, bookId), afterRef, afterCurrency, page(limit)));
     }
@@ -161,7 +162,7 @@ public class LedgerController {
             @RequestParam String currency,
             @RequestParam(required = false) UUID after,
             @RequestParam(required = false) Integer limit) {
-        caller.require("ledger:read");
+        caller.require(LedgerPermissions.READ);
         // Without a limit the answer is complete. A client that does not follow pages must never
         // mistake a truncated history for drift.
         int size = limit == null ? UNPAGED : page(limit);
@@ -182,7 +183,7 @@ public class LedgerController {
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
             @RequestParam String currency) {
-        caller.require("ledger:read");
+        caller.require(LedgerPermissions.READ);
         return new JournalFacts(
                 queries.journalFacts(caller.scope(tenantId, bookId), walletId, CurrencyUnit.of(currency)));
     }

@@ -1,4 +1,4 @@
-package com.ebenyra.wallet.domain.service.dto.receipt;
+package com.ebenyra.wallet.dataaccess.wallet.entities;
 
 import java.util.UUID;
 

@@ -1,4 +1,4 @@
-package com.ebenyra.archfixtures.modular.compliant.integration.notify;
+package com.ebenyra.archfixtures.modular.compliant.integration.http;
 
 import com.ebenyra.archfixtures.modular.compliant.domain.service.dto.response.CounterDto;
 import com.ebenyra.archfixtures.modular.compliant.domain.service.ports.output.CounterNotifier;

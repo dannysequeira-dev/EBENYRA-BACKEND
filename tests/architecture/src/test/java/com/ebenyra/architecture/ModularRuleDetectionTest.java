@@ -167,6 +167,15 @@ class ModularRuleDetectionTest {
                         (root, scope) -> ModularRules.applicationUsesOnlyInputPortsAndDtos(root, true),
                         "QueryingController"),
                 violation(
+                        "DTO, input port, permission name and controller depend on the core",
+                        "dtocore",
+                        (root, scope) -> ModularRules.applicationContractsHideTheCore(root),
+                        "DirectedLine",
+                        "DirectedView",
+                        "DirectedService",
+                        "DirectedPermissions",
+                        "DirectedController"),
+                violation(
                         "adapter depends on adapter",
                         "adaptercoupling",
                         (root, scope) -> ModularRules.outboundAdaptersAreIndependent(root, true),
@@ -285,7 +294,20 @@ class ModularRuleDetectionTest {
                         "FlatClient",
                         "FlatMessage",
                         "StrayHelper",
-                        "StrayUtility"),
+                        "StrayUtility",
+                        // A package that the standard does not name, or below one that it does.
+                        "StrayPermissions",
+                        "StoredDocument",
+                        "StrayHandler",
+                        "StrayInput",
+                        "NestedStore",
+                        "StrayAdvice",
+                        "StrayEndpoint",
+                        "NestedController",
+                        "NestedRow",
+                        "NestedOutbox",
+                        "StrayRemote",
+                        "StrayMessage"),
                 violation(
                         "second class in application.metrics",
                         "metrics",
@@ -338,6 +360,63 @@ class ModularRuleDetectionTest {
 
         assertThat(result.hasViolation()).as(name).isTrue();
         assertThat(result.getFailureReport().toString()).contains(offenders);
+    }
+
+    /** The placement rule names the packages of the standard and no broader ones. */
+    @Test
+    void theSemanticPackagesAreThoseOfTheStandardAndNoBroaderOnes() {
+        String root = "r";
+
+        assertThat(ModularRules.semanticPackages(root))
+                .containsExactlyInAnyOrder(
+                        "r.domain.core.entities",
+                        "r.domain.core.valueobjects",
+                        "r.domain.core.events",
+                        "r.domain.core.exceptions",
+                        "r.domain.core.services",
+                        "r.domain.core.policies",
+                        "r.domain.service.ports.input.service",
+                        "r.domain.service.ports.input.message",
+                        "r.domain.service.ports.output",
+                        "r.domain.service.ports.output.message",
+                        "r.domain.service.ports.dataaccess",
+                        "r.domain.service.dto.command",
+                        "r.domain.service.dto.query",
+                        "r.domain.service.dto.response",
+                        "r.domain.service.dto.message",
+                        "r.domain.service.services",
+                        "r.domain.service.handlers.command",
+                        "r.domain.service.handlers.query",
+                        "r.domain.service.handlers.message",
+                        "r.domain.service.mappers",
+                        "r.domain.service.saga",
+                        "r.domain.service.outbox",
+                        "r.domain.service.policies",
+                        "r.application.rest.controllers",
+                        "r.application.websocket",
+                        "r.application.scheduling",
+                        "r.application.exceptions.handlers",
+                        "r.application.metrics",
+                        "r.dataaccess.*.entities",
+                        "r.dataaccess.*.repositories",
+                        "r.dataaccess.*.mappers",
+                        "r.dataaccess.*.adapters",
+                        "r.dataaccess.outbox",
+                        "r.dataaccess.inbox",
+                        "r.integration.http",
+                        "r.integration.grpc",
+                        "r.integration.crypto",
+                        "r.integration.clocks",
+                        "r.integration.metrics",
+                        "r.integration.guard",
+                        "r.messaging.listeners",
+                        "r.messaging.publishers",
+                        "r.messaging.mappers",
+                        "r.messaging.messages.inbound",
+                        "r.messaging.messages.outbound",
+                        "r.messaging.outbox.relay",
+                        "r.container.configuration")
+                .noneMatch(name -> name.endsWith(".."));
     }
 
     @Test

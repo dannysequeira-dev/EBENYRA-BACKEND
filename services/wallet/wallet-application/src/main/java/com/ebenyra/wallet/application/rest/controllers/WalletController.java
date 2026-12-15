@@ -4,14 +4,13 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.money.CurrencyUnit;
 import com.ebenyra.common.domain.money.Money;
 import com.ebenyra.infrastructure.platform.Caller;
-import com.ebenyra.wallet.domain.service.dto.WalletPermissions;
-import com.ebenyra.wallet.domain.service.dto.command.CaptureAmounts;
 import com.ebenyra.wallet.domain.service.dto.response.CommandResult;
 import com.ebenyra.wallet.domain.service.dto.response.OwnerReceipt;
 import com.ebenyra.wallet.domain.service.dto.response.WalletAudit;
 import com.ebenyra.wallet.domain.service.dto.response.WalletHolds;
 import com.ebenyra.wallet.domain.service.dto.response.WalletRecoveryEvidence;
 import com.ebenyra.wallet.domain.service.dto.response.WalletView;
+import com.ebenyra.wallet.domain.service.policies.WalletPermissions;
 import com.ebenyra.wallet.domain.service.ports.input.service.WalletCommandService;
 import com.ebenyra.wallet.domain.service.ports.input.service.WalletQueryService;
 import java.util.List;
@@ -227,7 +226,7 @@ public class WalletController {
                 request.commandKey(),
                 required(request.operationId()),
                 required(request.journalId()),
-                new CaptureAmounts(
+                commands.captureAmounts(
                         Money.parse(request.capture(), currency),
                         Money.parse(request.release(), currency),
                         Money.parse(request.credit(), currency)),

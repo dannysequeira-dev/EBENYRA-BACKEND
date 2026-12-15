@@ -29,7 +29,7 @@ import com.ebenyra.transactions.dataaccess.restore.adapters.JdbcRestoreRecords;
 import com.ebenyra.transactions.domain.core.policies.AmountBounds;
 import com.ebenyra.transactions.domain.core.valueobjects.Backoff;
 import com.ebenyra.transactions.domain.core.valueobjects.ReservationExpiry;
-import com.ebenyra.transactions.domain.service.dto.MoneyPermissions;
+import com.ebenyra.transactions.domain.service.policies.MoneyPermissions;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.IncidentLock;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.IntentDecisions;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.MoneyOperations;

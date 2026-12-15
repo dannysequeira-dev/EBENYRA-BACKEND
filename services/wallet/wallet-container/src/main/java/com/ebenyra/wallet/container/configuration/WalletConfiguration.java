@@ -16,8 +16,10 @@ import com.ebenyra.wallet.dataaccess.wallet.adapters.JdbcOperationClaims;
 import com.ebenyra.wallet.dataaccess.wallet.adapters.JdbcStoredReceipts;
 import com.ebenyra.wallet.dataaccess.wallet.adapters.JdbcWalletHistory;
 import com.ebenyra.wallet.dataaccess.wallet.adapters.JdbcWalletRepository;
-import com.ebenyra.wallet.domain.service.dto.WalletPermissions;
+import com.ebenyra.wallet.dataaccess.wallet.adapters.ReceiptRecordedCommands;
+import com.ebenyra.wallet.domain.service.policies.WalletPermissions;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.OperationClaims;
+import com.ebenyra.wallet.domain.service.ports.dataaccess.RecordedCommands;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.StoredReceipts;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.WalletHistory;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.WalletRepository;
@@ -70,6 +72,11 @@ public class WalletConfiguration {
     }
 
     @Bean
+    ReceiptRecordedCommands receiptRecordedCommands(IdempotentCommands commands) {
+        return new ReceiptRecordedCommands(commands);
+    }
+
+    @Bean
     JdbcWalletRepository jdbcWalletRepository(JdbcClient jdbc) {
         return new JdbcWalletRepository(jdbc);
     }
@@ -108,7 +115,7 @@ public class WalletConfiguration {
     WalletCommandService walletCommandService(
             WalletRepository wallets,
             WalletEventPublisher events,
-            IdempotentCommands commands,
+            RecordedCommands commands,
             OperationClaims claims,
             StoredReceipts receipts,
             UnitOfWork transaction) {

@@ -1,6 +1,6 @@
-package com.ebenyra.wallet.domain.service.dto;
+package com.ebenyra.wallet.domain.service.policies;
 
-/** The credential permissions of this service. */
+/** The credential permissions of this service: the names that a caller must hold, for inbound code and for use cases. */
 public final class WalletPermissions {
 
     public static final String OPEN = "wallet:open";

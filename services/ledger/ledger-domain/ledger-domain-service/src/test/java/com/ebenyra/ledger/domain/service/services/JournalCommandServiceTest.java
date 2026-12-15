@@ -11,11 +11,11 @@ import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.common.domain.money.CurrencyUnit;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.ledger.domain.core.entities.Journal;
-import com.ebenyra.ledger.domain.core.valueobjects.Account;
 import com.ebenyra.ledger.domain.core.valueobjects.IntentClaim;
-import com.ebenyra.ledger.domain.core.valueobjects.Side;
 import com.ebenyra.ledger.domain.service.dto.command.IntentDeclaration;
+import com.ebenyra.ledger.domain.service.dto.command.PostingAccount;
 import com.ebenyra.ledger.domain.service.dto.command.PostingLine;
+import com.ebenyra.ledger.domain.service.dto.command.PostingSide;
 import com.ebenyra.ledger.domain.service.dto.message.JournalMessage;
 import com.ebenyra.ledger.domain.service.dto.response.JournalView;
 import com.ebenyra.ledger.domain.service.ports.dataaccess.JournalRepository;
@@ -36,8 +36,8 @@ class JournalCommandServiceTest {
 
     private static final Scope SCOPE = new Scope(UUID.randomUUID(), UUID.randomUUID());
     private static final List<PostingLine> LINES = List.of(
-            new PostingLine(Account.SYNTHETIC_FUNDING_CLEARING, null, Side.D, "100"),
-            new PostingLine(Account.PLAYER_CASH_LIABILITY, "w", Side.C, "100.00"));
+            new PostingLine(PostingAccount.SYNTHETIC_FUNDING_CLEARING, null, PostingSide.D, "100"),
+            new PostingLine(PostingAccount.PLAYER_CASH_LIABILITY, "w", PostingSide.C, "100.00"));
 
     private final Map<UUID, Journal> stored = new HashMap<>();
     private final Map<String, JournalRepository.Posting> postings = new HashMap<>();

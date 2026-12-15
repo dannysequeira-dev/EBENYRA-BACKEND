@@ -22,7 +22,6 @@ import com.ebenyra.transactions.domain.core.valueobjects.ReservationExpiry;
 import com.ebenyra.transactions.domain.core.valueobjects.ReservationState;
 import com.ebenyra.transactions.domain.core.valueobjects.ReservationTransition;
 import com.ebenyra.transactions.domain.core.valueobjects.SettlementTerms;
-import com.ebenyra.transactions.domain.service.dto.MoneyPermissions;
 import com.ebenyra.transactions.domain.service.dto.command.DecisionType;
 import com.ebenyra.transactions.domain.service.dto.command.ReservationProduct;
 import com.ebenyra.transactions.domain.service.dto.response.OperationView;
@@ -30,6 +29,7 @@ import com.ebenyra.transactions.domain.service.dto.response.PendingOperationView
 import com.ebenyra.transactions.domain.service.dto.response.RecordedOperationView;
 import com.ebenyra.transactions.domain.service.dto.response.WalletObligations;
 import com.ebenyra.transactions.domain.service.mappers.MoneyViews;
+import com.ebenyra.transactions.domain.service.policies.MoneyPermissions;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.IntentDecisions;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.MoneyOperations;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.Quarantines;
@@ -504,18 +504,6 @@ public class MoneyServiceImpl implements MoneyService, ExpiryCancellation {
                         .find(operation.scope(), operation.caller(), operation.reservationId())
                         .map(Reservation::state)
                         .orElse(null);
-        return new OperationView(
-                operation.id(),
-                operation.type(),
-                operation.status(),
-                // Pending reasons are transient diagnostics, not outcomes.
-                operation.status() == OperationStatus.REJECTED ? operation.statusReason() : null,
-                operation.recoveryBlocked(),
-                operation.walletId(),
-                operation.reservationId(),
-                reservationState,
-                operation.amount().toAmountString(),
-                operation.currency().code(),
-                operation.journalId());
+        return MoneyViews.of(operation, reservationState);
     }
 }

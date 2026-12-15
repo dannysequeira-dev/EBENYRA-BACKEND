@@ -1,4 +1,4 @@
-package com.ebenyra.archfixtures.modular.compliant.domain.service.handlers;
+package com.ebenyra.archfixtures.modular.compliant.domain.service.handlers.command;
 
 import com.ebenyra.common.application.ports.AdmissionMode;
 import com.ebenyra.common.application.ports.UnitOfWork;

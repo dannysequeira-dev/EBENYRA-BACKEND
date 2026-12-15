@@ -1,8 +1,6 @@
-package com.ebenyra.transactions.domain.service.dto;
+package com.ebenyra.transactions.domain.service.policies;
 
-import com.ebenyra.transactions.domain.core.valueobjects.Product;
-
-/** The permissions of the money use cases. */
+/** The permissions of the money use cases: the names that a caller must hold, for inbound code and for use cases. */
 public final class MoneyPermissions {
 
     public static final String DEPOSIT = "money:deposit";
@@ -21,7 +19,8 @@ public final class MoneyPermissions {
 
     private MoneyPermissions() {}
 
-    public static String reserve(Product product) {
+    /** The permission to reserve for a product, named as the product is. */
+    public static String reserve(Enum<?> product) {
         return "money:reserve:" + product.name();
     }
 }

@@ -1,7 +1,6 @@
 package com.ebenyra.wallet.domain.service.services;
 
 import com.ebenyra.common.application.ports.AdmissionMode;
-import com.ebenyra.common.application.ports.IdempotentCommands;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
@@ -20,13 +19,13 @@ import com.ebenyra.wallet.domain.core.valueobjects.Denial;
 import com.ebenyra.wallet.domain.core.valueobjects.OperationClaim;
 import com.ebenyra.wallet.domain.core.valueobjects.Reason;
 import com.ebenyra.wallet.domain.service.dto.command.CaptureAmounts;
-import com.ebenyra.wallet.domain.service.dto.receipt.ReceiptDocument;
 import com.ebenyra.wallet.domain.service.dto.response.CommandResult;
 import com.ebenyra.wallet.domain.service.dto.response.WalletView;
 import com.ebenyra.wallet.domain.service.mappers.CommandResults;
 import com.ebenyra.wallet.domain.service.mappers.WalletMessages;
 import com.ebenyra.wallet.domain.service.mappers.WalletViews;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.OperationClaims;
+import com.ebenyra.wallet.domain.service.ports.dataaccess.RecordedCommands;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.StoredReceipts;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.WalletRepository;
 import com.ebenyra.wallet.domain.service.ports.input.service.WalletCommandService;
@@ -41,7 +40,7 @@ public class WalletCommandServiceImpl implements WalletCommandService {
 
     private final WalletRepository wallets;
     private final WalletEventPublisher events;
-    private final IdempotentCommands commands;
+    private final RecordedCommands commands;
     private final OperationClaims claims;
     private final StoredReceipts receipts;
     private final UnitOfWork transaction;
@@ -50,7 +49,7 @@ public class WalletCommandServiceImpl implements WalletCommandService {
     public WalletCommandServiceImpl(
             WalletRepository wallets,
             WalletEventPublisher events,
-            IdempotentCommands commands,
+            RecordedCommands commands,
             OperationClaims claims,
             StoredReceipts receipts,
             UnitOfWork transaction,
@@ -92,6 +91,13 @@ public class WalletCommandServiceImpl implements WalletCommandService {
                 case HoldDecision.Placed placed -> apply(scope, placed.change());
             };
         });
+    }
+
+    @Override
+    public CaptureAmounts captureAmounts(Money capture, Money release, Money credit) {
+        // The terms are the rule; nothing of them is kept.
+        new CaptureTerms(capture, release, credit);
+        return new CaptureAmounts(capture, release, credit);
     }
 
     @Override
@@ -208,10 +214,10 @@ public class WalletCommandServiceImpl implements WalletCommandService {
         OperationClaim claim = new OperationClaim(intentHash);
         return transaction.admittedCall(mode, () -> {
             claim.requireSameIntent(claims.claim(scope, operationId, claim.intentHash()));
-            return CommandResults.response(commands.execute(scope, commandKey, hash, ReceiptDocument.class, () -> {
+            return commands.execute(scope, commandKey, hash, () -> {
                 receipts.identify(scope, commandKey, operationId, claim.intentHash());
-                return CommandResults.document(deferred(mode, effect.get()));
-            }));
+                return deferred(mode, effect.get());
+            });
         });
     }
 

@@ -53,6 +53,7 @@ final class ModularRules {
                 adapterSlicesAreIndependent(root, application || outbound),
                 messagingHasNoRemoteClient(root, messaging),
                 applicationUsesOnlyInputPortsAndDtos(root, application),
+                applicationContractsHideTheCore(root),
                 outboundAdaptersAreIndependent(root, outbound),
                 outboundAdaptersSeeOnlyContracts(root, outbound),
                 dataaccessHasNoWeb(root, dataaccess),
@@ -153,7 +154,7 @@ final class ModularRules {
                 .as("the domain of " + root + " does not decide admission");
     }
 
-    /** Inbound code sees input ports and DTOs, and neither queries, transacts, publishes nor calls out. */
+    /** Inbound code sees input ports, DTOs and the permission names, and neither queries, transacts, publishes nor calls out. */
     static ArchRule applicationUsesOnlyInputPortsAndDtos(String root, boolean present) {
         DescribedPredicate<JavaClass> working = JavaClass.Predicates.resideInAnyPackage(ArchitectureRules.IO_LIBRARIES)
                 .or(ArchitectureRules.anyOf("are remote clients", ArchitectureRules.REMOTE_CLIENTS))
@@ -165,6 +166,7 @@ final class ModularRules {
                     boolean pastThePorts = within(type, root)
                             && !within(type, root + ".domain.service.ports.input")
                             && !within(type, root + ".domain.service.dto")
+                            && !within(type, root + ".domain.service.policies")
                             && !within(type, root + ".application");
                     return pastThePorts || working.test(type);
                 });
@@ -175,6 +177,25 @@ final class ModularRules {
                 .dependOnClassesThat(forbidden)
                 .allowEmptyShould(!present)
                 .as("the inbound application of " + root + " uses only input ports and DTOs");
+    }
+
+    /**
+     * What a caller of the application is given states its own types: no DTO, input port or permission name of the
+     * domain service depends on the core, so an aggregate, a value or an enum of the core never crosses the boundary.
+     * Use cases map between the two. The shared domain primitives (money, scope, errors) are not the core of a service.
+     */
+    static ArchRule applicationContractsHideTheCore(String root) {
+        return noClasses()
+                .that()
+                .resideInAnyPackage(
+                        root + ".domain.service.dto..",
+                        root + ".domain.service.ports.input..",
+                        root + ".domain.service.policies..",
+                        root + ".application..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage(root + ".domain.core..")
+                .as("the DTOs, input ports and permission names of " + root + " do not depend on its core");
     }
 
     private static final List<String> OUTBOUND = List.of("dataaccess", "integration", "messaging");
@@ -479,22 +500,57 @@ final class ModularRules {
                 .as("only the container of " + root + " is a Spring Boot application");
     }
 
-    static ArchRule classesSitInSemanticPackages(String root) {
+    /**
+     * The packages that the standard names, and no others: each is matched exactly, so that a package below one of them
+     * is no semantic package. Entries ending in {@code ..} do not exist. The classes of a module sit directly in one of
+     * these. An aggregate of data access has the four below its own name.
+     */
+    static List<String> semanticPackages(String root) {
         List<String> packages = new ArrayList<>();
         Stream.of("entities", "valueobjects", "events", "exceptions", "services", "policies")
-                .forEach(name -> packages.add(root + ".domain.core." + name + ".."));
-        Stream.of("ports", "dto", "services", "handlers", "mappers", "saga", "outbox")
-                .forEach(name -> packages.add(root + ".domain.service." + name + ".."));
-        Stream.of("rest", "websocket", "scheduling", "metrics", "exceptions")
-                .forEach(name -> packages.add(root + ".application." + name + ".."));
+                .forEach(name -> packages.add(root + ".domain.core." + name));
+        Stream.of(
+                        "ports.input.service",
+                        "ports.input.message",
+                        "ports.output",
+                        "ports.output.message",
+                        "ports.dataaccess",
+                        "dto.command",
+                        "dto.query",
+                        "dto.response",
+                        "dto.message",
+                        "services",
+                        "handlers.command",
+                        "handlers.query",
+                        "handlers.message",
+                        "mappers",
+                        "saga",
+                        "outbox",
+                        // Permission names, which inbound code and use cases share (the standard's policies).
+                        "policies")
+                .forEach(name -> packages.add(root + ".domain.service." + name));
+        Stream.of("rest.controllers", "websocket", "scheduling", "exceptions.handlers")
+                .forEach(name -> packages.add(root + ".application." + name));
+        // Spec 008, E2: the one metrics package of the inbound module, with the one class that
+        // applicationMetricsHoldOnlyBacklogGauges names.
+        packages.add(root + ".application.metrics");
         Stream.of("entities", "repositories", "mappers", "adapters")
-                .forEach(name -> packages.add(root + ".dataaccess.*." + name + ".."));
-        packages.add(root + ".dataaccess.outbox..");
-        packages.add(root + ".dataaccess.inbox..");
-        packages.add(root + ".integration.*..");
-        Stream.of("listeners", "publishers", "messages", "mappers", "outbox.relay")
-                .forEach(name -> packages.add(root + ".messaging." + name + ".."));
-        packages.add(root + ".container.configuration..");
+                .forEach(name -> packages.add(root + ".dataaccess.*." + name));
+        packages.add(root + ".dataaccess.outbox");
+        packages.add(root + ".dataaccess.inbox");
+        // By responsibility, as the standard says: remote clients, crypto, clocks and metrics, and the guard that
+        // stands in for
+        // the protection services until they exist.
+        Stream.of("http", "grpc", "crypto", "clocks", "metrics", "guard")
+                .forEach(name -> packages.add(root + ".integration." + name));
+        Stream.of("listeners", "publishers", "mappers", "messages.inbound", "messages.outbound", "outbox.relay")
+                .forEach(name -> packages.add(root + ".messaging." + name));
+        packages.add(root + ".container.configuration");
+        return packages;
+    }
+
+    static ArchRule classesSitInSemanticPackages(String root) {
+        List<String> packages = semanticPackages(root);
         DescribedPredicate<JavaClass> placed = JavaClass.Predicates.resideInAnyPackage(packages.toArray(String[]::new));
         ArchCondition<JavaClass> sitSomewhereNamed = new ArchCondition<>("sit in a semantic package") {
             @Override

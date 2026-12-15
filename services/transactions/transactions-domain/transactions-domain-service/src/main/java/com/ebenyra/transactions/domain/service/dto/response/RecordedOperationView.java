@@ -1,8 +1,5 @@
 package com.ebenyra.transactions.domain.service.dto.response;
 
-import com.ebenyra.transactions.domain.core.valueobjects.OperationStatus;
-import com.ebenyra.transactions.domain.core.valueobjects.OperationType;
-import com.ebenyra.transactions.domain.core.valueobjects.Step;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,9 +16,9 @@ import java.util.UUID;
  */
 public record RecordedOperationView(
         UUID operationId,
-        OperationType type,
-        OperationStatus status,
-        Step step,
+        OperationTypeView type,
+        OperationStatusView status,
+        StepView step,
         boolean blocked,
         UUID reservationId,
         String payloadHash,

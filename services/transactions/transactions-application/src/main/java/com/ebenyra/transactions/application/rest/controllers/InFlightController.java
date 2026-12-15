@@ -2,10 +2,10 @@ package com.ebenyra.transactions.application.rest.controllers;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.infrastructure.platform.Caller;
-import com.ebenyra.transactions.domain.service.dto.MoneyPermissions;
 import com.ebenyra.transactions.domain.service.dto.response.PendingOperationView;
 import com.ebenyra.transactions.domain.service.dto.response.RecordedOperationView;
 import com.ebenyra.transactions.domain.service.dto.response.WalletObligations;
+import com.ebenyra.transactions.domain.service.policies.MoneyPermissions;
 import com.ebenyra.transactions.domain.service.ports.input.service.MoneyService;
 import java.util.List;
 import java.util.UUID;

@@ -2,7 +2,7 @@ package com.ebenyra.wallet.dataaccess.wallet.adapters;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
-import com.ebenyra.wallet.domain.service.dto.receipt.ReceiptDocument;
+import com.ebenyra.wallet.dataaccess.wallet.entities.ReceiptDocument;
 import com.ebenyra.wallet.domain.service.ports.dataaccess.StoredReceipts;
 import java.util.Optional;
 import java.util.UUID;

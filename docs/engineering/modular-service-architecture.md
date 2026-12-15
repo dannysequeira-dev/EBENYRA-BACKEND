@@ -35,8 +35,8 @@ services/<name>/
 Domain-core, domain-service and container are mandatory for a materialized Rich service. Create
 an adapter module only when it has a real responsibility; no empty modules or placeholder types.
 The integration boundary is optional and must not be hidden in messaging or inbound application;
-its packages group remote clients, crypto, clocks, metrics or other technology by responsibility
-where applicable. A service with outbound HTTP coordination needs an outbound adapter, not an
+its packages group remote clients (`http`, `grpc`), `crypto`, `clocks`, `metrics` or another technology by
+responsibility where applicable. A service with outbound HTTP coordination needs an outbound adapter, not an
 exception to the dependency rule. Keep the existing `com.ebenyra.<service>` namespace with
 hyphens normalized as in the current architecture gate. Do not rename package-sensitive contracts
 or change artifact/image identity without checking every consumer. Only the container produces
@@ -102,6 +102,7 @@ com.ebenyra.<service>.domain.service
   mappers/                          domain to application DTO mapping
   saga/                             owner-specific orchestration
   outbox/                           owner-specific fact mapping/orchestration, if required
+  policies/                         permission names shared by inbound code and use cases; no core dependency
 com.ebenyra.<service>.dataaccess
   <aggregate>/entities/            persisted rows / records, NOT domain entities
   <aggregate>/repositories/         SQL/JDBC implementation details
@@ -116,11 +117,16 @@ com.ebenyra.<service>.messaging
   messages/outbound/
   mappers/                          domain/application types <-> integration messages
   outbox/relay/                     relay entry point, where enabled
+com.ebenyra.<service>.integration
+  http/ grpc/                       remote clients
+  crypto/ clocks/ metrics/          technical adapters
+  guard/                            fail-closed stand-in for a protective service that does not exist yet
 com.ebenyra.<service>.application
   rest/controllers/                 inbound transport only
   websocket/                        inbound transport only, where needed
   scheduling/                       inbound workers only, where needed
   exceptions/handlers/              transport exception mapping
+  metrics/                          Transactions only: BacklogGauges (spec 008, E2)
 com.ebenyra.<service>.container
   configuration/                    composition root and startup
 ```
@@ -142,6 +148,10 @@ validates shape and limits, maps transport-specific concerns if needed, calls an
 and maps the response/error. It cannot see domain entities, repositories, concrete use-case
 implementations, database/remote clients or business decisions. An approved transport-specific
 request/envelope may be mapped to a domain-service DTO; otherwise consume the DTO directly.
+Application DTOs, input ports and permission names state their own types and never depend on the
+service's domain-core: a core enum or value is mirrored by a DTO type with the same constant names
+and wire form, and a domain-service mapper converts. The stored form of a command receipt is a
+persisted representation of dataaccess, behind a domain-service port with transport-neutral types.
 
 Example (illustrative, not a new Wallet contract):
 

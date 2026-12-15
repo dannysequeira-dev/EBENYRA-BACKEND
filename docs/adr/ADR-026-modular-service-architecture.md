@@ -1,6 +1,7 @@
 # ADR-026 — Language-neutral modular architecture for Rich DDD services
 
-- Status: accepted target architecture (owner direction); migration implementation pending
+- Status: accepted target architecture (owner direction); migration implemented on branch
+  `refactor/adr-026-modular-architecture` (spec 008), pending owner review and merge
 - Date: 2026-12-10
 - Owner: Danny Sequeira
 - Affects: all ADR-018 Rich DDD + Hexagonal services, shared libraries and architecture gates
@@ -74,6 +75,10 @@ Both mechanisms need a deliberate migration, not a bypass.
   migration. Change architecture gates alongside each migration; never disable them. The current
   gates remain mandatory until equivalent or stricter replacement rules are verified.
 
+  *Status note (2026-12-14, spec 008):* on the migration branch Wallet, Ledger and Transactions are
+  modular and the legacy allowance has been removed. This holds on `main` only after the branch is
+  merged.
+
 ## Evidence and limits
 
 Repository ADRs, service cards, Maven reactor and current source layout were reviewed at the
@@ -97,3 +102,10 @@ Owner approved the architecture direction and requested repository governance up
 2026-12-10. The migration itself requires the separately approved scoped spec, plan and tasks
 under the constitution. This record is not a G3/G6 approval, deployment authorization, or an
 approval of new languages or runtime dependencies.
+
+## Path note (2026-12-14, spec 008)
+
+The context and decision above name the paths of the audited baseline. On the migration branch `libs/money` is
+`common/java/common-domain`, and `libs/platform` is split between `common/java/` (`common-domain`,
+`common-application`, `common-recovery-trust`) and `infrastructure/` (`platform`, `dataaccess`, `outbox`,
+`recovery-admission`). See the [type mapping](../../specs/008-adr-026-modular-migration/evidence/c2-shared-modules.md).

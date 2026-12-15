@@ -428,3 +428,10 @@ until a real trust document is registered. Migrations are forward only.
 
 Owner approval of the external recovery control plane and two-of-two signing. It is not a production,
 custody or financial (G3) approval.
+
+## Path note (2026-12-14, spec 008)
+
+`SignedStatements`, `CanonicalStatement`, `LeaseStatement` and `ReopeningVerifier`, named above under `platform.core`,
+are now in `common/java/common-recovery-trust` (`com.ebenyra.common.recoverytrust`). `FenceMonitor` and the rest of the
+platform fence client are now in `infrastructure/recovery-admission/java`. `libs/platform` no longer exists on the
+migration branch. The decisions are unchanged.

@@ -9,8 +9,7 @@ For the Rich DDD profile, [ADR-026](../adr/ADR-026-modular-service-architecture.
 adapter boundaries, explicit application-service contracts, separate persistence/message
 representations, and a pure shared domain kernel. A core domain service is a pure business rule;
 an application service orchestrates use cases. Do not move aggregate invariants into adapters or
-facades. References below to `libs/money` and `platform.core` identify the current implementation;
-move them only through the approved migration, with exact semantics preserved.
+facades. The shared domain kernel is `common/java/common-domain`.
 
 ## Boundaries
 
@@ -37,7 +36,7 @@ move them only through the approved migration, with exact semantics preserved.
 
 - A **refusal that must be recorded** is a value returned by the decision. A refusal that must roll
   back is a problem that is thrown. Keep that difference: idempotency receipts depend on it.
-- Money uses `libs/money`. No binary floating point.
+- Money uses the `Money` type of `common/java/common-domain`. No binary floating point.
 - Time and randomness enter through a parameter or a port when a rule depends on them.
 - The domain carries no credential, permission, transport, serialization or storage vocabulary.
 

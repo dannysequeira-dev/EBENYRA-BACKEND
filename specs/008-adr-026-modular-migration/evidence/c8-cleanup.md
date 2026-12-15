@@ -96,3 +96,8 @@ port must be asked hop by hop. Short class names are often ambiguous with the no
 | Markdown lint, `docker compose run --rm --no-deps lint` | 187 files, 0 issues |
 
 Not run at this checkpoint: the integration tests, `sh scripts/check-local.sh` and `sh scripts/check-images.sh`.
+
+## Commit gate
+
+The statement above that the full gate was not run describes the implementation run. The commit `b91d760` passed the
+local gate (exit 0; architecture 342 tests, financial E2E 400).

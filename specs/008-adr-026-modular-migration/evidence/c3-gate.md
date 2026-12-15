@@ -115,3 +115,9 @@ gate and the image gate.
 | `ProductionArchitectureTest#layerRulesHoldForEveryService` | `layerRulesHoldForEveryPackageLayoutService`; isolation and scheduling in `crossCuttingRulesHoldForEveryService` |
 | `ProductionArchitectureTest#remoteAdaptersRefuseOpenTransactions` | the same rule, one dynamic test per service in `layerRulesHoldForEveryPackageLayoutService` |
 | `RuleDetectionTest#everyLayerRuleAcceptsACompliantService` and the other baseline methods | same names |
+
+## Commit gate and independent review
+
+The statement above that the full gate was not run describes the implementation run. The commits `e2deb35` and
+`ed778e4` each passed the local gate (exit 0; architecture 284 and 310 tests, financial E2E 400). The independent
+architecture review found five medium and several low gaps; `ed778e4` closes them.

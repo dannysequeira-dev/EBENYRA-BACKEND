@@ -32,3 +32,9 @@ The single platform auto-configuration was split, which added the configuration 
 
 As reported by the owner's session that ran them, not re-run by the C3 work: the local gate passed
 (all green, including 400 end-to-end tests) and the image gate passed.
+
+## Commit gate, image gate and security review
+
+- The commit passed the local gate (exit 0; architecture 139 tests, financial E2E 400) and the image gate (exit 0).
+- Independent security review: no regression. Two findings, both pre-existing gaps closed at C3: the recovery-trust
+  module was not restricted against key custody or file access, and its test fixtures were unrestricted.

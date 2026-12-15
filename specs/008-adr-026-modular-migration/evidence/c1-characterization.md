@@ -30,3 +30,7 @@ Goldens are under `tests/financial-e2e/src/test/resources/goldens/` and are comp
   Seen for a wallet hold and for a cancellation; cause not investigated. Needs its own decision.
 - A resume request on a finished operation answers 404 `NOT_FOUND`.
 - A 21-digit amount answers `INVALID_AMOUNT`, not `AMOUNT_OUT_OF_RANGE`.
+
+## Commit gate
+
+The commit `4744b25` passed the local gate (exit 0; architecture 128 tests, financial E2E 400).

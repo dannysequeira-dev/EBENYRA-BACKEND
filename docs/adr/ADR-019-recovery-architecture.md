@@ -141,3 +141,9 @@ status table and the review findings, which record progress.
 Owner instruction of 2026-11-30 approving option 2 and authorizing the required decisions, safeguards,
 persistence changes and internal contracts. G3 financial sign-off is pending; this record is not a
 financial approval.
+
+## Path note (2026-12-14, spec 008)
+
+`platform.core.DerivedId` named above is now `com.ebenyra.common.domain.identity.DerivedId`
+(`common/java/common-domain`), and `platform.core.SignedStatements` is now
+`com.ebenyra.common.recoverytrust.SignedStatements` (`common/java/common-recovery-trust`). The decisions are unchanged.

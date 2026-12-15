@@ -525,3 +525,9 @@ limits**. Production values need capacity testing (RB-8).
 
 Accepted for development implementation by the owner mandate of 2026-12-08. G3 approval is pending. D1 to D5 were decided by the owner
 on 2026-12-10 (above).
+
+## Path note (2026-12-14, spec 008)
+
+Of the `libs/platform` references above, `Outbox.java` is now in `infrastructure/outbox/java`
+(`com.ebenyra.infrastructure.outbox`), and `AdmissionMode` is now in `common/java/common-application`
+(`com.ebenyra.common.application.ports`). The decisions are unchanged.

@@ -201,7 +201,8 @@ is a new idempotent business operation, not distributed ACID or a database rollb
 
 ## Shared code and repository layout
 
-Target organization (materialize only needed libraries; preserve existing deployable paths):
+General organization (materialize only needed libraries; preserve existing deployable paths). What exists today is in
+[Materialized layout](#materialized-layout-spec-008):
 
 ```text
 common/
@@ -223,8 +224,8 @@ contracts/
 services/
 ```
 
-The current `libs/money` and `libs/platform` are the source of the migration inventory, not
-permission to duplicate them. Preserve exact `Money`/currency semantics (ADR-006), request hashes,
+`libs/money` and `libs/platform` were the source of the migration inventory and no longer exist; do not
+reintroduce a second copy of what they held. Preserve exact `Money`/currency semantics (ADR-006), request hashes,
 derived IDs, canonical signed statements, trust anchors, verification, recovery fences, auth and
 observability. Move pure domain primitives to common-domain only when genuinely shared; move pure
 technical effect ports to common-application, never core. Keep recovery trust/authorization
@@ -232,6 +233,91 @@ contracts and implementation boundaries explicitly isolated; do not weaken ADR-0
 ADR-025. Shared mechanisms have no service-specific entity, enum, error, business decision,
 permission or dependency on a service; a `common` library is not a shared database. Prefer one
 source of truth and remove superseded aliases when migration allows. No empty language directories.
+
+## Materialized layout (spec 008)
+
+This is what exists on the spec 008 branch. It is a subset of the general organization above: there is no `contracts/`,
+`saga`, `inbox`, `messaging` or `observability` module.
+
+```text
+build/pure-parent                      parent of the framework-free modules, with the Enforcer ban
+common/java/common-domain              money, errors, scope, identities
+common/java/common-application         UnitOfWork, OutboxWriter, IdempotentCommands, admission types, Actor
+common/java/common-recovery-trust      canonical and signed statements, lift and reopening verification
+infrastructure/platform/java           service authentication, transport policy, errors, correlation, strict JSON
+infrastructure/dataaccess/java         Spring UnitOfWork, command receipts
+infrastructure/outbox/java             outbox append
+infrastructure/recovery-admission/java fence lease client, admission gate, epoch header filter
+services/parent                        parent of the executables
+services/{wallet,ledger}               domain (core, service), application, dataaccess, container
+services/transactions                  the same, plus integration
+services/{reconciliation,recovery-control}  one module each (moderate profile)
+```
+
+The diagram shows the compile dependencies that the POMs declare between these modules; test-scope dependencies are
+left out. `<s>` stands for a Rich service. The dashed edges exist in Transactions only.
+
+```mermaid
+graph TD
+  subgraph common
+    CD[common-domain]
+    CA[common-application]
+    CT[common-recovery-trust]
+  end
+  subgraph infrastructure
+    IP[platform]
+    ID[dataaccess]
+    IO[outbox]
+    IR[recovery-admission]
+  end
+  subgraph service["one Rich service"]
+    CORE["s-domain-core"]
+    SVC["s-domain-service"]
+    APP["s-application"]
+    DA["s-dataaccess"]
+    INT["transactions-integration"]
+    CON["s-container"]
+  end
+
+  CA --> CD
+  CT --> CD
+  IP --> CD & CA
+  ID --> CD & CA
+  IO --> CD & CA & IP
+  IR --> CD & CA & CT & IP
+
+  CORE --> CD
+  SVC --> CORE & CD & CA
+  SVC -.-> CT
+  APP --> SVC & CD & IP
+  DA --> SVC & CORE & CD & CA
+  INT -.-> SVC & CORE & CD & CA & IP & IR
+  CON --> SVC & APP & DA
+  CON -.-> INT
+  CON -->|services/parent| IP & ID & IO & IR
+```
+
+`services/parent` gives every executable, Reconciliation and Recovery Control included, the four infrastructure modules
+and the Spring Boot web, JDBC, Flyway, Actuator and OpenTelemetry dependencies. `common-domain`, `common-application`,
+`common-recovery-trust`, domain-core and domain-service take `build/pure-parent`; adapters take the root POM.
+Domain-service uses no Spring at all, stereotypes included, and the container wires every use case (spec 008, D008-7).
+
+### Build and run
+
+The gate builds in Docker. The entry point of each Rich service is `com.ebenyra.<service>.container.<Service>Application`,
+and its Flyway migrations and `<service>.yml` are resources of the container module.
+
+```sh
+docker compose run --rm test                        # full Maven build with all tests; then docker compose down
+sh scripts/check-local.sh                           # mandatory local gate
+sh scripts/check-images.sh                          # mandatory image gate
+docker build -f services/wallet/Dockerfile .        # one image, built with -pl services/wallet/wallet-container -am
+docker compose -f deploy/compose.sandbox.yaml up --build   # synthetic sandbox
+```
+
+The executable jar is `services/<service>/<service>-container/target/ebenyra-<service>-<version>-exec.jar`. A
+`services/<service>/target` left by a build from before the migration makes SpotBugs judge the old classes; delete it
+once.
 
 ## Equivalent layout in an approved language
 

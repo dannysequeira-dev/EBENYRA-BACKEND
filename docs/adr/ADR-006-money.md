@@ -32,3 +32,8 @@ Payoff rounding mode and stake increments (with ADR-004), conversion and FX, fee
 
 A currency scale must never change once amounts exist. Rollback of a registry entry is only possible
 while no stored amount uses it.
+
+## Path note (2026-12-14, spec 008)
+
+`libs/money` named above is now `common/java/common-domain` (package `com.ebenyra.common.domain.money`). The decision
+is unchanged.

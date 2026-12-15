@@ -18,9 +18,17 @@ fixtures, and integration into the same local gate.
 
 ## Registry, reactor and discovery
 
-The gate reads the [profile registry](../architecture/service-profiles.json); it hard-codes no list
-of services or shared modules. Each materialized service or deployable has a `layout_state` and its
-`modules`; each shared module has a path, a kind and the package it owns.
+The gate reads the [profile registry](../architecture/service-profiles.json) for the services and shared modules that
+it judges. Each materialized service or deployable has a `layout_state` and its `modules`; each shared module has a
+path, a kind and the package it owns. Some facts are pinned or keyed by name in the gate itself:
+
+- `RegistryTest` pins the profile assignments and the ORM-first services, and `ProductionArchitectureTest` pins the
+  list of fenced services.
+- The exceptions E1 (`common-recovery-trust` in the domain service) and E2 (`application.metrics`) of spec 008 are keyed
+  to the Transactions service name (`ModuleGraph`, `ModularRules`).
+- The ordinary saga retry of D008-6 is exempted by the full names of two Transactions classes.
+
+The registry and the reactor must also satisfy these:
 
 - Every materialized Rich service is `modular`, with at least domain-core, domain-service and
   container. Other profiles are `profile-native`, one module of kind `service`. No other
@@ -82,6 +90,7 @@ Cross-cutting and shared code:
 | No service imports another service | services |
 | Routine scheduling never reaches incident recovery or `common-recovery-trust` (below) | services |
 | Work is scheduled only in scheduling packages | services |
+| A fenced service (one that depends on `FenceConfiguration`) neither calls nor references `UnitOfWork.required` or `UnitOfWork.run` | Ledger, Reconciliation, Transactions, Wallet |
 | ORM follows the registry | services |
 
 Package layout services (profiles other than Rich DDD):
@@ -104,7 +113,10 @@ Modular Rich services (`ModularRules`, packages below the service root):
 | No private key, key pair, key store, `javax.crypto`, signing, environment or system property access | `domain` |
 | Admission and fence types are not visible to the domain. The domain service states an `AdmissionMode` through the application contracts (plan 008); Transactions also verifies lift and reopening statements (E1) | `domain` |
 | Inbound code uses only input ports and DTOs of its service, and no JDBC, transaction, HTTP client, technical port or shared mechanism | `application` |
-| Outbound adapters depend on no other adapter, application or container, and see only ports, DTOs and the core | `dataaccess`, `integration`, `messaging` |
+| Outbound adapters depend on no other adapter, application or container | `dataaccess`, `integration`, `messaging` |
+| Of the domain service an outbound adapter sees only ports and DTOs, never an implementation; input ports are visible only to `messaging.listeners` and `messaging.outbox.relay`, which drive the application | `dataaccess`, `integration`, `messaging` |
+| No `java.sql`, `javax.sql`, Spring JDBC, Jakarta Persistence, Hibernate, Flyway or PostgreSQL class is used | `integration`, `messaging` |
+| No method of an input service port has a core entity in its return type or parameters, generics included | `domain.service.ports.input.service` |
 | Data access has no web, HTTP or HTTP client API and nothing of `infrastructure.platform`; persisted `entities` never depend on the core | `dataaccess` |
 | Each package below application, integration and messaging is an independent slice; in data access the outbox, the inbox and the aggregates are. Messaging slices share `messages` and `mappers` | adapter modules |
 | Messaging has no remote client | `messaging` |
@@ -115,6 +127,8 @@ Modular Rich services (`ModularRules`, packages below the service root):
 | The container only wires; only it holds a Spring Boot application, whose entry point only starts | `container` |
 | Every class sits in a semantic package of the modular standard; only Transactions has `application.metrics`, holding only `BacklogGauges` (E2) | service |
 | Remote clients in integration and messaging refuse an open transaction; no package cycle | service |
+
+No service has a messaging module yet, so the messaging parts of these rules are shown by fixtures only.
 
 A rule over an optional adapter module may select nothing only when the registry gives the service no
 such module. Every other rule fails on an empty selection.
@@ -143,6 +157,14 @@ sources under `com.ebenyra.archfixtures`; registry and reactor cases use synthet
 directories.
 
 ## Limits
+
+Known gaps, each open until the owner decides:
+
+- `UnitOfWork.call` is also a shorthand for `required` and the fenced-write rule does not refuse it. There is one use in
+  a fenced service, `QuarantineLiftServiceImpl.lift` in Transactions: the outer transaction opens without admission and
+  reads, and its write joins it through `admittedCall(AdmissionMode.LIFT, ...)`.
+- The module graph does not restrict the external dependencies of the `dataaccess`, `messaging` and `integration`
+  modules, apart from the ORM policy. The database rule above judges class dependencies, not the jars on the classpath.
 
 Structure is checkable; placement of a rule is not. "No business logic in controllers" and "no
 business ownership in shared code" are checked by proxy. Independent review covers the rest. ArchUnit

@@ -10,6 +10,17 @@ Own accounting truth, balanced journals, accounts and immutable reversals.
 ## Architecture profile
 **Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: append-only journal, strict local transaction, outbox. Other implementation choices require an approved specification and ADR.
 
+## Code layout (ADR-026)
+Modular Rich DDD ([standard](../../docs/engineering/modular-service-architecture.md#materialized-layout-spec-008)). Modules under `services/ledger/`:
+
+| Module | Content |
+|---|---|
+| `ledger-domain/ledger-domain-core` | Entities, value objects, events and pure rules |
+| `ledger-domain/ledger-domain-service` | Input, output and data access ports, application DTOs, use cases |
+| `ledger-application` | REST controllers |
+| `ledger-dataaccess` | JDBC adapters, persisted rows and their mappers, outbox adapter |
+| `ledger-container` | Composition root, entry point, `ledger.yml`, Flyway migrations; the only executable (`ebenyra-ledger`) |
+
 ## Owned conceptual model
 LedgerAccount; JournalTransaction; JournalEntry; PostingInstruction; ReversalReference; AccountingPeriod.
 

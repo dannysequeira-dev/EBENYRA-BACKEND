@@ -34,7 +34,7 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 - [x] T3.3 Rich modular rules; fix the vacuous scheduling rule for both layouts (D008-6); add
   `LiftVerifier` to the admission list; anti-vacuity.
 - [x] T3.4 Compliant and violating fixtures for every new or changed rule.
-- [ ] T3.5 Clean-repository build proof; architecture review.
+- [x] T3.5 Clean-repository build proof; architecture review.
 
 ## C4 Wallet (I)
 
@@ -70,9 +70,12 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 
 ## C9 Documentation and acceptance (I)
 
-- [ ] T9.1 Update registry, standards, architecture testing, knowledge graph, service READMEs,
+- [x] T9.1 Update registry, standards, architecture testing, knowledge graph, service READMEs,
   migration handoff, progress and module diagram.
 - [ ] T9.2 Both gates on the exact final commit; test relocation mapping and coverage comparison.
-- [ ] T9.3 Independent architecture, security and financial reviews of the final diff; fix findings;
-  re-run gates.
+  Note: the mapping and comparison are in [c9-acceptance](evidence/c9-acceptance.md); the gates are still to be run.
+- [x] T9.3 Independent architecture, security and financial reviews of the final diff; fix findings;
+  re-run gates. Findings fixed in `584c455` and re-reviewed (reported by the owner's session); the gates on the final
+  commit are T9.2.
 - [ ] T9.4 Final report and memory update.
+  Note: follows the gate results of T9.2.

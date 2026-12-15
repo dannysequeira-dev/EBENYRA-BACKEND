@@ -32,6 +32,50 @@ final class ModuleGraph {
             "infrastructure-recovery-admission",
                     Set.of("common-domain", "common-application", "common-recovery-trust", "infrastructure-platform"));
 
+    /**
+     * The dependencies that a parent POM of the reactor may declare for everything below it, by artifactId. A parent that
+     * is not listed declares none. Only the service parent is listed: the executables share the web server, the
+     * database they own and migrate, and the health, metric and trace endpoints that their healthcheck and the
+     * observability stack read. No com.ebenyra module is ever inherited: an executable declares the modules its own
+     * wiring uses.
+     */
+    static final Map<String, Set<String>> INHERITED_DEPENDENCIES = Map.of(
+            SERVICE_PARENT,
+            Set.of(
+                    "org.springframework.boot:spring-boot-starter-webmvc",
+                    "org.springframework.boot:spring-boot-starter-jdbc",
+                    "org.springframework.boot:spring-boot-starter-flyway",
+                    "org.flywaydb:flyway-database-postgresql",
+                    "org.postgresql:postgresql",
+                    "org.springframework.boot:spring-boot-starter-actuator",
+                    "org.springframework.boot:spring-boot-starter-opentelemetry",
+                    "io.micrometer:micrometer-registry-prometheus"));
+
+    private static final String PLATFORM = "ebenyra-infrastructure-platform";
+    private static final String DATAACCESS = "ebenyra-infrastructure-dataaccess";
+    private static final String OUTBOX = "ebenyra-infrastructure-outbox";
+    private static final String ADMISSION = "ebenyra-infrastructure-recovery-admission";
+
+    /**
+     * The infrastructure modules that an executable declares in its own POM, by service, each justified by what the
+     * service wires. The financial services take all four: the web platform, the transaction boundary, the outbox of the
+     * events they publish and the recovery admission fence. Reconciliation writes its own run tables under the
+     * transaction boundary, publishes events and is fenced. The recovery control plane serves the platform and keeps its
+     * records under the transaction boundary, but has no outbox table and does not wire the fence (it issues the
+     * leases), so it takes neither. A service that is not listed may declare none, which forces its first
+     * infrastructure dependency to be justified here.
+     */
+    static final Map<String, Set<String>> EXECUTABLE_INFRASTRUCTURE = Map.of(
+            "wallet", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
+            "ledger", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
+            "transactions", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
+            "reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
+            "recovery-control", Set.of(PLATFORM, DATAACCESS));
+
+    /** The kinds that are libraries of an executable: a starter belongs to the executable that wires it. */
+    private static final Set<String> STARTER_FREE_KINDS =
+            Set.of("domain-core", "domain-service", "application", "dataaccess", "messaging", "integration");
+
     private static final Set<String> PURE_KINDS =
             Set.of("common-domain", "common-application", "common-recovery-trust", "domain-core", "domain-service");
 
@@ -217,6 +261,71 @@ final class ModuleGraph {
                 if (SERVICE_PARENT.equals(up.parentArtifactId())) {
                     violations.add(pom.path() + " takes " + SERVICE_PARENT + " and is not an executable");
                     break;
+                }
+            }
+        }
+        return violations;
+    }
+
+    /**
+     * Dependencies that a module takes from a parent POM that is not on the justified list. Every POM of the reactor is
+     * judged, the parents included, so that a dependency cannot be added to a generic parent for the modules below it
+     * to inherit by accident.
+     */
+    static List<String> inheritedViolations(Map<String, Reactor.Pom> reactor) {
+        Map<String, Reactor.Pom> byArtifact = new java.util.HashMap<>();
+        reactor.values().forEach(pom -> byArtifact.put(pom.artifactId(), pom));
+        List<String> violations = new ArrayList<>();
+        for (Reactor.Pom pom : reactor.values()) {
+            Set<Reactor.Pom> seen = new java.util.HashSet<>();
+            for (Reactor.Pom up = byArtifact.get(pom.parentArtifactId());
+                    up != null && seen.add(up);
+                    up = byArtifact.get(up.parentArtifactId())) {
+                Set<String> justified = INHERITED_DEPENDENCIES.getOrDefault(up.artifactId(), Set.of());
+                for (Reactor.Declared declared : up.dependencies()) {
+                    if (!justified.contains(declared.coordinates())) {
+                        violations.add(pom.path() + " inherits " + declared.coordinates() + " from " + up.artifactId()
+                                + ", which is not on the justified list of inherited dependencies");
+                    }
+                }
+            }
+        }
+        return violations;
+    }
+
+    /**
+     * What an executable declares in its own POM must be justified for its service, and the libraries of an executable
+     * declare no Spring Boot starter.
+     */
+    static List<String> declarationViolations(
+            Map<String, Reactor.Pom> reactor, List<Registry.RegisteredModule> modules) {
+        List<String> violations = new ArrayList<>();
+        for (Registry.RegisteredModule module : modules) {
+            Reactor.Pom pom = reactor.get(module.path());
+            if (pom == null) {
+                violations.add(module.path() + " is not in the reactor");
+                continue;
+            }
+            boolean executable = "container".equals(module.kind()) || "service".equals(module.kind());
+            for (Reactor.Declared declared : pom.dependencies()) {
+                boolean infrastructure = GROUP.equals(declared.groupId())
+                        && declared.artifactId().startsWith("ebenyra-infrastructure-");
+                if (executable
+                        && infrastructure
+                        && declared.production()
+                        && !EXECUTABLE_INFRASTRUCTURE
+                                .getOrDefault(module.service().name(), Set.of())
+                                .contains(declared.artifactId())) {
+                    violations.add(module.path() + " declares " + declared.artifactId()
+                            + ", which its service does not wire (see EXECUTABLE_INFRASTRUCTURE)");
+                }
+                if (STARTER_FREE_KINDS.contains(module.kind())
+                        && declared.production()
+                        && "org.springframework.boot".equals(declared.groupId())
+                        && declared.artifactId().startsWith("spring-boot-starter")) {
+                    violations.add(module.path() + " is a library of an executable and declares the starter "
+                            + declared.artifactId()
+                            + ": declare the Spring module it uses, and leave the starter to the executable");
                 }
             }
         }

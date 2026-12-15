@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,46 @@ class ModuleGraphTest {
             violations.addAll(ModuleGraph.violations(module, dependencies, internal));
         }
         assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void noModuleInheritsADependencyThatIsNotJustified() {
+        Map<String, Reactor.Pom> reactor = Reactor.read(REPOSITORY);
+        assertThat(ModuleGraph.inheritedViolations(reactor)).isEmpty();
+        // Not vacuous: the justified list is exactly what the service parent declares, and every executable takes it.
+        assertThat(reactor.get("services/parent").dependencies())
+                .extracting(Reactor.Declared::coordinates)
+                .containsExactlyInAnyOrderElementsOf(
+                        ModuleGraph.INHERITED_DEPENDENCIES.get(ModuleGraph.SERVICE_PARENT));
+        assertThat(reactor.get("services/parent").dependencies())
+                .extracting(Reactor.Declared::groupId)
+                .doesNotContain(ModuleGraph.GROUP);
+        assertThat(REGISTRY.modules().stream()
+                        .filter(module -> Set.of("container", "service").contains(module.kind()))
+                        .map(Registry.RegisteredModule::path))
+                .hasSize(5)
+                .allMatch(path ->
+                        ModuleGraph.SERVICE_PARENT.equals(reactor.get(path).parentArtifactId()));
+    }
+
+    @Test
+    void everyExecutableDeclaresItsOwnJustifiedInfrastructure() {
+        Map<String, Reactor.Pom> reactor = Reactor.read(REPOSITORY);
+        assertThat(ModuleGraph.declarationViolations(reactor, REGISTRY.modules()))
+                .isEmpty();
+        // Not vacuous: each executable declares exactly the infrastructure of its justified list, so that a module
+        // that a parent used to supply cannot be missing, and one that it does not wire cannot be there.
+        for (Registry.RegisteredModule module : REGISTRY.modules()) {
+            if (Set.of("container", "service").contains(module.kind())) {
+                assertThat(reactor.get(module.path()).dependencies().stream()
+                                .filter(Reactor.Declared::production)
+                                .filter(declared -> declared.artifactId().startsWith("ebenyra-infrastructure-"))
+                                .map(Reactor.Declared::artifactId))
+                        .as("infrastructure declared by %s", module.path())
+                        .containsExactlyInAnyOrderElementsOf(ModuleGraph.EXECUTABLE_INFRASTRUCTURE.get(
+                                module.service().name()));
+            }
+        }
     }
 
     @Test
@@ -229,15 +270,19 @@ class ModuleGraphTest {
     @Test
     void aWrongParentOrABootPluginOutsideAnExecutableIsNamed() {
         Map<String, Reactor.Pom> reactor = new LinkedHashMap<>();
-        reactor.put("", new Reactor.Pom("", "root", "pom", null, List.of("x"), false));
+        reactor.put("", new Reactor.Pom("", "root", "pom", null, List.of("x"), false, List.of()));
         reactor.put(
                 "services/parent",
-                new Reactor.Pom("services/parent", ModuleGraph.SERVICE_PARENT, "pom", "root", List.of(), true));
-        reactor.put("fake/container", new Reactor.Pom("fake/container", "container", "jar", "root", List.of(), false));
-        reactor.put("fake/core", new Reactor.Pom("fake/core", "core", "jar", "root", List.of(), true));
+                new Reactor.Pom(
+                        "services/parent", ModuleGraph.SERVICE_PARENT, "pom", "root", List.of(), true, List.of()));
+        reactor.put(
+                "fake/container",
+                new Reactor.Pom("fake/container", "container", "jar", "root", List.of(), false, List.of()));
+        reactor.put("fake/core", new Reactor.Pom("fake/core", "core", "jar", "root", List.of(), true, List.of()));
         reactor.put(
                 "fake/dataaccess",
-                new Reactor.Pom("fake/dataaccess", "data", "jar", ModuleGraph.SERVICE_PARENT, List.of(), false));
+                new Reactor.Pom(
+                        "fake/dataaccess", "data", "jar", ModuleGraph.SERVICE_PARENT, List.of(), false, List.of()));
 
         assertThat(ModuleGraph.parentViolations(
                         reactor,
@@ -250,5 +295,133 @@ class ModuleGraphTest {
                         "fake/core is pure and must have the parent ebenyra-pure-parent",
                         "fake/core names the Spring Boot plugin, which only executables use",
                         "fake/dataaccess takes ebenyra-service-parent and is not an executable");
+    }
+
+    // ---- controlled violations of the inheritance and declaration rules ----
+
+    private static Reactor.Declared declared(String group, String artifact, String scope) {
+        return new Reactor.Declared(group, artifact, scope);
+    }
+
+    private static Map<String, Reactor.Pom> reactorWith(
+            List<Reactor.Declared> parent, List<Reactor.Declared> container) {
+        Map<String, Reactor.Pom> reactor = new LinkedHashMap<>();
+        reactor.put("", new Reactor.Pom("", "root", "pom", null, List.of("services/parent"), false, List.of()));
+        reactor.put(
+                "services/parent",
+                new Reactor.Pom("services/parent", ModuleGraph.SERVICE_PARENT, "pom", "root", List.of(), true, parent));
+        reactor.put(
+                "fake/container",
+                new Reactor.Pom(
+                        "fake/container", "container", "jar", ModuleGraph.SERVICE_PARENT, List.of(), false, container));
+        return reactor;
+    }
+
+    @Test
+    void aCompliantParentAndExecutableAreAccepted() {
+        List<Reactor.Declared> shared = ModuleGraph.INHERITED_DEPENDENCIES.get(ModuleGraph.SERVICE_PARENT).stream()
+                .map(coordinates ->
+                        declared(coordinates.split(":")[0], coordinates.split(":")[1], "compile"))
+                .toList();
+        List<Reactor.Declared> own = List.of(
+                declared("com.ebenyra", "ebenyra-infrastructure-platform", "compile"),
+                declared("com.ebenyra", "ebenyra-infrastructure-dataaccess", "compile"),
+                declared("com.ebenyra", "ebenyra-infrastructure-recovery-admission", "test"));
+        Map<String, Reactor.Pom> reactor = reactorWith(shared, own);
+
+        assertThat(ModuleGraph.inheritedViolations(reactor)).isEmpty();
+        assertThat(ModuleGraph.declarationViolations(
+                        reactor,
+                        List.of(new Registry.RegisteredModule("fake/container", "container", RECOVERY, "unused"))))
+                .isEmpty();
+    }
+
+    private static final Registry.Service RECOVERY = service("recovery-control", "jdbc");
+
+    @Test
+    void anInfrastructureModuleInheritedFromTheServiceParentIsNamed() {
+        Map<String, Reactor.Pom> reactor = reactorWith(
+                List.of(
+                        declared("org.springframework.boot", "spring-boot-starter-webmvc", "compile"),
+                        declared("com.ebenyra", "ebenyra-infrastructure-outbox", "compile")),
+                List.of());
+
+        assertThat(ModuleGraph.inheritedViolations(reactor))
+                .containsExactly("fake/container inherits com.ebenyra:ebenyra-infrastructure-outbox from "
+                        + "ebenyra-service-parent, which is not on the justified list of inherited dependencies");
+    }
+
+    @Test
+    void aDependencyAddedToTheRootOrAnAggregatorIsInheritedByEveryoneAndNamed() {
+        Map<String, Reactor.Pom> reactor = reactorWith(List.of(), List.of());
+        reactor.put(
+                "",
+                new Reactor.Pom(
+                        "",
+                        "root",
+                        "pom",
+                        null,
+                        List.of("services/parent"),
+                        false,
+                        List.of(declared("org.postgresql", "postgresql", "runtime"))));
+
+        assertThat(ModuleGraph.inheritedViolations(reactor))
+                .containsExactlyInAnyOrder(
+                        "services/parent inherits org.postgresql:postgresql from root, which is not on the justified "
+                                + "list of inherited dependencies",
+                        "fake/container inherits org.postgresql:postgresql from root, which is not on the justified "
+                                + "list of inherited dependencies");
+    }
+
+    @Test
+    void anExecutableThatDeclaresAnInfrastructureModuleItsServiceDoesNotWireIsNamed() {
+        Map<String, Reactor.Pom> reactor = reactorWith(
+                List.of(),
+                List.of(
+                        declared("com.ebenyra", "ebenyra-infrastructure-platform", "compile"),
+                        declared("com.ebenyra", "ebenyra-infrastructure-outbox", "compile")));
+
+        assertThat(ModuleGraph.declarationViolations(
+                        reactor,
+                        List.of(new Registry.RegisteredModule("fake/container", "container", RECOVERY, "unused"))))
+                .containsExactly("fake/container declares ebenyra-infrastructure-outbox, which its service does not "
+                        + "wire (see EXECUTABLE_INFRASTRUCTURE)");
+    }
+
+    @Test
+    void aServiceThatIsNotListedMayDeclareNoInfrastructure() {
+        Map<String, Reactor.Pom> reactor =
+                reactorWith(List.of(), List.of(declared("com.ebenyra", "ebenyra-infrastructure-platform", "compile")));
+
+        assertThat(ModuleGraph.declarationViolations(
+                        reactor,
+                        List.of(new Registry.RegisteredModule(
+                                "fake/container", "container", service("unlisted", "jdbc"), "unused"))))
+                .hasSize(1);
+    }
+
+    @Test
+    void aLibraryOfAnExecutableThatDeclaresAStarterIsNamedButItsTestStarterIsNot() {
+        Map<String, Reactor.Pom> reactor = new LinkedHashMap<>();
+        reactor.put(
+                "fake/dataaccess",
+                new Reactor.Pom(
+                        "fake/dataaccess",
+                        "data",
+                        "jar",
+                        "root",
+                        List.of(),
+                        false,
+                        List.of(
+                                declared("org.springframework.boot", "spring-boot-starter-jdbc", "compile"),
+                                declared("org.springframework.boot", "spring-boot-starter-test", "test"),
+                                declared("org.springframework", "spring-jdbc", "compile"))));
+
+        assertThat(ModuleGraph.declarationViolations(
+                        reactor,
+                        List.of(new Registry.RegisteredModule("fake/dataaccess", "dataaccess", WALLET, "unused"))))
+                .containsExactly(
+                        "fake/dataaccess is a library of an executable and declares the starter "
+                                + "spring-boot-starter-jdbc: declare the Spring module it uses, and leave the starter to the executable");
     }
 }

@@ -304,11 +304,17 @@ graph TD
   INT -.-> SVC & CORE & CD & CA & IP & IR
   CON --> SVC & APP & DA
   CON -.-> INT
-  CON -->|services/parent| IP & ID & IO & IR
+  CON -->|own POM| IP & ID & IO & IR
 ```
 
-`services/parent` gives every executable, Reconciliation and Recovery Control included, the four infrastructure modules
-and the Spring Boot web, JDBC, Flyway, Actuator and OpenTelemetry dependencies. `common-domain`, `common-application`,
+`services/parent` carries the Spring Boot repackage execution and only the runtime starters that every executable shares
+(web, JDBC, Flyway with its PostgreSQL support, the PostgreSQL driver, Actuator, OpenTelemetry and the Prometheus
+registry). It declares no `com.ebenyra` module: each executable declares the infrastructure modules its own wiring uses
+in its own POM. The financial containers and Reconciliation take the platform, the transaction boundary, the outbox and
+the recovery admission fence; the Recovery Control plane takes the platform and the transaction boundary only (it has no
+outbox table and does not wire the fence; the fence module is a test dependency there). Adapter libraries (application,
+dataaccess, integration) declare the Spring module they use, not a starter. The module graph test judges all of this
+(see architecture testing). `common-domain`, `common-application`,
 `common-recovery-trust`, domain-core and domain-service take `build/pure-parent`; adapters take the root POM.
 Domain-service uses no Spring at all, stereotypes included, and the container wires every use case (spec 008, D008-7).
 

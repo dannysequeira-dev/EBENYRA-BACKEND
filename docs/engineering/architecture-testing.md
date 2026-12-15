@@ -67,7 +67,11 @@ scopes are listed; every scope but `test` is judged, so `provided` cannot hide a
 For every module: no other service's artifact, in any scope; no test jar outside test scope; no ORM
 unless the registry makes the service ORM-first and the module is dataaccess, container or the single
 service module (ADR-027). Only containers and single-module services take `services/parent`, which
-carries the Spring Boot repackage execution. Common, domain-core and domain-service modules take
+carries the Spring Boot repackage execution and the shared runtime starters (an explicit list in
+`ModuleGraph.INHERITED_DEPENDENCIES`). No POM inherits any other dependency from a parent, and none inherits a
+`com.ebenyra` module; an executable declares its infrastructure modules in its own POM, justified per service in
+`ModuleGraph.EXECUTABLE_INFRASTRUCTURE`; a dataaccess, application, messaging or integration module declares no
+Spring Boot starter. Common, domain-core and domain-service modules take
 `build/pure-parent`, whose Enforcer `bannedDependencies` rule also refuses Spring, Jakarta, drivers,
 Flyway, Jackson, Micrometer, Hibernate and Kafka, transitively.
 

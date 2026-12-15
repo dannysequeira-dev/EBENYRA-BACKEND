@@ -29,14 +29,32 @@ final class Reactor {
 
     private static final Set<String> SKIPPED = Set.of("target", ".git", "graphify-out", "node_modules");
 
-    /** A module of the reactor. {@code path} is relative to the repository; the root is the empty string. */
+    /** A dependency as one POM declares it itself, not as it resolves. {@code scope} is {@code compile} by default. */
+    record Declared(String groupId, String artifactId, String scope) {
+
+        String coordinates() {
+            return groupId + ":" + artifactId;
+        }
+
+        boolean production() {
+            return !"test".equals(scope);
+        }
+    }
+
+    /**
+     * A module of the reactor. {@code path} is relative to the repository; the root is the empty string.
+     *
+     * @param dependencies the entries of the {@code dependencies} element of this POM only, not of its parents and not
+     *     the managed ones
+     */
     record Pom(
             String path,
             String artifactId,
             String packaging,
             String parentArtifactId,
             List<String> modules,
-            boolean namesBootPlugin) {
+            boolean namesBootPlugin,
+            List<Declared> dependencies) {
 
         boolean aggregator() {
             return "pom".equals(packaging) && !modules.isEmpty();
@@ -98,7 +116,21 @@ final class Reactor {
                         .map(parent -> text(parent, "artifactId"))
                         .orElse(null),
                 modules,
-                bootPlugin);
+                bootPlugin,
+                declared(project));
+    }
+
+    private static List<Declared> declared(Element project) {
+        return children(project, "dependencies").stream()
+                .flatMap(list -> children(list, "dependency").stream())
+                .map(dependency -> {
+                    String scope = text(dependency, "scope");
+                    return new Declared(
+                            text(dependency, "groupId"),
+                            text(dependency, "artifactId"),
+                            scope == null ? "compile" : scope);
+                })
+                .toList();
     }
 
     private static List<Element> children(Element parent, String name) {

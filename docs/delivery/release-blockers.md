@@ -44,7 +44,11 @@ is accepted for development only.
 ## Open recovery items found by the independent reviews of the modular migration (not fixed; no behaviour was changed)
 
 Recorded so that they are not lost after the merge of the migration. None is a regression of the migration; the first is of the same
-class as the lift defect that `4172b91` closed.
+class as the lift defect that `4172b91` closed. The owner acknowledged them on 2026-12-15 but did not accept them as permanent
+limitations: a separate scope, Recovery Admission Hardening, is prepared in
+[specs/009-recovery-admission-hardening/scope.md](../../specs/009-recovery-admission-hardening/scope.md) for after PR #9 is merged,
+and **the epoch-binding items must be addressed before new functional service development begins**. No database migration is
+authorized.
 
 - **Epoch read before admission in the quarantine and the reassertion.** `QuarantineServiceImpl` and `ReassertionServiceImpl` store an
   epoch that was read before the write was admitted, as the lift did. The recovery context can change between the read and the

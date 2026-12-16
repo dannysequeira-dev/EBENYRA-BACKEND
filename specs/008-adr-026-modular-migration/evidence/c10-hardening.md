@@ -65,3 +65,21 @@ and of the stored reservation's product; the permission string is identical (`mo
 
 See the record at the end of the report of this change: the format gate, the full `docker compose run --rm test`
 (unit, architecture and integration) and the Markdown lint are recorded there with their actual counts.
+
+## Focused independent review of `70e7842..af7faf9` (owner request, 2026-12-15)
+
+Read-only architecture and security/recovery reviews of the final hardening changes. Neither found a regression or a
+blocking correctness issue. Confirmed: the admission race tests wait without sleeping, assert unconditionally and fail
+against the earlier behaviour; the fenced-write rule is matched by full signature; the Spring transaction and reflection
+restriction rejects no production code; the POM checks read profiles and refuse computed coordinates; permission strings
+are unchanged; the lift correction is untouched (`git diff 70e7842 af7faf9` over the shared admission modules and the
+Transactions domain service shows only `MoneyPermissions` and `MoneyServiceImpl`).
+
+Non-blocking observations, not changed here and carried into the follow-up scope
+([spec 009](../../009-recovery-admission-hardening/scope.md)): the reflection ban does not list `java.lang.invoke`; the
+transaction-manager exception compares the owner class by name, not by assignability; a fenced service may still implement
+`UnitOfWork` or write in autocommit (the database triggers are the backstop); `jakarta.transaction.Transactional`, raw
+`DataSource` use and a service calling `set_config('ebenyra.admission', ...)` are not restricted; the POM checks do not judge
+exclusions, dependency management or property-given versions, and resolve parents by artifact id only; `LaterIncident` keeps
+fixed sleeps in a shared helper.
+

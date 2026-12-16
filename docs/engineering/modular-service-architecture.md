@@ -102,7 +102,8 @@ com.ebenyra.<service>.domain.service
   mappers/                          domain to application DTO mapping
   saga/                             owner-specific orchestration
   outbox/                           owner-specific fact mapping/orchestration, if required
-  policies/                         permission names shared by inbound code and use cases; no core dependency
+  policies/                         service-owned permission names shared by inbound adapters, use cases and container
+                                    configuration; no core dependency (owner decision D008-8)
 com.ebenyra.<service>.dataaccess
   <aggregate>/entities/            persisted rows / records, NOT domain entities
   <aggregate>/repositories/         SQL/JDBC implementation details
@@ -120,7 +121,7 @@ com.ebenyra.<service>.messaging
 com.ebenyra.<service>.integration
   http/ grpc/                       remote clients
   crypto/ clocks/ metrics/          technical adapters
-  guard/                            fail-closed stand-in for a protective service that does not exist yet
+  guard/                            concrete outbound protection-guard implementations (owner decision D008-9)
 com.ebenyra.<service>.application
   rest/controllers/                 inbound transport only
   websocket/                        inbound transport only, where needed
@@ -152,6 +153,9 @@ Application DTOs, input ports and permission names state their own types and nev
 service's domain-core: a core enum or value is mirrored by a DTO type with the same constant names
 and wire form, and a domain-service mapper converts. The stored form of a command receipt is a
 persisted representation of dataaccess, behind a domain-service port with transport-neutral types.
+When a controller must have a value stated by the core before other input is read (to keep the order of refusals), an
+input-port operation does it with application types, as `WalletCommandService.captureAmounts` does (owner decision
+D008-10); the controller never builds a core type and no domain rule is copied into a DTO.
 
 Example (illustrative, not a new Wallet contract):
 

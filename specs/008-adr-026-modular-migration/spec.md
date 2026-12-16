@@ -35,6 +35,9 @@ schema, financial rule, runtime, broker or persistence technology change.
 | D008-5 | The container wires adapters explicitly through constructors; no component scanning across modules. |
 | D008-6 | For the routine scheduling rule, incident recovery is evidence, run tickets, reassertion, restore, quarantine, lift, reopening, compensation and unfinished-operation resolution, plus everything in `common-recovery-trust`. Retrying unfinished pending operations (`SagaRecoveryService`, driven by `RecoveryWorker`) is ordinary saga processing although its name contains "Recovery"; the rule names that one type. |
 | D008-7 | Domain-service uses no Spring at all, stereotypes included; the container wires every use case. This is stricter than ADR-026 permits, not an exception to it (recorded after the C3 architecture review). |
+| D008-8 | `domain.service.policies` holds the service-owned permission names shared by inbound adapters, application use cases and container configuration; it knows only the JDK and common-domain (owner decision, 2026-12-15). |
+| D008-9 | `integration.guard` holds concrete outbound protection-guard implementations, such as the fail-closed `UnavailableProtectionGuard` (owner decision, 2026-12-15). |
+| D008-10 | `WalletCommandService.captureAmounts` is the application boundary operation that preserves validation semantics without exposing service-owned core types or duplicating domain rules (owner decision, 2026-12-15). |
 
 ## Invariants (compatibility surfaces)
 
@@ -129,4 +132,15 @@ approval until focused corrections are complete. Authorized scope, in the order 
    refactor/adr-026-modular-architecture`; no replacement PR and no merge.
 
 Non-goals are unchanged. No G3/G6, production or real-money claim.
+
+## Amendment 2 (2026-12-15): final owner acceptance of PR #9
+
+The owner accepted the migration and Amendment 1 in principle and approved decisions D008-8 to D008-10 above. A focused
+read-only review of the changes from `70e7842` to `af7faf9` closes the review gap of the closure report. The recovery
+findings that remain (epoch binding in `QuarantineServiceImpl` and `ReassertionServiceImpl`, the retry of
+`LIFT_NOT_STATED`, the optional database check of `lift_epoch`) are acknowledged but not accepted as permanent
+limitations: they stay registered in `docs/delivery/release-blockers.md`, the epoch-binding defects must be addressed
+before new functional service development begins, and a separate scope is prepared in
+`specs/009-recovery-admission-hardening/scope.md`. Nothing of that is implemented in PR #9, and no database migration is
+authorized.
 

@@ -149,5 +149,6 @@ never used. The bean, HTTP, persisted and meter goldens all pass.
 - `sh scripts/check-local.sh` and `sh scripts/check-images.sh`, the DR and restore drills and the clean-repository build are
   T10.9 on the exact final commit.
 - Nothing was committed or pushed.
-- Open for the owner: (a) the new `domain.service.policies` package in the standard; (b) `integration.guard` in the list of
-  integration packages; (c) the new input-port method `captureAmounts`, instead of duplicating the capture rule in the DTO.
+- Owner decisions (approved 2026-12-15, spec 008 D008-8 to D008-10): (a) the `domain.service.policies` package in the
+  standard; (b) `integration.guard` in the list of integration packages; (c) the input-port method `captureAmounts`,
+  instead of duplicating the capture rule in the DTO.

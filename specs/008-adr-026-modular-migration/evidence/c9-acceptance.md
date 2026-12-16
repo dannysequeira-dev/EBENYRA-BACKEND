@@ -124,3 +124,11 @@ the hand-over. Recording them here would change that commit.
 - Architecture: no critical or high finding; the input-port entity, the database access open to integration and
   messaging, and the outbox mapping in persistence adapters are fixed in `584c455`; the rest are the deviations above.
 - Re-review of `584c455`: no defect; the `UnitOfWork.call` gap and the lift items are listed above.
+
+## 4. Owner decisions of 2026-12-15
+
+Approved: `domain.service.policies` (D008-8), `integration.guard` (D008-9) and `WalletCommandService.captureAmounts`
+(D008-10); see [spec 008](../spec.md) and the [standard](../../../docs/engineering/modular-service-architecture.md). The
+recovery items deferred in section 2 are acknowledged but not accepted as permanent limitations; their follow-up scope is
+[spec 009](../../009-recovery-admission-hardening/scope.md) and nothing of it is part of PR #9.
+

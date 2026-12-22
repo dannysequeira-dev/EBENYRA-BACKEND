@@ -62,6 +62,16 @@ authorized.
 - **The module graph does not restrict the external dependencies of the `dataaccess`, `messaging` and `integration` modules**, apart
   from the ORM policy (`docs/engineering/architecture-testing.md`, Limits).
 
+## Dependency security remediation (owner-authorized exception, 2026-12-22)
+
+CVE-2026-118028 (Apache Tomcat, RewriteValve `[F]`/`[G]`/`[R]` rules do not stop processing; critical) was published after the
+Image Gate had passed on `af7faf9`. The scan of the images at `41a9c02` found `tomcat-embed-core` 11.0.27, which Spring Boot 4.1.3
+manages, in every service image, and the gate refused it. The owner authorized one strictly scoped remediation: the root POM sets
+`tomcat.version` to 11.0.29, the release the advisory names as fixed, through the Spring Boot dependency management. No other
+dependency changed, no suppression or exclusion was added and no gate was relaxed. The resolved `tomcat-embed-core`,
+`tomcat-embed-el` and `tomcat-embed-websocket` are all 11.0.29 in every module of the reactor (`mvn dependency:tree`). Outcome of
+the gates on the remediation commit: see the pull request description.
+
 ## Evidence that is incomplete, and is not to be read as more than it is
 
 - **Mutation testing of the lift.** An earlier session mutated eight guard sites in seven files. Its record is partial: the two

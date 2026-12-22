@@ -12,6 +12,7 @@ import com.ebenyra.transactions.domain.service.dto.response.QuarantineReport;
 import com.ebenyra.transactions.domain.service.ports.dataaccess.Quarantines;
 import com.ebenyra.transactions.domain.service.ports.input.service.QuarantineService;
 import com.ebenyra.transactions.domain.service.ports.output.RecoveryControlEvidence;
+import com.ebenyra.transactions.domain.service.saga.BoundRecoveryWrite;
 import java.util.List;
 import java.util.UUID;
 
@@ -54,7 +55,8 @@ public class QuarantineServiceImpl implements QuarantineService {
                     evidence.submit(incidentId, RecoveryStatements.quarantine(quarantine, scopeText)),
                     "The control plane did not keep the quarantine of " + entry.findingId(),
                     "nothing was applied for it");
-            if (transaction.admittedCall(AdmissionMode.QUARANTINE, () -> quarantines.add(quarantine))) {
+            if (BoundRecoveryWrite.admitted(
+                    transaction, AdmissionMode.QUARANTINE, incidentId, epoch, () -> quarantines.add(quarantine))) {
                 added++;
             }
             require(

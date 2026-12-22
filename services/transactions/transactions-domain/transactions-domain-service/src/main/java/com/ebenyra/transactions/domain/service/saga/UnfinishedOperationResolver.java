@@ -2,6 +2,7 @@ package com.ebenyra.transactions.domain.service.saga;
 
 import com.ebenyra.common.application.ports.AdmissionMode;
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.domain.core.entities.Escalation;
@@ -137,6 +138,18 @@ public class UnfinishedOperationResolver {
         RECORDED,
         LOST,
         COMPETING
+    }
+
+    /** Preserves a non-error result while rolling back the whole admitted write. */
+    private static final class ResolutionRollback extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private final Written result;
+
+        private ResolutionRollback(Written result) {
+            super(result.name());
+            this.result = result;
+        }
     }
 
     private final MoneyOperations operations;
@@ -278,31 +291,27 @@ public class UnfinishedOperationResolver {
             UUID incidentId, long epoch, int pass, OperationUnderResolution item, UnfinishedResolution resolution) {
         MoneyOperation operation = item.operation();
         try {
-            return transaction.admitted(AdmissionMode.RESOLVE, tx -> {
+            return BoundRecoveryWrite.admitted(transaction, AdmissionMode.RESOLVE, incidentId, epoch, () -> {
                 MoneyOperation cursor = operation;
                 for (ConfirmedStep confirmed : resolution.confirmed()) {
                     Step next = SagaPlan.next(operation.type(), confirmed.step(), operation.net());
                     if (!operations.resolveAdvance(cursor, next, confirmed.journalId())) {
-                        tx.rollbackOnly();
-                        return Written.LOST;
+                        throw new ResolutionRollback(Written.LOST);
                     }
                     operations.resolveReceipt(operation.id(), confirmed.step(), confirmed.reference());
                     cursor = cursor.resolvedTo(next, confirmed.journalId());
                 }
                 if (resolution.rejects()) {
                     if (!operations.resolveReject(cursor, resolution.reason())) {
-                        tx.rollbackOnly();
-                        return Written.LOST;
+                        throw new ResolutionRollback(Written.LOST);
                     }
                 } else if (resolution.confirmed().isEmpty() && !operations.resolveHold(cursor)) {
-                    tx.rollbackOnly();
-                    return Written.LOST;
+                    throw new ResolutionRollback(Written.LOST);
                 }
                 if ((resolution.finishes() || resolution.rejects())
                         && !finish(
                                 cursor, resolution.finishes() ? OperationStatus.SUCCEEDED : OperationStatus.REJECTED)) {
-                    tx.rollbackOnly();
-                    return Written.COMPETING;
+                    throw new ResolutionRollback(Written.COMPETING);
                 }
                 records.recordOperation(
                         incidentId,
@@ -315,7 +324,14 @@ public class UnfinishedOperationResolver {
                         Digests.sha256Hex(resolution.evidence()));
                 return Written.RECORDED;
             });
+        } catch (ResolutionRollback rollback) {
+            return rollback.result;
         } catch (RuntimeException e) {
+            if (e instanceof Problem problem
+                    && ("INCIDENT_MISMATCH".equals(problem.code())
+                            || "RECOVERY_EPOCH_MISMATCH".equals(problem.code()))) {
+                throw problem;
+            }
             LOG.error("Recording the resolution of operation {} failed; it is examined again", operation.id(), e);
             return Written.LOST;
         }

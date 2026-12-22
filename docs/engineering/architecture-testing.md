@@ -97,6 +97,7 @@ Cross-cutting and shared code:
 | Routine scheduling never reaches incident recovery or `common-recovery-trust` (below) | services |
 | Work is scheduled only in scheduling packages | services |
 | A fenced service (one that depends on `FenceConfiguration`) uses only this allow list of `UnitOfWork` entry points, matched by full signature (name and parameter types): `admitted`, `admittedWith`, `admittedCall` and `admittedRun` write under admission; `readOnly` and `snapshot` write nothing. Every other method, `required`, `run` and `call` included, called or referenced, any entry point added later and any new overload of an allowed name, is refused with no exception (spec 008, Amendment 1 and its hardening) | Ledger, Reconciliation, Transactions, Wallet |
+| Domain-service callers of the Transactions quarantine and restore record mutators must use `BoundRecoveryWrite.admitted` and may call only the read-only entry points of `UnitOfWork` directly. The boundary compares the original incident and epoch with the admitted context before invoking the write. The production gate names the three actual writers and the fixtures prove rejection of the former unbound entry points and of a direct writing call alongside an apparently compliant boundary call | Transactions (quarantine, reassertion, unfinished resolution) |
 | A fenced service uses nothing of `org.springframework.transaction` (`TransactionTemplate`, `@Transactional`, `PlatformTransactionManager`, ...) and nothing of `java.lang.reflect`; the shared infrastructure, which the rule does not select, owns both. The one exception is the read of `TransactionSynchronizationManager.isActualTransactionActive`, with which a remote client refuses an open transaction; any other member of that class is refused | Ledger, Reconciliation, Transactions, Wallet |
 | ORM follows the registry | services |
 
@@ -181,7 +182,10 @@ business ownership in shared code" are checked by proxy. Independent review cove
 does not see SQL text, configuration files or test sources, nor classes named only in strings. The
 transaction guard check looks for the call, not for its position, and knows HTTP and socket clients
 only; no broker client exists yet. The scheduling rule judges direct dependencies and names, not what
-a permitted use case does.
+a permitted use case does. The recovery record rule selects callers of the named quarantine and restore
+mutators and checks their transaction entry points; it does not prove the flow of individual epoch values or
+the position of a repository call inside a callback. The deterministic recovery race tests cover the real
+paths; the separately governed lift retains its spec 008 admission comparison and regressions.
 
 The dependency lists are those of the last build of each module; the local gate builds a fresh copy of
 the tree. A `pom.xml` anywhere outside `target`, `.git`, `graphify-out` and `node_modules` must be in

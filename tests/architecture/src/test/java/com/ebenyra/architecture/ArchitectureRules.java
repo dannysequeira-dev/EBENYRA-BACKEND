@@ -262,6 +262,57 @@ final class ArchitectureRules {
                         + " opens a writing transaction only under admission (read-only entry points are allowed)");
     }
 
+    private static final String RECOVERY_PORTS = "com.ebenyra.transactions.domain.service.ports.dataaccess.";
+    private static final String BOUND_RECOVERY_WRITE =
+            "com.ebenyra.transactions.domain.service.saga.BoundRecoveryWrite";
+    private static final Set<String> RESTORE_WRITES =
+            Set.of("recordStep", "recordPass", "recordOperation", "raise", "resolve", "supersedeUnfinished");
+    private static final Set<String> READ_ONLY_TRANSACTIONS =
+            Set.of("readOnly(java.util.function.Supplier)", "snapshot(java.util.function.Supplier)");
+
+    /** Select the domain-service callers of the quarantine and restore record mutators. */
+    static boolean writesRecoveryRecords(JavaClass type, String root) {
+        return within(type, root)
+                && type.getCodeUnitAccessesFromSelf().stream()
+                        .anyMatch(access -> (access.getTargetOwner().isAssignableTo(RECOVERY_PORTS + "Quarantines")
+                                        && access.getName().equals("add"))
+                                || (access.getTargetOwner().isAssignableTo(RECOVERY_PORTS + "RestoreRecords")
+                                        && RESTORE_WRITES.contains(access.getName())));
+    }
+
+    /**
+     * These writers must route their writing transactions through the context-checking boundary. This is a structural
+     * regression guard, not a data-flow proof: the race tests prove that each real write refuses the stale context.
+     */
+    static ArchRule recoveryRecordsUseBoundAdmission(String root) {
+        ArchCondition<JavaClass> bound = new ArchCondition<>("write through BoundRecoveryWrite.admitted only") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                var accesses = type.getCodeUnitAccessesFromSelf();
+                boolean usesBoundary = accesses.stream()
+                        .anyMatch(access -> access.getTargetOwner().getName().equals(BOUND_RECOVERY_WRITE)
+                                && signature(access)
+                                        .equals("admitted(com.ebenyra.common.application.ports.UnitOfWork,"
+                                                + "com.ebenyra.common.application.ports.AdmissionMode,java.util.UUID,long,"
+                                                + "java.util.function.Supplier)"));
+                if (!usesBoundary) {
+                    events.add(
+                            SimpleConditionEvent.violated(type, type.getName() + " has no bound recovery admission"));
+                }
+                accesses.stream()
+                        .filter(access -> access.getTargetOwner().isAssignableTo(UNIT_OF_WORK))
+                        .filter(access -> !READ_ONLY_TRANSACTIONS.contains(signature(access)))
+                        .filter(access -> !OBJECT_METHODS.contains(access.getName()))
+                        .forEach(access -> events.add(SimpleConditionEvent.violated(type, access.getDescription())));
+            }
+        };
+        return classes()
+                .that(DescribedPredicate.describe(
+                        "write quarantine or restore records", type -> writesRecoveryRecords(type, root)))
+                .should(bound)
+                .as("quarantine and restore record writers use the incident-and-epoch-bound transaction boundary");
+    }
+
     private static final String TRANSACTION_SYNCHRONIZATION =
             "org.springframework.transaction.support.TransactionSynchronizationManager";
 

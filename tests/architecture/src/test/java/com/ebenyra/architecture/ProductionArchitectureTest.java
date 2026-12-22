@@ -142,6 +142,17 @@ class ProductionArchitectureTest {
                 .map(ProductionArchitectureTest::test);
     }
 
+    @Test
+    void theRecoveryRecordWritersUseBoundAdmission() {
+        String root = "com.ebenyra.transactions.domain.service";
+        assertThat(PRODUCTION.stream()
+                        .filter(type -> ArchitectureRules.writesRecoveryRecords(type, root))
+                        .map(JavaClass::getSimpleName))
+                .containsExactlyInAnyOrder(
+                        "QuarantineServiceImpl", "ReassertionServiceImpl", "UnfinishedOperationResolver");
+        ArchitectureRules.recoveryRecordsUseBoundAdmission(root).check(PRODUCTION);
+    }
+
     /** The package rules of the profiles other than Rich DDD. */
     @TestFactory
     Stream<DynamicTest> layerRulesHoldForEveryPackageLayoutService() {

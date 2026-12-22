@@ -241,8 +241,12 @@ setting that disables the fence: a service without that configuration does not s
 - **Epoch header.** An owner effect command (Wallet hold, capture, release, binding and credit; Ledger
   post and reversal) carries `Ebenyra-Recovery-Epoch`. Without it the answer is 400
   `RECOVERY_EPOCH_REQUIRED`, with another epoch than the lease 503 `RECOVERY_EPOCH_MISMATCH`, and
-  without a lease 503 `RECOVERY_FENCE_UNAVAILABLE`, before any use case runs. Transactions sends the
-  epoch of its lease at the moment it sends, and sends nothing without one.
+  without a lease 503 `RECOVERY_FENCE_UNAVAILABLE`, before any use case runs. The validated sender epoch is
+  scoped to the synchronous owner handler and compared again in admission, after the gate row is locked and
+  before the admission setting or any effect is written. A mismatch at admission also answers 503
+  `RECOVERY_EPOCH_MISMATCH`. Transactions sends the epoch of its lease at the moment it sends regular work;
+  a reassertion sends only if that lease matches the original run's incident and epoch and permits REASSERT.
+  Without the required lease no effect is sent.
 - **Workers.** The recovery worker claims only as `REGULAR` work and waits while fenced; the expiry
   worker first asks to be admitted as `REGULAR` work and, if it is refused, does nothing and waits for
   the next cycle; the cancellation it creates is `REGULAR` work too. Recording a step, a deferral or a

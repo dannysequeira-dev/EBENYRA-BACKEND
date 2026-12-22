@@ -1,7 +1,9 @@
 # Spec 009 (proposed scope): Recovery Admission Hardening
 
-Status: proposed scope only. Not approved, not started. To be taken after PR #9 (spec 008) is merged. The constitution's
-two-approval workflow applies: this scope, then a spec, plan and tasks, then owner approval before any production code.
+Status: original proposed scope retained. After PR #9 (spec 008) was merged, the owner directed the epoch-binding
+patches and reported the first two sets of tests passing locally. The remaining candidate scope is not approved
+as a whole, and this checkpoint is not a completed spec, plan, tasks or final acceptance. The constitution's
+approval and final evidence requirements still apply.
 
 ## Why
 
@@ -29,6 +31,24 @@ functional service development begins.
    `specs/008-adr-026-modular-migration/evidence/c10-hardening.md`): `java.lang.invoke` and `jakarta.transaction` in the
    fenced-write restrictions, the transaction-manager exception by assignability, own `UnitOfWork` implementations and raw
    `DataSource` use in fenced services, writes of the admission setting from service SQL, and the unjudged POM features.
+
+## Epoch-binding implementation checkpoint (2026-12-22)
+
+- Items 1 and 2: the quarantine, reassertion pass and unfinished-operation resolution compare their original incident
+  and epoch with the actual admitted context, before writes. A mismatch aborts rather than committing a stale result.
+  The reassertion sender also matches the lease to its original run; it cannot label an earlier run with a later epoch.
+  The owner reported the tests of these two patches passing.
+- The third patch extends that invariant to synchronous Wallet and Ledger HTTP effects: an epoch accepted by the
+  filter is checked again against the transaction's locked gate and admitted lease. The new deterministic tests place
+  the transition between the filter and the actual owner use case with real PostgreSQL.
+- Item 5: the named quarantine and restore record writers share `BoundRecoveryWrite.admitted`. The architecture gate
+  requires this boundary and refuses direct writing UnitOfWork entry points in these writers; violating and compliant
+  fixtures are included. This is a structural guard, not an exhaustive data-flow analysis. The governed lift retains
+  its existing spec 008 comparison and regressions.
+- Items 3 and 4 remain decisions for the owner. No lift refusal contract, schema or migration changes are included.
+  Item 6 remains open as the non-blocking modular gate follow-up; this patch does not implement those observations.
+- Third-patch execution, failing-baseline or mutation evidence where not already recorded, independent review, both
+  full gates and their drills on the exact final commit remain to be recorded. This checkpoint is not G3 or G6 approval.
 
 ## Requirements to carry over
 

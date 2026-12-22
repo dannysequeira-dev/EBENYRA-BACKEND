@@ -88,14 +88,17 @@ public final class HttpSagaSteps implements SagaSteps {
     /** A journal line as the Ledger reads it. */
     private record Line(String account, String accountRef, String side, String amount) {}
 
-    /** Whether the step that is being sent is a reassertion. Bound for the length of one send. */
-    private static final ScopedValue<Boolean> REASSERTING = ScopedValue.newInstance();
+    /** The recovery context of the run, bound for the length of one send. */
+    private record ReassertionContext(UUID incidentId, long epoch) {}
+
+    private static final ScopedValue<ReassertionContext> REASSERTION = ScopedValue.newInstance();
 
     private static final String MODE_HEADER = "Ebenyra-Recovery-Mode";
 
     @Override
-    public StepResult reassert(MoneyOperation operation, StepCommand command) {
-        return ScopedValue.where(REASSERTING, true).call(() -> execute(operation, command));
+    public StepResult reassert(MoneyOperation operation, StepCommand command, UUID incidentId, long epoch) {
+        return ScopedValue.where(REASSERTION, new ReassertionContext(incidentId, epoch))
+                .call(() -> execute(operation, command));
     }
 
     @Override
@@ -249,7 +252,7 @@ public final class HttpSagaSteps implements SagaSteps {
     }
 
     private static StepResult walletReceipt(Reply reply) {
-        return walletReceipt(reply, REASSERTING.orElse(false));
+        return walletReceipt(reply, REASSERTION.isBound());
     }
 
     /** Classifies the answer of a Wallet effect command. Package private so that a test can state each answer. */
@@ -287,14 +290,21 @@ public final class HttpSagaSteps implements SagaSteps {
 
     /** URI templates keep identifiers out of metric tags. */
     private Reply exchange(RestClient client, HttpMethod method, Object body, String template, Object... variables) {
-        // An effect carries the epoch that this service holds when it is sent. Without a lease nothing
-        // is sent, and the step is classified as unknown, to be sent again later.
-        boolean reasserting = REASSERTING.orElse(false);
-        AdmissionMode needed = reasserting ? AdmissionMode.REASSERT : AdmissionMode.REGULAR;
-        // An effect is sent only while the lease permits the kind of work that it is: new effects need
-        // an open epoch, and a reassertion needs the reassertion phase.
-        Optional<FenceLease> lease = fence.lease().filter(held -> method == HttpMethod.GET || held.permits(needed));
-        if (method != HttpMethod.GET && lease.isEmpty()) {
+        // A reassertion must not adopt a later recovery lease. Select the lease once, check that it
+        // belongs to the original run, and use that same lease for the effect's epoch header.
+        boolean reasserting = REASSERTION.isBound();
+        Optional<FenceLease> lease = fence.lease();
+        if (reasserting) {
+            ReassertionContext expected = REASSERTION.get();
+            lease = lease.filter(held -> held.permits(AdmissionMode.REASSERT)
+                    && held.epoch() == expected.epoch()
+                    && expected.incidentId().toString().equals(held.statement().incident()));
+        } else if (method != HttpMethod.GET) {
+            lease = lease.filter(held -> held.permits(AdmissionMode.REGULAR));
+        }
+        // Regular reads retain their existing behavior. Without a matching lease, no reassertion
+        // or other effect is sent, and the step is classified as unknown.
+        if ((reasserting || method != HttpMethod.GET) && lease.isEmpty()) {
             return new Reply(0, null);
         }
         try {

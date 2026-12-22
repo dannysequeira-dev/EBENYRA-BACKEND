@@ -90,6 +90,11 @@ public final class JdbcAdmissionGate implements AdmissionGate {
         if (gate.epoch() != lease.epoch()) {
             throw unavailable("RECOVERY_EPOCH_MISMATCH", "The gate of this service is of another epoch");
         }
+        // The request may have passed its HTTP epoch check before this transaction could begin.
+        // Compare against the very lease whose epoch matched the locked gate, not a second monitor read.
+        if (!SenderEpoch.matches(lease.epoch())) {
+            throw unavailable("RECOVERY_EPOCH_MISMATCH", "The sender is in another recovery epoch");
+        }
         boolean opening = mode == AdmissionMode.REGULAR || mode == AdmissionMode.INTAKE;
         if ((opening && !gate.phase().equals("OPEN"))
                 || ((mode == AdmissionMode.REASSERT || mode == AdmissionMode.RESOLVE)

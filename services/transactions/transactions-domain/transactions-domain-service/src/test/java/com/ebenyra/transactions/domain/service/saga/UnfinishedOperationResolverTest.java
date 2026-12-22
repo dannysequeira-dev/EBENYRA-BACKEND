@@ -1,6 +1,7 @@
 package com.ebenyra.transactions.domain.service.saga;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -11,11 +12,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ebenyra.common.application.ports.AdmissionMode;
 import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.money.CurrencyUnit;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.transactions.domain.core.entities.Escalation;
@@ -60,6 +63,7 @@ class UnfinishedOperationResolverTest {
         final List<AdmissionMode> modes = new ArrayList<>();
         boolean inside;
         int rolledBack;
+        AdmittedContext admission = new AdmittedContext(5, INCIDENT.toString(), "REASSERTING");
 
         @Override
         public <T> T required(Function<Transaction, T> work) {
@@ -82,7 +86,10 @@ class UnfinishedOperationResolverTest {
             modes.add(mode);
             inside = true;
             try {
-                return work.apply(new AdmittedContext(0, "-", "OPEN"));
+                return work.apply(admission);
+            } catch (RuntimeException e) {
+                rolledBack++;
+                throw e;
             } finally {
                 inside = false;
             }
@@ -158,6 +165,22 @@ class UnfinishedOperationResolverTest {
 
     private UnfinishedOperationResolver.Result resolve() {
         return resolver.resolve(INCIDENT, 5, 1, null);
+    }
+
+    @Test
+    void staleEpochCannotResolveUnfinishedOperation() {
+        MoneyOperation operation = operation(OperationType.DEPOSIT, Step.WALLET_CREDIT, 0);
+        inventory(operation);
+        owner(Step.WALLET_CREDIT, applied());
+        when(operations.resolveAdvance(any(), eq(Step.DONE), any())).thenReturn(true);
+        transaction.admission = new AdmittedContext(6, INCIDENT.toString(), "REASSERTING");
+
+        assertThatThrownBy(this::resolve)
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("RECOVERY_EPOCH_MISMATCH"));
+
+        verify(operations, never()).resolveAdvance(any(), any(), any());
+        verifyNoInteractions(records, events, reservations, metrics);
     }
 
     @Test

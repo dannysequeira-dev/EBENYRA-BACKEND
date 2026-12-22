@@ -2,7 +2,7 @@
 
 Single list of what is open. It does not replace the gates of [release-gates.md](release-gates.md): **G3 (financial sign-off) and G6
 (production) are pending**, and nothing in this repository authorizes production or real money. Everything built so far is
-development level, synthetic funds only. Decisions of the owner are in the ADRs named in each row. Last updated 2026-12-10.
+development level, synthetic funds only. Decisions of the owner are in the ADRs named in each row. Last updated 2026-12-22.
 
 ## Release blockers (each must be closed, with evidence, before any real funds)
 
@@ -41,7 +41,7 @@ is accepted for development only.
   keeps writing and freezing until it ends (ADR-025).
 - A retry of a scope can briefly overlap the attempt that was cancelled in the same instance (ADR-025).
 
-## Open recovery items found by the independent reviews of the modular migration (not fixed; no behaviour was changed)
+## Recovery items found by the independent reviews of the modular migration
 
 Recorded so that they are not lost after the merge of the migration. None is a regression of the migration; the first is of the same
 class as the lift defect that `4172b91` closed. The owner acknowledged them on 2026-12-15 but did not accept them as permanent
@@ -50,10 +50,12 @@ limitations: a separate scope, Recovery Admission Hardening, is prepared in
 and **the epoch-binding items must be addressed before new functional service development begins**. No database migration is
 authorized.
 
-- **Epoch read before admission in the quarantine and the reassertion.** `QuarantineServiceImpl` and `ReassertionServiceImpl` store an
-  epoch that was read before the write was admitted, as the lift did. The recovery context can change between the read and the
-  admission, so the stored epoch may differ from the admitted one. The remedy is the one of the lift (`admittedWith` and a comparison
-  inside the transaction); it changes behaviour and needs its own reviewed slice.
+- **Epoch binding in the quarantine, reassertion and unfinished-operation resolution.** Corrective code in the owner-directed
+  spec 009 slice compares the original incident and epoch with the admitted context before these writes, prevents the reassertion
+  sender adopting a later lease, and binds the owner HTTP sender epoch to its admission. A shared boundary and targeted
+  architecture rule guard the quarantine and restore record writers. The owner reported the first two patches' tests passing;
+  the third patch and exact-final-commit review, both full gates and drill evidence are still pending. Do not treat the slice as
+  closed or the development prerequisite as accepted until that evidence is recorded.
 - **`LIFT_NOT_STATED` is retryable although the control plane may refuse with a 4xx.** A refusal that cannot succeed on repetition is
   reported as retryable. The retry is harmless (it records nothing and states again) but a caller may loop. Distinguishing the two
   changes a contract and needs approval.

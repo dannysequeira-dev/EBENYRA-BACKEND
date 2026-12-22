@@ -30,7 +30,8 @@ class QuarantineServiceTest {
 
     private static final UUID INCIDENT = UUID.randomUUID();
     private static final Scope SCOPE = new Scope(UUID.randomUUID(), UUID.randomUUID());
-    private static final UnitOfWork INLINE = new UnitOfWork() {
+    private AdmittedContext admission = new AdmittedContext(4, INCIDENT.toString(), "RECONCILING");
+    private final UnitOfWork inline = new UnitOfWork() {
         @Override
         public <T> T required(Function<Transaction, T> work) {
             return work.apply(() -> {});
@@ -43,7 +44,7 @@ class QuarantineServiceTest {
 
         @Override
         public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
-            return work.apply(new AdmittedContext(0, "-", "OPEN"));
+            return work.apply(admission);
         }
 
         @Override
@@ -60,11 +61,26 @@ class QuarantineServiceTest {
     private final Quarantines quarantines = mock(Quarantines.class);
     private final RecoveryControlEvidence evidence = mock(RecoveryControlEvidence.class);
     private final AdmissionGate gate = mock(AdmissionGate.class);
-    private final QuarantineService service = new QuarantineServiceImpl(quarantines, evidence, gate, INLINE);
+    private final QuarantineService service = new QuarantineServiceImpl(quarantines, evidence, gate, inline);
 
     private static QuarantineFinding entry(String id) {
         UUID operation = UUID.randomUUID();
         return new QuarantineFinding(id, QuarantineFinding.Category.OPERATION, operation, operation, "a".repeat(64));
+    }
+
+    @Test
+    void staleEpochCannotPersistQuarantine() {
+        when(gate.currentEpoch()).thenReturn(4L);
+        when(gate.currentIncident()).thenReturn(INCIDENT.toString());
+        when(evidence.submit(any(), any())).thenReturn(new RecoveryControlEvidence.Receipt(true, "KEPT"));
+        admission = new AdmittedContext(5, INCIDENT.toString(), "RECONCILING");
+
+        assertThatThrownBy(() -> service.quarantine(INCIDENT, SCOPE, List.of(entry("f-1"))))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("RECOVERY_EPOCH_MISMATCH"));
+
+        verify(quarantines, never()).add(any());
+        verify(evidence).submit(any(), any());
     }
 
     @Test

@@ -51,7 +51,8 @@ class ReassertionServiceTest {
 
     private static final UUID INCIDENT = UUID.randomUUID();
     private static final Scope SCOPE = new Scope(UUID.randomUUID(), UUID.randomUUID());
-    private static final UnitOfWork INLINE = new UnitOfWork() {
+    private AdmittedContext admission = new AdmittedContext(5, INCIDENT.toString(), "REASSERTING");
+    private final UnitOfWork inline = new UnitOfWork() {
         @Override
         public <T> T required(Function<Transaction, T> work) {
             return work.apply(() -> {});
@@ -64,7 +65,7 @@ class ReassertionServiceTest {
 
         @Override
         public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
-            return work.apply(new AdmittedContext(0, "-", "OPEN"));
+            return work.apply(admission);
         }
 
         @Override
@@ -91,7 +92,7 @@ class ReassertionServiceTest {
     private final AdmissionGate gate = mock(AdmissionGate.class);
     private final UnfinishedOperationResolver resolver = mock(UnfinishedOperationResolver.class);
     private final ReassertionService service =
-            new ReassertionServiceImpl(records, operations, steps, evidence, gate, INLINE, NO_LOCK, resolver);
+            new ReassertionServiceImpl(records, operations, steps, evidence, gate, inline, NO_LOCK, resolver);
 
     private final MoneyOperation operation = MoneyOperation.draft(
             UUID.randomUUID(),
@@ -131,9 +132,24 @@ class ReassertionServiceTest {
     }
 
     @Test
+    void staleEpochCannotRecordReassertionPass() {
+        world();
+        when(records.recordedSteps(any())).thenReturn(List.of());
+        admission = new AdmittedContext(6, INCIDENT.toString(), "REASSERTING");
+
+        assertThatThrownBy(() -> service.reassert(INCIDENT, null))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("RECOVERY_EPOCH_MISMATCH"));
+
+        verify(records, never())
+                .recordPass(any(), anyLong(), anyInt(), anyString(), anyLong(), anyLong(), anyLong(), anyString());
+        verify(evidence, never()).submit(any(), any());
+    }
+
+    @Test
     void anOwnerThatIsUnavailableThenRecoversLeavesNoEscalationAndSettlesOnlyAfterTheSuccess() {
         world();
-        when(steps.reassert(any(), any()))
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L)))
                 .thenReturn(new StepResult.Unknown("NO_RESPONSE"), applied(), new StepResult.Applied(null, "ref"));
 
         ReassertionReport report = service.reassert(INCIDENT, null);
@@ -147,12 +163,13 @@ class ReassertionServiceTest {
         ArgumentCaptor<String> outcome = ArgumentCaptor.forClass(String.class);
         verify(records, org.mockito.Mockito.times(3)).recordStep(any(), anyLong(), anyInt(), any(), outcome.capture());
         assertThat(outcome.getAllValues()).containsExactly("RETRY", "APPLIED", "ALREADY_APPLIED");
+        verify(steps, org.mockito.Mockito.times(3)).reassert(any(), any(), eq(INCIDENT), eq(5L));
     }
 
     @Test
     void anOwnerThatStaysUnavailableNeverSettlesAndNeverEscalates() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(new StepResult.Unknown("NO_RESPONSE"));
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(new StepResult.Unknown("NO_RESPONSE"));
 
         ReassertionReport report = service.reassert(INCIDENT, null);
 
@@ -165,7 +182,7 @@ class ReassertionServiceTest {
     @Test
     void aSendThatFailsIsRetriedAndNotEscalated() {
         world();
-        when(steps.reassert(any(), any())).thenThrow(new IllegalStateException("broken"));
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenThrow(new IllegalStateException("broken"));
 
         ReassertionReport report = service.reassert(INCIDENT, null);
 
@@ -181,7 +198,7 @@ class ReassertionServiceTest {
         when(operations.require(other.operationId())).thenReturn(otherOperation);
         when(records.recordedSteps(any())).thenReturn(List.of(hold, other));
         // The first step is refused until the second has been applied in an earlier pass.
-        when(steps.reassert(any(), any()))
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L)))
                 .thenReturn(new StepResult.Refused("HOLD_NOT_FOUND"), applied())
                 .thenReturn(applied(), applied())
                 .thenReturn(applied(), applied());
@@ -196,7 +213,7 @@ class ReassertionServiceTest {
     @Test
     void aRefusalInAPassWithoutProgressIsEscalatedForAPerson() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(new StepResult.Refused("HOLD_DECIDED"));
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(new StepResult.Refused("HOLD_DECIDED"));
 
         ReassertionReport report = service.reassert(INCIDENT, null);
 
@@ -208,7 +225,8 @@ class ReassertionServiceTest {
     @Test
     void aLaterPassThatAppliesTheStepSupersedesItsEscalation() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(new StepResult.Refused("HOLD_DECIDED"), applied());
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L)))
+                .thenReturn(new StepResult.Refused("HOLD_DECIDED"), applied());
         service.reassert(INCIDENT, null);
         when(records.nextPass(INCIDENT)).thenReturn(3);
 
@@ -225,7 +243,7 @@ class ReassertionServiceTest {
     @Test
     void theStatementOfAPassNamesItsScopeAndWhatIsStillToRetry() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(new StepResult.Unknown("NO_RESPONSE"));
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(new StepResult.Unknown("NO_RESPONSE"));
 
         service.reassert(INCIDENT, SCOPE);
 
@@ -251,7 +269,7 @@ class ReassertionServiceTest {
                         Problem.class, problem -> assertThat(problem.code()).isEqualTo("INCIDENT_MISMATCH"));
 
         verify(records, never()).recordStep(any(), anyLong(), anyInt(), any(), any());
-        verify(steps, never()).reassert(any(), any());
+        verify(steps, never()).reassert(any(), any(), any(), anyLong());
     }
 
     @Test
@@ -263,7 +281,7 @@ class ReassertionServiceTest {
         ReassertionReport report = service.reassert(INCIDENT, null);
 
         assertThat(report.escalations()).isOne();
-        verify(steps, never()).reassert(any(), any());
+        verify(steps, never()).reassert(any(), any(), any(), anyLong());
     }
 
     private static UnfinishedOperationResolver.Result result(int inventory, int examined, int uncertain, int changed) {
@@ -274,7 +292,7 @@ class ReassertionServiceTest {
     @Test
     void aPassIsNotSettledWhileAnOperationWasNotExaminedAndTheReportSaysHow() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(applied());
         when(resolver.resolve(any(), anyLong(), anyInt(), any())).thenReturn(result(3, 2, 0, 0));
 
         ReassertionReport report = service.reassert(INCIDENT, null);
@@ -289,7 +307,7 @@ class ReassertionServiceTest {
     @Test
     void anUncertainOperationKeepsThePassUnsettled() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(applied());
         when(resolver.resolve(any(), anyLong(), anyInt(), any())).thenReturn(result(1, 1, 1, 0));
 
         assertThat(service.reassert(INCIDENT, null).settled()).isFalse();
@@ -298,7 +316,7 @@ class ReassertionServiceTest {
     @Test
     void anOperationThatTheResolutionMovedIsExaminedAgainInTheNextPass() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(applied());
         when(resolver.resolve(any(), anyLong(), anyInt(), any())).thenReturn(result(2, 2, 0, 1), result(1, 1, 0, 0));
 
         ReassertionReport report = service.reassert(INCIDENT, null);
@@ -312,7 +330,7 @@ class ReassertionServiceTest {
     @Test
     void anEscalatedOperationIsRaisedThroughTheEscalationMechanismAndItsEndSupersedesIt() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(applied());
         Escalation raised = Escalation.of(
                 INCIDENT,
                 5,
@@ -350,7 +368,7 @@ class ReassertionServiceTest {
     @Test
     void everyPassIsStatedAsAPassOfVersionTwoAfterTheOperationsItExaminedAndTheyRecomputeItsInventoryDigest() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(applied());
         UUID stuck = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
         UUID left = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
         UnfinishedOperationResolver.ExaminedOperation first =
@@ -403,7 +421,7 @@ class ReassertionServiceTest {
     @Test
     void anOperationThatMustBeReadAgainCountsAsAStepToRetryInTheStatementSoThatNoFinishedPassHidesIt() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(applied());
         UUID read = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
         UnfinishedOperationResolver.ExaminedOperation one =
                 examined(read, Step.LEDGER_POST, Step.LEDGER_POST, UnfinishedClassification.UNCERTAIN);
@@ -429,7 +447,7 @@ class ReassertionServiceTest {
     @Test
     void aPassWithNoUnfinishedOperationStatesAnEmptyInventoryWithTheDigestOfNothing() {
         world();
-        when(steps.reassert(any(), any())).thenReturn(applied());
+        when(steps.reassert(any(), any(), eq(INCIDENT), eq(5L))).thenReturn(applied());
 
         service.reassert(INCIDENT, null);
 

@@ -19,9 +19,9 @@ import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * An owner effect command carries the recovery epoch that its sender holds. A command without it is
- * refused, and so is one with another epoch than this service holds, before any use case runs. It
- * adds nothing to the guarantee of admission: it stops a sender that is in another epoch from
- * getting as far as a write.
+ * refused, and so is one with another epoch than this service holds, before any use case runs.
+ * The validated sender epoch remains bound while the synchronous handler runs: admission compares
+ * it again with the lease selected inside the writing transaction.
  *
  * <p>The path is matched the way Spring routes it: parsed as a request path, with each segment decoded
  * and its path parameters ({@code ;x=1}) dropped. A matching on the raw URI would let a variant that
@@ -69,10 +69,22 @@ public final class RecoveryEpochHeaderFilter extends OncePerRequestFilter {
         String header = request.getHeader(HEADER);
         if (header == null || !EPOCH.matcher(header).matches()) {
             refuse(response, 400, "RECOVERY_EPOCH_REQUIRED", "The recovery epoch of the sender is required");
-        } else if (Long.parseLong(header) != lease.get().epoch()) {
+            return;
+        }
+        long senderEpoch = Long.parseLong(header);
+        if (senderEpoch != lease.get().epoch()) {
             refuse(response, 503, "RECOVERY_EPOCH_MISMATCH", "The sender is in another recovery epoch");
-        } else {
-            chain.doFilter(request, response);
+            return;
+        }
+        try {
+            SenderEpoch.bind(senderEpoch).call(() -> {
+                chain.doFilter(request, response);
+                return null;
+            });
+        } catch (IOException | ServletException | RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ServletException(e);
         }
     }
 

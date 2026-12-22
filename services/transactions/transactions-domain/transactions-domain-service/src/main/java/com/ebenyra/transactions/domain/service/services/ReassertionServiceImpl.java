@@ -17,6 +17,7 @@ import com.ebenyra.transactions.domain.service.ports.dataaccess.RestoreRecords;
 import com.ebenyra.transactions.domain.service.ports.input.service.ReassertionService;
 import com.ebenyra.transactions.domain.service.ports.output.RecoveryControlEvidence;
 import com.ebenyra.transactions.domain.service.ports.output.SagaSteps;
+import com.ebenyra.transactions.domain.service.saga.BoundRecoveryWrite;
 import com.ebenyra.transactions.domain.service.saga.UnfinishedOperationResolver;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -107,7 +108,7 @@ public class ReassertionServiceImpl implements ReassertionService {
             List<Outcome> sent = new ArrayList<>();
             long progressed = 0;
             for (RecordedStep step : records.recordedSteps(scope)) {
-                Outcome outcome = send(step, applied);
+                Outcome outcome = send(step, applied, incidentId, epoch);
                 if (outcome.outcome().equals(APPLIED)) {
                     progressed++;
                 }
@@ -150,14 +151,14 @@ public class ReassertionServiceImpl implements ReassertionService {
                 .toList();
     }
 
-    private Outcome send(RecordedStep step, Set<String> applied) {
+    private Outcome send(RecordedStep step, Set<String> applied, UUID incidentId, long epoch) {
         if (step.legacy()) {
             return new Outcome(step, ESCALATED, "LEGACY_UNVERIFIABLE");
         }
         StepResult result;
         try {
             MoneyOperation operation = operations.require(step.operationId()).atStep(step.step());
-            result = steps.reassert(operation, operation.command());
+            result = steps.reassert(operation, operation.command(), incidentId, epoch);
         } catch (RuntimeException e) {
             LOG.error("Reasserting {} failed; it is retried", step.command(), e);
             return new Outcome(step, RETRY, "SEND_FAILED");
@@ -185,35 +186,37 @@ public class ReassertionServiceImpl implements ReassertionService {
         // that
         // examined every operation that it began with and heard from every owner it asked.
         long statedRetrying = retrying + (unfinished.inventory() - unfinished.examined()) + unfinished.uncertain();
-        List<Escalation> standing = transaction.admittedCall(AdmissionMode.REASSERT, () -> {
-            for (Outcome outcome : outcomes) {
-                records.recordStep(incidentId, epoch, pass, outcome.step(), outcome.outcome());
-                Escalation escalation = Escalation.of(
-                        incidentId,
-                        epoch,
-                        outcome.step().owner(),
-                        outcome.step().operationId(),
-                        outcome.step().step(),
-                        outcome.reason());
-                if (outcome.outcome().equals(ESCALATED)) {
-                    records.raise(escalation);
-                } else if (outcome.outcome().equals(APPLIED)
-                        || outcome.outcome().equals(ALREADY_APPLIED)) {
-                    // The escalation of this very step, if one stands, is no longer needed.
-                    records.resolve(incidentId, epoch, pass, escalation.id());
-                }
-            }
-            // What the resolution of unfinished operations concluded needs a person, or ended an operation.
-            for (Escalation escalation : unfinished.escalations()) {
-                records.raise(escalation);
-            }
-            for (UUID ended : unfinished.ended()) {
-                records.supersedeUnfinished(incidentId, epoch, pass, ended);
-            }
-            List<Escalation> all = records.escalations(incidentId);
-            records.recordPass(incidentId, epoch, pass, covered, progressed, statedRetrying, all.size(), digestOf(all));
-            return all;
-        });
+        List<Escalation> standing =
+                BoundRecoveryWrite.admitted(transaction, AdmissionMode.REASSERT, incidentId, epoch, () -> {
+                    for (Outcome outcome : outcomes) {
+                        records.recordStep(incidentId, epoch, pass, outcome.step(), outcome.outcome());
+                        Escalation escalation = Escalation.of(
+                                incidentId,
+                                epoch,
+                                outcome.step().owner(),
+                                outcome.step().operationId(),
+                                outcome.step().step(),
+                                outcome.reason());
+                        if (outcome.outcome().equals(ESCALATED)) {
+                            records.raise(escalation);
+                        } else if (outcome.outcome().equals(APPLIED)
+                                || outcome.outcome().equals(ALREADY_APPLIED)) {
+                            // The escalation of this very step, if one stands, is no longer needed.
+                            records.resolve(incidentId, epoch, pass, escalation.id());
+                        }
+                    }
+                    // What the resolution of unfinished operations concluded needs a person, or ended an operation.
+                    for (Escalation escalation : unfinished.escalations()) {
+                        records.raise(escalation);
+                    }
+                    for (UUID ended : unfinished.ended()) {
+                        records.supersedeUnfinished(incidentId, epoch, pass, ended);
+                    }
+                    List<Escalation> all = records.escalations(incidentId);
+                    records.recordPass(
+                            incidentId, epoch, pass, covered, progressed, statedRetrying, all.size(), digestOf(all));
+                    return all;
+                });
         boolean kept = true;
         // What the pass concluded about each unfinished operation, before the escalations and the pass that cite them.
         for (UnfinishedOperationResolver.ExaminedOperation examined : unfinished.operations()) {

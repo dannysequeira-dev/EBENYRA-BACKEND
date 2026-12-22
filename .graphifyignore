@@ -8,7 +8,8 @@
 # Allowlist: nothing at the top level is indexed unless it is named here.
 /*
 !/services/
-!/libs/
+!/common/
+!/infrastructure/
 !/tests/
 !/deploy/
 !/scripts/

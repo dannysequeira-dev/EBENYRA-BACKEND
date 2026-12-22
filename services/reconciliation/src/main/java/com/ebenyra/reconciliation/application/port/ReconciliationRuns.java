@@ -1,6 +1,6 @@
 package com.ebenyra.reconciliation.application.port;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.domain.Discrepancy;
 import com.ebenyra.reconciliation.domain.Evaluator;
 import com.ebenyra.reconciliation.domain.Orphan;

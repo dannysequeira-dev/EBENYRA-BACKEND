@@ -1,7 +1,7 @@
 package com.ebenyra.reconciliation.domain;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
 import java.util.List;
 
 /** A wallet as it stood at one version, with its permanent movements. */

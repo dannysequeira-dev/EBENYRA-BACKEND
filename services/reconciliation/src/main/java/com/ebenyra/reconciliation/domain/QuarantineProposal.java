@@ -51,7 +51,7 @@ public record QuarantineProposal(String category, UUID subject, UUID expectedOpe
 
     /** SHA-256 of {@link #text()}: what a statement carries, because a statement value is at most 128 characters. */
     public String digest() {
-        return com.ebenyra.platform.core.Digests.sha256Hex(text());
+        return com.ebenyra.common.domain.identity.Digests.sha256Hex(text());
     }
 
     /** What a run states for a finding: the digest of its proposal, or {@link #NONE}. */

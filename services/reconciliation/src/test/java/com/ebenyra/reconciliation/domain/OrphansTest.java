@@ -2,7 +2,7 @@ package com.ebenyra.reconciliation.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.CurrencyUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;

@@ -3,8 +3,8 @@ package com.ebenyra.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.GateDatabase;
-import com.ebenyra.platform.GateDatabaseProperties;
+import com.ebenyra.infrastructure.recoveryadmission.GateDatabase;
+import com.ebenyra.infrastructure.recoveryadmission.GateDatabaseProperties;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.ResultSet;

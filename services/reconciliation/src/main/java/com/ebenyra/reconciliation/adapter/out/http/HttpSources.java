@@ -1,10 +1,10 @@
 package com.ebenyra.reconciliation.adapter.out.http;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.CorrelationFilter;
-import com.ebenyra.platform.TransportPolicy;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.platform.CorrelationFilter;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.reconciliation.application.port.InFlightOperations;
 import com.ebenyra.reconciliation.application.port.LedgerSource;
 import com.ebenyra.reconciliation.application.port.RecoverySources;

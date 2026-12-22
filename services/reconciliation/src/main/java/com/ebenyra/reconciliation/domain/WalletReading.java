@@ -1,6 +1,6 @@
 package com.ebenyra.reconciliation.domain;
 
-import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.CurrencyUnit;
 
 /** The outcome of reading a wallet. */
 public sealed interface WalletReading {

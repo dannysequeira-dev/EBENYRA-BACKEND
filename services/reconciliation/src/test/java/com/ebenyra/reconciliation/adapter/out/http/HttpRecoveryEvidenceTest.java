@@ -2,7 +2,7 @@ package com.ebenyra.reconciliation.adapter.out.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

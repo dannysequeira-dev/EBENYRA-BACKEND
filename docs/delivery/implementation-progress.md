@@ -3,10 +3,54 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-12-10. Branch: `feat/backend-foundation`.
+Last updated: 2026-12-15. Branch: `refactor/adr-026-modular-architecture` (spec 008, not merged).
 
 **Owner decisions of 2026-12-10 supersede every "open for the owner" statement below** (ADR-024 D1 to D5, the evidence defaults, the lift
 and the anchor): see the ADRs and [release-blockers.md](release-blockers.md), which is the one list of what stays open for production.
+
+## Spec 008: ADR-026 modular migration (2026-12-13 to 2026-12-14)
+
+Structural migration of the existing services to the modular layout ([spec](../../specs/008-adr-026-modular-migration/spec.md),
+[evidence](../../specs/008-adr-026-modular-migration/evidence/)). Pending owner review and merge. No G3/G6 sign-off.
+This entry supersedes the "next" wording of the 2026-12-10 checkpoint below.
+
+| Checkpoint | Commit | Content |
+|---|---|---|
+| C0 | `44333d5` | approved spec, plan, tasks and baseline evidence |
+| C1 | `4744b25` | characterization of HTTP, persisted, bean, meter, migration and fingerprint contracts |
+| C2 | `3fc7610` | shared libraries split into `common` and `infrastructure` |
+| C3 | `e2deb35`, `ed778e4` | module graph and modular Rich rules; review gaps closed |
+| C4 | `081747d`, `31abea9` | Wallet modular; receipts in their own document record |
+| C5 | `a25fda2` | Ledger modular |
+| C6 | `917658d` | Transactions modular |
+| C7 | `ce5a86b` | moderate services verified after the split |
+| C8 | `b91d760` | legacy Rich allowance removed |
+| C9 | `584c455` | final-review fixes |
+| C10 (Amendment 1) | `4172b91`, `5099f89`, `70e7842` | quarantine lift admission and the `UnitOfWork` allow list; receipt, DTO and semantic-package boundaries; per-module infrastructure dependencies; documentation consistency (T10.7); T10.8 and T10.9 are still open |
+
+| Point | Gate results recorded in the evidence files |
+|---|---|
+| Baseline `f8f54e0` | local and image gates exit 0; 1235 executed tests |
+| C2 | local gate (400 end-to-end tests) and image gate passed, as reported by the session that ran them |
+| C3 | build with `-DskipITs` and clean-repository build succeeded; full gates not run at this checkpoint |
+| C4, C5, C6 | local and image gates exit 0 on the committed trees (400 end-to-end tests each) |
+| C7 | image gate passed on its tree; Recovery Control unit 158 and integration 202 tests in every local gate since C2 |
+| C8 | build with `-DskipITs` and lint passed; integration tests and both gates not run at this checkpoint |
+| C9 fixes | `docker compose run --rm test` succeeded, 1499 tests, no failure or skip; both gates on the final commit are reported with the hand-over |
+
+Independent reviews recorded in the evidence: C3 (architecture), C4, C5 and C6 (financial, security and recovery),
+C7 (recovery and security). The C2 security review is ticked in the tasks without a recorded result. The final
+architecture, security and money reviews, their fixes in `584c455` and the re-review are reported by the owner's
+session; the fixes are in [c9-review-fixes](../../specs/008-adr-026-modular-migration/evidence/c9-review-fixes.md).
+Deviations that need an owner decision are in
+[c9-acceptance](../../specs/008-adr-026-modular-migration/evidence/c9-acceptance.md); the `UnitOfWork.call` gap it records
+was closed by `4172b91` ([c10-lift-admission](../../specs/008-adr-026-modular-migration/evidence/c10-lift-admission.md)),
+and the other C10 corrections are in [c10-boundaries](../../specs/008-adr-026-modular-migration/evidence/c10-boundaries.md)
+and [c10-dependencies](../../specs/008-adr-026-modular-migration/evidence/c10-dependencies.md). Both gates on the exact
+final commit are T10.9 and have not been run for C10.
+
+**Rollback:** revert the checkpoint commits in reverse order (newest first). No database, schema or wire format changed,
+so the previous code runs against the same data. After switching, delete any stale `services/*/target`.
 
 ## Next architecture checkpoint — 2026-12-10
 
@@ -199,13 +243,16 @@ shipped artifact until S04 and S05 exist, so the open F0 protection work cannot 
 
 | Path | Content |
 |---|---|
-| `libs/money` | Exact money ([ADR-006](../adr/ADR-006-money.md)). |
-| `libs/platform` | Workload authentication and scopes, correlation, error envelope, command receipts, outbox, strict JSON. |
-| `services/wallet` | S24: holds, captures, ledger-confirmed credits. No unheld debit and no balance setter. |
-| `services/ledger` | S28: balanced append-only journals and linked reversal. |
-| `services/transactions` | S25: persisted sagas, commit decision, leases, recovery, deny-by-default protection guard ([ADR-002](../adr/ADR-002-financial-coordination.md), [ADR-017](../adr/ADR-017-accounting.md)). |
+| `common/java/common-domain` | Exact money ([ADR-006](../adr/ADR-006-money.md)), errors, scope, hashing and derived identities. |
+| `common/java/common-application` | `UnitOfWork`, outbox, command and admission contracts. |
+| `common/java/common-recovery-trust` | Canonical and signed statements, lift and reopening verification. |
+| `infrastructure/{platform,dataaccess,outbox,recovery-admission}/java` | Workload authentication and scopes, correlation, error envelope, strict JSON; unit of work and command receipts; outbox; recovery fence. |
+| `services/wallet` | S24: holds, captures, ledger-confirmed credits. No unheld debit and no balance setter. Modules: domain-core, domain-service, application, dataaccess, container. |
+| `services/ledger` | S28: balanced append-only journals and linked reversal. Same modules as Wallet. |
+| `services/transactions` | S25: persisted sagas, commit decision, leases, recovery, deny-by-default protection guard ([ADR-002](../adr/ADR-002-financial-coordination.md), [ADR-017](../adr/ADR-017-accounting.md)). Same modules as Wallet, plus integration. |
 | `services/reconciliation` | S29: Wallet-to-Ledger drift detection, evidence, one-way wallet freeze ([card](../../services/reconciliation/README.md)). |
 | `services/recovery-control` | Recovery control plane ([ADR-020](../adr/ADR-020-recovery-control-plane.md)): trust registry, checkpoint registration, incidents, signed lease, approvals, revocation and reopening. The four financial services lease from it and are fenced by it ([card](../../services/recovery-control/README.md)). |
+| `tests/architecture` | Test-only module: the [architecture gate](../engineering/architecture-testing.md). |
 | `tests/financial-e2e` | Test-only module: four services over HTTP, four databases, network fault proxy. |
 | `compose.yaml`, `scripts/` | Local gates ([local quality](../engineering/local-quality.md)). |
 | `deploy/` | Sandbox Compose, database provisioning, Prometheus, alerts, Tempo, Grafana dashboards. |

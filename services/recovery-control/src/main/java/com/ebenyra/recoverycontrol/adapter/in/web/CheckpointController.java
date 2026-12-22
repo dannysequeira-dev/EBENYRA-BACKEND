@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol.adapter.in.web;
 
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.recoverycontrol.application.CheckpointRegistration;
 import com.ebenyra.recoverycontrol.application.CheckpointRegistrationService;
 import org.springframework.web.bind.annotation.GetMapping;

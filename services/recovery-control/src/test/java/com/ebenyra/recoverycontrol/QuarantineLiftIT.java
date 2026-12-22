@@ -2,9 +2,9 @@ package com.ebenyra.recoverycontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.platform.core.LiftStatements;
-import com.ebenyra.platform.core.LiftVerifier;
-import com.ebenyra.platform.core.ReopeningVerifier;
+import com.ebenyra.common.recoverytrust.LiftStatements;
+import com.ebenyra.common.recoverytrust.LiftVerifier;
+import com.ebenyra.common.recoverytrust.ReopeningVerifier;
 import com.ebenyra.recoverycontrol.TrustFixtures.Block;
 import com.ebenyra.recoverycontrol.TrustFixtures.Signer;
 import java.nio.charset.StandardCharsets;

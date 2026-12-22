@@ -86,7 +86,7 @@ recovery, fencing and security code, read the source directly whatever the graph
 
 ## Extraction scope
 
-`.graphifyignore` allows only `services/`, `libs/`, `tests/`, `deploy/`, `scripts/`, `config/`, `docs/`,
+`.graphifyignore` allows only `services/`, `common/`, `infrastructure/`, `tests/`, `deploy/`, `scripts/`, `config/`, `docs/`,
 `specs/`, `.specify/`, `pom.xml`, `compose.yaml`, `CLAUDE.md`, `README.md` and `SECURITY.md`, and then
 excludes environment files, key and certificate files, secret directories, dumps, logs, build output,
 binary documents and external reference material. `.gitignore` also applies, and Graphify has its own

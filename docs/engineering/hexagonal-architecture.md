@@ -1,12 +1,13 @@
 # Hexagonal architecture standard
 
-Applies with the profile of [ADR-018](../adr/ADR-018-architecture-patterns.md). The layout and
-port/representation rules on this page remain the standard for non-Rich profiles and describe
-existing legacy services during migration. For the Rich DDD target, follow
-[ADR-026](../adr/ADR-026-modular-service-architecture.md) and the
-[modular service architecture standard](modular-service-architecture.md) where they supersede
-this page. The existing transaction, concurrency, dependency inversion, purity and recovery
-requirements remain; see the [migration handoff](../delivery/architecture-migration.md).
+Applies with the profile of [ADR-018](../adr/ADR-018-architecture-patterns.md). The package layout and
+port/representation rules on this page are the standard for every profile other than Rich DDD (moderate or light
+DDD, functional core, simplified CQRS and infrastructure-oriented); in this repository the only materialized
+services that use it are Reconciliation and Recovery Control. Rich DDD services (Wallet, Ledger, Transactions
+and every future Rich service) follow [ADR-026](../adr/ADR-026-modular-service-architecture.md) and the
+[modular service architecture standard](modular-service-architecture.md); the gate refuses a package-only layout
+for them, and the `adapter.in`, `adapter.out` and `application.port` packages below do not apply to them. The
+transaction, concurrency, dependency inversion, purity and recovery requirements apply to both.
 
 ## Package layout
 
@@ -29,7 +30,7 @@ Create a package only when a real class belongs in it. A service without outboun
 
 | From | May depend on |
 |---|---|
-| `domain` | plain Java (no SQL, network, file or reflection API), `libs/money`, `platform.core` except its technical ports, its own `domain` ([ADR-018 A1.1](../adr/ADR-018-architecture-patterns.md#a11-the-domain-may-not-use-all-of-the-shared-core)) |
+| `domain` | plain Java (no SQL, network, file or reflection API), the `common` modules except the technical ports of `common-application`, its own `domain` ([ADR-018 A1.1](../adr/ADR-018-architecture-patterns.md#a11-the-domain-may-not-use-all-of-the-shared-core)) |
 | `application` | the above, its own `application`, the logging facade |
 | `adapter` | `domain`, `application`, shared technical code, frameworks and drivers |
 | `config` | everything in the service and shared technical code |
@@ -47,7 +48,7 @@ Create a package only when a real class belongs in it. A service without outboun
 - **Outbound:** an interface in `application.port`, named for what the application needs, with
   domain or view types. Technology names belong to the implementing adapter.
 - Every top-level class in `adapter.out` implements an outbound port of its service or a technical
-  port of `platform.core`. A port is implemented there, never in `config`.
+  port of `common.application.ports`. A port is implemented there, never in `config`.
 - A port that reports an outcome the application must branch on returns it as a type, not as a
   technology exception.
 
@@ -69,8 +70,10 @@ to domain types.
 
 ## Shared libraries
 
-`libs/money` is a set of framework-free functional value types. `libs/platform` is technical
-infrastructure; `platform.core` inside it is framework-free. Neither owns a business concept.
+`common/java/` holds framework-free code: `common-domain` (money, errors, scope, identities), `common-application`
+(technical effect ports such as `UnitOfWork`) and `common-recovery-trust` (signed statements and their verification).
+`infrastructure/` holds technical mechanisms: `platform`, `dataaccess`, `outbox` and `recovery-admission`. Neither owns
+a business concept. See the [module graph](modular-service-architecture.md#materialized-layout-spec-008).
 
 ## Functional core, simplified and infrastructure profiles
 

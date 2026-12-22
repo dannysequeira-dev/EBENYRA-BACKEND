@@ -1,8 +1,8 @@
 package com.ebenyra.recoverycontrol.config;
 
-import com.ebenyra.platform.CallerPolicy;
-import com.ebenyra.platform.ServiceAuthProperties;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.infrastructure.platform.CallerPolicy;
+import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.recoverycontrol.adapter.out.config.ConfiguredTrustAnchors;
 import com.ebenyra.recoverycontrol.adapter.out.crypto.FileKeyStateSigner;
 import com.ebenyra.recoverycontrol.application.AnchorService;

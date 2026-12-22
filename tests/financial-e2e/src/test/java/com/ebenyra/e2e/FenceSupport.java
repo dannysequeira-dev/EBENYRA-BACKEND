@@ -1,11 +1,11 @@
 package com.ebenyra.e2e;
 
-import com.ebenyra.platform.FenceMonitor;
-import com.ebenyra.platform.FenceProperties;
-import com.ebenyra.platform.HttpFenceLeaseClient;
-import com.ebenyra.platform.TransportPolicy;
-import com.ebenyra.platform.TransportProperties;
-import com.ebenyra.platform.core.GateView;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.infrastructure.platform.TransportProperties;
+import com.ebenyra.infrastructure.recoveryadmission.FenceMonitor;
+import com.ebenyra.infrastructure.recoveryadmission.FenceProperties;
+import com.ebenyra.infrastructure.recoveryadmission.GateView;
+import com.ebenyra.infrastructure.recoveryadmission.HttpFenceLeaseClient;
 import java.time.Duration;
 import java.util.Set;
 import java.util.UUID;

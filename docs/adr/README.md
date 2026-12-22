@@ -16,7 +16,7 @@ other ID remains open.
 | [ADR-019](ADR-019-recovery-architecture.md) | accepted for implementation: recovery after independent database restore; partly implemented (see its status table); ADR-020 changes where the M5 state is held |
 | [ADR-020](ADR-020-recovery-control-plane.md) | accepted for implementation: external recovery control plane with two-of-two signing; only the skeleton and trust registry exist |
 | [ADR-024](ADR-024-unfinished-operation-recovery.md) | accepted for development implementation by owner mandate of 2026-12-08, not G3 approval: recovery of operations that were unfinished at the checkpoint; slice H1-A only |
-| [ADR-026](ADR-026-modular-service-architecture.md) | accepted target: language-neutral modular Rich DDD; migration pending; ADR-013 runtime and ADR-018 profiles unchanged |
+| [ADR-026](ADR-026-modular-service-architecture.md) | accepted target: language-neutral modular Rich DDD; migration implemented on the spec 008 branch, pending owner review and merge; ADR-013 runtime and ADR-018 profiles unchanged |
 | [ADR-027](ADR-027-service-persistence-strategy.md) | accepted direction: bounded ORM-first/hybrid services; JDBC elsewhere; partially supersedes ADR-013 persistence only; implementation pending |
 
 An accepted record is not rewritten. A clarification or narrowing is added to it as a dated

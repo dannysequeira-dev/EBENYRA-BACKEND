@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.adapter.out.persistence;
 
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import com.ebenyra.recoverycontrol.application.port.TrustDocuments;
 import com.ebenyra.recoverycontrol.domain.CurrentTrust;
 import com.ebenyra.recoverycontrol.domain.SignedTrustDocument;

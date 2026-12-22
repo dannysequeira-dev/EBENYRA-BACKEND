@@ -6,7 +6,9 @@ FROM maven@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d009
 WORKDIR /src
 COPY pom.xml ./
 COPY config config
-COPY libs libs
+COPY build build
+COPY common common
+COPY infrastructure infrastructure
 COPY services services
 # Test modules are listed by the root build; only their descriptors are needed here.
 COPY tests/architecture/pom.xml tests/architecture/pom.xml

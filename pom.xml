@@ -18,8 +18,14 @@
   <name>EBENYRA Backend</name>
 
   <modules>
-    <module>libs/money</module>
-    <module>libs/platform</module>
+    <module>build/pure-parent</module>
+    <module>common/java/common-domain</module>
+    <module>common/java/common-application</module>
+    <module>common/java/common-recovery-trust</module>
+    <module>infrastructure/platform/java</module>
+    <module>infrastructure/dataaccess/java</module>
+    <module>infrastructure/outbox/java</module>
+    <module>infrastructure/recovery-admission/java</module>
     <module>services/parent</module>
     <module>services/wallet</module>
     <module>services/ledger</module>
@@ -32,6 +38,8 @@
 
   <properties>
     <java.version>25</java.version>
+    <!-- CVE-2026-118028: Spring Boot manages Tomcat 11.0.27; 11.0.29 is the fixed release (see docs/delivery/release-blockers.md). -->
+    <tomcat.version>11.0.29</tomcat.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>25</maven.compiler.release>
     <spotless.version>3.12.0</spotless.version>
@@ -47,12 +55,57 @@
     <dependencies>
       <dependency>
         <groupId>com.ebenyra</groupId>
-        <artifactId>ebenyra-money</artifactId>
+        <artifactId>ebenyra-common-domain</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
         <groupId>com.ebenyra</groupId>
-        <artifactId>ebenyra-platform</artifactId>
+        <artifactId>ebenyra-common-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-common-recovery-trust</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-platform</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-dataaccess</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-outbox</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-recovery-admission</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-wallet-domain-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-wallet-domain-service</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-wallet-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-wallet-dataaccess</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -62,7 +115,52 @@
       </dependency>
       <dependency>
         <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-ledger-domain-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-ledger-domain-service</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-ledger-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-ledger-dataaccess</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-ledger</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-domain-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-domain-service</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-dataaccess</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-transactions-integration</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -179,6 +277,24 @@
             <id>static-analysis</id>
             <phase>verify</phase>
             <goals><goal>check</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- The resolved dependencies of each module, read by the module graph test in tests/architecture. All scopes
+           are listed and the test judges them, so that a provided dependency cannot hide. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>module-graph</id>
+            <phase>process-test-classes</phase>
+            <goals><goal>list</goal></goals>
+            <configuration>
+              <excludeTransitive>false</excludeTransitive>
+              <outputFile>${project.build.directory}/dependencies.txt</outputFile>
+              <appendOutput>false</appendOutput>
+            </configuration>
           </execution>
         </executions>
       </plugin>

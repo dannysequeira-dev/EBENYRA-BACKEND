@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol;
 
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.recoverycontrol.domain.BackupManifest;
 import com.ebenyra.recoverycontrol.domain.CheckpointRules;
 import com.ebenyra.recoverycontrol.domain.ExpectedScopes;

@@ -1,10 +1,10 @@
 package com.ebenyra.reconciliation.config;
 
-import com.ebenyra.platform.FenceConfiguration;
-import com.ebenyra.platform.FenceProperties;
-import com.ebenyra.platform.TransportPolicy;
-import com.ebenyra.platform.core.AdmissionGate;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.infrastructure.recoveryadmission.FenceConfiguration;
+import com.ebenyra.infrastructure.recoveryadmission.FenceProperties;
 import com.ebenyra.reconciliation.adapter.out.http.HttpRecoveryEvidence;
 import com.ebenyra.reconciliation.adapter.out.http.HttpSources;
 import com.ebenyra.reconciliation.application.ReconciliationService;

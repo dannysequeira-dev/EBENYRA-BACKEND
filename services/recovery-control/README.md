@@ -10,6 +10,13 @@ Own recovery epochs, checkpoint registration, the authority trust registry, reco
 ## Architecture profile
 **Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: state machine, append-only audit log. Other implementation choices require an approved specification and ADR.
 
+## Code layout
+Profile-native: one module (`services/recovery-control`) with the package layout of the
+[hexagonal standard](../../docs/engineering/hexagonal-architecture.md). It is not a Rich service, so the
+[modular standard](../../docs/engineering/modular-service-architecture.md) does not apply. Its POM declares the
+platform, the transaction boundary and the three common modules; it wires no outbox and no fence (the fence module is
+a test dependency).
+
 ## Owned conceptual model
 ControlHead; TrustDocument; AuthorityKey; BackupCheckpoint; RecoveryIncident; IncidentEvidence; Approval; KeyRevocation; ServiceWatermark.
 
@@ -102,7 +109,7 @@ rows of its own still satisfies both, so a service must verify the approvals its
 A watermark regression is kept per service and epoch and is not cleared within the epoch. It starts no incident. Detecting a restore of this service's own database, or a rollback of the whole stack, needs the trust anchor of ADR-023, which is not built.
 
 The lease also carries `reopened-at`, `reopened-log-seq` and `watermark-epoch`. Every service
-verifies an opening with `platform.core.ReopeningVerifier`
+verifies an opening with `common.recoverytrust.ReopeningVerifier` (`common/java/common-recovery-trust`)
 ([ADR-020](../../docs/adr/ADR-020-recovery-control-plane.md#what-a-service-verifies)).
 
 Wallet, Ledger, Transactions and Reconciliation lease from this service and are fenced by it

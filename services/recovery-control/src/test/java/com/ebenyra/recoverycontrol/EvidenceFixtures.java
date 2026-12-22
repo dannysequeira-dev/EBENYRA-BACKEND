@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import com.ebenyra.recoverycontrol.domain.EvidenceSet;
 import java.util.ArrayList;
 import java.util.Arrays;

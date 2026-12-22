@@ -1,0 +1,3 @@
+{
+  "inventory" : [ "ebenyra.money.operations.blocked{} GAUGE", "ebenyra.money.operations.finished{status,type} COUNTER", "ebenyra.money.operations.oldest.pending.seconds{} GAUGE", "ebenyra.money.operations.pending{} GAUGE", "ebenyra.money.saga.failures{type} COUNTER", "ebenyra.recovery.epoch{} GAUGE", "ebenyra.recovery.lease.age{} GAUGE seconds", "ebenyra.recovery.phase{phase} GAUGE", "ebenyra.recovery.refusals{reason} COUNTER", "ebenyra.reservations.expired{product} COUNTER", "ebenyra.reservations.expiry.failures{product} COUNTER" ]
+}

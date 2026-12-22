@@ -35,8 +35,8 @@ services/<name>/
 Domain-core, domain-service and container are mandatory for a materialized Rich service. Create
 an adapter module only when it has a real responsibility; no empty modules or placeholder types.
 The integration boundary is optional and must not be hidden in messaging or inbound application;
-its packages group remote clients, crypto, clocks, metrics or other technology by responsibility
-where applicable. A service with outbound HTTP coordination needs an outbound adapter, not an
+its packages group remote clients (`http`, `grpc`), `crypto`, `clocks`, `metrics` or another technology by
+responsibility where applicable. A service with outbound HTTP coordination needs an outbound adapter, not an
 exception to the dependency rule. Keep the existing `com.ebenyra.<service>` namespace with
 hyphens normalized as in the current architecture gate. Do not rename package-sensitive contracts
 or change artifact/image identity without checking every consumer. Only the container produces
@@ -50,7 +50,7 @@ Arrows are compile-time dependencies, not runtime invocation order. Within one s
 |---|---|---|
 | domain-core | own core; pure common-domain primitives | language standard library, restricted to pure operations |
 | domain-service | own core; pure common-domain and common-application contracts | minimal approved DI/logging facade; no driver, protocol or serialization dependency |
-| application | own domain-service public inbound ports and DTOs | inbound web/WS/scheduler framework; no core entities or outbound adapter |
+| application | own domain-service input ports, DTOs and permission names (`policies`); nothing of the core | inbound web/WS/scheduler framework; no outbound adapter |
 | dataaccess | own domain-service output/dataaccess ports and own core | approved JDBC or JPA/Hibernate adapter (ADR-027), transaction adapter and generic infrastructure |
 | messaging | own domain-service message ports and own core | approved message contracts, broker client, generic messaging infrastructure |
 | integration | own domain-service output ports and own core if required | approved remote-client/technical libraries, generic infrastructure |
@@ -68,7 +68,7 @@ not inherit the current service parent's Spring Boot web/JDBC/Flyway dependencie
 repackage execution. Use narrow parents/dependency management, explicitly declare allowed
 module dependencies and check effective/transitive graphs. Domain-service may optionally use
 minimal Spring DI annotations (`@Service`, constructor injection); prefer a plain implementation
-wired in container. Do not import Spring transaction APIs or replace the explicit `UnitOfWork`
+wired in container (this repository goes further: the gate allows no Spring in domain-service, spec 008 D008-7). Do not import Spring transaction APIs or replace the explicit `UnitOfWork`
 port with proxy-based transactions. Only container assembles concrete adapters and starts the
 app. Avoid duplicate beans and scanning unrelated modules. No business logic in container.
 
@@ -102,6 +102,8 @@ com.ebenyra.<service>.domain.service
   mappers/                          domain to application DTO mapping
   saga/                             owner-specific orchestration
   outbox/                           owner-specific fact mapping/orchestration, if required
+  policies/                         service-owned permission names shared by inbound adapters, use cases and container
+                                    configuration; no core dependency (owner decision D008-8)
 com.ebenyra.<service>.dataaccess
   <aggregate>/entities/            persisted rows / records, NOT domain entities
   <aggregate>/repositories/         SQL/JDBC implementation details
@@ -116,11 +118,16 @@ com.ebenyra.<service>.messaging
   messages/outbound/
   mappers/                          domain/application types <-> integration messages
   outbox/relay/                     relay entry point, where enabled
+com.ebenyra.<service>.integration
+  http/ grpc/                       remote clients
+  crypto/ clocks/ metrics/          technical adapters
+  guard/                            concrete outbound protection-guard implementations (owner decision D008-9)
 com.ebenyra.<service>.application
   rest/controllers/                 inbound transport only
   websocket/                        inbound transport only, where needed
   scheduling/                       inbound workers only, where needed
   exceptions/handlers/              transport exception mapping
+  metrics/                          Transactions only: BacklogGauges (spec 008, E2)
 com.ebenyra.<service>.container
   configuration/                    composition root and startup
 ```
@@ -142,6 +149,13 @@ validates shape and limits, maps transport-specific concerns if needed, calls an
 and maps the response/error. It cannot see domain entities, repositories, concrete use-case
 implementations, database/remote clients or business decisions. An approved transport-specific
 request/envelope may be mapped to a domain-service DTO; otherwise consume the DTO directly.
+Application DTOs, input ports and permission names state their own types and never depend on the
+service's domain-core: a core enum or value is mirrored by a DTO type with the same constant names
+and wire form, and a domain-service mapper converts. The stored form of a command receipt is a
+persisted representation of dataaccess, behind a domain-service port with transport-neutral types.
+When a controller must have a value stated by the core before other input is read (to keep the order of refusals), an
+input-port operation does it with application types, as `WalletCommandService.captureAmounts` does (owner decision
+D008-10); the controller never builds a core type and no domain rule is copied into a DTO.
 
 Example (illustrative, not a new Wallet contract):
 
@@ -201,7 +215,8 @@ is a new idempotent business operation, not distributed ACID or a database rollb
 
 ## Shared code and repository layout
 
-Target organization (materialize only needed libraries; preserve existing deployable paths):
+General organization (materialize only needed libraries; preserve existing deployable paths). What exists today is in
+[Materialized layout](#materialized-layout-spec-008):
 
 ```text
 common/
@@ -223,8 +238,8 @@ contracts/
 services/
 ```
 
-The current `libs/money` and `libs/platform` are the source of the migration inventory, not
-permission to duplicate them. Preserve exact `Money`/currency semantics (ADR-006), request hashes,
+`libs/money` and `libs/platform` were the source of the migration inventory and no longer exist; do not
+reintroduce a second copy of what they held. Preserve exact `Money`/currency semantics (ADR-006), request hashes,
 derived IDs, canonical signed statements, trust anchors, verification, recovery fences, auth and
 observability. Move pure domain primitives to common-domain only when genuinely shared; move pure
 technical effect ports to common-application, never core. Keep recovery trust/authorization
@@ -232,6 +247,97 @@ contracts and implementation boundaries explicitly isolated; do not weaken ADR-0
 ADR-025. Shared mechanisms have no service-specific entity, enum, error, business decision,
 permission or dependency on a service; a `common` library is not a shared database. Prefer one
 source of truth and remove superseded aliases when migration allows. No empty language directories.
+
+## Materialized layout (spec 008)
+
+This is what exists on the spec 008 branch. It is a subset of the general organization above: there is no `contracts/`,
+`saga`, `inbox`, `messaging` or `observability` module.
+
+```text
+build/pure-parent                      parent of the framework-free modules, with the Enforcer ban
+common/java/common-domain              money, errors, scope, identities
+common/java/common-application         UnitOfWork, OutboxWriter, IdempotentCommands, admission types, Actor
+common/java/common-recovery-trust      canonical and signed statements, lift and reopening verification
+infrastructure/platform/java           service authentication, transport policy, errors, correlation, strict JSON
+infrastructure/dataaccess/java         Spring UnitOfWork, command receipts
+infrastructure/outbox/java             outbox append
+infrastructure/recovery-admission/java fence lease client, admission gate, epoch header filter
+services/parent                        parent of the executables
+services/{wallet,ledger}               domain (core, service), application, dataaccess, container
+services/transactions                  the same, plus integration
+services/{reconciliation,recovery-control}  one module each (moderate profile)
+```
+
+The diagram shows the compile dependencies that the POMs declare between these modules; test-scope dependencies are
+left out. `<s>` stands for a Rich service. The dashed edges exist in Transactions only.
+
+```mermaid
+graph TD
+  subgraph common
+    CD[common-domain]
+    CA[common-application]
+    CT[common-recovery-trust]
+  end
+  subgraph infrastructure
+    IP[platform]
+    ID[dataaccess]
+    IO[outbox]
+    IR[recovery-admission]
+  end
+  subgraph service["one Rich service"]
+    CORE["s-domain-core"]
+    SVC["s-domain-service"]
+    APP["s-application"]
+    DA["s-dataaccess"]
+    INT["transactions-integration"]
+    CON["s-container"]
+  end
+
+  CA --> CD
+  CT --> CD
+  IP --> CD & CA
+  ID --> CD & CA
+  IO --> CD & CA & IP
+  IR --> CD & CA & CT & IP
+
+  CORE --> CD
+  SVC --> CORE & CD & CA
+  SVC -.-> CT
+  APP --> SVC & CD & IP
+  DA --> SVC & CORE & CD & CA
+  INT -.-> SVC & CORE & CD & CA & IP & IR
+  CON --> SVC & APP & DA
+  CON -.-> INT
+  CON -->|own POM| IP & ID & IO & IR
+```
+
+`services/parent` carries the Spring Boot repackage execution and only the runtime starters that every executable shares
+(web, JDBC, Flyway with its PostgreSQL support, the PostgreSQL driver, Actuator, OpenTelemetry and the Prometheus
+registry). It declares no `com.ebenyra` module: each executable declares the infrastructure modules its own wiring uses
+in its own POM. The financial containers and Reconciliation take the platform, the transaction boundary, the outbox and
+the recovery admission fence; the Recovery Control plane takes the platform and the transaction boundary only (it has no
+outbox table and does not wire the fence; the fence module is a test dependency there). Adapter libraries (application,
+dataaccess, integration) declare the Spring module they use, not a starter. The module graph test judges all of this
+(see architecture testing). `common-domain`, `common-application`,
+`common-recovery-trust`, domain-core and domain-service take `build/pure-parent`; adapters take the root POM.
+Domain-service uses no Spring at all, stereotypes included, and the container wires every use case (spec 008, D008-7).
+
+### Build and run
+
+The gate builds in Docker. The entry point of each Rich service is `com.ebenyra.<service>.container.<Service>Application`,
+and its Flyway migrations and `<service>.yml` are resources of the container module.
+
+```sh
+docker compose run --rm test                        # full Maven build with all tests; then docker compose down
+sh scripts/check-local.sh                           # mandatory local gate
+sh scripts/check-images.sh                          # mandatory image gate
+docker build -f services/wallet/Dockerfile .        # one image, built with -pl services/wallet/wallet-container -am
+docker compose -f deploy/compose.sandbox.yaml up --build   # synthetic sandbox
+```
+
+The executable jar is `services/<service>/<service>-container/target/ebenyra-<service>-<version>-exec.jar`. A
+`services/<service>/target` left by a build from before the migration makes SpotBugs judge the old classes; delete it
+once.
 
 ## Equivalent layout in an approved language
 

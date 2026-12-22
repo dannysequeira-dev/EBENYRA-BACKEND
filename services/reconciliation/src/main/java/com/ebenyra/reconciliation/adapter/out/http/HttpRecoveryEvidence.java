@@ -1,9 +1,9 @@
 package com.ebenyra.reconciliation.adapter.out.http;
 
-import com.ebenyra.platform.FenceProperties;
-import com.ebenyra.platform.TransportPolicy;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.infrastructure.recoveryadmission.FenceProperties;
 import com.ebenyra.reconciliation.application.port.RecoveryControlEvidence;
 import com.ebenyra.reconciliation.domain.RecoveryRunEvidence;
 import java.net.http.HttpClient;

@@ -3,9 +3,10 @@ package com.ebenyra.recoverycontrol.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import com.ebenyra.recoverycontrol.domain.LogPosition;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +52,11 @@ class RefusalAuditTest {
         @Override
         public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
             return work.apply(() -> {});
+        }
+
+        @Override
+        public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
+            return work.apply(new AdmittedContext(0, "-", "OPEN"));
         }
 
         @Override

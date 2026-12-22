@@ -1,7 +1,7 @@
 package com.ebenyra.reconciliation.adapter.in.web;
 
-import com.ebenyra.platform.Caller;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.reconciliation.application.ReconciliationService;
 import com.ebenyra.reconciliation.domain.Discrepancy;
 import com.ebenyra.reconciliation.domain.ReconciliationRun;

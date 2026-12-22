@@ -10,6 +10,12 @@ Own reconciliation runs, treasury views, discrepancies and resolution cases.
 ## Architecture profile
 **Moderate DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: audit CQRS, discrepancy workflow, outbox. Other implementation choices require an approved specification and ADR.
 
+## Code layout
+Profile-native: one module (`services/reconciliation`) with the package layout of the
+[hexagonal standard](../../docs/engineering/hexagonal-architecture.md). It is not a Rich service, so the
+[modular standard](../../docs/engineering/modular-service-architecture.md) does not apply, and it declares its own
+infrastructure and common modules in its POM.
+
 ## Owned conceptual model
 ReconciliationRun; ExternalStatement; BalanceCheckpoint; Discrepancy; TreasuryPosition; ResolutionCase.
 

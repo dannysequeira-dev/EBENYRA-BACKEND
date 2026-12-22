@@ -2,7 +2,7 @@ package com.ebenyra.recoverycontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;

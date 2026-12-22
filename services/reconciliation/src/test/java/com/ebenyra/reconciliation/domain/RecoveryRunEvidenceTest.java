@@ -3,7 +3,7 @@ package com.ebenyra.reconciliation.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.CanonicalStatement;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
@@ -49,7 +49,7 @@ class RecoveryRunEvidenceTest {
                         "orphans=0",
                         "finding-count=0",
                         "pending-operations=0",
-                        "pending-operations-digest=" + com.ebenyra.platform.core.Digests.sha256Hex(""));
+                        "pending-operations-digest=" + com.ebenyra.common.domain.identity.Digests.sha256Hex(""));
     }
 
     @Test
@@ -228,11 +228,11 @@ class RecoveryRunEvidenceTest {
                         "finding-count=0",
                         "pending-operations=2",
                         "pending-operations-digest="
-                                + com.ebenyra.platform.core.Digests.sha256Hex(PENDING_A + "\n" + PENDING_B));
+                                + com.ebenyra.common.domain.identity.Digests.sha256Hex(PENDING_A + "\n" + PENDING_B));
         // None read: the digest of nothing.
         assertThat(new String(reading(List.of()).statement(), StandardCharsets.UTF_8))
                 .contains("pending-operations=0\npending-operations-digest="
-                        + com.ebenyra.platform.core.Digests.sha256Hex("") + "\n");
+                        + com.ebenyra.common.domain.identity.Digests.sha256Hex("") + "\n");
     }
 
     @Test

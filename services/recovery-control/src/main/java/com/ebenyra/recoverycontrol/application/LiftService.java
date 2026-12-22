@@ -1,13 +1,13 @@
 package com.ebenyra.recoverycontrol.application;
 
-import com.ebenyra.platform.core.Actor;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.LiftStatements;
-import com.ebenyra.platform.core.LiftVerifier;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.ReopeningVerifier;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.Actor;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.LiftStatements;
+import com.ebenyra.common.recoverytrust.LiftVerifier;
+import com.ebenyra.common.recoverytrust.ReopeningVerifier;
 import com.ebenyra.recoverycontrol.application.port.ControlClock;
 import com.ebenyra.recoverycontrol.application.port.ControlLog;
 import com.ebenyra.recoverycontrol.application.port.IncidentEvidence;

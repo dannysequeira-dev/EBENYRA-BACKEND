@@ -1,8 +1,8 @@
 package com.ebenyra.e2e;
 
-import com.ebenyra.ledger.LedgerApplication;
-import com.ebenyra.transactions.TransactionsApplication;
-import com.ebenyra.wallet.WalletApplication;
+import com.ebenyra.ledger.container.LedgerApplication;
+import com.ebenyra.transactions.container.TransactionsApplication;
+import com.ebenyra.wallet.container.WalletApplication;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;

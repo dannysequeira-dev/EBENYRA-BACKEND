@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
-import com.ebenyra.platform.FenceCoordinator;
+import com.ebenyra.infrastructure.recoveryadmission.FenceCoordinator;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;

@@ -1,6 +1,6 @@
 package com.ebenyra.reconciliation.domain;
 
-import com.ebenyra.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.CurrencyUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;

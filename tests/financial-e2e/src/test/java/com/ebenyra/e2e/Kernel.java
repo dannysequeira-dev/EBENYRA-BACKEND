@@ -2,11 +2,11 @@ package com.ebenyra.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.ledger.LedgerApplication;
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.ledger.container.LedgerApplication;
 import com.ebenyra.reconciliation.ReconciliationApplication;
-import com.ebenyra.transactions.TransactionsApplication;
-import com.ebenyra.wallet.WalletApplication;
+import com.ebenyra.transactions.container.TransactionsApplication;
+import com.ebenyra.wallet.container.WalletApplication;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;

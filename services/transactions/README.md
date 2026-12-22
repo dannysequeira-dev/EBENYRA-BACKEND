@@ -10,6 +10,20 @@ Own multi-product monetary intent, state and compensation.
 ## Architecture profile
 **Rich DDD + Hexagonal** ([ADR-018](../../docs/adr/ADR-018-architecture-patterns.md)). Complementary patterns: persisted orchestrated monetary saga, state machine, idempotency, outbox. Other implementation choices require an approved specification and ADR.
 
+## Code layout (ADR-026)
+Modular Rich DDD ([standard](../../docs/engineering/modular-service-architecture.md#materialized-layout-spec-008)). Modules under `services/transactions/`:
+
+| Module | Content |
+|---|---|
+| `transactions-domain/transactions-domain-core` | Entities, value objects, events and pure rules |
+| `transactions-domain/transactions-domain-service` | Input, output and data access ports, application DTOs, use cases |
+| `transactions-application` | REST controllers, recovery and reservation-expiry workers, backlog gauges |
+| `transactions-dataaccess` | JDBC adapters, persisted rows and their mappers, outbox adapter |
+| `transactions-integration` | HTTP clients of the owners and the control plane, the protection guard and the money metrics |
+| `transactions-container` | Composition root, entry point, `transactions.yml`, Flyway migrations; the only executable (`ebenyra-transactions`) |
+
+The saga engine and the unfinished-operation resolver are in `domain.service.saga`.
+
 ## Owned conceptual model
 MoneyOperation; MoneySaga; MoneyReservationRef; CompensationPlan; IdempotencyRecord; OperationReceipt.
 

@@ -1,7 +1,7 @@
 package com.ebenyra.recoverycontrol;
 
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.LeaseStatement;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.LeaseStatement;
 import com.ebenyra.recoverycontrol.application.IncidentService;
 import com.ebenyra.recoverycontrol.domain.Participant;
 import java.time.Duration;

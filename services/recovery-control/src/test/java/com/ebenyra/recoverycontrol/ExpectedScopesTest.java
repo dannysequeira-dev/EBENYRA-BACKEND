@@ -3,8 +3,8 @@ package com.ebenyra.recoverycontrol;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.recoverycontrol.adapter.out.json.CanonicalManifestReader;
 import com.ebenyra.recoverycontrol.domain.BackupManifest;
 import com.ebenyra.recoverycontrol.domain.ExpectedScopes;

@@ -4,9 +4,9 @@ import static com.ebenyra.recoverycontrol.TrustFixtures.signer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.CanonicalStatement;
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import com.ebenyra.recoverycontrol.TrustFixtures.Signer;
 import java.time.Instant;
 import java.util.ArrayList;

@@ -1,7 +1,7 @@
 package com.ebenyra.reconciliation.application.schedule;
 
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.application.port.SweepAdmission;
 import com.ebenyra.reconciliation.application.port.SweepMetrics;
 import com.ebenyra.reconciliation.application.port.SweepScopes;
@@ -295,7 +295,7 @@ public final class RoutineSweepService {
     /** The class of the failure and its code if it has one. Never its message: messages may carry identifiers. */
     private static String describe(Throwable failure) {
         String text = failure == null ? "unknown" : failure.getClass().getSimpleName();
-        if (failure instanceof com.ebenyra.platform.core.Problem problem) {
+        if (failure instanceof com.ebenyra.common.domain.exceptions.Problem problem) {
             text = text + " " + problem.code();
         }
         return text.length() > 200 ? text.substring(0, 200) : text;

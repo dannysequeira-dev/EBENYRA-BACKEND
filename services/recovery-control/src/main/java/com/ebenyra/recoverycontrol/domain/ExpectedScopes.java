@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.Digests;
+import com.ebenyra.common.domain.identity.Digests;
 import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;

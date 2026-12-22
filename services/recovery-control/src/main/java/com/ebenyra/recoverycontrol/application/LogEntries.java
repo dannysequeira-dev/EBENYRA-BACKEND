@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.application;
 
-import com.ebenyra.platform.core.CanonicalStatement;
+import com.ebenyra.common.recoverytrust.CanonicalStatement;
 import java.util.List;
 
 /** The bodies of control log entries, in the canonical form of statements. They carry no secret. */

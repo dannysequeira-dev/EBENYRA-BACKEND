@@ -1,9 +1,31 @@
 # Architecture migration handoff — ADR-026
 
-Status: target direction owner-approved; governance changes only. No service migration, gate
-implementation, benchmark, deployment, or G3/G6 sign-off is claimed. Functional expansion is
-paused until the structural migration and its independent review are complete. Existing safety
-fixes and explicitly approved recovery work are not erased by this checkpoint.
+Status (2026-12-15): the structural migration is implemented on branch `refactor/adr-026-modular-architecture`
+([spec 008](../../specs/008-adr-026-modular-migration/spec.md), checkpoints C0 to C9 and the C10 corrections of
+Amendment 1) and is pending owner review and merge. It is not a G3/G6 sign-off and no benchmark, deployment or production claim is made. Functional expansion stays
+paused until the owner accepts the migration. Acceptance evidence still open is listed in the
+[tasks](../../specs/008-adr-026-modular-migration/tasks.md) and in
+[c9-acceptance](../../specs/008-adr-026-modular-migration/evidence/c9-acceptance.md).
+
+## How to read this handoff now
+
+The sections below, from "Source of truth and scope" on, are the instructions as they were given before the migration.
+They are kept as the record that the work is reviewed against: `libs/` paths, "current" wording and the Procedure refer
+to the baseline, not to the present tree. The invariants under "Required invariants and evidence" still apply.
+
+| Materialized service | State on the branch |
+|---|---|
+| S24 Wallet | Modular Rich: domain-core, domain-service, application, dataaccess, container |
+| S28 Ledger | Modular Rich, same modules |
+| S25 Transactions | Modular Rich, same modules plus integration |
+| S29 Reconciliation | Moderate profile, single module, package layout; imports moved to the new shared modules |
+| Recovery Control | Moderate profile, single module, package layout; independent trust boundary kept |
+
+`libs/money` and `libs/platform` were replaced by three modules under `common/java/` and four under `infrastructure/`
+([module graph](../engineering/modular-service-architecture.md#materialized-layout-spec-008),
+[type mapping](../../specs/008-adr-026-modular-migration/evidence/c2-shared-modules.md)). The legacy Rich allowance is
+removed from the gate. Progress, gate results and rollback are in
+[implementation progress](implementation-progress.md#spec-008-adr-026-modular-migration-2026-12-13-to-2026-12-14).
 
 ## Source of truth and scope
 
@@ -69,9 +91,9 @@ never copy its service-specific Kafka dependency, ORM choices or financial seman
    commit. Record actual evidence, open issues and rollback. Resume functional expansion only
    after owner review of the completed migration; no real-money or production claim.
 
-The registry's `state_at_audit` records the baseline, not passing evidence. In the implementation
-change, replace or supplement it with explicit machine-readable migration state and validate the
-exact service allowlist. A Rich service first materialized after ADR-026 may not use legacy layout.
+The registry records the machine-readable layout of each materialized service in `layout_state`
+(spec 008). The audit-time field and the legacy Rich allowance were removed at checkpoint C8: every
+materialized Rich service is modular.
 
 ## Required invariants and evidence
 

@@ -12,14 +12,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
-import com.ebenyra.platform.core.AdmissionGate;
-import com.ebenyra.platform.core.AdmissionMode;
-import com.ebenyra.platform.core.ErrorKind;
-import com.ebenyra.platform.core.Problem;
-import com.ebenyra.platform.core.Scope;
-import com.ebenyra.platform.core.UnitOfWork;
+import com.ebenyra.common.application.ports.AdmissionGate;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.application.port.InFlightOperations;
 import com.ebenyra.reconciliation.application.port.LedgerSource;
 import com.ebenyra.reconciliation.application.port.ReconciliationEvents;
@@ -69,6 +70,11 @@ class RecoveryRunServiceTest {
         @Override
         public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
             return work.apply(() -> {});
+        }
+
+        @Override
+        public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
+            return work.apply(new AdmittedContext(0, "-", "OPEN"));
         }
 
         @Override
@@ -421,7 +427,7 @@ class RecoveryRunServiceTest {
 
         assertThat(statedStatement())
                 .contains("pending-operations=2\npending-operations-digest="
-                        + com.ebenyra.platform.core.Digests.sha256Hex(waiting + "\n" + advancing) + "\n");
+                        + com.ebenyra.common.domain.identity.Digests.sha256Hex(waiting + "\n" + advancing) + "\n");
     }
 
     @Test
@@ -436,7 +442,7 @@ class RecoveryRunServiceTest {
 
         assertThat(statedStatement())
                 .contains("pending-operations=1\npending-operations-digest="
-                        + com.ebenyra.platform.core.Digests.sha256Hex(pending.toString()) + "\n");
+                        + com.ebenyra.common.domain.identity.Digests.sha256Hex(pending.toString()) + "\n");
     }
 
     @Test
@@ -471,6 +477,6 @@ class RecoveryRunServiceTest {
 
         assertThat(statedStatement())
                 .contains("pending-operations=2\npending-operations-digest="
-                        + com.ebenyra.platform.core.Digests.sha256Hex(first + "\n" + second) + "\n");
+                        + com.ebenyra.common.domain.identity.Digests.sha256Hex(first + "\n" + second) + "\n");
     }
 }

@@ -1,0 +1,916 @@
+{
+  "open: created" : {
+    "body" : {
+      "asOf" : "<instant>",
+      "available" : "0.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "playerRef" : "<uuid-1>",
+      "version" : 0,
+      "walletId" : "<uuid-2>"
+    },
+    "status" : 200
+  },
+  "open: again" : {
+    "body" : {
+      "asOf" : "<instant>",
+      "available" : "0.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "playerRef" : "<uuid-1>",
+      "version" : 0,
+      "walletId" : "<uuid-2>"
+    },
+    "status" : 200
+  },
+  "open: no player" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-3>",
+      "message" : "A required identifier is missing",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "open: no tenant" : {
+    "body" : {
+      "code" : "SCOPE_REQUIRED",
+      "correlationId" : "<uuid-4>",
+      "message" : "tenantId and bookId are required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "open: unsupported currency" : {
+    "body" : {
+      "code" : "UNSUPPORTED_CURRENCY",
+      "correlationId" : "<uuid-5>",
+      "message" : "Unsupported currency code",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "open: malformed JSON" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-6>",
+      "message" : "The request is malformed",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "open: unknown field" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-7>",
+      "message" : "The request is malformed",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "open: no token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-8>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "open: unknown token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-9>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "open: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-10>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "open: scope not granted" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-11>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "get: found" : {
+    "body" : {
+      "asOf" : "<instant>",
+      "available" : "100.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "playerRef" : "<uuid-1>",
+      "version" : 1,
+      "walletId" : "<uuid-2>"
+    },
+    "status" : 200
+  },
+  "get: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-12>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "get: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-13>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "get: malformed id" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-14>",
+      "message" : "The request is malformed",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "get: no scope" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-15>",
+      "message" : "The request was rejected",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "get: no token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-16>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "hold: applied" : {
+    "body" : {
+      "available" : "90.00",
+      "currency" : "XTS",
+      "held" : "10.00",
+      "movementId" : "<uuid-17>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 2
+    },
+    "status" : 200
+  },
+  "hold: replayed" : {
+    "body" : {
+      "available" : "90.00",
+      "currency" : "XTS",
+      "held" : "10.00",
+      "movementId" : "<uuid-17>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 2
+    },
+    "status" : 200
+  },
+  "hold: same key, other payload" : {
+    "body" : {
+      "code" : "IDEMPOTENCY_CONFLICT",
+      "correlationId" : "<uuid-18>",
+      "message" : "The command key was used with another payload",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "hold: same operation, other intent" : {
+    "body" : {
+      "code" : "OPERATION_CONFLICT",
+      "correlationId" : "<uuid-19>",
+      "message" : "The operation was applied for another intent",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "hold: denied for funds" : {
+    "body" : {
+      "available" : "90.00",
+      "currency" : "XTS",
+      "held" : "10.00",
+      "movementId" : null,
+      "reason" : "INSUFFICIENT_FUNDS",
+      "status" : "DENIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 2
+    },
+    "status" : 200
+  },
+  "hold: identifier used" : {
+    "body" : {
+      "code" : "HOLD_EXISTS",
+      "correlationId" : "<uuid-20>",
+      "message" : "The hold identifier is already used",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "hold: not positive" : {
+    "body" : {
+      "code" : "INVALID_AMOUNT",
+      "correlationId" : "<uuid-21>",
+      "message" : "The amount must be positive",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: not decimal" : {
+    "body" : {
+      "code" : "INVALID_AMOUNT",
+      "correlationId" : "<uuid-22>",
+      "message" : "Amount must be a plain decimal string",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: scale" : {
+    "body" : {
+      "code" : "INVALID_SCALE",
+      "correlationId" : "<uuid-23>",
+      "message" : "Amount has more decimals than the currency allows",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: range" : {
+    "body" : {
+      "code" : "AMOUNT_OUT_OF_RANGE",
+      "correlationId" : "<uuid-24>",
+      "message" : "Amount is outside the supported range",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: number as amount" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-25>",
+      "message" : "The request is malformed",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: currency" : {
+    "body" : {
+      "code" : "UNSUPPORTED_CURRENCY",
+      "correlationId" : "<uuid-26>",
+      "message" : "Unsupported currency code",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: command key" : {
+    "body" : {
+      "code" : "INVALID_COMMAND_KEY",
+      "correlationId" : "<uuid-27>",
+      "message" : "A well-formed command key is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: intent fingerprint" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-28>",
+      "message" : "A well-formed intent fingerprint is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: no operation" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-29>",
+      "message" : "A required identifier is missing",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: unknown mode" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-30>",
+      "message" : "The recovery mode of a command is REASSERT or absent",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: unknown wallet" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-31>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "hold: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-32>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "hold: no epoch" : {
+    "body" : {
+      "code" : "RECOVERY_EPOCH_REQUIRED",
+      "correlationId" : "<uuid-33>",
+      "message" : "The recovery epoch of the sender is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "hold: other epoch" : {
+    "body" : {
+      "code" : "RECOVERY_EPOCH_MISMATCH",
+      "correlationId" : "<uuid-34>",
+      "message" : "The sender is in another recovery epoch",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "hold: wallet locked elsewhere" : {
+    "body" : {
+      "code" : "UNKNOWN",
+      "correlationId" : "<uuid-35>",
+      "message" : "The outcome is unknown",
+      "retryable" : true
+    },
+    "status" : 500
+  },
+  "binding: applied" : {
+    "body" : {
+      "available" : "90.00",
+      "currency" : "XTS",
+      "held" : "10.00",
+      "movementId" : null,
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 2
+    },
+    "status" : 200
+  },
+  "binding: denied" : {
+    "body" : {
+      "available" : "90.00",
+      "currency" : "XTS",
+      "held" : "10.00",
+      "movementId" : null,
+      "reason" : "HOLD_DECIDED",
+      "status" : "DENIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 2
+    },
+    "status" : 200
+  },
+  "binding: unknown hold" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-36>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "release: decided elsewhere" : {
+    "body" : {
+      "code" : "HOLD_DECIDED",
+      "correlationId" : "<uuid-37>",
+      "message" : "Another operation decides this hold",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "capture: amounts do not add up" : {
+    "body" : {
+      "code" : "HOLD_AMOUNT_MISMATCH",
+      "correlationId" : "<uuid-38>",
+      "message" : "Capture plus release must equal the hold",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "capture: negative" : {
+    "body" : {
+      "code" : "INVALID_AMOUNT",
+      "correlationId" : "<uuid-39>",
+      "message" : "Amounts must not be negative",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "capture: applied" : {
+    "body" : {
+      "available" : "94.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-40>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 3
+    },
+    "status" : 200
+  },
+  "capture: already ended" : {
+    "body" : {
+      "code" : "HOLD_TERMINAL",
+      "correlationId" : "<uuid-41>",
+      "message" : "The hold already reached a terminal state",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "release: applied" : {
+    "body" : {
+      "available" : "94.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-42>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 5
+    },
+    "status" : 200
+  },
+  "release: already ended" : {
+    "body" : {
+      "code" : "HOLD_TERMINAL",
+      "correlationId" : "<uuid-43>",
+      "message" : "The hold already reached a terminal state",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "release: unknown hold" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-44>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "credit: applied" : {
+    "body" : {
+      "available" : "99.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : "<uuid-45>",
+      "reason" : null,
+      "status" : "APPLIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 6
+    },
+    "status" : 200
+  },
+  "credit: journal applied twice" : {
+    "body" : {
+      "code" : "DUPLICATE_EFFECT",
+      "correlationId" : "<uuid-46>",
+      "message" : "The effect already exists",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "credit: not positive" : {
+    "body" : {
+      "code" : "INVALID_AMOUNT",
+      "correlationId" : "<uuid-47>",
+      "message" : "The amount must be positive",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "credit: unknown wallet" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-48>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "list: all" : {
+    "body" : {
+      "walletIds" : [ "<uuid-2>" ]
+    },
+    "status" : 200
+  },
+  "list: limit" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-49>",
+      "message" : "The limit must be between 1 and 500",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "list: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-50>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "audit: complete" : {
+    "body" : {
+      "available" : "99.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movements" : [ {
+        "amount" : "10.00",
+        "journalId" : "<uuid-76>",
+        "kind" : "CAPTURE",
+        "operationId" : "<uuid-77>"
+      }, {
+        "amount" : "100.00",
+        "journalId" : "<uuid-78>",
+        "kind" : "CREDIT",
+        "operationId" : "<uuid-79>"
+      }, {
+        "amount" : "4.00",
+        "journalId" : "<uuid-76>",
+        "kind" : "CREDIT",
+        "operationId" : "<uuid-77>"
+      }, {
+        "amount" : "5.00",
+        "journalId" : "<uuid-80>",
+        "kind" : "CREDIT",
+        "operationId" : "<uuid-81>"
+      } ],
+      "nextAfter" : null,
+      "status" : "ACTIVE",
+      "version" : 6,
+      "walletId" : "<uuid-2>"
+    },
+    "status" : 200
+  },
+  "audit: with limit" : {
+    "body" : {
+      "available" : "99.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movements" : [ {
+        "amount" : "10.00",
+        "journalId" : "<uuid-76>",
+        "kind" : "CAPTURE",
+        "operationId" : "<uuid-77>"
+      }, {
+        "amount" : "100.00",
+        "journalId" : "<uuid-78>",
+        "kind" : "CREDIT",
+        "operationId" : "<uuid-79>"
+      }, {
+        "amount" : "4.00",
+        "journalId" : "<uuid-76>",
+        "kind" : "CREDIT",
+        "operationId" : "<uuid-77>"
+      }, {
+        "amount" : "5.00",
+        "journalId" : "<uuid-80>",
+        "kind" : "CREDIT",
+        "operationId" : "<uuid-81>"
+      } ],
+      "nextAfter" : null,
+      "status" : "ACTIVE",
+      "version" : 6,
+      "walletId" : "<uuid-2>"
+    },
+    "status" : 200
+  },
+  "audit: limit" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-51>",
+      "message" : "The limit must be between 1 and 1000",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "audit: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-52>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "audit: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-53>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "holds: all" : {
+    "body" : {
+      "holds" : [ {
+        "amount" : "10.00",
+        "decidedBy" : "<uuid-77>",
+        "holdId" : "<uuid-82>",
+        "state" : "CAPTURED"
+      }, {
+        "amount" : "3.00",
+        "decidedBy" : "<uuid-83>",
+        "holdId" : "<uuid-84>",
+        "state" : "RELEASED"
+      } ],
+      "version" : 6,
+      "walletId" : "<uuid-2>"
+    },
+    "status" : 200
+  },
+  "holds: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-54>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "holds: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-55>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "recovery evidence: all" : {
+    "body" : {
+      "freezeSequence" : 0,
+      "operations" : [ {
+        "effects" : [ "CAPTURE", "CREDIT", "DECISION" ],
+        "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+        "operationId" : "<uuid-77>"
+      }, {
+        "effects" : [ "CREDIT" ],
+        "intentHash" : "<hash-1>",
+        "operationId" : "<uuid-79>"
+      }, {
+        "effects" : [ "CREDIT" ],
+        "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+        "operationId" : "<uuid-81>"
+      }, {
+        "effects" : [ "DECISION", "RELEASE" ],
+        "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+        "operationId" : "<uuid-83>"
+      }, {
+        "effects" : [ "HOLD" ],
+        "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+        "operationId" : "<uuid-59>"
+      }, {
+        "effects" : [ "HOLD" ],
+        "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+        "operationId" : "<uuid-85>"
+      } ],
+      "status" : "ACTIVE",
+      "version" : 6,
+      "walletId" : "<uuid-2>"
+    },
+    "status" : 200
+  },
+  "recovery evidence: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-56>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "recovery evidence: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-57>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "receipt: match" : {
+    "body" : {
+      "commandKey" : "key-<uuid-58>",
+      "identity" : "MATCH",
+      "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+      "operationId" : "<uuid-59>",
+      "receipt" : {
+        "available" : "90.00",
+        "currency" : "XTS",
+        "held" : "10.00",
+        "movementId" : "<uuid-17>",
+        "reason" : null,
+        "status" : "APPLIED",
+        "walletId" : "<uuid-2>",
+        "walletVersion" : 2
+      }
+    },
+    "status" : 200
+  },
+  "receipt: mismatch" : {
+    "body" : {
+      "commandKey" : "key-<uuid-58>",
+      "identity" : "MISMATCH",
+      "intentHash" : "5555555555555555555555555555555555555555555555555555555555555555",
+      "operationId" : "<uuid-59>",
+      "receipt" : null
+    },
+    "status" : 200
+  },
+  "receipt: unknown key" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-60>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "receipt: malformed key" : {
+    "body" : {
+      "code" : "INVALID_COMMAND_KEY",
+      "correlationId" : "<uuid-61>",
+      "message" : "A well-formed command key is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "receipt: malformed intent" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-62>",
+      "message" : "A well-formed intent fingerprint is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "receipt: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-63>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "freeze: no reason" : {
+    "body" : {
+      "code" : "REASON_REQUIRED",
+      "correlationId" : "<uuid-64>",
+      "message" : "A reason of up to 200 characters is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "freeze: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-65>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "freeze: unknown wallet" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-66>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "unfreeze request: not frozen" : {
+    "body" : {
+      "code" : "WALLET_NOT_FROZEN",
+      "correlationId" : "<uuid-67>",
+      "message" : "The wallet is not frozen",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "freeze: applied" : {
+    "body" : "<empty>",
+    "status" : 200
+  },
+  "hold: denied while frozen" : {
+    "body" : {
+      "available" : "99.00",
+      "currency" : "XTS",
+      "held" : "0.00",
+      "movementId" : null,
+      "reason" : "WALLET_BLOCKED",
+      "status" : "DENIED",
+      "walletId" : "<uuid-2>",
+      "walletVersion" : 7
+    },
+    "status" : 200
+  },
+  "unfreeze request: no reason" : {
+    "body" : {
+      "code" : "REASON_REQUIRED",
+      "correlationId" : "<uuid-68>",
+      "message" : "A reason of up to 200 characters is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "unfreeze request: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-69>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "unfreeze request: unknown wallet" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-70>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "unfreeze request: created" : {
+    "body" : {
+      "requestId" : "<uuid-71>"
+    },
+    "status" : 200
+  },
+  "unfreeze request: again" : {
+    "body" : {
+      "code" : "RELEASE_ALREADY_REQUESTED",
+      "correlationId" : "<uuid-72>",
+      "message" : "This freeze already has a request",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "unfreeze approval: no request id" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-73>",
+      "message" : "A required identifier is missing",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "unfreeze approval: unknown request" : {
+    "body" : {
+      "code" : "RELEASE_REQUEST_NOT_PENDING",
+      "correlationId" : "<uuid-74>",
+      "message" : "No pending request matches the current freeze",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "unfreeze approval: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-75>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "unfreeze approval: applied" : {
+    "body" : "<empty>",
+    "status" : 200
+  }
+}

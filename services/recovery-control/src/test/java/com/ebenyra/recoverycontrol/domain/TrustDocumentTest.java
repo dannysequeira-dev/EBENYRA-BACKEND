@@ -10,7 +10,7 @@ import static com.ebenyra.recoverycontrol.domain.AuthorityRole.TECHNICAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Problem;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.recoverycontrol.TrustFixtures.Block;
 import com.ebenyra.recoverycontrol.TrustFixtures.Signer;
 import java.nio.charset.StandardCharsets;

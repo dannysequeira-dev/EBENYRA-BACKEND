@@ -1,7 +1,7 @@
 package com.ebenyra.reconciliation.application.port;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.domain.Obligations;
 import com.ebenyra.reconciliation.domain.OpenOperations;
 import java.util.UUID;

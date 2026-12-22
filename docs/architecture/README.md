@@ -11,6 +11,7 @@ Use rich DDD only for meaningful invariants, functional math kernels for determi
 module layout for Rich DDD, without changing ADR-018 profiles or the ADR-013 approved Java runtime.
 See the [service profile registry](service-profiles.json), the
 [modular service standard](../engineering/modular-service-architecture.md) and the
-[migration handoff](../delivery/architecture-migration.md). The target is not yet implemented.
+[migration handoff](../delivery/architecture-migration.md). The layout is implemented for Wallet, Ledger and
+Transactions on the spec 008 branch (pending owner review and merge); no other Rich service is materialized yet.
 [ADR-027](../adr/ADR-027-service-persistence-strategy.md) governs the per-service JDBC/ORM policy;
 ORM implementation remains pending.

@@ -189,3 +189,12 @@ architecture rule requires that check of every adapter that calls another system
 
 **Rollback.** This amendment documents and enforces. Reverting it changes no data or wire format.
 
+## Path note (2026-12-14, spec 008)
+
+Paths and packages named above are those of the time of writing. `libs/money` is now `common/java/common-domain`.
+`com.ebenyra.platform.core` is split: errors, scope, hashing and derived identities are in `common-domain`;
+`UnitOfWork`, `OutboxWriter`, `IdempotentCommands` and the admission types are in `common/java/common-application`
+(`com.ebenyra.common.application.ports`); signed statements and trust types are in `common/java/common-recovery-trust`.
+The technical mechanisms of `libs/platform` are in `infrastructure/`. See the
+[type mapping](../../specs/008-adr-026-modular-migration/evidence/c2-shared-modules.md). The decisions are unchanged
+by this note.

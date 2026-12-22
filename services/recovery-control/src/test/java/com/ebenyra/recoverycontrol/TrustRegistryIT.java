@@ -7,8 +7,8 @@ import static com.ebenyra.recoverycontrol.TrustFixtures.signer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Digests;
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import com.ebenyra.recoverycontrol.TrustFixtures.Block;
 import com.ebenyra.recoverycontrol.TrustFixtures.Signer;
 import com.ebenyra.recoverycontrol.domain.AuthorityRole;

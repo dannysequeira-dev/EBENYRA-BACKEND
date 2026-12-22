@@ -32,13 +32,13 @@ final class SourceTree {
     }
 
     /**
-     * The package names of the service directories that contain production Java code. A package name
-     * cannot hold the hyphen that a directory name may.
+     * The names of the service directories that contain production Java code at any depth, so that a nested module counts
+     * as well as a single one.
      */
     static List<String> servicesWithCode(Path repository) {
         try (Stream<Path> services = Files.list(repository.resolve("services"))) {
-            return services.filter(service -> Files.isDirectory(service.resolve("src/main/java")))
-                    .map(service -> service.getFileName().toString().replace("-", ""))
+            return services.filter(SourceTree::holdsProductionCode)
+                    .map(service -> service.getFileName().toString())
                     .sorted()
                     .toList();
         } catch (IOException e) {
@@ -46,55 +46,47 @@ final class SourceTree {
         }
     }
 
+    private static boolean holdsProductionCode(Path directory) {
+        try (Stream<Path> files = Files.walk(directory)) {
+            return files.map(file -> directory.relativize(file).toString().replace('\\', '/'))
+                    .anyMatch(file -> file.endsWith(".java")
+                            && !file.startsWith("target/")
+                            && !file.contains("/target/")
+                            && (file.startsWith("src/main/java/") || file.contains("/src/main/java/")));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The main source root of every reactor module that has one, however deep the module lies. */
     static List<Path> mainSourceRoots(Path repository) {
-        return Stream.of("libs", "services")
-                .flatMap(group -> {
-                    try (Stream<Path> modules = Files.list(repository.resolve(group))) {
-                        return modules
-                                .map(module -> module.resolve("src/main/java"))
-                                .filter(Files::isDirectory)
-                                .toList()
-                                .stream();
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                })
+        return Reactor.read(repository).keySet().stream()
+                .map(module -> repository.resolve(module).resolve("src/main/java"))
+                .filter(Files::isDirectory)
                 .toList();
+    }
+
+    /**
+     * Compiled classes of a module output that are not below the package of the module. The compiler places a class by
+     * its declared package, whatever directory its source is in, so this is what the rules will judge it as.
+     */
+    static List<Path> classesOutside(Path classesDirectory, Path packageDirectory) {
+        return filesOutside(classesDirectory, packageDirectory, ".class");
+    }
+
+    private static List<Path> filesOutside(Path root, Path packageDirectory, String suffix) {
+        try (Stream<Path> files = Files.walk(root)) {
+            return files.filter(file -> file.toString().endsWith(suffix))
+                    .filter(file -> !file.startsWith(root.resolve(packageDirectory)))
+                    .sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /** Java sources of a source root that do not live below the given package directory. */
     static List<Path> sourcesOutside(Path sourceRoot, Path packageDirectory) {
-        try (Stream<Path> files = Files.walk(sourceRoot)) {
-            return files.filter(file -> file.toString().endsWith(".java"))
-                    .filter(file -> !file.startsWith(sourceRoot.resolve(packageDirectory)))
-                    .sorted()
-                    .toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    /** The directories of a parent that are Maven modules. */
-    static List<String> modules(Path parent) {
-        try (Stream<Path> children = Files.list(parent)) {
-            return children.filter(child -> Files.exists(child.resolve("pom.xml")))
-                    .map(child -> child.getFileName().toString())
-                    .sorted()
-                    .toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    /** Modules two levels down, which the module checks would not see. */
-    static List<Path> nestedModules(Path parent) {
-        try (Stream<Path> files = Files.walk(parent, 3)) {
-            return files.filter(file -> file.getFileName().toString().equals("pom.xml"))
-                    .filter(file -> parent.relativize(file).getNameCount() > 2)
-                    .sorted()
-                    .toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return filesOutside(sourceRoot, packageDirectory, ".java");
     }
 }

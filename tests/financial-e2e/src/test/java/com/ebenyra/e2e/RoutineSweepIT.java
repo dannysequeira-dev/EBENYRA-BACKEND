@@ -3,7 +3,7 @@ package com.ebenyra.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ebenyra.platform.core.Scope;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.reconciliation.adapter.in.schedule.RoutineSweepScheduler;
 import com.ebenyra.reconciliation.adapter.out.persistence.JdbcSweeps;
 import com.ebenyra.reconciliation.domain.Sweep;

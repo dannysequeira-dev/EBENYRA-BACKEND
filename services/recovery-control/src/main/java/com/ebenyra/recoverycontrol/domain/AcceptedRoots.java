@@ -1,6 +1,6 @@
 package com.ebenyra.recoverycontrol.domain;
 
-import com.ebenyra.platform.core.SignedStatements;
+import com.ebenyra.common.recoverytrust.SignedStatements;
 import java.util.Collections;
 import java.util.Set;
 import java.util.stream.Stream;

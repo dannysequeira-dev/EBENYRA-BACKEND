@@ -24,5 +24,5 @@ public interface RecoveryControlEvidence {
      * Asks for the ticket of a run of this scope. It is asked before the run reads anything, so that a run that
      * began later holds a higher ticket. A refusal or an outage is a ticket that was not issued, not an exception.
      */
-    Ticket ticket(java.util.UUID incidentId, com.ebenyra.platform.core.Scope scope);
+    Ticket ticket(java.util.UUID incidentId, com.ebenyra.common.domain.valueobjects.Scope scope);
 }

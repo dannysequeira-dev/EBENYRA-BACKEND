@@ -1,0 +1,95 @@
+{
+  "wallet: hold" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-1>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "wallet: open" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-2>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "wallet: freeze" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-3>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "wallet: reading still answers" : {
+    "body" : {
+      "asOf" : "<instant>",
+      "available" : "90.00",
+      "currency" : "XTS",
+      "held" : "10.00",
+      "playerRef" : "<uuid-4>",
+      "version" : 2,
+      "walletId" : "<uuid-5>"
+    },
+    "status" : 200
+  },
+  "ledger: post" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-6>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "ledger: reversal" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-7>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "money: deposit" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-8>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "money: cancel" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-9>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "money: reassert" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-10>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "reconciliation: run" : {
+    "body" : {
+      "code" : "RECOVERY_FENCE_UNAVAILABLE",
+      "correlationId" : "<uuid-11>",
+      "message" : "No valid recovery lease is held",
+      "retryable" : true
+    },
+    "status" : 503
+  }
+}

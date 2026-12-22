@@ -2,8 +2,8 @@ package com.ebenyra.reconciliation.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ebenyra.money.CurrencyUnit;
-import com.ebenyra.money.Money;
+import com.ebenyra.common.domain.money.CurrencyUnit;
+import com.ebenyra.common.domain.money.Money;
 import com.ebenyra.reconciliation.domain.Evaluator.Journal;
 import com.ebenyra.reconciliation.domain.Evaluator.Kind;
 import com.ebenyra.reconciliation.domain.Evaluator.Movement;

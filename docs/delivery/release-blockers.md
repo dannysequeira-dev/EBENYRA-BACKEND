@@ -34,11 +34,43 @@ is accepted for development only.
 
 - The status read of a quarantine answers an unknown finding and one of another scope with the same 404, but not in the same time.
 
-- The lift service reads the operation and reservation before the gate row in its transaction; the database trigger proves the same
-  again (ADR-021).
+- The lift is written under `admittedWith(LIFT)`: since `4172b91` the gate row is read first, by the admission, and the admitted
+  incident and epoch are compared with the signed request inside the transaction before the operation and reservation are read; the
+  database trigger proves the same again (ADR-021, `c10-lift-admission.md`).
 - The schedule's permission check is built from its own configuration and cannot fail today; a run that started while the fence was open
   keeps writing and freezing until it ends (ADR-025).
 - A retry of a scope can briefly overlap the attempt that was cancelled in the same instance (ADR-025).
+
+## Open recovery items found by the independent reviews of the modular migration (not fixed; no behaviour was changed)
+
+Recorded so that they are not lost after the merge of the migration. None is a regression of the migration; the first is of the same
+class as the lift defect that `4172b91` closed. The owner acknowledged them on 2026-12-15 but did not accept them as permanent
+limitations: a separate scope, Recovery Admission Hardening, is prepared in
+[specs/009-recovery-admission-hardening/scope.md](../../specs/009-recovery-admission-hardening/scope.md) for after PR #9 is merged,
+and **the epoch-binding items must be addressed before new functional service development begins**. No database migration is
+authorized.
+
+- **Epoch read before admission in the quarantine and the reassertion.** `QuarantineServiceImpl` and `ReassertionServiceImpl` store an
+  epoch that was read before the write was admitted, as the lift did. The recovery context can change between the read and the
+  admission, so the stored epoch may differ from the admitted one. The remedy is the one of the lift (`admittedWith` and a comparison
+  inside the transaction); it changes behaviour and needs its own reviewed slice.
+- **`LIFT_NOT_STATED` is retryable although the control plane may refuse with a 4xx.** A refusal that cannot succeed on repetition is
+  reported as retryable. The retry is harmless (it records nothing and states again) but a caller may loop. Distinguishing the two
+  changes a contract and needs approval.
+- **No database check of `lift_epoch`.** An optional database-level check that the stored `lift_epoch` is the epoch of the gate in
+  force at the write needs a forward migration, which needs owner approval (the migrations and the schema are unchanged).
+- **The module graph does not restrict the external dependencies of the `dataaccess`, `messaging` and `integration` modules**, apart
+  from the ORM policy (`docs/engineering/architecture-testing.md`, Limits).
+
+## Dependency security remediation (owner-authorized exception, 2026-12-22)
+
+CVE-2026-118028 (Apache Tomcat, RewriteValve `[F]`/`[G]`/`[R]` rules do not stop processing; critical) was published after the
+Image Gate had passed on `af7faf9`. The scan of the images at `41a9c02` found `tomcat-embed-core` 11.0.27, which Spring Boot 4.1.3
+manages, in every service image, and the gate refused it. The owner authorized one strictly scoped remediation: the root POM sets
+`tomcat.version` to 11.0.29, the release the advisory names as fixed, through the Spring Boot dependency management. No other
+dependency changed, no suppression or exclusion was added and no gate was relaxed. The resolved `tomcat-embed-core`,
+`tomcat-embed-el` and `tomcat-embed-websocket` are all 11.0.29 in every module of the reactor (`mvn dependency:tree`). Outcome of
+the gates on the remediation commit: see the pull request description.
 
 ## Evidence that is incomplete, and is not to be read as more than it is
 

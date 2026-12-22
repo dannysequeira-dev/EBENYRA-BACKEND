@@ -1,0 +1,466 @@
+{
+  "deposit: succeeded" : {
+    "body" : {
+      "amount" : "1000.00",
+      "currency" : "XTS",
+      "journalId" : "<uuid-1>",
+      "operationId" : "<uuid-2>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : null,
+      "reservationState" : null,
+      "status" : "SUCCEEDED",
+      "type" : "DEPOSIT",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "deposit: replayed" : {
+    "body" : {
+      "amount" : "1000.00",
+      "currency" : "XTS",
+      "journalId" : "<uuid-1>",
+      "operationId" : "<uuid-2>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : null,
+      "reservationState" : null,
+      "status" : "SUCCEEDED",
+      "type" : "DEPOSIT",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "deposit: same key, other payload" : {
+    "body" : {
+      "code" : "IDEMPOTENCY_CONFLICT",
+      "correlationId" : "<uuid-4>",
+      "message" : "The key was used with another payload",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "deposit: malformed key" : {
+    "body" : {
+      "code" : "INVALID_IDEMPOTENCY_KEY",
+      "correlationId" : "<uuid-5>",
+      "message" : "A well-formed idempotency key is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "deposit: reserved key" : {
+    "body" : {
+      "code" : "INVALID_IDEMPOTENCY_KEY",
+      "correlationId" : "<uuid-6>",
+      "message" : "The key prefix is reserved",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "deposit: no wallet" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-7>",
+      "message" : "A required identifier is missing",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "deposit: scale" : {
+    "body" : {
+      "code" : "INVALID_SCALE",
+      "correlationId" : "<uuid-8>",
+      "message" : "Amount has more decimals than the currency allows",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "deposit: not positive" : {
+    "body" : {
+      "code" : "INVALID_AMOUNT",
+      "correlationId" : "<uuid-9>",
+      "message" : "The amount must be positive",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "deposit: above the bound" : {
+    "body" : {
+      "code" : "AMOUNT_ABOVE_MAXIMUM",
+      "correlationId" : "<uuid-10>",
+      "message" : "The amount exceeds the configured maximum",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "deposit: currency" : {
+    "body" : {
+      "code" : "UNSUPPORTED_CURRENCY",
+      "correlationId" : "<uuid-11>",
+      "message" : "Unsupported currency code",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "deposit: no tenant" : {
+    "body" : {
+      "code" : "SCOPE_REQUIRED",
+      "correlationId" : "<uuid-12>",
+      "message" : "tenantId and bookId are required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "deposit: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-13>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "deposit: scope not granted" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-14>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "deposit: no token" : {
+    "body" : {
+      "code" : "UNAUTHENTICATED",
+      "correlationId" : "<uuid-15>",
+      "message" : "Authentication is required",
+      "retryable" : false
+    },
+    "status" : 401
+  },
+  "deposit: refused by the guard" : {
+    "body" : {
+      "code" : "DENIED",
+      "correlationId" : "<uuid-16>",
+      "message" : "The player is excluded",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "deposit: refusal replayed" : {
+    "body" : {
+      "code" : "DENIED",
+      "correlationId" : "<uuid-17>",
+      "message" : "The player is excluded",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "deposit: guard gives no answer" : {
+    "body" : {
+      "code" : "GUARD_UNAVAILABLE",
+      "correlationId" : "<uuid-18>",
+      "message" : "No answer",
+      "retryable" : true
+    },
+    "status" : 503
+  },
+  "reserve: succeeded" : {
+    "body" : {
+      "amount" : "10.00",
+      "currency" : "XTS",
+      "journalId" : null,
+      "operationId" : "<uuid-19>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : "<uuid-20>",
+      "reservationState" : "RESERVED",
+      "status" : "SUCCEEDED",
+      "type" : "RESERVE",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "reserve: rejected for funds" : {
+    "body" : {
+      "amount" : "9000.00",
+      "currency" : "XTS",
+      "journalId" : null,
+      "operationId" : "<uuid-21>",
+      "reason" : "INSUFFICIENT_FUNDS",
+      "recoveryBlocked" : false,
+      "reservationId" : "<uuid-22>",
+      "reservationState" : "RESERVE_REJECTED",
+      "status" : "REJECTED",
+      "type" : "RESERVE",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "reserve: no product" : {
+    "body" : {
+      "code" : "INVALID_REQUEST",
+      "correlationId" : "<uuid-23>",
+      "message" : "A product is required",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "reserve: product not granted" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-24>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "loss: partial" : {
+    "body" : {
+      "code" : "PARTIAL_LOSS_DISABLED",
+      "correlationId" : "<uuid-25>",
+      "message" : "A loss must equal the reserved stake",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "payout: product" : {
+    "body" : {
+      "code" : "PRODUCT_NOT_ALLOWED",
+      "correlationId" : "<uuid-26>",
+      "message" : "The product does not support this operation",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "win: above the bound" : {
+    "body" : {
+      "code" : "AMOUNT_ABOVE_MAXIMUM",
+      "correlationId" : "<uuid-27>",
+      "message" : "The amount exceeds the configured maximum",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "win: unknown reservation" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-28>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "win: not the owner of the stake" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-29>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "win: succeeded" : {
+    "body" : {
+      "amount" : "10.00",
+      "currency" : "XTS",
+      "journalId" : "<uuid-30>",
+      "operationId" : "<uuid-31>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : "<uuid-20>",
+      "reservationState" : "SETTLED_WIN",
+      "status" : "SUCCEEDED",
+      "type" : "FINALIZE_WIN",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "cancel: already settled" : {
+    "body" : {
+      "code" : "RESERVATION_STATE",
+      "correlationId" : "<uuid-32>",
+      "message" : "The reservation is SETTLED_WIN",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "loss: succeeded" : {
+    "body" : {
+      "amount" : "7.00",
+      "currency" : "XTS",
+      "journalId" : "<uuid-33>",
+      "operationId" : "<uuid-34>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : "<uuid-35>",
+      "reservationState" : "SETTLED_LOSS",
+      "status" : "SUCCEEDED",
+      "type" : "FINALIZE_LOSS",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "cancel: succeeded" : {
+    "body" : {
+      "amount" : "5.00",
+      "currency" : "XTS",
+      "journalId" : null,
+      "operationId" : "<uuid-36>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : "<uuid-37>",
+      "reservationState" : "VOIDED",
+      "status" : "SUCCEEDED",
+      "type" : "CANCEL",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "payout: succeeded" : {
+    "body" : {
+      "amount" : "3.00",
+      "currency" : "XTS",
+      "journalId" : "<uuid-38>",
+      "operationId" : "<uuid-39>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : "<uuid-40>",
+      "reservationState" : "SETTLED_PAYOUT",
+      "status" : "SUCCEEDED",
+      "type" : "FINALIZE_PAYOUT",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "reversal: no reason" : {
+    "body" : {
+      "code" : "REASON_REQUIRED",
+      "correlationId" : "<uuid-41>",
+      "message" : "A reversal needs a reason of up to 500 characters",
+      "retryable" : false
+    },
+    "status" : 400
+  },
+  "reversal: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-42>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "reversal: unknown" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-43>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "reversal: succeeded" : {
+    "body" : {
+      "amount" : "20.00",
+      "currency" : "XTS",
+      "journalId" : "<uuid-44>",
+      "operationId" : "<uuid-45>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : "<uuid-46>",
+      "reservationState" : "REVERSED",
+      "status" : "SUCCEEDED",
+      "type" : "REVERSE",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "reversal: of a reversal" : {
+    "body" : {
+      "code" : "NOT_REVERSIBLE",
+      "correlationId" : "<uuid-47>",
+      "message" : "Only a completed casino settlement can be reversed",
+      "retryable" : false
+    },
+    "status" : 409
+  },
+  "operation: found" : {
+    "body" : {
+      "amount" : "1000.00",
+      "currency" : "XTS",
+      "journalId" : "<uuid-1>",
+      "operationId" : "<uuid-2>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : null,
+      "reservationState" : null,
+      "status" : "SUCCEEDED",
+      "type" : "DEPOSIT",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 200
+  },
+  "operation: of another caller" : {
+    "body" : {
+      "code" : "NOT_FOUND",
+      "correlationId" : "<uuid-48>",
+      "message" : "Resource not found",
+      "retryable" : false
+    },
+    "status" : 404
+  },
+  "operation: wrong permission" : {
+    "body" : {
+      "code" : "FORBIDDEN",
+      "correlationId" : "<uuid-49>",
+      "message" : "The caller lacks permission",
+      "retryable" : false
+    },
+    "status" : 403
+  },
+  "cancel: reservation locked elsewhere" : {
+    "body" : {
+      "code" : "UNKNOWN",
+      "correlationId" : "<uuid-50>",
+      "message" : "The outcome is unknown",
+      "retryable" : true
+    },
+    "status" : 500
+  },
+  "reserve: pending" : {
+    "body" : {
+      "amount" : "1.00",
+      "currency" : "XTS",
+      "journalId" : null,
+      "operationId" : "<uuid-51>",
+      "reason" : null,
+      "recoveryBlocked" : false,
+      "reservationId" : "<uuid-52>",
+      "reservationState" : "RESERVE_PENDING",
+      "status" : "PENDING",
+      "type" : "RESERVE",
+      "walletId" : "<uuid-3>"
+    },
+    "status" : 202
+  },
+  "cancel: reservation pending" : {
+    "body" : {
+      "code" : "RESERVATION_PENDING",
+      "correlationId" : "<uuid-53>",
+      "message" : "The reservation outcome is not yet known",
+      "retryable" : true
+    },
+    "status" : 409
+  },
+  "deposit: as shipped" : {
+    "body" : {
+      "code" : "GUARD_UNAVAILABLE",
+      "correlationId" : "<uuid-54>",
+      "message" : "Protection services are unavailable; new money intents are refused",
+      "retryable" : true
+    },
+    "status" : 503
+  }
+}

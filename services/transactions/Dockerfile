@@ -6,15 +6,17 @@ FROM maven@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d009
 WORKDIR /src
 COPY pom.xml ./
 COPY config config
-COPY libs libs
+COPY build build
+COPY common common
+COPY infrastructure infrastructure
 COPY services services
 # Test modules are listed by the root build; only their descriptors are needed here.
 COPY tests/architecture/pom.xml tests/architecture/pom.xml
 COPY tests/financial-e2e/pom.xml tests/financial-e2e/pom.xml
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn --batch-mode --no-transfer-progress --strict-checksums -pl services/transactions -am package \
+    mvn --batch-mode --no-transfer-progress --strict-checksums -pl services/transactions/transactions-container -am package \
       -DskipTests -Dspotless.check.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true \
-    && java -Djarmode=tools -jar services/transactions/target/ebenyra-transactions-0.1.0-SNAPSHOT-exec.jar \
+    && java -Djarmode=tools -jar services/transactions/transactions-container/target/ebenyra-transactions-0.1.0-SNAPSHOT-exec.jar \
       extract --layers --application-filename app.jar --destination /layers
 
 # eclipse-temurin:25-jre-alpine

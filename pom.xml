@@ -34,6 +34,7 @@
     <module>services/recovery-control</module>
     <module>services/sports-catalog</module>
     <module>services/event-lifecycle</module>
+    <module>services/market-catalog</module>
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
     <module>tests/catalog-e2e</module>
@@ -214,6 +215,36 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-event-lifecycle</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-market-catalog-domain-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-market-catalog-domain-service</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-market-catalog-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-market-catalog-dataaccess</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-market-catalog-integration</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-market-catalog</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

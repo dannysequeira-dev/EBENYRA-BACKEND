@@ -149,6 +149,7 @@ class RegistryTest {
                 .extracting(Registry.Service::name, Registry.Service::modular)
                 .containsExactlyInAnyOrder(
                         tuple("event-lifecycle", true),
+                        tuple("market-catalog", true),
                         tuple("wallet", true),
                         tuple("ledger", true),
                         tuple("transactions", true));

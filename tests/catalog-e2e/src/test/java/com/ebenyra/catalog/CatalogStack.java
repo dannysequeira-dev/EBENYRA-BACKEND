@@ -3,6 +3,7 @@ package com.ebenyra.catalog;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.eventlifecycle.container.EventLifecycleApplication;
+import com.ebenyra.marketcatalog.container.MarketCatalogApplication;
 import com.ebenyra.sportscatalog.SportsCatalogApplication;
 import java.io.IOException;
 import java.net.URI;
@@ -56,6 +57,7 @@ final class CatalogStack implements AutoCloseable {
 
     final ConfigurableApplicationContext catalog;
     ConfigurableApplicationContext events;
+    final ConfigurableApplicationContext markets;
 
     CatalogStack() {
         String scopes = tenant + "/" + book + "," + otherTenant + "/" + book;
@@ -69,6 +71,21 @@ final class CatalogStack implements AutoCloseable {
                         "--EBENYRA_CALLER_MARKET_CATALOG_SHA256=" + sha(MARKETS),
                         "--EBENYRA_CALLER_MARKET_CATALOG_SCOPES=" + scopes));
         events = startEvents(url(catalog));
+        markets = startMarkets(url(catalog), url(events));
+    }
+
+    /** A market catalog that reads its owners at the given addresses. */
+    ConfigurableApplicationContext startMarkets(String catalogUrl, String eventsUrl) {
+        String scopes = tenant + "/" + book + "," + otherTenant + "/" + book;
+        return MarketCatalogApplication.builder()
+                .run(arguments(
+                        "market_catalog",
+                        "--EBENYRA_CATALOG_URL=" + catalogUrl,
+                        "--EBENYRA_CATALOG_TOKEN=" + MARKETS,
+                        "--EBENYRA_EVENTS_URL=" + eventsUrl,
+                        "--EBENYRA_EVENTS_TOKEN=" + MARKETS,
+                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes));
     }
 
     /** An event lifecycle service that reads the catalog at the given address. */
@@ -111,6 +128,7 @@ final class CatalogStack implements AutoCloseable {
 
     @Override
     public void close() {
+        markets.close();
         events.close();
         catalog.close();
     }

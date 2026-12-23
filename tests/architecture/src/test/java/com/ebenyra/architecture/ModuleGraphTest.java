@@ -64,7 +64,7 @@ class ModuleGraphTest {
         assertThat(REGISTRY.modules().stream()
                         .filter(module -> Set.of("container", "service").contains(module.kind()))
                         .map(Registry.RegisteredModule::path))
-                .hasSize(7)
+                .hasSize(8)
                 .allMatch(path ->
                         ModuleGraph.SERVICE_PARENT.equals(reactor.get(path).parentArtifactId()));
     }

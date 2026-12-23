@@ -52,14 +52,14 @@ test evidence; no unchecked requirements are implicitly waived. Add
 
 ## C3 — Market catalog
 
-- [ ] T301 Register S10 Rich modular ORM-first service/DB and gates.
-- [ ] T302 Versioned market type, sport-specific template, typed schema,
+- [x] T301 Register S10 Rich modular ORM-first service/DB and gates.
+- [x] T302 Versioned market type, sport-specific template, typed schema,
   explicit settlement rule reference and compatible period.
-- [ ] T303 Concrete market identity, canonical encoding, exact lines,
+- [x] T303 Concrete market identity, canonical encoding, exact lines,
   DB uniqueness and concurrent conflicts; validated pinned S06/S07 refs.
-- [ ] T304 Stable selections, immutable defined snapshots, archive and
+- [x] T304 Stable selections, immutable defined snapshots, archive and
   internal read/list contracts; no price or offer fields.
-- [ ] T305 Real DB/API, canonicalization property tests, failure,
+- [x] T305 Real DB/API, canonicalization property tests, failure,
   idempotency, revision, auth and concurrent duplicate tests; commit.
 
 ## C4 — Game concepts and vertical slice

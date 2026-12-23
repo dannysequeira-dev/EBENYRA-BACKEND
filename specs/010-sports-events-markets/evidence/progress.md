@@ -81,4 +81,14 @@ Registered for the owner; out of the scope of Spec 010.
 - Query plans were taken for the key columns only, not the joined statement, and filters by sport, competition or
   season without a status do not get index order. No performance claim.
 - Targeted run after the fixes: architecture 438, catalog 27, all passed (`.artifacts/spec010/c2-fix-it.log`).
-- Next exact task: T301.
+- Review fixes committed as `048de3e`; full gate passed (438, 415, 27).
+
+## C3 — S10 market-catalog
+
+- `services/market-catalog` (Rich modules, ORM-first with JDBC for receipts, facts and the template search), contract in
+  `contracts/market-catalog.md`. Registered: executables 7 -> 8, third new migration, materialized Rich list.
+- Targeted run: architecture 469, catalog 38 (`MarketCatalogIT` 11), all passed (`.artifacts/spec010/c3-it.log`).
+- Corrections before that run: static analysis (port and mapper method names that read as mutators) and four
+  architecture violations (helper without a port, transaction check outside the adapter, annotation on the entry point,
+  empty holder class). The code changed; no rule did.
+- Next exact task: independent review of C3, then T401.

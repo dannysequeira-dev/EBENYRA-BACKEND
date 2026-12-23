@@ -3,8 +3,13 @@ package com.ebenyra.sportscatalog.adapter.in.web;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.sportscatalog.application.CatalogService;
+import com.ebenyra.sportscatalog.domain.CatalogEntry;
 import com.ebenyra.sportscatalog.domain.CatalogKind;
+import com.ebenyra.sportscatalog.domain.CatalogRevision;
+import com.ebenyra.sportscatalog.domain.CatalogSnapshot;
+import com.ebenyra.sportscatalog.domain.CatalogState;
 import com.ebenyra.sportscatalog.domain.Definition;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -58,66 +63,108 @@ public class CatalogController {
     public record ArchiveRequest(
             UUID tenantId, UUID bookId, String idempotencyKey, String reason, Integer expectedRevision) {}
 
+    /** What the API states about an entry. */
+    public record EntryView(
+            UUID id,
+            UUID tenantId,
+            CatalogKind kind,
+            UUID parentId,
+            String code,
+            int latestRevision,
+            int activeRevision,
+            long version,
+            boolean archived) {}
+
+    public record RevisionView(int revision, CatalogState state, String name, Definition definition) {}
+
+    public record SnapshotView(EntryView entry, RevisionView revision) {}
+
+    public record PageView(List<EntryView> entries, UUID next) {
+        public PageView {
+            entries = List.copyOf(entries);
+        }
+    }
+
+    private static EntryView view(CatalogEntry entry) {
+        return new EntryView(
+                entry.id(),
+                entry.tenantId(),
+                entry.kind(),
+                entry.parentId(),
+                entry.code(),
+                entry.latestRevision(),
+                entry.activeRevision(),
+                entry.version(),
+                entry.archived());
+    }
+
+    private static SnapshotView view(CatalogSnapshot snapshot) {
+        CatalogRevision revision = snapshot.revision();
+        return new SnapshotView(
+                view(snapshot.entry()),
+                new RevisionView(revision.revision(), revision.state(), revision.name(), revision.definition()));
+    }
+
     @PostMapping
-    public CatalogService.Snapshot create(
+    public SnapshotView create(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable String collection,
             @RequestBody CreateRequest request) {
         CatalogKind kind = kind(collection);
-        return service.create(
+        return view(service.create(
                 command(caller, request.tenantId(), request.bookId(), request.idempotencyKey(), request.reason()),
                 kind,
                 request.parentId(),
                 request.code(),
                 request.name(),
-                definition(kind, request.definition()));
+                definition(kind, request.definition())));
     }
 
     @PostMapping("/{id}/revisions")
-    public CatalogService.Snapshot revise(
+    public SnapshotView revise(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable String collection,
             @PathVariable UUID id,
             @RequestBody ReviseRequest request) {
         CatalogKind kind = kind(collection);
-        return service.revise(
+        return view(service.revise(
                 command(caller, request.tenantId(), request.bookId(), request.idempotencyKey(), request.reason()),
                 kind,
                 id,
                 expected(request.expectedRevision()),
                 request.name(),
-                definition(kind, request.definition()));
+                definition(kind, request.definition())));
     }
 
     @PostMapping("/{id}/revisions/{revision}/activation")
-    public CatalogService.Snapshot activate(
+    public SnapshotView activate(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable String collection,
             @PathVariable UUID id,
             @PathVariable int revision,
             @RequestBody ActivateRequest request) {
-        return service.activate(
+        return view(service.activate(
                 command(caller, request.tenantId(), request.bookId(), request.idempotencyKey(), request.reason()),
                 kind(collection),
                 id,
-                revision);
+                revision));
     }
 
     @PostMapping("/{id}/archive")
-    public CatalogService.Snapshot archive(
+    public SnapshotView archive(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable String collection,
             @PathVariable UUID id,
             @RequestBody ArchiveRequest request) {
-        return service.archive(
+        return view(service.archive(
                 command(caller, request.tenantId(), request.bookId(), request.idempotencyKey(), request.reason()),
                 kind(collection),
                 id,
-                expected(request.expectedRevision()));
+                expected(request.expectedRevision())));
     }
 
     @GetMapping("/{id}")
-    public CatalogService.Snapshot get(
+    public SnapshotView get(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable String collection,
             @PathVariable UUID id,
@@ -125,11 +172,11 @@ public class CatalogController {
             @RequestParam UUID bookId,
             @RequestParam(required = false) Integer revision) {
         caller.require(READ);
-        return service.get(caller.scope(tenantId, bookId).tenantId(), kind(collection), id, revision);
+        return view(service.get(caller.scope(tenantId, bookId).tenantId(), kind(collection), id, revision));
     }
 
     @GetMapping
-    public CatalogService.Page list(
+    public PageView list(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable String collection,
             @RequestParam UUID tenantId,
@@ -138,7 +185,9 @@ public class CatalogController {
             @RequestParam(required = false) UUID after,
             @RequestParam(defaultValue = "50") int limit) {
         caller.require(READ);
-        return service.list(caller.scope(tenantId, bookId).tenantId(), kind(collection), parentId, after, limit);
+        CatalogService.Page page =
+                service.list(caller.scope(tenantId, bookId).tenantId(), kind(collection), parentId, after, limit);
+        return new PageView(page.entries().stream().map(CatalogController::view).toList(), page.next());
     }
 
     private static CatalogService.Command command(

@@ -28,6 +28,30 @@ public final class CatalogRules {
         }
     }
 
+    /** A draft may be incomplete, but it is kept for ever: it is bounded from the start. */
+    public static void requireBounded(Definition definition) {
+        for (Object field : Definitions.fields(definition)) {
+            if (field instanceof String text && text.length() > 64) {
+                throw invalid("A code or unit is at most 64 characters");
+            }
+        }
+        boolean large = switch (definition) {
+            case Definition.Sport sport ->
+                sport.periods().size() > MAX_ITEMS || tooMany(sport.eventTypes()) || tooMany(sport.statistics());
+            case Definition.Competition competition -> false;
+            case Definition.Season season -> season.participantIds().size() > MAX_ITEMS;
+            case Definition.Participant participant -> participant.rosterIds().size() > MAX_ITEMS;
+        };
+        if (large) {
+            throw invalid("The definition is too large");
+        }
+    }
+
+    private static boolean tooMany(List<Definition.Measure> measures) {
+        return measures.size() > MAX_ITEMS
+                || measures.stream().anyMatch(measure -> measure.periods().size() > MAX_ITEMS);
+    }
+
     public static void requireComplete(Definition definition) {
         switch (definition) {
             case Definition.Sport sport -> requireSport(sport);

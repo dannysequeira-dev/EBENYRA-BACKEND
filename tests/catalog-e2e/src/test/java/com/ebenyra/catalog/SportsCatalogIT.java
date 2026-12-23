@@ -151,6 +151,115 @@ class SportsCatalogIT {
         assertThat(facts(UUID.fromString(id), "SportRegistered")).isOne();
     }
 
+    @Test
+    void aRepeatAnswersWhatTheFirstCallAnsweredEvenAfterLaterChanges() {
+        var body = stack.command("code", "LATER", "name", "Later", "definition", SportFixtures.soccer());
+        var first = ok(post(stack.catalog, OPERATIONS, CATALOG + "sports", body));
+        UUID id = UUID.fromString(first.body().get("entry").get("id").asString());
+        ok(sports.activate("sports", id, 1));
+        ok(post(stack.catalog, OPERATIONS, entryPath("sports", id) + "/archive", stack.command("expectedRevision", 1)));
+
+        var again = ok(post(stack.catalog, OPERATIONS, CATALOG + "sports", body));
+
+        assertThat(again.body()).isEqualTo(first.body());
+        assertThat(again.body().get("revision").get("state").asString()).isEqualTo("DRAFT");
+    }
+
+    @Test
+    void nothingNewIsBuiltUnderAnArchivedSport() {
+        UUID sport = sports.active("sports", null, "GONE", SportFixtures.soccer());
+        UUID league = sports.active("competitions", sport, "STILL-ACTIVE", Map.of());
+        UUID member = sports.individual(sport, "STILL-ACTIVE-PLAYER");
+        UUID draft = sports.create("seasons", league, "DRAFTED", Map.of("participantIds", List.of(member)));
+        ok(post(
+                stack.catalog,
+                OPERATIONS,
+                entryPath("sports", sport) + "/archive",
+                stack.command("expectedRevision", 1)));
+
+        assertThat(sports.activate("seasons", draft, 1).code()).isEqualTo("UNUSABLE_REFERENCE");
+        assertThat(post(
+                                stack.catalog,
+                                OPERATIONS,
+                                CATALOG + "seasons",
+                                stack.command("parentId", league, "code", "NEW", "name", "New", "definition", Map.of()))
+                        .code())
+                .isEqualTo("PARENT_ARCHIVED");
+        assertThat(facts(sport, "CatalogSchemaUpdated")).isEqualTo(2);
+    }
+
+    /** Whichever commits first, an active season never refers to a participant that was archived before it. */
+    @Test
+    void anArchiveAndAnActivationThatRefersToItDoNotPassEachOther() {
+        UUID sport = sports.active("sports", null, "RACING", SportFixtures.soccer());
+        UUID league = sports.active("competitions", sport, "RACING-LEAGUE", Map.of());
+        for (int round = 0; round < 8; round++) {
+            UUID member = sports.individual(sport, "RUNNER-" + round);
+            UUID season = sports.create("seasons", league, "S-" + round, Map.of("participantIds", List.of(member)));
+
+            var archive = CompletableFuture.supplyAsync(() -> post(
+                    stack.catalog,
+                    OPERATIONS,
+                    entryPath("participants", member) + "/archive",
+                    stack.command("expectedRevision", 1)));
+            var activation = CompletableFuture.supplyAsync(() -> sports.activate("seasons", season, 1));
+
+            ok(archive.join());
+            if (activation.join().status() == 200) {
+                // The activation held its share of the member first: it committed before the archive did.
+                assertThat(count(
+                                "sports_catalog",
+                                "SELECT count(*) FROM catalog_revision r, catalog_entry e WHERE r.entry_id = ?"
+                                        + " AND e.id = ? AND r.activated_at <= e.archived_at",
+                                season,
+                                member))
+                        .isOne();
+            } else {
+                assertThat(activation.join().code()).isEqualTo("UNUSABLE_REFERENCE");
+            }
+        }
+    }
+
+    @Test
+    void anActiveParticipantKeepsItsType() {
+        UUID sport = sports.active("sports", null, "TYPED", SportFixtures.soccer());
+        UUID player = sports.individual(sport, "STAYS");
+        ok(post(
+                stack.catalog,
+                OPERATIONS,
+                entryPath("participants", player) + "/revisions",
+                stack.command("expectedRevision", 1, "name", "Now a team", "definition", Map.of("type", "TEAM"))));
+
+        assertThat(sports.activate("participants", player, 2).code()).isEqualTo("PARTICIPANT_TYPE_FIXED");
+    }
+
+    @Test
+    void anotherTenantCanNeitherSeeNorChangeNorReferToAnEntry() {
+        UUID sport = sports.active("sports", null, "PRIVATE", SportFixtures.soccer());
+        var foreign = stack.command("expectedRevision", 1);
+        foreign.put("tenantId", stack.otherTenant);
+        String theirs = "?tenantId=" + stack.otherTenant + "&bookId=" + stack.book;
+
+        assertThat(post(stack.catalog, OPERATIONS, entryPath("sports", sport) + "/archive", foreign)
+                        .status())
+                .isEqualTo(404);
+        var child = stack.command("parentId", sport, "code", "INTRUDER", "name", "Intruder", "definition", Map.of());
+        child.put("tenantId", stack.otherTenant);
+        assertThat(post(stack.catalog, OPERATIONS, CATALOG + "competitions", child)
+                        .status())
+                .isEqualTo(404);
+        assertThat(ok(get(stack.catalog, OPERATIONS, CATALOG + "sports" + theirs))
+                        .body()
+                        .get("entries")
+                        .toString())
+                .doesNotContain(sport.toString());
+        assertThat(ok(get(stack.catalog, OPERATIONS, CATALOG + "sports" + theirs + "&after=" + sport))
+                        .body()
+                        .get("entries")
+                        .size())
+                .isZero();
+    }
+
     private static List<CatalogStack.Response> together(int callers, Supplier<CatalogStack.Response> call) {
         var running = IntStream.range(0, callers)
                 .mapToObj(i -> CompletableFuture.supplyAsync(call))

@@ -59,10 +59,19 @@ public class JpaCatalogStore implements CatalogStore {
 
     @Override
     public Optional<CatalogEntry> lock(UUID tenantId, UUID id) {
+        return locked(tenantId, id, LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    @Override
+    public Optional<CatalogEntry> lockShared(UUID tenantId, UUID id) {
+        return locked(tenantId, id, LockModeType.PESSIMISTIC_READ);
+    }
+
+    private Optional<CatalogEntry> locked(UUID tenantId, UUID id, LockModeType mode) {
         return entities.createQuery("from CatalogEntryRow e where e.tenantId = :tenant and e.id = :id", EntryRow.class)
                 .setParameter("tenant", tenantId)
                 .setParameter("id", id)
-                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .setLockMode(mode)
                 .getResultStream()
                 .findFirst()
                 .map(EntryRow::entry);
@@ -263,6 +272,10 @@ public class JpaCatalogStore implements CatalogStore {
 
         @Column(name = "activated_at")
         private Instant activatedAt;
+
+        /** The shape of the stored document, so that a later shape can still read an older one. */
+        @Column(name = "definition_format", nullable = false, updatable = false)
+        private int definitionFormat = 1;
 
         protected RevisionRow() {}
     }

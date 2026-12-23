@@ -1,6 +1,7 @@
 package com.ebenyra.sportscatalog.adapter.out.persistence;
 
 import com.ebenyra.common.domain.identity.DerivedId;
+import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.sportscatalog.application.port.CatalogFacts;
 import com.ebenyra.sportscatalog.domain.CatalogEntry;
@@ -24,7 +25,7 @@ public class JdbcCatalogFacts implements CatalogFacts {
     }
 
     @Override
-    public void record(String type, CatalogEntry entry, int revision, String actor) {
+    public void record(String type, CatalogEntry entry, int revision, String actor, String causation) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("kind", entry.kind());
         payload.put("id", entry.id());
@@ -32,11 +33,13 @@ public class JdbcCatalogFacts implements CatalogFacts {
         payload.put("code", entry.code());
         payload.put("revision", revision);
         payload.put("archived", entry.archived());
+        String document = json.writeValueAsString(payload);
         jdbc.sql("""
                         INSERT INTO outbox_event (event_id, event_type, schema_version, aggregate_type, aggregate_id,
-                            aggregate_version, tenant_id, correlation_id, actor, producer, payload)
-                        VALUES (:id, :type, 1, :aggregateType, :aggregate, :version, :tenant, :correlation, :actor,
-                            'sports-catalog', CAST(:payload AS jsonb))""")
+                            aggregate_version, tenant_id, correlation_id, causation_id, trace_id, actor, producer,
+                            payload, payload_hash)
+                        VALUES (:id, :type, 1, :aggregateType, :aggregate, :version, :tenant, :correlation, :causation,
+                            :trace, :actor, 'sports-catalog', CAST(:payload AS jsonb), :hash)""")
                 .param("id", DerivedId.of("catalog-fact", entry.tenantId(), entry.id(), type, entry.version()))
                 .param("type", type)
                 .param("aggregateType", entry.kind().name())
@@ -44,8 +47,11 @@ public class JdbcCatalogFacts implements CatalogFacts {
                 .param("version", entry.version())
                 .param("tenant", entry.tenantId())
                 .param("correlation", MDC.get(CorrelationFilter.MDC_KEY), java.sql.Types.VARCHAR)
+                .param("causation", causation)
+                .param("trace", MDC.get("traceId"), java.sql.Types.VARCHAR)
                 .param("actor", actor)
-                .param("payload", json.writeValueAsString(payload))
+                .param("payload", document)
+                .param("hash", RequestHash.of(document))
                 .update();
     }
 }

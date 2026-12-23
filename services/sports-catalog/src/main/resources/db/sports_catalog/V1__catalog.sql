@@ -4,7 +4,7 @@ CREATE TABLE catalog_entry (
     id              uuid        PRIMARY KEY,
     tenant_id       uuid        NOT NULL,
     kind            text        NOT NULL CHECK (kind IN ('SPORT', 'COMPETITION', 'SEASON', 'PARTICIPANT')),
-    parent_id       uuid        REFERENCES catalog_entry (id),
+    parent_id       uuid,
     code            text        NOT NULL CHECK (code ~ '^[A-Z0-9][A-Z0-9_-]{0,63}$'),
     latest_revision integer     NOT NULL CHECK (latest_revision >= 1),
     active_revision integer     NOT NULL CHECK (active_revision >= 0 AND active_revision <= latest_revision),
@@ -12,7 +12,10 @@ CREATE TABLE catalog_entry (
     archived_at     timestamptz,
     archived_by     text,
     archive_reason  text,
-    CHECK ((kind = 'SPORT') = (parent_id IS NULL))
+    CHECK ((kind = 'SPORT') = (parent_id IS NULL)),
+    UNIQUE (tenant_id, id),
+    -- A parent is always of the same tenant.
+    FOREIGN KEY (tenant_id, parent_id) REFERENCES catalog_entry (tenant_id, id)
 );
 
 -- One code per parent, per tenant: identity is never deduplicated by name.
@@ -27,6 +30,7 @@ CREATE TABLE catalog_revision (
     state             text        NOT NULL CHECK (state IN ('DRAFT', 'ACTIVE')),
     name              text        NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
     definition        jsonb       NOT NULL,
+    definition_format integer     NOT NULL CHECK (definition_format = 1),
     created_by        text        NOT NULL,
     reason            text        NOT NULL,
     created_at        timestamptz NOT NULL,
@@ -41,8 +45,8 @@ CREATE TABLE command_receipt (
     tenant_id    uuid     NOT NULL,
     command_key  text     NOT NULL,
     request_hash char(64) NOT NULL,
-    entry_id     uuid,
-    revision     integer,
+    -- The answer of the command, so that a repeat of it answers the same.
+    response     jsonb,
     PRIMARY KEY (tenant_id, command_key)
 );
 
@@ -56,9 +60,12 @@ CREATE TABLE outbox_event (
     aggregate_version bigint      NOT NULL,
     tenant_id         uuid        NOT NULL,
     correlation_id    text,
+    causation_id      text        NOT NULL,
+    trace_id          text,
     actor             text        NOT NULL,
     producer          text        NOT NULL,
     payload           jsonb       NOT NULL,
+    payload_hash      char(64)    NOT NULL,
     recorded_at       timestamptz NOT NULL DEFAULT now(),
     published_at      timestamptz,
     UNIQUE (aggregate_id, event_type, aggregate_version)
@@ -112,6 +119,6 @@ GRANT SELECT, INSERT ON catalog_entry, catalog_revision, command_receipt, outbox
 GRANT UPDATE (latest_revision, active_revision, version, archived_at, archived_by, archive_reason)
     ON catalog_entry TO sports_catalog_app;
 GRANT UPDATE (state, activated_by, activation_reason, activated_at) ON catalog_revision TO sports_catalog_app;
-GRANT UPDATE (entry_id, revision) ON command_receipt TO sports_catalog_app;
+GRANT UPDATE (response) ON command_receipt TO sports_catalog_app;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO sports_catalog_backup, sports_catalog_ro;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO sports_catalog_backup;

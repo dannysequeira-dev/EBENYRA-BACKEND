@@ -1,1 +1,1 @@
-812d2a9421ef9a38c817550ec52525511fb4940a45630129ca5b2dcd19c8b0cf  services/sports-catalog/src/main/resources/db/sports_catalog/V1__catalog.sql
+1ba68022dd10342cd67fe9d1af502c8ba88c49582fb04cae2d15353e38fdfd9f  services/sports-catalog/src/main/resources/db/sports_catalog/V1__catalog.sql

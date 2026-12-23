@@ -16,6 +16,9 @@ public interface CatalogStore {
     /** The entry, locked against concurrent changes until the transaction ends. */
     Optional<CatalogEntry> lock(UUID tenantId, UUID id);
 
+    /** The entry, locked against changes while others may take the same lock. */
+    Optional<CatalogEntry> lockShared(UUID tenantId, UUID id);
+
     Optional<CatalogEntry> find(UUID tenantId, UUID id);
 
     Optional<CatalogRevision> revision(UUID id, int revision);

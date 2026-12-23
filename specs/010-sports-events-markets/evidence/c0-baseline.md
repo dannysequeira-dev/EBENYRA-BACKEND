@@ -131,3 +131,11 @@ blockers and **the owner decides: fix first, or defer and proceed**. C1 has not 
 not be checked; the recovery binding architecture rule is structural and covers Transactions only; no
 `JdbcAdmissionGateTest` case for a sender mismatch; delayed-request race tests cover Wallet hold and Ledger post only;
 `docs/operations/disaster-recovery.md` does not describe `RECOVERY_EPOCH_MISMATCH` or a mid-run `INCIDENT_MISMATCH`.
+
+## Consuming catalog references (from the C1 review; S07 and S10 follow this)
+
+A reference is usable for something new only when the entry is not archived, the named revision equals
+`activeRevision`, and the sport, competition and season are each usable: an archive does not cascade, a superseded
+revision still reads `ACTIVE`, and a read without `revision` falls back to a draft when nothing is active. There is no
+multi-identity read, so S07 bounds the roster it validates and its total time. A measure's clock basis is that of its
+listed periods; an empty list means the whole contest.

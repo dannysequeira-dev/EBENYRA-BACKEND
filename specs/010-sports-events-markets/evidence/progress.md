@@ -34,3 +34,23 @@
   gate passed with the new service (executables 5 -> 6). `tests/catalog-e2e` descriptor added to the six Dockerfiles.
 - Deferred to C5: image build and gate coverage, sandbox Compose, restore drill.
 - Next exact task: T201.
+
+### C1 independent review (architect, static) and dispositions
+
+All fixed: D1 the receipt keeps the answer, so a repeat returns it; D2 parent, sport and listed members are locked in
+share mode and a season checks its sport; D3 the request hash is a field-by-field encoding including the reason;
+D4 API views and a `definition_format` column (definitions remain the validated stored document); D5 an active
+participant keeps its type; D6 `CatalogRulesTest` (4) and tenant isolation tests; D7 facts on archive, causation,
+trace and payload hash columns; D8 drafts are bounded; D9 composite same-tenant parent key. Consumer rules for S07 and
+S10 are in `c0-baseline.md`. Targeted run: `CatalogRulesTest` 4, `SportsCatalogIT` 14, architecture gate, all passed.
+The initial migration changed before any deployment; its hash in `flyway-sha256.txt` was updated. These fixes were not
+re-reviewed; the C5 reviews cover them.
+
+#### Gate run with one intermittent failure (pre-existing test)
+
+The first gate run of the review-fix commit failed with 415 tests, 1 error:
+`ControlPlaneRollbackIT.theControlPlaneCommitsWhereItIsWhenItGivesALease`, `OverlappingFileLockException` at
+`SandboxFileHeadAnchor.latest` (the test reads the anchor file in the JVM where the control plane can hold its lock).
+The commit touches no recovery, financial or shared code; the test passed in the two earlier full runs. It was not
+changed, skipped or excluded: the gate was run once more. Log: `.artifacts/spec010/c1-fix-commit-flake.log`.
+Registered for the owner; out of the scope of Spec 010.

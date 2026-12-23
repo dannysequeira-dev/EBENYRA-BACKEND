@@ -22,3 +22,15 @@
 - Review: security-reviewer on the first diff; both blocking test findings fixed; accepted limits in
   `docs/delivery/release-blockers.md`. The follow-up test and documentation edits were not re-reviewed.
 - Next exact task: T101.
+
+## C1 — S06 sports-catalog (2026-12-23)
+
+- F1 committed as `e72873c`; its full local gate passed (415 end-to-end tests, 0 failures, 0 skipped). T003 closed.
+- `services/sports-catalog`: light-DDD package layout, JPA for entries and revisions, JdbcClient for receipts and the
+  outbox on the same transaction, `V1__catalog.sql`, internal API `/internal/v1/catalog/{kind}`.
+- Facts: `SportRegistered`, `CatalogSchemaUpdated`, `CompetitionPublished`, `ParticipantChanged`. Seasons emit none.
+- Participant merge (`MergeDuplicateParticipant` in the card) is not implemented: SC-01 excludes it.
+- Tests: new `tests/catalog-e2e` (`SportsCatalogIT`, 9 passed; includes hybrid rollback and concurrency); architecture
+  gate passed with the new service (executables 5 -> 6). `tests/catalog-e2e` descriptor added to the six Dockerfiles.
+- Deferred to C5: image build and gate coverage, sandbox Compose, restore drill.
+- Next exact task: T201.

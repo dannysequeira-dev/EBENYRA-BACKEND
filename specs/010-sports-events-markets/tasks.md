@@ -9,24 +9,24 @@ test evidence; no unchecked requirements are implicitly waived. Add
 - [x] T001 Verify starting branch/base, PR #10 merge/tree and evidence; hooks installed.
 - [x] T002 Read authorities, required skills; repo-reader and architect produce
   bounded path-level file/dependency/test inventory.
-- [ ] T003 Independently verify mandatory Spec 009 and Spec 008 closing
+- [x] T003 Independently verify mandatory Spec 009 and Spec 008 closing
   prereqs, record evidence/status; no new financial code or migration.
 - [x] T004 Record owner approval, decisions D010-1–12, explicit API/model sketch,
   authorization and transactions, migration/restore and verification plan;
   verify RT-01–05 boundaries against gateway-realtime, S14/S35 and RB-7.
-- [ ] Exit: no unresolved blocking authority, prerequisite or security concern.
+- [x] Exit: no unresolved blocking authority, prerequisite or security concern.
 
 ## C1 — Sports catalog
 
-- [ ] T101 Register S06 per registry, Maven, native layout, private DB/Flyway,
+- [x] T101 Register S06 per registry, Maven, native layout, private DB/Flyway,
   Docker and architecture tests; no speculative services.
-- [ ] T102 Sports, competitions/seasons, participants and scoped versioned
+- [x] T102 Sports, competitions/seasons, participants and scoped versioned
   CRUD; idempotency and revision/archive constraints.
-- [ ] T103 Scoring, periods, game-event type and statistic schema; activation
+- [x] T103 Scoring, periods, game-event type and statistic schema; activation
   rejects incomplete/invalid/cyclic/cross-sport definitions.
-- [ ] T104 Authenticated internal commands/read DTOs; history queries,
+- [x] T104 Authenticated internal commands/read DTOs; history queries,
   pagination, observability, audit and applicable durable local facts.
-- [ ] T105 Unit, integration, concurrency, authorization and real DB tests;
+- [x] T105 Unit, integration, concurrency, authorization and real DB tests;
   commit coherent checkpoint and update evidence.
 
 ## C2 — Event lifecycle

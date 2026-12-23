@@ -32,8 +32,10 @@
     <module>services/transactions</module>
     <module>services/reconciliation</module>
     <module>services/recovery-control</module>
+    <module>services/sports-catalog</module>
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
+    <module>tests/catalog-e2e</module>
   </modules>
 
   <properties>
@@ -176,6 +178,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-recovery-control</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-sports-catalog</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

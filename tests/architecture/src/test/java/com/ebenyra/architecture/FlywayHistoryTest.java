@@ -37,6 +37,11 @@ class FlywayHistoryTest {
 
     private static final int MIGRATIONS = 57;
 
+    /** The migrations that Spec 010 adds, recorded apart so that the earlier history stays byte-identical. */
+    private static final Path ADDED = REPOSITORY.resolve("specs/010-sports-events-markets/evidence/flyway-sha256.txt");
+
+    private static final int ADDED_MIGRATIONS = 1;
+
     private static final Pattern KEY = Pattern.compile("(?:^|/)src/main/resources/(db/[^/]+/[^/]+\\.sql)$");
 
     private static final Set<String> SKIPPED = Set.of("target", ".git", "graphify-out", "node_modules");
@@ -74,8 +79,8 @@ class FlywayHistoryTest {
         return keyed;
     }
 
-    private static List<Migration> manifest() throws IOException {
-        return Files.readAllLines(MANIFEST, StandardCharsets.UTF_8).stream()
+    private static List<Migration> manifest(Path file) throws IOException {
+        return Files.readAllLines(file, StandardCharsets.UTF_8).stream()
                 .filter(line -> !line.isBlank())
                 .map(line -> line.split(" [ *]", 2))
                 .map(parts -> new Migration(parts[1], parts[0]))
@@ -116,11 +121,15 @@ class FlywayHistoryTest {
 
     @Test
     void everyRecordedMigrationIsPresentUnchangedAndAlone() throws IOException {
-        List<Migration> recorded = manifest();
+        List<Migration> earlier = manifest(MANIFEST);
+        List<Migration> added = manifest(ADDED);
         List<Migration> present = tree();
 
-        assertThat(recorded).hasSize(MIGRATIONS);
-        assertThat(present).hasSize(MIGRATIONS);
+        assertThat(earlier).hasSize(MIGRATIONS);
+        assertThat(added).hasSize(ADDED_MIGRATIONS);
+        List<Migration> recorded = new ArrayList<>(earlier);
+        recorded.addAll(added);
+        assertThat(present).hasSize(MIGRATIONS + ADDED_MIGRATIONS);
         assertThat(differences(recorded, present)).isEmpty();
     }
 

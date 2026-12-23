@@ -57,7 +57,9 @@
       "name": "sports-catalog",
       "profile": "moderate-or-light-ddd-hexagonal",
       "profile_detail": "light-ddd-hexagonal",
-      "persistence": "orm-first-hybrid-permitted"
+      "persistence": "orm-first-hybrid-permitted",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/sports-catalog", "kind": "service"}]
     },
     {
       "id": "S07",

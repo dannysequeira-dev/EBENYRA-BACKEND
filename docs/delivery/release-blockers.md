@@ -54,8 +54,13 @@ authorized.
   spec 009 slice compares the original incident and epoch with the admitted context before these writes, prevents the reassertion
   sender adopting a later lease, and binds the owner HTTP sender epoch to its admission. A shared boundary and targeted
   architecture rule guard the quarantine and restore record writers. The owner reported the first two patches' tests passing;
-  the third patch and exact-final-commit review, both full gates and drill evidence are still pending. Do not treat the slice as
-  closed or the development prerequisite as accepted until that evidence is recorded.
+  the slice was merged in PR #10 with both gates recorded as passing on the same tree, and Spec 010 checkpoint C0 recorded
+  independent reviews and failing-without-the-guard evidence
+  ([c0-baseline](../../specs/010-sports-events-markets/evidence/c0-baseline.md)).
+- **Epoch binding in Reconciliation recovery runs (found at Spec 010 C0, open for the owner).** `recoveryRun` reads the
+  epoch before admission, and its start, finish, finding and freeze-record writes compare neither incident nor epoch with
+  the admitted context, so a local run record can be wrong. The control plane refuses stale evidence. Same class as above;
+  not one of the Spec 009 items. No financial code was changed for it.
 - **`LIFT_NOT_STATED` is retryable although the control plane may refuse with a 4xx.** A refusal that cannot succeed on repetition is
   reported as retryable. The retry is harmless (it records nothing and states again) but a caller may loop. Distinguishing the two
   changes a contract and needs approval.

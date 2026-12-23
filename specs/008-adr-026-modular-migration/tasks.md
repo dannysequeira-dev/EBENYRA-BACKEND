@@ -72,7 +72,8 @@ Status: **approved by the owner on 2026-12-13**. One commit per checkpoint (C). 
 
 - [x] T9.1 Update registry, standards, architecture testing, knowledge graph, service READMEs,
   migration handoff, progress and module diagram.
-- [ ] T9.2 Both gates on the exact final commit; test relocation mapping and coverage comparison.
+- [x] T9.2 Both gates on the exact final commit; test relocation mapping and coverage comparison.
+  Recorded 2026-12-23 from the publication evidence of `fab77b3`, whose tree equals the merged `0d6f367`.
   Note: the mapping and comparison are in [c9-acceptance](evidence/c9-acceptance.md); the gates are still to be run.
 - [x] T9.3 Independent architecture, security and financial reviews of the final diff; fix findings;
   re-run gates. Findings fixed in `584c455` and re-reviewed (reported by the owner's session); the gates on the final

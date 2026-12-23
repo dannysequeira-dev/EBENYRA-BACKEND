@@ -50,6 +50,12 @@ functional service development begins.
 - Third-patch execution, failing-baseline or mutation evidence where not already recorded, independent review, both
   full gates and their drills on the exact final commit remain to be recorded. This checkpoint is not G3 or G6 approval.
 
+## Later evidence (2026-12-23)
+
+Merged as PR #10 (`cc8d6dd`). Independent reviews and guard-removal test evidence are recorded in
+[Spec 010 C0](../010-sports-events-markets/evidence/c0-baseline.md), which also records a further instance of the defect
+class in Reconciliation recovery runs. Items 3, 4 and 6 stay open.
+
 ## Requirements to carry over
 
 Reproduce each race against real PostgreSQL before fixing it; admission first in the transaction that writes; no remote call

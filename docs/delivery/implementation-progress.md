@@ -3,7 +3,14 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-12-15. Branch: `refactor/adr-026-modular-architecture` (spec 008, not merged).
+Last updated: 2026-12-23. Branch: `feat/spec-010-sports-events-markets`.
+
+## Current status (2026-12-23)
+
+Spec 008 is merged (PR #9, `0d6f367`) and the Spec 009 epoch-binding slice is merged (PR #10, `cc8d6dd`). Text below that
+calls them unmerged or pending is historical. Spec 009 items 3, 4 and 6 are deferred, not closed. Spec 010 is approved;
+C0 evidence is in [c0-baseline](../../specs/010-sports-events-markets/evidence/c0-baseline.md) and the journal in
+[progress](../../specs/010-sports-events-markets/evidence/progress.md).
 
 **Owner decisions of 2026-12-10 supersede every "open for the owner" statement below** (ADR-024 D1 to D5, the evidence defaults, the lift
 and the anchor): see the ADRs and [release-blockers.md](release-blockers.md), which is the one list of what stays open for production.

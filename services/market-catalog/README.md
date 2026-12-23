@@ -1,6 +1,6 @@
 # S10 — market-catalog
 
-**Design only** | Markets and pricing | P0
+**Partly implemented (Spec 010, local and synthetic)** | Markets and pricing | P0
 
 Source: Backend Architecture and Microservices v0.1 (03), §5, S10; functional mapping [D11](../../docs/domains/d11.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
 
@@ -13,7 +13,7 @@ Own market types, concrete markets, selection identity, periods and line types.
 ## Owned conceptual model
 MarketTypeDefinition; Market; Selection; SpecifierSchema; MarketTemplate; MarketRevision.
 
-Private logical DB: `db_market_catalog`. Own credentials, migrations, backup, restore and retention; no foreign service SQL. Physical schemas and storage engine remain unselected.
+Private logical DB: `db_market_catalog`. Own credentials, migrations, backup, restore and retention; no foreign service SQL. PostgreSQL schema in the service's `V1` migration; see below.
 
 ## Semantic contracts
 Commands/queries: RegisterMarketType; CreateMarket; AddSelection; ValidateSpecifier; ArchiveMarketDefinition.
@@ -32,3 +32,9 @@ Incomplete or invalid market cannot be offered.
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+## Implemented by Spec 010
+Versioned market types and templates, concrete markets with typed specifiers, selections, canonical identity and
+definition facts. [API contract](../../specs/010-sports-events-markets/contracts/market-catalog.md). Not implemented:
+prices, availability, offers, automatic market generation, settlement rules.
+Operation and limits: [runbook](../../docs/operations/sports-events-markets.md). No publisher, consumer or public API.

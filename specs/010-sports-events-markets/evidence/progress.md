@@ -108,5 +108,16 @@ Registered for the owner; out of the scope of Spec 010.
 - `GameWorkflowIT`: soccer, basketball, tennis and American football over the three real services, each with an
   invalid counterpart, and the Argentina vs Germany case. Targeted run: architecture 469, catalog 52, all passed
   (`.artifacts/spec010/c4-it.log`).
-- T403 stays open until the database restore drill of C5.
-- Next exact task: T501.
+- C4 committed as `5bb7e83`; full gate passed (469 architecture, 415 financial end-to-end, 52 catalog).
+
+## C5 — delivery
+
+- Sandbox: `catalog-postgres` with its own networks and volume, the three services, Prometheus 5 -> 8 targets. Image
+  gate: eight services, `scripts/catalog-smoke.sh`, SIGTERM, scan and SBOM. Passed on the first run
+  (`.artifacts/spec010/c5-images.log`); Docker had about 9.7 GiB.
+- Restore: each catalog database dumped, dropped and restored with identical table fingerprints and trigger counts;
+  history, live list, market and replayed commands answered as before. This closes the restore part of T207 and T403.
+- Audit (T501): reactor, registry, architecture tests, Dockerfiles, Compose, Prometheus, scan and SBOM cover the three
+  services. The Grafana service dashboard selects any scraped service; no catalog-specific panel or alert was added.
+- Docs: runbook and handoff in `docs/operations/sports-events-markets.md`, service cards, implementation progress.
+- Next exact task: T504 (three independent reviews), then the gates on the final HEAD.

@@ -46,7 +46,7 @@ test evidence; no unchecked requirements are implicitly waived. Add
   documented equivalent raw statuses; sport, competition, season, date range),
   bounded stable pagination, scope validation and query-plan-backed DB indexes.
   No implicit current-day/live-time inference or cross-tenant count/lookup.
-- [ ] T207 Document EV-07 envelope, payload, identity/version semantics;
+- [x] T207 Document EV-07 envelope, payload, identity/version semantics;
   test real DB restart/restore, fact uniqueness and suspend/resume/end query
   transitions. No broker/relay/consumer. Commit C2.
 
@@ -68,7 +68,7 @@ test evidence; no unchecked requirements are implicitly waived. Add
   period and alternate total fixtures. Prove invalid semantic counterparts.
 - [x] T402 Basketball quarterly total and player points; tennis set/ace
   and individual sides; American football signed spread and touchdown/yard.
-- [ ] T403 Exercise real S06 -> S07 -> S10 manual workflow with actual
+- [x] T403 Exercise real S06 -> S07 -> S10 manual workflow with actual
   authenticated HTTP and PostgreSQL, pinned revisions, cross-scope rejection,
   dependency timeout/no mutation, history and restore; commit.
 - [x] T404 Prove the Live Now foundation across multiple sports/competitions/
@@ -82,13 +82,13 @@ test evidence; no unchecked requirements are implicitly waived. Add
 
 ## C5 — Delivery
 
-- [ ] T501 Audit all reactor, registry, ArchUnit, Docker/build/Compose, test,
+- [x] T501 Audit all reactor, registry, ArchUnit, Docker/build/Compose, test,
   image scan/SBOM, smoke, SIGTERM, network isolation, metrics/Grafana surfaces.
-- [ ] T502 New per-owner DB restore exercise with representative data,
+- [x] T502 New per-owner DB restore exercise with representative data,
   receipt/history/reference and S07 outbox identity/live-query integrity and
   no changes to existing financial DR
   set; preserve all existing drills.
-- [ ] T503 Update actual implemented service/domain and delivery docs, local
+- [x] T503 Update actual implemented service/domain and delivery docs, local
   runbook, next-spec map; scope and release blockers accurate. Handoff
   S07 live filters/facts to later S14/S35/gateway work, retain RB-7 and document
   RT-01–05 (independent navigation/board, book visibility, replay/resnapshot).

@@ -11,3 +11,6 @@ scrape_configs:
       - {targets: ["transactions:9090"], labels: {service: transactions}}
       - {targets: ["reconciliation:9090"], labels: {service: reconciliation}}
       - {targets: ["recovery-control:9090"], labels: {service: recovery-control}}
+      - {targets: ["sports-catalog:9090"], labels: {service: sports-catalog}}
+      - {targets: ["event-lifecycle:9090"], labels: {service: event-lifecycle}}
+      - {targets: ["market-catalog:9090"], labels: {service: market-catalog}}

@@ -12,6 +12,10 @@ calls them unmerged or pending is historical. Spec 009 items 3, 4 and 6 are defe
 C0 evidence is in [c0-baseline](../../specs/010-sports-events-markets/evidence/c0-baseline.md) and the journal in
 [progress](../../specs/010-sports-events-markets/evidence/progress.md).
 
+Spec 010 materializes S06, S07 and S10 (ORM-first for S06 and S10, JDBC for S07), with local commits only and nothing
+pushed. Operation, limits and the handoff are in [sports-events-markets](../operations/sports-events-markets.md). The
+sentence further down that says no ORM service is materialized is historical.
+
 **Owner decisions of 2026-12-10 supersede every "open for the owner" statement below** (ADR-024 D1 to D5, the evidence defaults, the lift
 and the anchor): see the ADRs and [release-blockers.md](release-blockers.md), which is the one list of what stays open for production.
 

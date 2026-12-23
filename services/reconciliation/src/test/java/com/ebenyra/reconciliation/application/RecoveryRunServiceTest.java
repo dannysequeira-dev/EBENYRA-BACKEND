@@ -74,7 +74,7 @@ class RecoveryRunServiceTest {
 
         @Override
         public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
-            return work.apply(new AdmittedContext(0, "-", "OPEN"));
+            return work.apply(new AdmittedContext(EPOCH, INCIDENT.toString(), "RECONCILING"));
         }
 
         @Override
@@ -348,6 +348,38 @@ class RecoveryRunServiceTest {
         service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
 
         verify(runs).finishRecovery(any(), eq(RunStatus.FAILED), any(), eq(0), eq(TICKET), any());
+    }
+
+    @Test
+    void aRunAdmittedInAnotherEpochThanItsOwnIsNotStarted() {
+        when(epochs.currentEpoch()).thenReturn(EPOCH - 1);
+
+        assertThatThrownBy(() -> service.recoveryRun(SCOPE, "operator", INCIDENT, 0))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("RECOVERY_EPOCH_MISMATCH"));
+
+        verify(runs, never()).startRecovery(any(), any(), any(), any(), anyLong(), anyLong());
+    }
+
+    @Test
+    void aRunOfAnotherIncidentThanTheAdmittedOneIsNotStarted() {
+        assertThatThrownBy(() -> service.recoveryRun(SCOPE, "operator", UUID.randomUUID(), 0))
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo("INCIDENT_MISMATCH"));
+
+        verify(runs, never()).startRecovery(any(), any(), any(), any(), anyLong(), anyLong());
+    }
+
+    @Test
+    void aRunWhoseEpochPassedAfterItEndedStatesNothing() {
+        when(epochs.currentEpoch()).thenReturn(EPOCH, EPOCH, EPOCH + 1);
+
+        var result = service.recoveryRun(SCOPE, "operator", INCIDENT, 0);
+
+        verify(runs).finishRecovery(any(), eq(RunStatus.PASSED), any(), eq(0), eq(TICKET), any());
+        verify(control, never()).submit(any(), any());
+        assertThat(result.evidenceReceipt()).isEqualTo("EPOCH_CHANGED");
+        assertThat(result.evidenceDigest()).isNull();
     }
 
     @Test

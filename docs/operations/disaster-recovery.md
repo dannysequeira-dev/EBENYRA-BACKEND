@@ -318,7 +318,9 @@ The keys are still generated when the sandbox runs and never stored in the repos
    (`RUN_SUPERSEDED`, `evidenceKept` false, receipt `REFUSED_409`), and so is a finding identifier that another scope
    already stated in the incident (`FINDING_ID_REUSED`). A run that could get no ticket is `FAILED`, states nothing
    (`evidenceReceipt` `NO_TICKET`) and never counts. Only one recovery run of an incident and a scope runs at a time
-   (`RECOVERY_RUN_IN_PROGRESS`, 409). A `run/1` statement that an earlier control plane kept is a legacy run and never
+   (`RECOVERY_RUN_IN_PROGRESS`, 409). A run is bound to the incident and epoch of the lease: one that names another
+   incident is refused (`INCIDENT_MISMATCH`, 409), and `RECOVERY_EPOCH_MISMATCH` asks for a repeat. A run whose epoch
+   passes while it runs ends `FAILED`, and it states nothing (`evidenceReceipt` `EPOCH_CHANGED`); run again. A `run/1` statement that an earlier control plane kept is a legacy run and never
    counts: run again. If `evidenceKept` is false the control plane did not keep the statement: run again. That is a new
    run with its own ticket and statement; the earlier one stays in the database of Reconciliation only.
 8. **Quarantine and review.** For each finding of the newest run of a scope (a run with discrepancies) that shows a

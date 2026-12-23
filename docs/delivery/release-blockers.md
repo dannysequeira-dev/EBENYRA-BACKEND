@@ -57,10 +57,17 @@ authorized.
   the slice was merged in PR #10 with both gates recorded as passing on the same tree, and Spec 010 checkpoint C0 recorded
   independent reviews and failing-without-the-guard evidence
   ([c0-baseline](../../specs/010-sports-events-markets/evidence/c0-baseline.md)).
-- **Epoch binding in Reconciliation recovery runs (found at Spec 010 C0, open for the owner).** `recoveryRun` reads the
-  epoch before admission, and its start, finish, finding and freeze-record writes compare neither incident nor epoch with
-  the admitted context, so a local run record can be wrong. The control plane refuses stale evidence. Same class as above;
-  not one of the Spec 009 items. No financial code was changed for it.
+- **Epoch binding in Reconciliation recovery runs (found at Spec 010 C0, corrected under owner authorization).** Run
+  creation, findings, the freeze flag, a freeze baseline and completion are now written only while the writing transaction
+  is admitted in the run's incident and epoch; an obsolete run ends FAILED without a digest and states no evidence
+  ([authorization](../../specs/009-recovery-admission-hardening/scope.md)). Accepted limits: the wallet is still frozen and
+  the confirmed freeze sequence is still remembered (never as a baseline) by an obsolete run, because both only make later
+  detection stricter. As a result a later run does not restate `FREEZE_REGRESSION` for a wallet that is still frozen, and
+  after its release one further refreeze can follow from the higher sequence recorded earlier. A run whose finish is
+  refused stays RUNNING: after an incident change it blocks only the passed incident; with no valid lease it blocks the
+  next run of the current incident, as before (V10). A lease that lapses after a run ended and before it is stated also
+  answers `EPOCH_CHANGED`; that run keeps its status and digest, states nothing and must be run again. The architecture
+  rule for bound recovery writes still covers Transactions only.
 - **`LIFT_NOT_STATED` is retryable although the control plane may refuse with a 4xx.** A refusal that cannot succeed on repetition is
   reported as retryable. The retry is harmless (it records nothing and states again) but a caller may loop. Distinguishing the two
   changes a contract and needs approval.

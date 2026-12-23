@@ -106,7 +106,7 @@ public final class EventCommandServiceImpl implements EventCommandService {
                     now);
             Change change = new Change(List.of("EventCreated"), null, null, context.actor(), context.reason(), now);
             fixtures.create(fixture, change);
-            record(context, fixture, change, null, null);
+            record(context, fixture, change, null);
             return new EventReceipts.Outcome(List.of(fixture), null);
         });
     }
@@ -119,7 +119,8 @@ public final class EventCommandServiceImpl implements EventCommandService {
         String hash = RequestHash.of("status", command.eventId(), expected, next, start, context.reason());
         return apply(context, hash, () -> {
             Fixture current = lockCurrent(context.tenantId(), command.eventId(), expected);
-            return store(context, current, current.moveTo(next, start, now()));
+            Instant now = now();
+            return store(context, current, current.moveTo(next, start, now), now);
         });
     }
 
@@ -130,7 +131,7 @@ public final class EventCommandServiceImpl implements EventCommandService {
         String hash = RequestHash.of("schedule", command.eventId(), expected, start, context.reason());
         return apply(context, hash, () -> {
             Fixture current = lockCurrent(context.tenantId(), command.eventId(), expected);
-            return store(context, current, current.reschedule(start));
+            return store(context, current, current.reschedule(start), now());
         });
     }
 
@@ -170,38 +171,36 @@ public final class EventCommandServiceImpl implements EventCommandService {
             if (type == RelationType.PARENT_CHILD && fixtures.isAncestor(tenant, link.targetId(), link.sourceId())) {
                 throw Problem.conflict("RELATIONSHIP_CYCLE", "The link would close a cycle");
             }
-            fixtures.link(tenant, link, context.actor(), context.reason(), now());
+            Instant now = now();
+            fixtures.link(tenant, link, context.actor(), context.reason(), now);
             Fixture source = sourceFirst ? first : second;
             Fixture target = sourceFirst ? second : first;
             return new EventReceipts.Outcome(
-                    List.of(
-                            changeFamily(context, source, link, target.id()),
-                            changeFamily(context, target, link, source.id())),
-                    link);
+                    List.of(changeFamily(context, source, link, now), changeFamily(context, target, link, now)), link);
         });
     }
 
-    private Fixture changeFamily(CommandContext context, Fixture current, Relationship link, UUID other) {
+    private Fixture changeFamily(CommandContext context, Fixture current, Relationship link, Instant now) {
         Fixture.Next next = current.familyChanged();
-        Change change = change(context, current, next);
+        Change change = change(context, current, next, now);
         fixtures.save(next.fixture(), change);
-        record(context, next.fixture(), change, link, other);
+        record(context, next.fixture(), change, link);
         return next.fixture();
     }
 
-    private EventReceipts.Outcome store(CommandContext context, Fixture current, Fixture.Next next) {
-        Change change = change(context, current, next);
+    private EventReceipts.Outcome store(CommandContext context, Fixture current, Fixture.Next next, Instant now) {
+        Change change = change(context, current, next, now);
         fixtures.save(next.fixture(), change);
-        record(context, next.fixture(), change, null, null);
+        record(context, next.fixture(), change, null);
         return new EventReceipts.Outcome(List.of(next.fixture()), null);
     }
 
-    private Change change(CommandContext context, Fixture current, Fixture.Next next) {
+    private Change change(CommandContext context, Fixture current, Fixture.Next next, Instant now) {
         return new Change(
-                next.facts(), current.status(), current.scheduledStart(), context.actor(), context.reason(), now());
+                next.facts(), current.status(), current.scheduledStart(), context.actor(), context.reason(), now);
     }
 
-    private void record(CommandContext context, Fixture fixture, Change change, Relationship link, UUID other) {
+    private void record(CommandContext context, Fixture fixture, Change change, Relationship link) {
         boolean moved = change.previousScheduledStart() != null
                 && !change.previousScheduledStart().equals(fixture.scheduledStart());
         for (String type : change.facts()) {
@@ -222,7 +221,8 @@ public final class EventCommandServiceImpl implements EventCommandService {
                     fixture.statusChangedAt(),
                     link == null ? null : link.id(),
                     link == null ? null : link.type().name(),
-                    other,
+                    link == null ? null : link.sourceId(),
+                    link == null ? null : link.targetId(),
                     context.actor(),
                     context.idempotencyKey(),
                     change.at()));

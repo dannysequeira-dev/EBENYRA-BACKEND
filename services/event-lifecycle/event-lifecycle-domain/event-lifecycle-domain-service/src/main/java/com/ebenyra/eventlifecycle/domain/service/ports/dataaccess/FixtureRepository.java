@@ -40,8 +40,8 @@ public interface FixtureRepository {
 
     Optional<Fixture> findRevision(UUID tenantId, UUID id, int revision);
 
-    /** Oldest first. */
-    List<Revision> history(UUID tenantId, UUID id);
+    /** Revisions above the given one, oldest first. */
+    List<Revision> history(UUID tenantId, UUID id, int after, int limit);
 
     /** Ordered by scheduled start, then identity. */
     List<Fixture> search(UUID tenantId, Criteria criteria);

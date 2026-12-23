@@ -19,7 +19,8 @@ public record LifecycleFact(
         Instant statusChangedAt,
         UUID relationshipId,
         String relationshipType,
-        UUID relatedEventId,
+        UUID sourceEventId,
+        UUID targetEventId,
         String actor,
         String causationId,
         Instant occurredAt) {}

@@ -64,7 +64,8 @@ CREATE TABLE outbox_event (
     trace_id          text,
     actor             text        NOT NULL,
     producer          text        NOT NULL,
-    payload           jsonb       NOT NULL,
+    -- json, not jsonb: the stored text is the text that payload_hash covers.
+    payload           json        NOT NULL,
     payload_hash      char(64)    NOT NULL,
     recorded_at       timestamptz NOT NULL DEFAULT now(),
     published_at      timestamptz,

@@ -9,8 +9,10 @@ import com.ebenyra.sportscatalog.domain.CatalogRevision;
 import com.ebenyra.sportscatalog.domain.CatalogSnapshot;
 import com.ebenyra.sportscatalog.domain.CatalogState;
 import com.ebenyra.sportscatalog.domain.Definition;
+import java.time.DateTimeException;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -170,9 +172,10 @@ public class CatalogController {
             @PathVariable UUID id,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
-            @RequestParam(required = false) Integer revision) {
+            @RequestParam(required = false) String revision) {
         caller.require(READ);
-        return view(service.get(caller.scope(tenantId, bookId).tenantId(), kind(collection), id, revision));
+        return view(service.get(
+                caller.scope(tenantId, bookId).tenantId(), kind(collection), id, stated(revision, Integer::valueOf)));
     }
 
     @GetMapping
@@ -181,12 +184,16 @@ public class CatalogController {
             @PathVariable String collection,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
-            @RequestParam(required = false) UUID parentId,
-            @RequestParam(required = false) UUID after,
+            @RequestParam(required = false) String parentId,
+            @RequestParam(required = false) String after,
             @RequestParam(defaultValue = "50") int limit) {
         caller.require(READ);
-        CatalogService.Page page =
-                service.list(caller.scope(tenantId, bookId).tenantId(), kind(collection), parentId, after, limit);
+        CatalogService.Page page = service.list(
+                caller.scope(tenantId, bookId).tenantId(),
+                kind(collection),
+                stated(parentId, UUID::fromString),
+                stated(after, UUID::fromString),
+                limit);
         return new PageView(page.entries().stream().map(CatalogController::view).toList(), page.next());
     }
 
@@ -228,6 +235,18 @@ public class CatalogController {
             return json.treeToValue(node, shape);
         } catch (JacksonException malformed) {
             throw Problem.invalid("INVALID_DEFINITION", "The definition is malformed");
+        }
+    }
+
+    /** A parameter that is present but blank or malformed is refused: it never widens what is returned. */
+    private static <T> T stated(String value, Function<String, T> parse) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return parse.apply(value);
+        } catch (IllegalArgumentException | DateTimeException malformed) {
+            throw Problem.invalid("INVALID_REQUEST", "A parameter is blank or malformed");
         }
     }
 }

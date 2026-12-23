@@ -46,7 +46,7 @@ test evidence; no unchecked requirements are implicitly waived. Add
   documented equivalent raw statuses; sport, competition, season, date range),
   bounded stable pagination, scope validation and query-plan-backed DB indexes.
   No implicit current-day/live-time inference or cross-tenant count/lookup.
-- [x] T207 Document EV-07 envelope, payload, identity/version semantics;
+- [ ] T207 Document EV-07 envelope, payload, identity/version semantics;
   test real DB restart/restore, fact uniqueness and suspend/resume/end query
   transitions. No broker/relay/consumer. Commit C2.
 

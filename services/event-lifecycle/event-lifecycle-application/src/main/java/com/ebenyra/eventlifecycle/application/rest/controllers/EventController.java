@@ -1,5 +1,6 @@
 package com.ebenyra.eventlifecycle.application.rest.controllers;
 
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.eventlifecycle.domain.service.dto.command.ChangeStatus;
 import com.ebenyra.eventlifecycle.domain.service.dto.command.CommandContext;
 import com.ebenyra.eventlifecycle.domain.service.dto.command.CreateEvent;
@@ -14,9 +15,11 @@ import com.ebenyra.eventlifecycle.domain.service.policies.EventPermissions;
 import com.ebenyra.eventlifecycle.domain.service.ports.input.service.EventCommandService;
 import com.ebenyra.eventlifecycle.domain.service.ports.input.service.EventQueryService;
 import com.ebenyra.infrastructure.platform.Caller;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -150,8 +153,8 @@ public class EventController {
             @PathVariable UUID id,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
-            @RequestParam(required = false) Integer revision) {
-        return queries.get(readable(caller, tenantId, bookId), id, revision);
+            @RequestParam(required = false) String revision) {
+        return queries.get(readable(caller, tenantId, bookId), id, stated(revision, Integer::valueOf));
     }
 
     @GetMapping("/events/{id}/history")
@@ -159,8 +162,10 @@ public class EventController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID id,
             @RequestParam UUID tenantId,
-            @RequestParam UUID bookId) {
-        return queries.history(readable(caller, tenantId, bookId), id);
+            @RequestParam UUID bookId,
+            @RequestParam(defaultValue = "0") int after,
+            @RequestParam(defaultValue = "50") int limit) {
+        return queries.history(readable(caller, tenantId, bookId), id, after, limit);
     }
 
     @GetMapping("/events")
@@ -170,16 +175,25 @@ public class EventController {
             @RequestParam UUID bookId,
             @RequestParam(required = false) String view,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) UUID sportId,
-            @RequestParam(required = false) UUID competitionId,
-            @RequestParam(required = false) UUID seasonId,
-            @RequestParam(required = false) Instant startFrom,
-            @RequestParam(required = false) Instant startTo,
+            @RequestParam(required = false) String sportId,
+            @RequestParam(required = false) String competitionId,
+            @RequestParam(required = false) String seasonId,
+            @RequestParam(required = false) String startFrom,
+            @RequestParam(required = false) String startTo,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "50") int limit) {
         return queries.list(
                 readable(caller, tenantId, bookId),
-                new ListEvents(view, status, sportId, competitionId, seasonId, startFrom, startTo, cursor, limit));
+                new ListEvents(
+                        view,
+                        status,
+                        stated(sportId, UUID::fromString),
+                        stated(competitionId, UUID::fromString),
+                        stated(seasonId, UUID::fromString),
+                        stated(startFrom, Instant::parse),
+                        stated(startTo, Instant::parse),
+                        cursor,
+                        limit));
     }
 
     private static UUID readable(Caller caller, UUID tenantId, UUID bookId) {
@@ -191,5 +205,17 @@ public class EventController {
         caller.require(EventPermissions.WRITE);
         var scope = caller.scope(tenantId, bookId);
         return new CommandContext(scope.tenantId(), scope.bookId(), caller.name(), key, reason);
+    }
+
+    /** A parameter that is present but blank or malformed is refused: it never widens what is returned. */
+    private static <T> T stated(String value, Function<String, T> parse) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return parse.apply(value);
+        } catch (IllegalArgumentException | DateTimeException malformed) {
+            throw Problem.invalid("INVALID_REQUEST", "A parameter is blank or malformed");
+        }
     }
 }

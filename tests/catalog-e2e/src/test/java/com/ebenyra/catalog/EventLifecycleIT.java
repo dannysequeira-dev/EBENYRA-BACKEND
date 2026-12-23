@@ -461,6 +461,89 @@ class EventLifecycleIT {
     }
 
     @Test
+    void aBlankFilterIsRefusedAndNeverWidensAList() {
+        for (String blank : List.of(
+                "&sportId=",
+                "&competitionId=",
+                "&seasonId=",
+                "&startFrom=",
+                "&startTo=",
+                "&cursor=",
+                "&status=",
+                "&view=",
+                "&startFrom=%2B1000000000-01-01T00:00:00Z",
+                "&cursor=99999999999999999_0_" + UUID.randomUUID())) {
+            assertThat(get(stack.events, OPERATIONS, EVENTS_API + stack.scopeQuery() + blank)
+                            .status())
+                    .as(blank)
+                    .isEqualTo(400);
+        }
+        assertThat(events.read(fixture(), "&revision=").status()).isEqualTo(400);
+    }
+
+    @Test
+    void aRepeatedCommandWritesNothingAgainAndALinkStatesItsDirection() {
+        UUID parent = fixture();
+        UUID child = fixture();
+        var status = stack.command("expectedRevision", 1, "status", "SCHEDULED");
+        var moved = ok(post(stack.events, OPERATIONS, EVENTS_API + "/" + parent + "/status", status));
+        var schedule = stack.command(
+                "expectedRevision", 2, "scheduledStart", KICKOFF.plusSeconds(60).toString());
+        ok(post(stack.events, OPERATIONS, EVENTS_API + "/" + parent + "/schedule", schedule));
+        var link = stack.command(
+                "type",
+                "PARENT_CHILD",
+                "sourceId",
+                parent,
+                "expectedSourceRevision",
+                3,
+                "targetId",
+                child,
+                "expectedTargetRevision",
+                1);
+        var linked = ok(post(stack.events, OPERATIONS, "/internal/v1/event-relationships", link));
+        long written = facts(parent) + facts(child);
+
+        assertThat(ok(post(stack.events, OPERATIONS, EVENTS_API + "/" + parent + "/status", status))
+                        .body())
+                .isEqualTo(moved.body());
+        ok(post(stack.events, OPERATIONS, EVENTS_API + "/" + parent + "/schedule", schedule));
+        assertThat(ok(post(stack.events, OPERATIONS, "/internal/v1/event-relationships", link))
+                        .body())
+                .isEqualTo(linked.body());
+
+        assertThat(facts(parent) + facts(child)).isEqualTo(written);
+        assertThat(events.revision(parent)).isEqualTo(4);
+        assertThat(count(
+                        "event_lifecycle",
+                        "SELECT count(*) FROM outbox_event WHERE aggregate_id = ? AND payload ->> 'sourceEventId' = ?"
+                                + " AND payload ->> 'targetEventId' = ? AND recorded_at >= occurred_at",
+                        child,
+                        parent.toString(),
+                        child.toString()))
+                .isOne();
+
+        var page = ok(get(
+                        stack.events,
+                        OPERATIONS,
+                        EVENTS_API + "/" + parent + "/history" + stack.scopeQuery() + "&limit=3"))
+                .body();
+        assertThat(page.get("entries").size()).isEqualTo(3);
+        assertThat(page.get("next").asInt()).isEqualTo(3);
+
+        String theirs = "?tenantId=" + stack.otherTenant + "&bookId=" + stack.book;
+        for (String path : List.of("/" + parent, "/" + parent + "/history")) {
+            assertThat(get(stack.events, OPERATIONS, EVENTS_API + path + theirs).status())
+                    .isEqualTo(404);
+        }
+        var foreign = stack.command("expectedRevision", 4, "status", "IN_PROGRESS");
+        foreign.put("tenantId", stack.otherTenant);
+        assertThat(post(stack.events, OPERATIONS, EVENTS_API + "/" + parent + "/status", foreign)
+                        .status())
+                .isEqualTo(404);
+    }
+
+    @Test
     void theDatabaseKeepsHistory() throws SQLException {
         UUID id = fixture();
         for (String role : List.of("app", "owner")) {

@@ -35,11 +35,16 @@ public final class EventQueryServiceImpl implements EventQueryService {
     }
 
     @Override
-    public EventHistory history(UUID tenantId, UUID eventId) {
-        List<FixtureRepository.Revision> revisions = transaction.snapshot(() -> fixtures.history(tenantId, eventId));
-        if (revisions.isEmpty()) {
-            throw Problem.notFound();
+    public EventHistory history(UUID tenantId, UUID eventId, int after, int limit) {
+        if (limit < 1 || limit > 100 || after < 0) {
+            throw invalid("The limit must be between 1 and 100 and the revision not negative");
         }
+        List<FixtureRepository.Revision> found = transaction.snapshot(() -> {
+            fixtures.find(tenantId, eventId).orElseThrow(Problem::notFound);
+            return fixtures.history(tenantId, eventId, after, limit + 1);
+        });
+        boolean more = found.size() > limit;
+        List<FixtureRepository.Revision> revisions = more ? found.subList(0, limit) : found;
         return new EventHistory(
                 eventId,
                 revisions.stream()
@@ -55,7 +60,8 @@ public final class EventQueryServiceImpl implements EventQueryService {
                                 revision.change().actor(),
                                 revision.change().reason(),
                                 revision.change().at()))
-                        .toList());
+                        .toList(),
+                more ? revisions.getLast().fixture().revision() : null);
     }
 
     @Override
@@ -68,7 +74,10 @@ public final class EventQueryServiceImpl implements EventQueryService {
                 && !query.startFrom().isBefore(query.startTo())) {
             throw invalid("The start range is empty");
         }
+        requireBounded(query.startFrom());
+        requireBounded(query.startTo());
         Position after = Position.read(query.cursor());
+        requireBounded(after == null ? null : after.start());
         FixtureRepository.Criteria criteria = new FixtureRepository.Criteria(
                 statusOf(query.view(), query.status()),
                 query.sportId(),
@@ -90,6 +99,14 @@ public final class EventQueryServiceImpl implements EventQueryService {
                                         page.getLast().id())
                                 .write()
                         : null);
+    }
+
+    private static void requireBounded(Instant instant) {
+        if (instant != null
+                && (instant.isBefore(Instant.parse("1900-01-01T00:00:00Z"))
+                        || instant.isAfter(Instant.parse("2200-01-01T00:00:00Z")))) {
+            throw invalid("A time is outside the supported range");
+        }
     }
 
     /** LIVE is the explicit status, never a comparison of the schedule with the clock. */
@@ -132,7 +149,10 @@ public final class EventQueryServiceImpl implements EventQueryService {
                 String[] parts = cursor.split("[._]", 3);
                 Instant start = Instant.ofEpochSecond(Long.parseLong(parts[0]), Long.parseLong(parts[1]));
                 return new Position(start, UUID.fromString(parts[2]));
-            } catch (IllegalArgumentException | DateTimeException | ArrayIndexOutOfBoundsException malformed) {
+            } catch (IllegalArgumentException
+                    | ArithmeticException
+                    | DateTimeException
+                    | ArrayIndexOutOfBoundsException malformed) {
                 throw invalid("The cursor is malformed");
             }
         }

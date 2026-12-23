@@ -11,7 +11,8 @@ public interface EventQueryService {
     /** The named revision, or else the current one. */
     EventView get(UUID tenantId, UUID eventId, Integer revision);
 
-    EventHistory history(UUID tenantId, UUID eventId);
+    /** Revisions above the given one, oldest first. */
+    EventHistory history(UUID tenantId, UUID eventId, int after, int limit);
 
     EventPage list(UUID tenantId, ListEvents query);
 }

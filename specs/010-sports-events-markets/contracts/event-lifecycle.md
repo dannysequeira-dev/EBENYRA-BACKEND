@@ -12,7 +12,7 @@ the credential must cover; data is keyed by tenant. Errors are `{"code", ...}` w
 | `POST /internal/v1/events/{id}/schedule` | `expectedRevision`, `scheduledStart` |
 | `POST /internal/v1/event-relationships` | `type` (`PARENT_CHILD`, `RELATED`, `FAMILY_MEMBER`), `sourceId`, `expectedSourceRevision`, `targetId`, `expectedTargetRevision` |
 | `GET /internal/v1/events/{id}` | `revision` optional |
-| `GET /internal/v1/events/{id}/history` | every revision, oldest first |
+| `GET /internal/v1/events/{id}/history` | revisions above `after`, oldest first, `limit` 1..100; `next` is the revision to continue after |
 | `GET /internal/v1/events` | `view` (`ALL`, `LIVE`, `UPCOMING`) or `status`, `sportId`, `competitionId`, `seasonId`, `startFrom` (inclusive), `startTo` (exclusive), `limit` 1..100, `cursor` |
 
 `LIVE` is status `IN_PROGRESS`; `UPCOMING` is `SCHEDULED`; neither compares the schedule with the clock. Order is
@@ -22,8 +22,11 @@ Main refusals: `INVALID_TRANSITION`, `STALE_REVISION`, `NOT_RESCHEDULABLE`, `INV
 `UNUSABLE_REFERENCE`, `FIXTURE_KEY_EXISTS`, `IDEMPOTENCY_CONFLICT`, `RELATIONSHIP_CYCLE`, `DUPLICATE_RELATIONSHIP`,
 `INVALID_RELATIONSHIP`, `CATALOG_UNAVAILABLE` (503, nothing written).
 
-A link changes both fixtures: each gets the next revision and one `EventFamilyChanged`. Links cannot be removed in
-this slice. `RELATED` has one stored direction.
+A link changes both fixtures: each gets the next revision and one `EventFamilyChanged`, whose payload states
+`relationshipId`, `relationshipType`, `sourceEventId` and `targetEventId`. Links cannot be removed in this slice, and
+there is no read of stored links besides the facts and the reply of the command. `RELATED` has one stored direction.
+A parameter that is present but blank or malformed is refused. `payload` is stored as the exact text that
+`payload_hash` covers: the length-prefixed SHA-256 of `RequestHash.of(payload)`.
 
 ## Catalog references
 

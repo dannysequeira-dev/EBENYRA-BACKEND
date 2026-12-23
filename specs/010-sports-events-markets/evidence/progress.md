@@ -65,4 +65,20 @@ Registered for the owner; out of the scope of Spec 010.
   cursor, and ALL each use their index, index-only, without a sort (`.artifacts/spec010/c2-plans.txt`). Cost
   estimates only; no performance claim.
 - "Restart" evidence is a service restart against the same database; restore of the database is C5.
-- Next exact task: review of C2, then T301.
+- C2 committed as `6fec60a`; full gate passed (438 architecture, 415 financial end-to-end, 25 catalog).
+- Independent architecture review of C2 (static): no defect in the state machine, locking, cycles, atomicity, tenant
+  scope or catalog validation. Dispositions:
+  - F1 blank filter widened a list (also in S06 parameters): fixed in both, with a test per parameter.
+  - F2 link direction missing from the fact: fixed (`sourceEventId`, `targetEventId`).
+  - F3 `recorded_at` before `occurred_at`: fixed (`clock_timestamp()`, one instant per command).
+  - F4 unbounded history: fixed (paged by revision).
+  - F5 stored links have no read endpoint: accepted limit, stated in the contract.
+  - F6 extreme times and cursors answered 500: fixed (bounded, 400).
+  - F7 `payload_hash` not checkable against `jsonb`: fixed in S06 and S07 (`payload` is `json`).
+  - Added tests: replay of status, schedule and link commands; cross-tenant read, history and status.
+  - The initial migrations changed before any release; the hash manifest was updated.
+- T207 database restore stays open until the restore drill of C5.
+- Query plans were taken for the key columns only, not the joined statement, and filters by sport, competition or
+  season without a status do not get index order. No performance claim.
+- Targeted run after the fixes: architecture 438, catalog 27, all passed (`.artifacts/spec010/c2-fix-it.log`).
+- Next exact task: T301.

@@ -148,12 +148,15 @@ public final class JdbcFixtureRepository implements FixtureRepository {
     }
 
     @Override
-    public List<Revision> history(UUID tenantId, UUID id) {
+    public List<Revision> history(UUID tenantId, UUID id, int after, int limit) {
         return jdbc.sql("""
                         SELECT r.document, r.facts, r.previous_status, r.previous_scheduled_start, r.actor, r.reason,
                             r.recorded_at
                         FROM event e JOIN event_revision r ON r.event_id = e.id
-                        WHERE e.tenant_id = :tenant AND e.id = :id ORDER BY r.revision""")
+                        WHERE e.tenant_id = :tenant AND e.id = :id AND r.revision > :after
+                        ORDER BY r.revision LIMIT :limit""")
+                .param("after", after)
+                .param("limit", limit)
                 .param("tenant", tenantId)
                 .param("id", id)
                 .query((row, n) -> {

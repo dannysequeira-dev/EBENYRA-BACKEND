@@ -17,7 +17,7 @@ CREATE TABLE event (
     UNIQUE (tenant_id, id)
 );
 
--- The list contract: every filter keeps the order of scheduled start and identity within the tenant.
+-- The list contract orders by scheduled start and identity. These serve the status filtered lists in that order.
 CREATE INDEX event_by_start ON event (tenant_id, scheduled_start, id);
 CREATE INDEX event_by_status ON event (tenant_id, status, scheduled_start, id);
 CREATE INDEX event_by_sport ON event (tenant_id, sport_id, status, scheduled_start, id);
@@ -73,14 +73,15 @@ CREATE TABLE outbox_event (
     aggregate_version bigint      NOT NULL,
     tenant_id         uuid        NOT NULL,
     occurred_at       timestamptz NOT NULL,
-    recorded_at       timestamptz NOT NULL DEFAULT now(),
+    recorded_at       timestamptz NOT NULL DEFAULT clock_timestamp(),
     correlation_id    text,
     causation_id      text        NOT NULL,
     trace_id          text,
     actor             text        NOT NULL,
     producer          text        NOT NULL,
     idempotency_key   text        NOT NULL,
-    payload           jsonb       NOT NULL,
+    -- json, not jsonb: the stored text is the text that payload_hash covers.
+    payload           json        NOT NULL,
     payload_hash      char(64)    NOT NULL,
     published_at      timestamptz,
     UNIQUE (aggregate_id, event_type, aggregate_version)

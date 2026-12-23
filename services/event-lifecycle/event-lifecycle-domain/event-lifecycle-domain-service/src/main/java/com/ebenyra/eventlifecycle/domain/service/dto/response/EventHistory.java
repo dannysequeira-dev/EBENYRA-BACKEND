@@ -4,7 +4,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-public record EventHistory(UUID eventId, List<Entry> entries) {
+/** The next page starts after revision {@code next}, which is null when there is no further one. */
+public record EventHistory(UUID eventId, List<Entry> entries, Integer next) {
     public EventHistory {
         entries = List.copyOf(entries);
     }

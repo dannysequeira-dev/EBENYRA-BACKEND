@@ -35,7 +35,7 @@ public final class JdbcLifecycleFacts implements LifecycleFacts {
                             aggregate_version, tenant_id, occurred_at, correlation_id, causation_id, trace_id, actor,
                             producer, idempotency_key, payload, payload_hash)
                         VALUES (:id, :type, 1, 'Event', :aggregate, :version, :tenant, :occurred, :correlation,
-                            :causation, :trace, :actor, 'event-lifecycle', :causation, CAST(:payload AS jsonb),
+                            :causation, :trace, :actor, 'event-lifecycle', :causation, CAST(:payload AS json),
                             :hash)""")
                 .param("id", DerivedId.of("event-fact", fact.tenantId(), fact.eventId(), fact.type(), fact.revision()))
                 .param("type", fact.type())
@@ -67,7 +67,8 @@ public final class JdbcLifecycleFacts implements LifecycleFacts {
         put(payload, "statusChangedAt", text(fact.statusChangedAt()));
         put(payload, "relationshipId", fact.relationshipId());
         put(payload, "relationshipType", fact.relationshipType());
-        put(payload, "relatedEventId", fact.relatedEventId());
+        put(payload, "sourceEventId", fact.sourceEventId());
+        put(payload, "targetEventId", fact.targetEventId());
         return payload;
     }
 

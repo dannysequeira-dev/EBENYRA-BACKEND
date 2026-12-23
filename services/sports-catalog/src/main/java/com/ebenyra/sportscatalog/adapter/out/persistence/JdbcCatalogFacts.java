@@ -39,7 +39,7 @@ public class JdbcCatalogFacts implements CatalogFacts {
                             aggregate_version, tenant_id, correlation_id, causation_id, trace_id, actor, producer,
                             payload, payload_hash)
                         VALUES (:id, :type, 1, :aggregateType, :aggregate, :version, :tenant, :correlation, :causation,
-                            :trace, :actor, 'sports-catalog', CAST(:payload AS jsonb), :hash)""")
+                            :trace, :actor, 'sports-catalog', CAST(:payload AS json), :hash)""")
                 .param("id", DerivedId.of("catalog-fact", entry.tenantId(), entry.id(), type, entry.version()))
                 .param("type", type)
                 .param("aggregateType", entry.kind().name())

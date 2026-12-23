@@ -36,6 +36,11 @@ reads `ruleResolvable: false`.
 Drafts are revised; an active revision never changes. Activating a template requires its type revision to be the active
 one and its sport revision to be the current active one.
 
+A template lists several event types or statistics only when the type has a specifier that says which one; otherwise
+it lists at most one. An event type or statistic without listed periods is allowed only in the sport's whole contest,
+the single period without a parent; with several such periods it is allowed in none. Player conditions need a
+statistic measured on an individual, and no participant condition takes a measure of the whole event.
+
 ## Markets
 
 `specifiers` is `[{name, value}]` and every value is a JSON string. `selections` is `[{outcome}]` or
@@ -80,4 +85,12 @@ The window is elapsed seconds with the start in and the end out. No clock, goal 
 
 ## Accepted limits
 
-No read of a market by its identity fields, no list across events, and no read of the facts besides the outbox table.
+- No read of a market by its identity fields, no list across events, no list of market types, and no read of the facts
+  besides the outbox table. The template list reads each revision separately.
+- Selections are never removed and an archived market keeps its identity: a draft with a wrong selection, or one whose
+  template was revised, can only be archived, and that identity cannot be defined again for the event.
+- A fixture keeps the sport revision it was created with. After the catalog activates a newer one, a template of the
+  newer revision does not fit that fixture and the older template cannot be activated again.
+- A decimal line is signed. Whose line it is is stated only when the type has a `SIDE` or `PLAYER` specifier; nothing
+  makes a type that means a handicap have one.
+- The command hash covers the values as stated (`2.5` and `2.50` under one key conflict).

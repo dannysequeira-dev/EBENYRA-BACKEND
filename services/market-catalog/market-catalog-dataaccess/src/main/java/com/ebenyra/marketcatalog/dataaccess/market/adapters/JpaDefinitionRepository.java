@@ -18,8 +18,10 @@ import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import org.springframework.stereotype.Repository;
 
-public final class JpaDefinitionRepository implements DefinitionRepository {
+@Repository
+public class JpaDefinitionRepository implements DefinitionRepository {
 
     private final EntityManager entities;
     private final JdbcClient jdbc;

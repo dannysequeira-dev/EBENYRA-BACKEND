@@ -57,6 +57,9 @@ public final class Specifiers {
             throw invalid("A required specifier is missing");
         }
         normalized.sort(Comparator.comparing(Specifier::name));
+        if (encode(normalized).length() > 2000) {
+            throw invalid("The specifiers together are too long");
+        }
         return List.copyOf(normalized);
     }
 

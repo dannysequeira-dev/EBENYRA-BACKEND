@@ -91,4 +91,22 @@ Registered for the owner; out of the scope of Spec 010.
 - Corrections before that run: static analysis (port and mapper method names that read as mutators) and four
   architecture violations (helper without a port, transaction check outside the adapter, annotation on the entry point,
   empty holder class). The code changed; no rule did.
-- Next exact task: independent review of C3, then T401.
+- C3 committed as `88030f5`; full gate passed (469 architecture, 415 financial end-to-end, 38 catalog).
+- Independent architecture review of C3 (static): no cross-tenant leak, lock-order deadlock or stale read found.
+  Dispositions:
+  - B1 several measures under one identity, B2 a measure without periods allowed in any period: fixed.
+  - B3 a lost race answered `MARKET_ALREADY_EXISTS` for another meaning: fixed.
+  - B4 missing evidence (revisions, key reuse, archive race, rollback, lock timeout, reader, owner answers): tests added.
+  - N1 lock timeout as 500, N2 inputs as 500, N3 subject and unit ignored, N4 incomplete owner answers, N5 selection
+    trigger, N8 template fact without content, N9 list queries: fixed (the template list still reads per revision).
+  - N6 truncate protection added; the missing revision foreign keys and grant limits are accepted, as in S06.
+  - N7 and the owner decisions (identities that cannot be redefined, fixtures pinned to an old sport revision, a
+    signed line without a side, no list of market types): stated as limits in the contract.
+
+## C4 — workflow and Live Now
+
+- `GameWorkflowIT`: soccer, basketball, tennis and American football over the three real services, each with an
+  invalid counterpart, and the Argentina vs Germany case. Targeted run: architecture 469, catalog 52, all passed
+  (`.artifacts/spec010/c4-it.log`).
+- T403 stays open until the database restore drill of C5.
+- Next exact task: T501.

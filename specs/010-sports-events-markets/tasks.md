@@ -64,14 +64,14 @@ test evidence; no unchecked requirements are implicitly waived. Add
 
 ## C4 — Game concepts and vertical slice
 
-- [ ] T401 Soccer event, first scoring team + period time, first scorer roster,
+- [x] T401 Soccer event, first scoring team + period time, first scorer roster,
   period and alternate total fixtures. Prove invalid semantic counterparts.
-- [ ] T402 Basketball quarterly total and player points; tennis set/ace
+- [x] T402 Basketball quarterly total and player points; tennis set/ace
   and individual sides; American football signed spread and touchdown/yard.
 - [ ] T403 Exercise real S06 -> S07 -> S10 manual workflow with actual
   authenticated HTTP and PostgreSQL, pinned revisions, cross-scope rejection,
   dependency timeout/no mutation, history and restore; commit.
-- [ ] T404 Prove the Live Now foundation across multiple sports/competitions/
+- [x] T404 Prove the Live Now foundation across multiple sports/competitions/
   tenant scopes (Argentina vs Germany synthetic example): status transitions,
   all/live/upcoming and narrowed lists, previous-day active fixture, market
   definition/archive independent of sporting status, durable fact replay and

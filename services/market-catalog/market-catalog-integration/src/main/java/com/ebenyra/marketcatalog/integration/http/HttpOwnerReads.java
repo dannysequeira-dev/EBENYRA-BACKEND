@@ -71,7 +71,7 @@ public final class HttpOwnerReads implements CatalogSports, Fixtures {
     public Optional<SportSnapshot> sport(UUID tenantId, UUID bookId, UUID sportId, int revision) {
         return read(
                 catalog,
-                this::sport,
+                answer -> sport(sportId, answer),
                 "/internal/v1/catalog/sports/{id}?tenantId={tenant}&bookId={book}&revision={revision}",
                 sportId,
                 tenantId,
@@ -79,60 +79,88 @@ public final class HttpOwnerReads implements CatalogSports, Fixtures {
                 revision);
     }
 
-    private SportSnapshot sport(JsonNode body) {
+    private SportSnapshot sport(UUID requested, JsonNode body) {
         JsonNode entry = body.path("entry");
         JsonNode revision = body.path("revision");
         JsonNode definition = revision.path("definition");
         JsonNode archived = entry.path("archived");
         JsonNode active = entry.path("activeRevision");
         JsonNode number = revision.path("revision");
-        // An answer without what decides usability is no answer.
-        if (!archived.isBoolean() || !active.isInt() || !number.isInt()) {
-            throw unavailable("CATALOG_UNAVAILABLE");
-        }
+        require(requested.toString().equals(entry.path("id").asString(""))
+                && archived.isBoolean()
+                && active.isInt()
+                && number.isInt()
+                && definition.path("periods").isArray());
         List<SportSnapshot.Period> periods = new ArrayList<>();
-        definition
-                .path("periods")
-                .forEach(period -> periods.add(new SportSnapshot.Period(
-                        period.path("code").asString(), period.path("clock").asString(""))));
+        definition.path("periods").forEach(period -> {
+            JsonNode parent = period.path("parent");
+            periods.add(new SportSnapshot.Period(
+                    text(period, "code"),
+                    parent.isString() ? parent.asString() : null,
+                    period.path("clock").asString("")));
+        });
+        require(periods.stream().map(SportSnapshot.Period::code).distinct().count() == periods.size());
         return new SportSnapshot(
-                UUID.fromString(entry.path("id").asString("")),
+                requested,
                 archived.asBoolean(),
                 active.asInt(),
                 number.asInt(),
-                revision.path("state").asString(""),
+                text(revision, "state"),
                 periods,
                 measures(definition.path("eventTypes")),
                 measures(definition.path("statistics")));
     }
 
     private static List<SportSnapshot.Measure> measures(JsonNode list) {
+        require(list.isArray());
         List<SportSnapshot.Measure> measures = new ArrayList<>();
         list.forEach(measure -> {
+            require(measure.path("periods").isArray());
             List<String> periods = new ArrayList<>();
             measure.path("periods").forEach(period -> periods.add(period.asString()));
             JsonNode unit = measure.path("unit");
             measures.add(new SportSnapshot.Measure(
-                    measure.path("code").asString(), periods, unit.isString() ? unit.asString() : null));
+                    text(measure, "code"),
+                    periods,
+                    text(measure, "subject"),
+                    unit.isString() ? unit.asString() : null));
         });
+        require(measures.stream().map(SportSnapshot.Measure::code).distinct().count() == measures.size());
         return measures;
+    }
+
+    private static String text(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        require(value.isString());
+        return value.asString();
+    }
+
+    private static void require(boolean complete) {
+        if (!complete) {
+            throw unavailable("CATALOG_UNAVAILABLE");
+        }
     }
 
     @Override
     public Optional<FixtureSnapshot> current(UUID tenantId, UUID bookId, UUID eventId) {
         return read(
                 events,
-                this::fixture,
+                answer -> fixture(eventId, answer),
                 "/internal/v1/events/{id}?tenantId={tenant}&bookId={book}",
                 eventId,
                 tenantId,
                 bookId);
     }
 
-    private FixtureSnapshot fixture(JsonNode body) {
+    private FixtureSnapshot fixture(UUID requested, JsonNode body) {
         JsonNode number = body.path("revision");
         JsonNode sport = body.path("sport");
-        if (!number.isInt() || !sport.path("revision").isInt()) {
+        if (!requested.toString().equals(body.path("id").asString(""))
+                || !number.isInt()
+                || !body.path("status").isString()
+                || !sport.path("revision").isInt()
+                || !body.path("participants").isArray()
+                || body.path("participants").isEmpty()) {
             throw unavailable("EVENTS_UNAVAILABLE");
         }
         List<UUID> sides = new ArrayList<>();
@@ -147,7 +175,7 @@ public final class HttpOwnerReads implements CatalogSports, Fixtures {
                             players.add(UUID.fromString(player.path("id").asString(""))));
         });
         return new FixtureSnapshot(
-                UUID.fromString(body.path("id").asString("")),
+                requested,
                 number.asInt(),
                 body.path("status").asString(""),
                 UUID.fromString(sport.path("id").asString("")),

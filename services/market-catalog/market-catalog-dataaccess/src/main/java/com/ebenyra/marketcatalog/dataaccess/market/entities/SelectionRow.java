@@ -38,6 +38,10 @@ public class SelectionRow {
         this.ordinal = ordinal;
     }
 
+    public UUID marketId() {
+        return key.marketId();
+    }
+
     public String outcome() {
         return outcome;
     }

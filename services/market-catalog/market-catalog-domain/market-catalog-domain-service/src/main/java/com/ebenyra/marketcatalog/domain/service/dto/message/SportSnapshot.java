@@ -20,9 +20,9 @@ public record SportSnapshot(
         statistics = List.copyOf(statistics);
     }
 
-    public record Period(String code, String clock) {}
+    public record Period(String code, String parent, String clock) {}
 
-    public record Measure(String code, List<String> periods, String unit) {
+    public record Measure(String code, List<String> periods, String subject, String unit) {
         public Measure {
             periods = List.copyOf(periods);
         }

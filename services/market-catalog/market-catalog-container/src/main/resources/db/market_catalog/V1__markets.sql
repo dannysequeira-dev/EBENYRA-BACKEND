@@ -153,10 +153,12 @@ END $$;
 -- A selection is added to a draft, or to a market that the same transaction writes as DEFINED. Never changed.
 CREATE FUNCTION market_guard_selection() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM market
-            WHERE id = NEW.market_id
-                AND (state = 'DRAFT'
-                    OR (state = 'DEFINED' AND xmin::text::bigint = txid_current() % 4294967296))) THEN
+    -- The share lock waits for a concurrent definition and then judges the row it left.
+    PERFORM 1 FROM market
+        WHERE id = NEW.market_id
+            AND (state = 'DRAFT' OR (state = 'DEFINED' AND xmin::text::bigint = txid_current() % 4294967296))
+        FOR SHARE;
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'market % takes no further selection', NEW.market_id;
     END IF;
     RETURN NEW;
@@ -177,6 +179,14 @@ CREATE TRIGGER market_selection_guard BEFORE INSERT ON market_selection
 CREATE TRIGGER market_selection_keep BEFORE UPDATE OR DELETE ON market_selection
     FOR EACH ROW EXECUTE FUNCTION market_refuse();
 CREATE TRIGGER market_no_truncate BEFORE TRUNCATE ON market FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
+CREATE TRIGGER market_definition_no_truncate BEFORE TRUNCATE ON market_definition
+    FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
+CREATE TRIGGER market_definition_revision_no_truncate BEFORE TRUNCATE ON market_definition_revision
+    FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
+CREATE TRIGGER command_receipt_no_truncate BEFORE TRUNCATE ON command_receipt
+    FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
+CREATE TRIGGER outbox_event_no_truncate BEFORE TRUNCATE ON outbox_event
+    FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
 CREATE TRIGGER market_selection_no_truncate BEFORE TRUNCATE ON market_selection
     FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
 

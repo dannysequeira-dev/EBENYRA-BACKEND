@@ -73,18 +73,30 @@ public final class DefinitionRules {
         if (!sport.elapsedByPeriod().keySet().containsAll(binding.periods())) {
             throw incompatible("A period is not of the sport revision");
         }
+        boolean players = type.participants() == ParticipantOptions.PLAYERS || states(type, SpecifierKind.PLAYER);
+        boolean sides = type.participants() == ParticipantOptions.SIDES || states(type, SpecifierKind.SIDE);
         for (var listed : List.of(
                 new Listed(binding.eventTypes(), sport.eventTypes(), SpecifierKind.EVENT_TYPE),
                 new Listed(binding.statistics(), sport.statistics(), SpecifierKind.STATISTIC))) {
             for (String code : listed.codes()) {
                 SportSchema.Measure measure = listed.known().get(code);
-                if (measure == null || !binding.periods().stream().allMatch(measure::allows)) {
+                if (measure == null || !binding.periods().stream().allMatch(period -> sport.allows(measure, period))) {
                     throw incompatible("An event type or statistic is unknown or not allowed in a listed period");
                 }
+                boolean wholeEvent = "EVENT".equals(measure.subject());
+                boolean notOfPlayers =
+                        listed.kind() == SpecifierKind.STATISTIC ? !"INDIVIDUAL".equals(measure.subject()) : wholeEvent;
+                if ((players && notOfPlayers) || (sides && wholeEvent)) {
+                    throw incompatible("An event type or statistic is not measured on those participants");
+                }
             }
-            boolean conditioned = type.specifiers().stream().anyMatch(rule -> rule.kind() == listed.kind());
+            boolean conditioned = states(type, listed.kind());
             if (conditioned && listed.codes().isEmpty()) {
                 throw incompatible("The type needs " + listed.kind() + " values that the template does not list");
+            }
+            // Without a specifier that says which one, two listed values would share one market identity.
+            if (!conditioned && listed.codes().size() > 1) {
+                throw incompatible("Several " + listed.kind() + " values need a specifier that tells them apart");
             }
         }
         for (SpecifierRule rule : type.specifiers()) {
@@ -93,12 +105,16 @@ public final class DefinitionRules {
                 throw incompatible("A time condition needs periods with an elapsed clock");
             }
             if (rule.unit() != null
-                    && binding.statistics().stream()
-                            .map(code -> sport.statistics().get(code).unit())
-                            .anyMatch(unit -> unit != null && !unit.equals(rule.unit()))) {
+                    && !binding.statistics().stream()
+                            .allMatch(code -> rule.unit()
+                                    .equals(sport.statistics().get(code).unit()))) {
                 throw incompatible("A statistic has another unit than the line");
             }
         }
+    }
+
+    private static boolean states(TypeSchema type, SpecifierKind kind) {
+        return type.specifiers().stream().anyMatch(rule -> rule.kind() == kind);
     }
 
     private record Listed(List<String> codes, java.util.Map<String, SportSchema.Measure> known, SpecifierKind kind) {}

@@ -213,8 +213,8 @@ class MarketCatalogIT {
                         .asString())
                 .isEqualTo("DEFINED");
         assertThat(markets.change(market, "selections", 3, "selections", List.of(outcome("OVER")))
-                        .status())
-                .isNotEqualTo(200);
+                        .code())
+                .isEqualTo("NOT_DRAFT");
         assertThat(facts(market, "MarketDefined")).isOne();
         assertThat(facts(market, "SelectionDefined")).isEqualTo(2);
         assertThat(ok(markets.change(market, "archive", 3)).body().get("state").asString())
@@ -349,6 +349,271 @@ class MarketCatalogIT {
         var foreign = total("13.5", true);
         foreign.put("tenantId", stack.otherTenant);
         assertThat(markets.market(foreign).status()).isEqualTo(404);
+    }
+
+    @Test
+    void aTemplateCannotLeaveOpenWhichMeasureOrPeriodAMarketMeans() {
+        var two = new java.util.LinkedHashMap<>(SportFixtures.soccer());
+        two.put(
+                "statistics",
+                List.of(
+                        Map.of("code", "CORNERS", "subject", "EVENT", "value", "COUNT"),
+                        Map.of("code", "CARDS", "subject", "EVENT", "value", "COUNT")));
+        UUID both = new SportFixtures(stack).active("sports", null, unique(), two);
+        for (var content : List.of(
+                // Two statistics and no specifier that says which.
+                binding(totalType, both, List.of("REGULATION"), List.of(), List.of("CORNERS", "CARDS")),
+                // A statistic without listed periods is one of the whole contest only.
+                binding(totalType, sport, List.of("H1"), List.of(), List.of("CORNERS")))) {
+            UUID template = markets.create(TEMPLATES, unique(), content);
+            assertThat(markets.activate(TEMPLATES, template, 1).code()).isEqualTo("INCOMPATIBLE_DEFINITION");
+        }
+        UUID whole = markets.create(
+                TEMPLATES, unique(), binding(totalType, sport, List.of("REGULATION"), List.of(), List.of("CORNERS")));
+        ok(markets.activate(TEMPLATES, whole, 1));
+    }
+
+    private static String unique() {
+        return "U" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+    }
+
+    @Test
+    void anotherMeaningOfATakenIdentityIsToldApartAlsoUnderARace() {
+        UUID other = markets.active(
+                TEMPLATES, unique(), binding(totalType, sport, List.of("REGULATION"), List.of(), List.of()));
+        for (int round = 0; round < 3; round++) {
+            String line = round + ".5";
+            List<Map<String, Object>> bodies = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                var body = total(line, true);
+                body.put("templateId", i % 2 == 0 ? totals : other);
+                bodies.add(body);
+            }
+            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                var calls = bodies.stream()
+                        .map(body -> CompletableFuture.supplyAsync(() -> markets.market(body), pool))
+                        .toList();
+                var answers = calls.stream().map(CompletableFuture::join).toList();
+                var made = answers.stream()
+                        .filter(answer -> answer.status() == 200)
+                        .toList();
+                assertThat(made).hasSize(1);
+                String winner = made.getFirst().body().get("template").get("id").asString();
+                for (int i = 0; i < 8; i++) {
+                    if (answers.get(i).status() != 200) {
+                        assertThat(answers.get(i).code())
+                                .isEqualTo(
+                                        bodies.get(i)
+                                                        .get("templateId")
+                                                        .toString()
+                                                        .equals(winner)
+                                                ? "MARKET_ALREADY_EXISTS"
+                                                : "MARKET_KEY_CONFLICT");
+                    }
+                }
+            }
+        }
+    }
+
+    private CatalogStack.Response definition(String path, Object... more) {
+        var body = stack.command();
+        for (int i = 0; i < more.length; i += 2) {
+            body.put((String) more[i], more[i + 1]);
+        }
+        return post(stack.markets, OPERATIONS, path, body);
+    }
+
+    @Test
+    void revisionsAreNewMeaningsAndOldMarketsKeepTheirs() {
+        id(markets.market(total("15.5", true)));
+        var content = binding(totalType, sport, List.of("REGULATION", "H1"), List.of(), List.of());
+        String revisions = TEMPLATES + "/" + totals + "/revisions";
+        ok(definition(revisions, "expectedRevision", 1, "name", "second", "content", content));
+        assertThat(definition(revisions, "expectedRevision", 1, "name", "late", "content", content)
+                        .code())
+                .isEqualTo("STALE_REVISION");
+        // A draft changes nothing: the first revision still takes markets.
+        id(markets.market(total("16.5", true)));
+        ok(markets.activate(TEMPLATES, totals, 2));
+        assertThat(markets.market(total("15.5", true)).code()).isEqualTo("MARKET_KEY_CONFLICT");
+        assertThat(ok(markets.market(total("17.5", true)))
+                        .body()
+                        .get("template")
+                        .get("revision")
+                        .asInt())
+                .isEqualTo(2);
+        var first = ok(get(stack.markets, OPERATIONS, TEMPLATES + "/" + totals + stack.scopeQuery() + "&revision=1"))
+                .body();
+        assertThat(first.get("state").asString()).isEqualTo("ACTIVE");
+
+        // A superseded type revision takes no new template, and a template keeps the one it pinned.
+        String typeRevisions = TYPES + "/" + totalType + "/revisions";
+        ok(definition(typeRevisions, "expectedRevision", 1, "name", "second", "content", MarketFixtures.total()));
+        ok(markets.activate(TYPES, totalType, 2));
+        id(markets.market(total("18.5", true)));
+        UUID late = markets.create(TEMPLATES, unique(), binding(totalType, sport, List.of("H1"), List.of(), List.of()));
+        assertThat(markets.activate(TEMPLATES, late, 1).code()).isEqualTo("UNUSABLE_REFERENCE");
+    }
+
+    @Test
+    void aKeyAnswersForOneCommandOnlyAndARepeatWritesNothing() {
+        var body = total("19.5", false);
+        body.put("selections", List.of(outcome("OVER")));
+        UUID market = id(markets.market(body));
+        var altered = new java.util.LinkedHashMap<>(body);
+        altered.put("periodCode", "H1");
+        assertThat(markets.market(altered).code()).isEqualTo("IDEMPOTENCY_CONFLICT");
+
+        String path = MARKETS_API + "/" + market;
+        Map<String, Object> select = stack.command("expectedRevision", 1, "selections", List.of(outcome("UNDER")));
+        Map<String, Object> define = stack.command("expectedRevision", 2);
+        Map<String, Object> archive = stack.command("expectedRevision", 3);
+        for (var step : List.of(
+                Map.entry("/selections", select), Map.entry("/definition", define), Map.entry("/archive", archive))) {
+            var done = ok(post(stack.markets, OPERATIONS, path + step.getKey(), step.getValue()));
+            long written = count("market_catalog", "SELECT count(*) FROM outbox_event WHERE aggregate_id = ?", market);
+            assertThat(ok(post(stack.markets, OPERATIONS, path + step.getKey(), step.getValue()))
+                            .body())
+                    .isEqualTo(done.body());
+            assertThat(count("market_catalog", "SELECT count(*) FROM outbox_event WHERE aggregate_id = ?", market))
+                    .isEqualTo(written);
+            var changed = new java.util.LinkedHashMap<>(step.getValue());
+            changed.put("reason", "another reason");
+            assertThat(post(stack.markets, OPERATIONS, path + step.getKey(), changed)
+                            .code())
+                    .isEqualTo("IDEMPOTENCY_CONFLICT");
+        }
+        // An archived market keeps its identity.
+        assertThat(markets.market(total("19.5", true)).code()).isEqualTo("MARKET_ALREADY_EXISTS");
+
+        UUID template =
+                markets.create(TEMPLATES, unique(), binding(totalType, sport, List.of("H1"), List.of(), List.of()));
+        Map<String, Object> activation = stack.command();
+        String activate = TEMPLATES + "/" + template + "/revisions/1/activation";
+        var activated = ok(post(stack.markets, OPERATIONS, activate, activation));
+        assertThat(ok(post(stack.markets, OPERATIONS, activate, activation)).body())
+                .isEqualTo(activated.body());
+        assertThat(facts(template, "MarketTemplateChanged")).isOne();
+    }
+
+    @Test
+    void anArchiveAndACreationLeaveNoMarketOfAnArchivedTemplate() {
+        for (int round = 0; round < 4; round++) {
+            UUID template = markets.active(
+                    TEMPLATES, unique(), binding(totalType, sport, List.of("REGULATION"), List.of(), List.of()));
+            var body = total((20 + round) + ".5", true);
+            body.put("templateId", template);
+            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                var made = CompletableFuture.supplyAsync(() -> markets.market(body), pool);
+                var archived = CompletableFuture.supplyAsync(
+                        () -> definition(TEMPLATES + "/" + template + "/archive", "expectedRevision", 1), pool);
+                ok(archived.join());
+                var answer = made.join();
+                assertThat(answer.status() == 200 || answer.code().equals("UNUSABLE_REFERENCE"))
+                        .as(String.valueOf(answer.body()))
+                        .isTrue();
+            }
+            // Whatever the order, the archive committed after or instead of the market.
+            assertThat(count(
+                            "market_catalog",
+                            "SELECT count(*) FROM market m JOIN outbox_event f ON f.aggregate_id = m.id AND"
+                                    + " f.event_type = 'MarketDefined' JOIN outbox_event a ON a.aggregate_id ="
+                                    + " m.template_id AND a.payload ->> 'archived' = 'true'"
+                                    + " WHERE m.template_id = ? AND f.sequence > a.sequence",
+                            template))
+                    .isZero();
+        }
+    }
+
+    @Test
+    void aFactThatCannotBeWrittenLeavesNoMarketSelectionOrReceipt() {
+        asOwner("market_catalog", "ALTER TABLE outbox_event ADD CONSTRAINT refuse_all CHECK (false) NOT VALID");
+        var body = total("30.5", true);
+        try {
+            assertThat(markets.market(body).status()).isGreaterThanOrEqualTo(400);
+            assertThat(count("market_catalog", "SELECT count(*) FROM market WHERE event_id = ?", game.event()))
+                    .isZero();
+        } finally {
+            asOwner("market_catalog", "ALTER TABLE outbox_event DROP CONSTRAINT refuse_all");
+        }
+        // The receipt was rolled back with the market: the same command now applies.
+        id(markets.market(body));
+    }
+
+    @Test
+    void aRowHeldElsewhereAnswersAsRetryableAndWritesNothing() throws java.sql.SQLException {
+        try (var holder = CatalogStack.connect("market_catalog", "owner");
+                var statement = holder.createStatement()) {
+            holder.setAutoCommit(false);
+            statement.execute("SELECT 1 FROM market_definition WHERE id = '" + totals + "' FOR UPDATE");
+            var answer = definition(TEMPLATES + "/" + totals + "/archive", "expectedRevision", 1);
+            assertThat(answer.status()).as(String.valueOf(answer.body())).isEqualTo(503);
+            holder.rollback();
+        }
+        assertThat(facts(totals, "MarketTemplateChanged")).isOne();
+    }
+
+    @Test
+    void aReaderCannotWriteAndMalformedInputIsAClientError() {
+        assertThat(get(stack.markets, CatalogStack.MARKET_READER, TEMPLATES + "/" + totals + stack.scopeQuery())
+                        .status())
+                .isEqualTo(200);
+        assertThat(post(stack.markets, CatalogStack.MARKET_READER, MARKETS_API, total("31.5", true))
+                        .status())
+                .isEqualTo(403);
+        var nul = total("31.5", true);
+        nul.put("reason", "a\u0000b");
+        var absent = total("31.5", true);
+        absent.put("specifiers", java.util.Arrays.asList((Object) null));
+        var huge = total("31.5", true);
+        huge.put("specifiers", List.of(specifier("line", "1".repeat(3000))));
+        for (var body : List.of(nul, absent, huge)) {
+            assertThat(markets.market(body).status()).as(body.toString()).isEqualTo(400);
+        }
+        assertThat(get(
+                                stack.markets,
+                                OPERATIONS,
+                                TEMPLATES + stack.scopeQuery() + "&sportId=" + sport + "&periodCode=%00")
+                        .status())
+                .isEqualTo(400);
+    }
+
+    @Test
+    void anOwnerAnswerThatIsNoAnswerStopsTheCommand() throws java.io.IOException {
+        var stub = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("localhost", 0), 0);
+        var slow = new java.util.concurrent.atomic.AtomicBoolean();
+        stub.createContext("/", exchange -> {
+            if (slow.get()) {
+                try {
+                    Thread.sleep(3_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            byte[] answer = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+        });
+        stub.start();
+        String broken = "http://localhost:" + stub.getAddress().getPort();
+        try (var events = stack.startMarkets(CatalogStack.url(stack.catalog), broken);
+                var catalog = stack.startMarkets(broken, CatalogStack.url(stack.events))) {
+            assertThat(post(events, OPERATIONS, MARKETS_API, total("32.5", true))
+                            .code())
+                    .isEqualTo("EVENTS_UNAVAILABLE");
+            assertThat(post(catalog, OPERATIONS, MARKETS_API, total("32.5", true))
+                            .code())
+                    .isEqualTo("CATALOG_UNAVAILABLE");
+            slow.set(true);
+            assertThat(post(catalog, OPERATIONS, MARKETS_API, total("32.5", true))
+                            .code())
+                    .isEqualTo("CATALOG_UNAVAILABLE");
+        } finally {
+            stub.stop(0);
+        }
+        assertThat(count("market_catalog", "SELECT count(*) FROM market WHERE event_id = ?", game.event()))
+                .isZero();
     }
 
     @Test

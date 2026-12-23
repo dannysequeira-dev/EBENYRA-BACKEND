@@ -162,6 +162,9 @@ public final class DefinitionServiceImpl implements DefinitionService {
         if (sportId == null || limit < 1 || limit > 100) {
             throw Problem.invalid("INVALID_REQUEST", "A sport and a limit between 1 and 100 are required");
         }
+        if (periodCode != null) {
+            DefinitionRules.requireCode(periodCode);
+        }
         return transaction.snapshot(() -> {
             List<Definition> found = definitions.templates(tenantId, sportId, periodCode, after, limit + 1);
             boolean more = found.size() > limit;
@@ -202,6 +205,8 @@ public final class DefinitionServiceImpl implements DefinitionService {
                     null,
                     null,
                     null,
+                    definition.activeRevision(),
+                    definition.archived(),
                     context.actor(),
                     context.idempotencyKey(),
                     clock.instant()));
@@ -258,7 +263,7 @@ public final class DefinitionServiceImpl implements DefinitionService {
 
     private static DefinitionRevision revision(
             DefinitionKind kind, int number, String name, DefinitionContent content) {
-        if (name == null || name.isBlank() || name.length() > 200) {
+        if (name == null || name.isBlank() || name.length() > 200 || name.indexOf(0) >= 0) {
             throw Problem.invalid("INVALID_DEFINITION", "A name of at most 200 characters is required");
         }
         boolean isType = kind == DefinitionKind.MARKET_TYPE;
@@ -272,8 +277,8 @@ public final class DefinitionServiceImpl implements DefinitionService {
                 isType ? Definitions.type(content.type()) : null,
                 isType ? null : Definitions.template(content.template()));
         // A draft is kept for ever: it is bounded from the start.
-        if (content.toString().length() > 16_000) {
-            throw Problem.invalid("INVALID_DEFINITION", "The definition is too large");
+        if (content.toString().length() > 16_000 || content.toString().indexOf(0) >= 0) {
+            throw Problem.invalid("INVALID_DEFINITION", "The definition is too large or holds a NUL character");
         }
         return revision;
     }

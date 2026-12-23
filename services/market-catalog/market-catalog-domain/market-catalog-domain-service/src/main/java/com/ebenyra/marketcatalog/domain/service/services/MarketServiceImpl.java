@@ -32,6 +32,7 @@ import com.ebenyra.marketcatalog.domain.service.ports.output.Fixtures;
 import com.ebenyra.marketcatalog.domain.service.ports.output.message.MarketFacts;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -102,7 +103,7 @@ public final class MarketServiceImpl implements MarketService {
         Selections.requireValid(options, seen.type(), fixture);
         String specifierKey = Specifiers.encode(specifiers);
 
-        return apply(context, hash, () -> {
+        Supplier<Market> creation = () -> {
             Usable current = usable(context.tenantId(), command.templateId(), true);
             if (current.templateRevision() != seen.templateRevision()) {
                 throw Problem.conflict("STALE_REVISION", "The template changed while the market was checked");
@@ -111,14 +112,7 @@ public final class MarketServiceImpl implements MarketService {
             markets.findByKey(
                             context.tenantId(), command.eventId(), binding.typeId(), command.periodCode(), specifierKey)
                     .ifPresent(existing -> {
-                        boolean same = existing.templateId().equals(command.templateId())
-                                && existing.templateRevision() == current.templateRevision()
-                                && existing.sportRevision() == binding.sportRevision();
-                        throw same
-                                ? Problem.conflict("MARKET_ALREADY_EXISTS", "The market already exists")
-                                : Problem.conflict(
-                                        "MARKET_KEY_CONFLICT",
-                                        "A market with this identity has another meaning and keeps it");
+                        throw taken(existing, command.templateId(), current);
                     });
             Market market = new Market(
                     UUID.randomUUID(),
@@ -148,7 +142,34 @@ public final class MarketServiceImpl implements MarketService {
                 defined(context, market);
             }
             return market;
-        });
+        };
+        try {
+            return apply(context, hash, creation);
+        } catch (Problem refused) {
+            if (!"MARKET_ALREADY_EXISTS".equals(refused.code())) {
+                throw refused;
+            }
+            // The loser of a race learns only that the key is taken: it now reads by what.
+            throw transaction.snapshot(() -> markets.findByKey(
+                            context.tenantId(),
+                            command.eventId(),
+                            seen.binding().typeId(),
+                            command.periodCode(),
+                            specifierKey)
+                    .map(existing -> taken(existing, command.templateId(), seen))
+                    .orElse(refused));
+        }
+    }
+
+    /** The same identity means the same only under the same template, rule, type and sport revisions. */
+    private static Problem taken(Market existing, UUID templateId, Usable current) {
+        boolean same = existing.templateId().equals(templateId)
+                && existing.templateRevision() == current.templateRevision()
+                && existing.sportRevision() == current.binding().sportRevision();
+        return same
+                ? Problem.conflict("MARKET_ALREADY_EXISTS", "The market already exists")
+                : Problem.conflict(
+                        "MARKET_KEY_CONFLICT", "A market with this identity has another meaning and keeps it");
     }
 
     @Override
@@ -157,14 +178,14 @@ public final class MarketServiceImpl implements MarketService {
         int expected = expected(expectedRevision);
         List<SelectionOption> added = options(selections == null ? List.of() : selections);
         List<Object> fields = new ArrayList<>(List.of("select", marketId, expected, context.reason()));
-        added.forEach(option -> fields.add(option.key()));
+        added.forEach(option -> stated(fields, option));
         String hash = RequestHash.of(fields.toArray());
         return revalidated(context, marketId, hash, (market, usable, fixture) -> {
             requireRevision(market, expected);
             List<SelectionOption> all =
                     Stream.concat(market.selections().stream(), added.stream()).toList();
-            Selections.requireValid(all, usable.type(), fixture);
             Market changed = market.withSelections(all);
+            Selections.requireValid(all, usable.type(), fixture);
             markets.save(changed, context.actor(), context.reason());
             return changed;
         });
@@ -310,6 +331,8 @@ public final class MarketServiceImpl implements MarketService {
                 market.typeId(),
                 market.periodCode(),
                 market.specifierKey(),
+                null,
+                null,
                 context.actor(),
                 context.idempotencyKey(),
                 clock.instant()));
@@ -350,6 +373,12 @@ public final class MarketServiceImpl implements MarketService {
                 .toList();
     }
 
+    /** Both fields, so that a selection that states both never reads like one that states one. */
+    private static void stated(List<Object> fields, SelectionOption option) {
+        fields.add(option.outcome());
+        fields.add(option.participantId());
+    }
+
     private static String createHash(CommandContext context, CreateMarket command, List<SelectionOption> options) {
         List<Object> fields = new ArrayList<>(List.of(
                 "create",
@@ -359,11 +388,15 @@ public final class MarketServiceImpl implements MarketService {
                 command.define(),
                 context.reason(),
                 command.specifiers().size()));
-        command.specifiers().forEach(specifier -> {
-            fields.add(specifier.name());
-            fields.add(specifier.value());
-        });
-        options.forEach(option -> fields.add(option.key()));
+        // The order in which conditions are stated means nothing.
+        command.specifiers().stream()
+                .sorted(Comparator.comparing(
+                        CreateMarket.Specifier::name, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .forEach(specifier -> {
+                    fields.add(specifier.name());
+                    fields.add(specifier.value());
+                });
+        options.forEach(option -> stated(fields, option));
         return RequestHash.of(fields.toArray());
     }
 }

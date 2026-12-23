@@ -12,12 +12,16 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.TypedQuery;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import org.springframework.stereotype.Repository;
 
-public final class JpaMarketRepository implements MarketRepository {
+@Repository
+public class JpaMarketRepository implements MarketRepository {
 
     private final EntityManager entities;
     private final StoredMapper mapper;
@@ -106,8 +110,19 @@ public final class JpaMarketRepository implements MarketRepository {
         if (after != null) {
             query.setParameter("after", after);
         }
-        return query.setMaxResults(limit).getResultList().stream()
-                .map(this::market)
+        List<MarketRow> page = query.setMaxResults(limit).getResultList();
+        if (page.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<SelectionRow>> selections = entities.createQuery(
+                        "from MarketSelectionRow s where s.key.marketId in :markets order by s.ordinal",
+                        SelectionRow.class)
+                .setParameter(
+                        "markets", page.stream().map(row -> row.values().id()).toList())
+                .getResultStream()
+                .collect(Collectors.groupingBy(SelectionRow::marketId));
+        return page.stream()
+                .map(row -> market(row, selections.getOrDefault(row.values().id(), List.of())))
                 .toList();
     }
 
@@ -127,9 +142,13 @@ public final class JpaMarketRepository implements MarketRepository {
     }
 
     private Market market(MarketRow row) {
+        return market(row, selections(row.values().id()));
+    }
+
+    private Market market(MarketRow row, List<SelectionRow> selections) {
         return mapper.market(
                 row.values(),
-                selections(row.values().id()).stream()
+                selections.stream()
                         .map(selection -> new SelectionOption(selection.outcome(), selection.participantId()))
                         .toList());
     }

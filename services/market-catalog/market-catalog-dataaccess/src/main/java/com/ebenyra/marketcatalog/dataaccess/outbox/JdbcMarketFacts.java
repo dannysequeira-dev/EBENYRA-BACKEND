@@ -34,6 +34,10 @@ public final class JdbcMarketFacts implements MarketFacts {
             values.put("periodCode", fact.periodCode());
             values.put("specifierKey", fact.specifierKey());
         }
+        if (fact.templateRevision() != null) {
+            values.put("activeRevision", fact.templateRevision());
+            values.put("archived", fact.archived());
+        }
         if (!fact.subject().isEmpty()) {
             values.put("selectionKey", fact.subject());
         }

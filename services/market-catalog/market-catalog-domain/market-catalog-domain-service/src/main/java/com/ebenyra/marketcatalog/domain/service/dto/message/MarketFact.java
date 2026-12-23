@@ -15,6 +15,8 @@ public record MarketFact(
         UUID marketTypeId,
         String periodCode,
         String specifierKey,
+        Integer templateRevision,
+        Boolean archived,
         String actor,
         String causationId,
         Instant occurredAt) {}

@@ -39,6 +39,7 @@ final class CatalogStack implements AutoCloseable {
     static final String OPERATIONS = "synthetic-catalog-operations-token";
     static final String EVENTS = "synthetic-event-lifecycle-token";
     static final String MARKETS = "synthetic-market-catalog-token";
+    static final String MARKET_READER = "synthetic-market-reader-token";
 
     private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
     private static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -84,6 +85,10 @@ final class CatalogStack implements AutoCloseable {
                         "--EBENYRA_CATALOG_TOKEN=" + MARKETS,
                         "--EBENYRA_EVENTS_URL=" + eventsUrl,
                         "--EBENYRA_EVENTS_TOKEN=" + MARKETS,
+                        // A caller of this test only, to prove that reading is not writing.
+                        "--ebenyra.auth.callers.reader.token-sha256=" + sha(MARKET_READER),
+                        "--ebenyra.auth.callers.reader.permissions=markets:read",
+                        "--ebenyra.auth.callers.reader.scopes=" + scopes,
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes));
     }

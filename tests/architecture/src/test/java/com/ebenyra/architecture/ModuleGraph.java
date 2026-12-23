@@ -71,7 +71,8 @@ final class ModuleGraph {
             "transactions", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
             "reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
             "recovery-control", Set.of(PLATFORM, DATAACCESS),
-            "sports-catalog", Set.of(PLATFORM, DATAACCESS));
+            "sports-catalog", Set.of(PLATFORM, DATAACCESS),
+            "event-lifecycle", Set.of(PLATFORM, DATAACCESS));
 
     /** The kinds that are libraries of an executable: a starter belongs to the executable that wires it. */
     private static final Set<String> STARTER_FREE_KINDS =

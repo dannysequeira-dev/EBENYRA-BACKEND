@@ -54,3 +54,15 @@ The first gate run of the review-fix commit failed with 415 tests, 1 error:
 The commit touches no recovery, financial or shared code; the test passed in the two earlier full runs. It was not
 changed, skipped or excluded: the gate was run once more. Log: `.artifacts/spec010/c1-fix-commit-flake.log`.
 Registered for the owner; out of the scope of Spec 010.
+
+## C2 — S07 event-lifecycle (2026-12-23)
+
+- C1 closed: `f37b38a` and the review fixes `0401637`; full gate passed (415 financial end-to-end, 14 catalog).
+- `services/event-lifecycle` (Rich modules, JdbcClient), contract in `contracts/event-lifecycle.md`.
+- Targeted run: architecture 438, catalog 14, `EventLifecycleIT` 11, all passed. Registered: executables 6 -> 7,
+  second new migration, materialized Rich list now includes `event-lifecycle`.
+- Query plans on 200,000 synthetic rows: LIVE, LIVE by sport and by competition, UPCOMING by season with range and
+  cursor, and ALL each use their index, index-only, without a sort (`.artifacts/spec010/c2-plans.txt`). Cost
+  estimates only; no performance claim.
+- "Restart" evidence is a service restart against the same database; restore of the database is C5.
+- Next exact task: review of C2, then T301.

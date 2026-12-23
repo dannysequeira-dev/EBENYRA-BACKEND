@@ -31,22 +31,22 @@ test evidence; no unchecked requirements are implicitly waived. Add
 
 ## C2 — Event lifecycle
 
-- [ ] T201 Register S07 Rich modular JDBC service/DB, contracts and gates.
-- [ ] T202 Manual fixture/participants/optional roster with authoritative
+- [x] T201 Register S07 Rich modular JDBC service/DB, contracts and gates.
+- [x] T202 Manual fixture/participants/optional roster with authoritative
   versioned S06 references and no remote call in transaction.
-- [ ] T203 Status transition matrix, reschedule, append-only history,
+- [x] T203 Status transition matrix, reschedule, append-only history,
   expected revision, durable receipt and mandatory atomic S07 outbox facts
   with deterministic message identities, versioned payloads and scope.
-- [ ] T204 Family/relationship integrity including cycle prevention under
+- [x] T204 Family/relationship integrity including cycle prevention under
   concurrent insertion; bounded event snapshot/query API.
-- [ ] T205 Real DB, HTTP failure/replay/scope and state-machine tests;
+- [x] T205 Real DB, HTTP failure/replay/scope and state-machine tests;
   verify no duplicate fact on replay/concurrent/refused mutations and rollback
   state/history/receipt on outbox insertion failure.
-- [ ] T206 Implement EV-05/06 authenticated list filters (all/live/upcoming or
+- [x] T206 Implement EV-05/06 authenticated list filters (all/live/upcoming or
   documented equivalent raw statuses; sport, competition, season, date range),
   bounded stable pagination, scope validation and query-plan-backed DB indexes.
   No implicit current-day/live-time inference or cross-tenant count/lookup.
-- [ ] T207 Document EV-07 envelope, payload, identity/version semantics;
+- [x] T207 Document EV-07 envelope, payload, identity/version semantics;
   test real DB restart/restore, fact uniqueness and suspend/resume/end query
   transitions. No broker/relay/consumer. Commit C2.
 

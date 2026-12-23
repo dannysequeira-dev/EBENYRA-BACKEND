@@ -65,7 +65,16 @@
       "id": "S07",
       "name": "event-lifecycle",
       "profile": "rich-ddd-hexagonal",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "modular",
+      "modules": [
+        {"path": "services/event-lifecycle/event-lifecycle-domain/event-lifecycle-domain-core", "kind": "domain-core"},
+        {"path": "services/event-lifecycle/event-lifecycle-domain/event-lifecycle-domain-service", "kind": "domain-service"},
+        {"path": "services/event-lifecycle/event-lifecycle-application", "kind": "application"},
+        {"path": "services/event-lifecycle/event-lifecycle-dataaccess", "kind": "dataaccess"},
+        {"path": "services/event-lifecycle/event-lifecycle-integration", "kind": "integration"},
+        {"path": "services/event-lifecycle/event-lifecycle-container", "kind": "container"}
+      ]
     },
     {
       "id": "S08",

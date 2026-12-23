@@ -1,1 +1,2 @@
 1ba68022dd10342cd67fe9d1af502c8ba88c49582fb04cae2d15353e38fdfd9f  services/sports-catalog/src/main/resources/db/sports_catalog/V1__catalog.sql
+3591f27cfdaccef6fe3c055be5e89a2c604a5130817800000cb8fbb608ba0bb0  services/event-lifecycle/event-lifecycle-container/src/main/resources/db/event_lifecycle/V1__events.sql

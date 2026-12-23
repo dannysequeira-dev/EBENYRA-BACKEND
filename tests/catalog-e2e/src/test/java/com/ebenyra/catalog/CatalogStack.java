@@ -2,6 +2,7 @@ package com.ebenyra.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ebenyra.eventlifecycle.container.EventLifecycleApplication;
 import com.ebenyra.sportscatalog.SportsCatalogApplication;
 import java.io.IOException;
 import java.net.URI;
@@ -54,6 +55,7 @@ final class CatalogStack implements AutoCloseable {
     final UUID otherTenant = UUID.randomUUID();
 
     final ConfigurableApplicationContext catalog;
+    ConfigurableApplicationContext events;
 
     CatalogStack() {
         String scopes = tenant + "/" + book + "," + otherTenant + "/" + book;
@@ -66,6 +68,30 @@ final class CatalogStack implements AutoCloseable {
                         "--EBENYRA_CALLER_EVENT_LIFECYCLE_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_MARKET_CATALOG_SHA256=" + sha(MARKETS),
                         "--EBENYRA_CALLER_MARKET_CATALOG_SCOPES=" + scopes));
+        events = startEvents(url(catalog));
+    }
+
+    /** An event lifecycle service that reads the catalog at the given address. */
+    ConfigurableApplicationContext startEvents(String catalogUrl) {
+        String scopes = tenant + "/" + book + "," + otherTenant + "/" + book;
+        return EventLifecycleApplication.builder()
+                .run(arguments(
+                        "event_lifecycle",
+                        // The test classpath holds the ORM of the catalog; this service does not ship it.
+                        "--spring.autoconfigure.exclude="
+                                + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
+                                + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration",
+                        "--EBENYRA_CATALOG_URL=" + catalogUrl,
+                        "--EBENYRA_CATALOG_TOKEN=" + EVENTS,
+                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_MARKET_CATALOG_SHA256=" + sha(MARKETS),
+                        "--EBENYRA_CALLER_MARKET_CATALOG_SCOPES=" + scopes));
+    }
+
+    void restartEvents() {
+        events.close();
+        events = startEvents(url(catalog));
     }
 
     private static String[] arguments(String service, String... extra) {
@@ -85,6 +111,7 @@ final class CatalogStack implements AutoCloseable {
 
     @Override
     public void close() {
+        events.close();
         catalog.close();
     }
 

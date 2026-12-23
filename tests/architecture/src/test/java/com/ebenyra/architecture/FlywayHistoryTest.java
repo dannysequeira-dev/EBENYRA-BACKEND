@@ -40,7 +40,7 @@ class FlywayHistoryTest {
     /** The migrations that Spec 010 adds, recorded apart so that the earlier history stays byte-identical. */
     private static final Path ADDED = REPOSITORY.resolve("specs/010-sports-events-markets/evidence/flyway-sha256.txt");
 
-    private static final int ADDED_MIGRATIONS = 1;
+    private static final int ADDED_MIGRATIONS = 2;
 
     private static final Pattern KEY = Pattern.compile("(?:^|/)src/main/resources/(db/[^/]+/[^/]+\\.sql)$");
 

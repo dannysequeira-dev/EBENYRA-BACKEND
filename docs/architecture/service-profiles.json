@@ -107,7 +107,9 @@
       "id": "S11",
       "name": "probability-model",
       "profile": "functional-core-adapters",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/probability-model", "kind": "service"}]
     },
     {
       "id": "S12",

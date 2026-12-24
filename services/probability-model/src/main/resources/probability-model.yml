@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: probability-model
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: probability_model_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: probability_model_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/probability_model
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  auth:
+    callers:
+      operations:
+        token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
+        permissions: ["models:read", "models:write", "models:approve"]
+        scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      # S12 reads approved snapshots and changes nothing.
+      pricing-engine:
+        token-sha256: ${EBENYRA_CALLER_PRICING_ENGINE_SHA256}
+        permissions: ["models:read"]
+        scopes: ${EBENYRA_CALLER_PRICING_ENGINE_SCOPES}

@@ -115,7 +115,16 @@
       "id": "S12",
       "name": "pricing-engine",
       "profile": "rich-ddd-hexagonal",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "modular",
+      "modules": [
+        {"path": "services/pricing-engine/pricing-engine-domain/pricing-engine-domain-core", "kind": "domain-core"},
+        {"path": "services/pricing-engine/pricing-engine-domain/pricing-engine-domain-service", "kind": "domain-service"},
+        {"path": "services/pricing-engine/pricing-engine-application", "kind": "application"},
+        {"path": "services/pricing-engine/pricing-engine-dataaccess", "kind": "dataaccess"},
+        {"path": "services/pricing-engine/pricing-engine-integration", "kind": "integration"},
+        {"path": "services/pricing-engine/pricing-engine-container", "kind": "container"}
+      ]
     },
     {
       "id": "S13",

@@ -36,9 +36,9 @@ open. T102 closed under D011-15: [c1-rb7](evidence/c1-rb7.md#closure-under-d011-
 
 ## C2 — probability and price
 
-- [ ] T201 Register S11 profile, JdbcClient DB, model/version/coverage/
+- [x] T201 Register S11 profile, JdbcClient DB, model/version/coverage/
   validation/approval/retirement and snapshot contracts, pure math. MOD-01–03.
-- [ ] T202 Register S12 rich modular profile, domain core/service,
+- [x] T202 Register S12 rich modular profile, domain core/service,
   application/dataaccess/integration/messaging/container, DB and contracts.
 - [ ] T203 Exact odds types/conversions, rational, ladder, policy validation,
   post-round constraints, versioned config and limits. PX-01–02; A01–02.
@@ -50,6 +50,17 @@ open. T102 closed under D011-15: [c1-rb7](evidence/c1-rb7.md#closure-under-d011-
   idempotency, outbox/receipt, scoped APIs/locks and rejected audit. PX-05.
 - [ ] T207 Golden/property/integration tests, actual independent math and
   architecture review, fix/re-review, evidence and coherent commit.
+
+C2 evidence: T201 is commit `fa351cf` (full local gate exit 0: 486 architecture, 438 financial and 60 catalog tests;
+`.artifacts/spec011/s11-commit.log`). Limits are in the S11 README. Its independent math and architecture review is
+part of T207.
+
+S12 is built (T202; no messaging module before C4). Independent math and architecture reviews and re-reviews gave a
+go for a development-level commit; their first round found critical defects, since fixed (rule, roles and statistic
+now come from the policy registration and the market definition). T203-T207 stay open: deferrals and open review
+items are listed in `services/pricing-engine/README.md`, and these tests are missing: concurrent and opposite-order
+calculations, outbox-failure rollback, owner outage and malformed answers, REFERENCE, SPREAD and full MANUAL over
+HTTP, exact band boundaries, three-way redistribution values and the contract's quarter golden.
 
 ## C3 — trader control and interchangeable provider adapters
 - [ ] T301 Register S08 functional core, six-private-DB plan, provider

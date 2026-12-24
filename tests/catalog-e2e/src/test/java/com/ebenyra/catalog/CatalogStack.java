@@ -39,6 +39,7 @@ final class CatalogStack implements AutoCloseable {
     static final String OPERATIONS = "synthetic-catalog-operations-token";
     static final String EVENTS = "synthetic-event-lifecycle-token";
     static final String MARKETS = "synthetic-market-catalog-token";
+    static final String PRICING = "synthetic-pricing-engine-token";
     static final String MARKET_READER = "synthetic-market-reader-token";
     static final String EVENT_READER = "synthetic-event-reader-token";
 
@@ -83,6 +84,8 @@ final class CatalogStack implements AutoCloseable {
                 .run(arguments(
                         "market_catalog",
                         "--EBENYRA_CATALOG_URL=" + catalogUrl,
+                        "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(PRICING),
+                        "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes,
                         "--EBENYRA_CATALOG_TOKEN=" + MARKETS,
                         "--EBENYRA_EVENTS_URL=" + eventsUrl,
                         "--EBENYRA_EVENTS_TOKEN=" + MARKETS,
@@ -121,7 +124,7 @@ final class CatalogStack implements AutoCloseable {
         events = startEvents(url(catalog));
     }
 
-    private static String[] arguments(String service, String... extra) {
+    static String[] arguments(String service, String... extra) {
         List<String> args = new ArrayList<>(List.of(
                 "--server.port=0",
                 "--management.server.port=0",

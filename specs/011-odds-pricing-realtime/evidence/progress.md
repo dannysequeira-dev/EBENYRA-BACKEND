@@ -18,3 +18,12 @@ Status: **in progress**; RB-7 mechanism built under D011-15 ([c1-rb7.md](c1-rb7.
   ([closure](c1-rb7.md#closure-under-d011-15)): focused run exit 0, two independent reviews, findings addressed.
 - Decision: a broker is proved in test scope at C1; the compose broker, relay wiring and first listener land with the
   first real consumer (S14, C4), as ADR-015 requires. T104 stays open until then.
+- RB-7 committed as `3b33f32`, full local gate exit 0 (470 architecture, 438 financial, 57 catalog).
+- T201 (S11) committed as `fa351cf`, full local gate exit 0 (486, 438, 60). The image gate has not run since the
+  RB-7 and S11 changes. A gate count of executables in `ModuleGraphTest` moved from 8 to 9 with the new service.
+- Resume point: T202 (register S12 as a modular rich service). Open before it in C1: T103 (version and gap guards,
+  relay), T104 (broker ADR and test-scope proof), T105 (wire contracts); none is needed by C2 or C3.
+- T202 (S12) built; focused catalog and architecture run exit 0 (`.artifacts/spec011/s12-focused.log`). Math and
+  architecture review by `risk-reviewer` and `architect`, two rounds, development level only; they ran no tests.
+  The last fixes (unoriented roles, refusal attribution, input checks) and their tests had no third review.
+- Resume point: T203-T207 gaps as listed in `tasks.md`, then C3 (T301).

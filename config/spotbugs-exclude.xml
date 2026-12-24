@@ -36,6 +36,10 @@
       <Field type="com.ebenyra.reconciliation.application.schedule.RoutineSweepService"/>
       <Field type="com.ebenyra.probabilitymodel.application.port.ModelStore"/>
       <Field type="com.ebenyra.probabilitymodel.application.ModelService"/>
+      <Field type="com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository"/>
+      <Field type="com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository"/>
+      <Field type="com.ebenyra.pricingengine.domain.service.ports.input.service.PricingService"/>
+      <Field type="com.ebenyra.pricingengine.domain.service.ports.input.service.PolicyService"/>
     </Or>
   </Match>
   <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->

@@ -36,6 +36,7 @@
     <module>services/event-lifecycle</module>
     <module>services/market-catalog</module>
     <module>services/probability-model</module>
+    <module>services/pricing-engine</module>
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
     <module>tests/catalog-e2e</module>
@@ -251,6 +252,36 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-probability-model</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-domain-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-domain-service</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-dataaccess</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-integration</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

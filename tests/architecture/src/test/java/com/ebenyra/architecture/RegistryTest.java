@@ -150,6 +150,7 @@ class RegistryTest {
                 .containsExactlyInAnyOrder(
                         tuple("event-lifecycle", true),
                         tuple("market-catalog", true),
+                        tuple("pricing-engine", true),
                         tuple("wallet", true),
                         tuple("ledger", true),
                         tuple("transactions", true));

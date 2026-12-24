@@ -1,0 +1,439 @@
+package com.ebenyra.catalog;
+
+import static com.ebenyra.catalog.CatalogStack.OPERATIONS;
+import static com.ebenyra.catalog.CatalogStack.PRICING;
+import static com.ebenyra.catalog.CatalogStack.get;
+import static com.ebenyra.catalog.CatalogStack.ok;
+import static com.ebenyra.catalog.CatalogStack.post;
+import static com.ebenyra.catalog.CatalogStack.sha;
+import static com.ebenyra.catalog.MarketFixtures.TEMPLATES;
+import static com.ebenyra.catalog.MarketFixtures.TYPES;
+import static com.ebenyra.catalog.MarketFixtures.binding;
+import static com.ebenyra.catalog.MarketFixtures.outcome;
+import static com.ebenyra.catalog.MarketFixtures.participant;
+import static com.ebenyra.catalog.MarketFixtures.specifier;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ebenyra.pricingengine.container.PricingEngineApplication;
+import com.ebenyra.probabilitymodel.ProbabilityModelApplication;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.ConfigurableApplicationContext;
+import tools.jackson.databind.JsonNode;
+
+/** S12 with its real owners S10 and S11, over HTTP and against their own PostgreSQL databases. */
+class PricingEngineIT {
+
+    private static final String WITHOUT_ORM = "--spring.autoconfigure.exclude="
+            + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
+            + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration";
+
+    private static CatalogStack stack;
+    private static ConfigurableApplicationContext models;
+    private static ConfigurableApplicationContext pricing;
+
+    private static UUID event;
+    private static UUID home;
+    private static UUID total25;
+    private static UUID totalTemplate;
+    private static UUID resultTemplate;
+    private static UUID total35;
+    private static UUID threeWay;
+    private static UUID model;
+
+    @BeforeAll
+    static void start() {
+        stack = new CatalogStack();
+        String scopes = stack.tenant + "/" + stack.book;
+        models = ProbabilityModelApplication.builder()
+                .run(CatalogStack.arguments(
+                        "probability_model",
+                        WITHOUT_ORM,
+                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(PRICING),
+                        "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes));
+        pricing = PricingEngineApplication.builder()
+                .run(CatalogStack.arguments(
+                        "pricing_engine",
+                        WITHOUT_ORM,
+                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                        "--EBENYRA_MARKETS_TOKEN=" + PRICING,
+                        "--EBENYRA_MODELS_URL=" + CatalogStack.url(models),
+                        "--EBENYRA_MODELS_TOKEN=" + PRICING));
+        prepare();
+    }
+
+    @AfterAll
+    static void stop() {
+        pricing.close();
+        models.close();
+        stack.close();
+    }
+
+    private static void prepare() {
+        var markets = new MarketFixtures(stack);
+        var events = new EventFixtures(stack);
+        String code = "P" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        UUID sport = events.sport(code);
+        var game = markets.game(events, sport, code);
+        event = game.event();
+        home = game.league().home();
+
+        UUID totalType = markets.active(TYPES, code + "-T", MarketFixtures.total());
+        UUID totals = markets.active(
+                TEMPLATES, code + "-T", binding(totalType, sport, List.of("REGULATION"), List.of(), List.of()));
+        totalTemplate = totals;
+        total25 = market(markets, totals, List.of(specifier("line", "2.5")), overUnder());
+        total35 = market(markets, totals, List.of(specifier("line", "3.5")), overUnder());
+
+        UUID resultType = markets.active(
+                TYPES,
+                code + "-R",
+                Map.of("type", Map.of("specifiers", List.of(), "participants", "SIDES", "outcomes", List.of("DRAW"))));
+        UUID results = markets.active(
+                TEMPLATES, code + "-R", binding(resultType, sport, List.of("REGULATION"), List.of(), List.of()));
+        resultTemplate = results;
+        threeWay = market(
+                markets,
+                results,
+                List.of(),
+                List.of(participant(home), participant(game.league().away()), outcome("DRAW")));
+
+        model = approvedModel(sport, events.revision(event), game.league().away());
+        ok(post(pricing, OPERATIONS, "/internal/v1/pricing-policies", policyCommand()));
+    }
+
+    /** A policy is guarded by the version that the caller saw and takes no command key. */
+    private static Map<String, Object> policyCommand() {
+        Map<String, Object> command = stack.command("expectedVersion", 0, "policy", policy());
+        command.remove("idempotencyKey");
+        return command;
+    }
+
+    private static UUID market(MarketFixtures markets, UUID template, List<?> specifiers, List<?> selections) {
+        return UUID.fromString(
+                ok(markets.market(markets.marketBody(event, template, "REGULATION", specifiers, selections, true)))
+                        .body()
+                        .get("id")
+                        .asString());
+    }
+
+    private static List<?> overUnder() {
+        return List.of(outcome("OVER"), outcome("UNDER"));
+    }
+
+    private static Map<String, Object> policy() {
+        Map<String, Object> policy = new LinkedHashMap<>();
+        policy.put("margin", "1/20");
+        policy.put("minOverround", "0/1");
+        policy.put("maxOverround", "1/10");
+        policy.put("minFactor", "101/100");
+        policy.put("maxFactor", "101/1");
+        policy.put("maxMove", "1/2");
+        policy.put("maxReferenceOverround", "3/20");
+        policy.put("maxAgeSeconds", 300);
+        policy.put("ladderVersion", "synthetic-american/1");
+        policy.put("rounding", "DOWN");
+        policy.put("maxLine", "100/1");
+        policy.put("strategies", List.of("MODEL", "REFERENCE", "MANUAL", "MANUAL_ONE_SIDE"));
+        policy.put("markets", List.of(mapping(totalTemplate, "TOTAL"), mapping(resultTemplate, "THREE_WAY")));
+        return policy;
+    }
+
+    private static Map<String, Object> mapping(UUID template, String rule) {
+        return Map.of("templateId", template, "templateRevision", 1, "rule", rule, "statisticCode", "GOALS");
+    }
+
+    /** The definition revision that a caller reads before it asks for a price. */
+    private static int revision(UUID market) {
+        return ok(get(stack.markets, OPERATIONS, "/internal/v1/markets/" + market + stack.scopeQuery()))
+                .body()
+                .get("revision")
+                .asInt();
+    }
+
+    private static Map<String, Object> calculation(Object... entries) {
+        Map<String, Object> command = stack.command(entries);
+        command.put("policyVersion", 1);
+        return command;
+    }
+
+    private static UUID approvedModel(UUID sport, int eventRevision, UUID away) {
+        UUID id =
+                UUID.fromString(ok(post(models, OPERATIONS, "/internal/v1/models", stack.command("name", "synthetic")))
+                        .body()
+                        .get("modelId")
+                        .asString());
+        String path = "/internal/v1/models/" + id + "/versions";
+        ok(post(
+                models,
+                OPERATIONS,
+                path,
+                stack.command(
+                        "expectedLatestVersion",
+                        0,
+                        "coverage",
+                        Map.of(
+                                "sportId", sport,
+                                "eventId", event,
+                                "eventRevision", eventRevision,
+                                "periodCode", "REGULATION",
+                                "statisticCode", "GOALS",
+                                "homeParticipantId", home,
+                                "awayParticipantId", away,
+                                "validUntil", Instant.now().plusSeconds(3_600).toString()),
+                        "denominator",
+                        "100",
+                        "scenarios",
+                        List.of(
+                                score(0, 0, 10),
+                                score(1, 0, 20),
+                                score(0, 1, 15),
+                                score(1, 1, 20),
+                                score(2, 1, 15),
+                                score(1, 2, 10),
+                                score(3, 1, 10)),
+                        "assumptions",
+                        "synthetic",
+                        "source",
+                        "test fixture")));
+        ok(post(models, OPERATIONS, path + "/1/validate", stack.command("expectedRevision", 1)));
+        ok(post(models, OPERATIONS, path + "/1/approve", stack.command("expectedRevision", 2)));
+        return id;
+    }
+
+    private static Map<String, Object> score(int home, int away, int weight) {
+        return Map.of("home", home, "away", away, "weight", Integer.toString(weight));
+    }
+
+    private static Map<String, Object> selection(String key, String american) {
+        Map<String, Object> selection = new LinkedHashMap<>();
+        selection.put("key", key);
+        selection.put("american", american);
+        return selection;
+    }
+
+    private static Map<String, Object> modelled(UUID market, int expected) {
+        return Map.of(
+                "marketId",
+                market,
+                "marketRevision",
+                revision(market),
+                "strategy",
+                "MODEL",
+                "expectedVersion",
+                expected,
+                "modelId",
+                model,
+                "modelVersion",
+                1,
+                "selections",
+                List.of(selection("OUTCOME:OVER", null), selection("OUTCOME:UNDER", null)));
+    }
+
+    private static Map<String, Object> result(int expected) {
+        var sides = new java.util.ArrayList<Map<String, Object>>();
+        ok(get(stack.markets, OPERATIONS, "/internal/v1/markets/" + threeWay + stack.scopeQuery()))
+                .body()
+                .get("selections")
+                .forEach(node -> sides.add(selection(node.get("key").asString(), null)));
+        return Map.of(
+                "marketId", threeWay,
+                "marketRevision", revision(threeWay),
+                "strategy", "MODEL",
+                "expectedVersion", expected,
+                "modelId", model,
+                "modelVersion", 1,
+                "selections", sides);
+    }
+
+    private static CatalogStack.Response calculate(Map<String, Object> body) {
+        return post(pricing, OPERATIONS, "/internal/v1/price-calculations", body);
+    }
+
+    private static CatalogStack.Response price(UUID market, UUID profile, String more) {
+        return get(
+                pricing,
+                OPERATIONS,
+                "/internal/v1/prices/" + market + more + stack.scopeQuery() + "&profileId=" + profile);
+    }
+
+    private static JsonNode of(JsonNode batches, UUID market) {
+        for (JsonNode batch : batches) {
+            if (batch.get("marketId").asString().equals(market.toString())) {
+                return batch;
+            }
+        }
+        throw new AssertionError(market + " was not priced");
+    }
+
+    private static JsonNode selected(JsonNode batch, String key) {
+        for (JsonNode selection : batch.get("selections")) {
+            if (selection.get("key").asString().equals(key)) {
+                return selection;
+            }
+        }
+        throw new AssertionError(key + " is not in " + batch);
+    }
+
+    @Test
+    void oneModelPricesAFamilyUnderOneGenerationAndARepeatAnswersTheSame() {
+        UUID profile = UUID.randomUUID();
+        var command = calculation(
+                "profileId", profile, "markets", List.of(modelled(total25, 0), modelled(total35, 0), result(0)));
+
+        var generation = ok(calculate(command)).body();
+
+        var batches = generation.get("batches");
+        assertThat(batches).hasSize(3);
+        // 35 of 100 scenarios have three or more goals, 10 of 100 four or more.
+        assertThat(selected(of(batches, total25), "OUTCOME:OVER")
+                        .get("fairShare")
+                        .asString())
+                .isEqualTo("7/20");
+        assertThat(selected(of(batches, total35), "OUTCOME:OVER")
+                        .get("fairShare")
+                        .asString())
+                .isEqualTo("1/10");
+        assertThat(selected(of(batches, threeWay), "OUTCOME:DRAW")
+                        .get("fairShare")
+                        .asString())
+                .isEqualTo("3/10");
+        assertThat(of(batches, total25).get("artifactHash").asString()).hasSize(64);
+        assertThat(ok(calculate(command)).body()).isEqualTo(generation);
+        assertThat(ok(price(total25, profile, "")).body()).isEqualTo(of(batches, total25));
+        assertThat(price(total25, UUID.randomUUID(), "").status()).isEqualTo(404);
+        var altered = new LinkedHashMap<>(command);
+        altered.put("reason", "another");
+        assertThat(calculate(altered).code()).isEqualTo("IDEMPOTENCY_CONFLICT");
+        assertThat(facts("PriceVersionPublished", generation.get("generationId").asString()))
+                .isEqualTo(3);
+    }
+
+    @Test
+    void aRefusedFamilyWritesNoPriceAndKeepsOneRefusalOfTheCommand() {
+        UUID profile = UUID.randomUUID();
+        var command = calculation("profileId", profile, "markets", List.of(modelled(total25, 0), modelled(total35, 4)));
+
+        assertThat(calculate(command).code()).isEqualTo("VERSION_CONFLICT");
+        assertThat(calculate(command).code()).isEqualTo("VERSION_CONFLICT");
+
+        assertThat(price(total25, profile, "").status()).isEqualTo(404);
+        assertThat(CatalogStack.count(
+                        "pricing_engine",
+                        "SELECT count(*) FROM price_refusal WHERE command_key = ?",
+                        command.get("idempotencyKey")))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aOneSideChangeAppendsAVersionAndKeepsTheHistory() {
+        UUID profile = UUID.randomUUID();
+        ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 0)))));
+        var change = Map.of(
+                "marketId",
+                total25,
+                "marketRevision",
+                revision(total25),
+                "strategy",
+                "MANUAL_ONE_SIDE",
+                "expectedVersion",
+                1,
+                "source",
+                "trader",
+                "selections",
+                List.of(selection("OUTCOME:OVER", "+150"), selection("OUTCOME:UNDER", null)));
+
+        var changed = ok(calculate(calculation("profileId", profile, "markets", List.of(change))))
+                .body()
+                .get("batches")
+                .get(0);
+
+        assertThat(changed.get("version").asInt()).isEqualTo(2);
+        assertThat(selected(changed, "OUTCOME:OVER").get("american").asString()).isEqualTo("+150");
+        // 1.05 - 0.4 leaves 0.65 for the other side, -185.7, which the ladder rounds down to -186.
+        assertThat(selected(changed, "OUTCOME:UNDER").get("american").asString())
+                .isEqualTo("-186");
+        assertThat(selected(changed, "OUTCOME:UNDER").get("fairShare").isNull()).isTrue();
+        var history = ok(price(total25, profile, "/history")).body();
+        assertThat(history).hasSize(2);
+        assertThat(ok(price(total25, profile, "/versions/1")).body()).isEqualTo(history.get(0));
+        assertThatThrownBy(() -> CatalogStack.asOwner(
+                        "pricing_engine", "UPDATE price_batch SET content = '{}' WHERE market_id = '" + total25 + "'"))
+                .hasRootCauseInstanceOf(SQLException.class);
+        assertThatThrownBy(() -> CatalogStack.asOwner("pricing_engine", "UPDATE price_pointer SET version = 1"))
+                .hasRootCauseInstanceOf(SQLException.class);
+    }
+
+    @Test
+    void anUnknownCallerAnotherScopeAndAnUnknownMarketGetNothing() {
+        var command = calculation("profileId", UUID.randomUUID(), "markets", List.of(modelled(total25, 0)));
+        assertThat(post(pricing, "unknown", "/internal/v1/price-calculations", command)
+                        .status())
+                .isEqualTo(401);
+        assertThat(post(pricing, PRICING, "/internal/v1/price-calculations", command)
+                        .status())
+                .isEqualTo(401);
+        var foreign = new LinkedHashMap<>(command);
+        foreign.put("bookId", UUID.randomUUID());
+        assertThat(calculate(foreign).status()).isEqualTo(403);
+        var unknown = new LinkedHashMap<>(modelled(total25, 0));
+        unknown.put("marketId", UUID.randomUUID());
+        assertThat(calculate(calculation("profileId", UUID.randomUUID(), "markets", List.of(unknown)))
+                        .status())
+                .isEqualTo(404);
+    }
+
+    @Test
+    void aRefusalNamesTheMarketThatCausedItWhereverItStands() {
+        var stale = new LinkedHashMap<>(modelled(total25, 0));
+        stale.put("expectedVersion", 3);
+        var command = calculation("profileId", UUID.randomUUID(), "markets", List.of(stale, modelled(total35, 0)));
+
+        assertThat(calculate(command).code()).isEqualTo("VERSION_CONFLICT");
+
+        assertThat(CatalogStack.count(
+                        "pricing_engine",
+                        "SELECT count(*) FROM price_refusal WHERE command_key = ? AND market_id = ?",
+                        command.get("idempotencyKey"),
+                        total25))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aStaleRevisionPolicyOrSecondModelIsRefused() {
+        var stale = new LinkedHashMap<>(modelled(total25, 0));
+        stale.put("marketRevision", revision(total25) + 1);
+        assertThat(calculate(calculation("profileId", UUID.randomUUID(), "markets", List.of(stale)))
+                        .code())
+                .isEqualTo("MARKET_CHANGED");
+        var old = calculation("profileId", UUID.randomUUID(), "markets", List.of(modelled(total25, 0)));
+        old.put("policyVersion", 2);
+        assertThat(calculate(old).code()).isEqualTo("POLICY_CHANGED");
+        var other = new LinkedHashMap<>(modelled(total35, 0));
+        other.put("modelVersion", 2);
+        assertThat(calculate(calculation(
+                                "profileId", UUID.randomUUID(), "markets", List.of(modelled(total25, 0), other)))
+                        .code())
+                .isEqualTo("MIXED_MODELS");
+    }
+
+    private static long facts(String type, String generation) {
+        return CatalogStack.count(
+                "pricing_engine",
+                "SELECT count(*) FROM outbox_event WHERE event_type = ? AND payload ->> 'generationId' = ?",
+                type,
+                generation);
+    }
+}

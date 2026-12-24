@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.ebenyra</groupId>
+    <artifactId>ebenyra-service-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../parent/pom.xml</relativePath>
+  </parent>
+  <artifactId>ebenyra-sports-catalog</artifactId>
+  <name>EBENYRA S06 sports-catalog</name>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-common-domain</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-common-application</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-platform</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-dataaccess</artifactId>
+    </dependency>
+    <!-- ADR-027: S06 is ORM-first. Flyway stays the schema authority. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

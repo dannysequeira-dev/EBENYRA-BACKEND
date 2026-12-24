@@ -1,6 +1,6 @@
 # S06 — sports-catalog
 
-**Design only** | Sports data | P0
+**Partly implemented (Spec 010, local and synthetic)** | Sports data | P0
 
 Source: Backend Architecture and Microservices v0.1 (03), §5, S06; functional mapping [D06](../../docs/domains/d06.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
 
@@ -13,7 +13,7 @@ Own sports, competitions, seasons, participants, scoring and period definitions;
 ## Owned conceptual model
 Sport; Competition; Season; Participant; SportScoringSchema; PeriodDefinition; CatalogRevision.
 
-Private logical DB: `db_sports_catalog`. Own credentials, migrations, backup, restore and retention; no foreign service SQL. Physical schemas and storage engine remain unselected.
+Private logical DB: `db_sports_catalog`. Own credentials, migrations, backup, restore and retention; no foreign service SQL. PostgreSQL schema in the service's `V1` migration; see below.
 
 ## Semantic contracts
 Commands/queries: CreateSport; CreateCompetition; RegisterParticipant; SetPeriodSchema; MergeDuplicateParticipant.
@@ -32,3 +32,8 @@ Incomplete definitions remain DRAFT and cannot be published.
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+## Implemented by Spec 010
+Manual, versioned sports (scoring, periods, game-event types, statistics), competitions, seasons and participants with
+rosters; draft, activation and archive. Not implemented: merging duplicate participants, aliases, feeds.
+Operation and limits: [runbook](../../docs/operations/sports-events-markets.md). No publisher, consumer or public API.

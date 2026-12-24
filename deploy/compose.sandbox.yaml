@@ -190,6 +190,86 @@ services:
       EBENYRA_TRANSACTIONS_TOKEN: synthetic-sandbox-recon-transactions-token
     networks: [data, money, lease, observability]
 
+  # Sports, events and markets have a cluster of their own: none of them reaches financial or control data, and
+  # their restore never touches the coordinated financial set.
+  catalog-postgres:
+    image: postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 # postgres:18-alpine
+    environment:
+      POSTGRES_USER: catalog_admin
+      POSTGRES_PASSWORD: catalog-admin-synthetic
+      EBENYRA_SERVICES: "sports_catalog event_lifecycle market_catalog"
+      EBENYRA_APP_TRANSACTION_TIMEOUT: "5s"
+    volumes:
+      - ./postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
+      - catalogpgdata:/var/lib/postgresql
+    networks: [catalog-data]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "catalog_admin"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  sports-catalog:
+    <<: *service
+    image: ebenyra/sports-catalog:local
+    build: {context: .., dockerfile: services/sports-catalog/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_sports_catalog
+      EBENYRA_DB_APP_PASSWORD: sports_catalog-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: sports_catalog-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_EVENT_LIFECYCLE_SHA256: 4c1c889a87fb7d9cf7e97bc0f037eee9a486e3a3c4a45e526462822c6c2cf445
+      EBENYRA_CALLER_EVENT_LIFECYCLE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_MARKET_CATALOG_SHA256: 0d1242f3cfded95c5521c8fd871188b876c5a65eebbe95b70d06383be951cdec
+      EBENYRA_CALLER_MARKET_CATALOG_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+    networks: [catalog-data, catalog-api, observability]
+
+  event-lifecycle:
+    <<: *service
+    image: ebenyra/event-lifecycle:local
+    build: {context: .., dockerfile: services/event-lifecycle/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_event_lifecycle
+      EBENYRA_DB_APP_PASSWORD: event_lifecycle-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: event_lifecycle-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_MARKET_CATALOG_SHA256: 0d1242f3cfded95c5521c8fd871188b876c5a65eebbe95b70d06383be951cdec
+      EBENYRA_CALLER_MARKET_CATALOG_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CATALOG_URL: http://sports-catalog:8080
+      EBENYRA_CATALOG_TOKEN: synthetic-sandbox-event-lifecycle-token
+    networks: [catalog-data, catalog-api, observability]
+
+  market-catalog:
+    <<: *service
+    image: ebenyra/market-catalog:local
+    build: {context: .., dockerfile: services/market-catalog/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_market_catalog
+      EBENYRA_DB_APP_PASSWORD: market_catalog-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: market_catalog-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CATALOG_URL: http://sports-catalog:8080
+      EBENYRA_CATALOG_TOKEN: synthetic-sandbox-market-catalog-token
+      EBENYRA_EVENTS_URL: http://event-lifecycle:8080
+      EBENYRA_EVENTS_TOKEN: synthetic-sandbox-market-catalog-token
+    networks: [catalog-data, catalog-api, observability]
+
   prometheus:
     image: prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 # v3.16.0
     volumes:
@@ -233,9 +313,12 @@ networks:
   control: {internal: true}
   lease: {internal: true}
   money: {internal: true}
+  catalog-data: {internal: true}
+  catalog-api: {internal: true}
   observability: {internal: true}
   edge: {}
 
 volumes:
   pgdata:
   controlpgdata:
+  catalogpgdata:

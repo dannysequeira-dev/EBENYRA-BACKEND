@@ -147,7 +147,12 @@ class RegistryTest {
         assertThat(Registry.of(Path.of("..", "..")).materialized())
                 .filteredOn(service -> RICH.equals(service.profile()))
                 .extracting(Registry.Service::name, Registry.Service::modular)
-                .containsExactlyInAnyOrder(tuple("wallet", true), tuple("ledger", true), tuple("transactions", true));
+                .containsExactlyInAnyOrder(
+                        tuple("event-lifecycle", true),
+                        tuple("market-catalog", true),
+                        tuple("wallet", true),
+                        tuple("ledger", true),
+                        tuple("transactions", true));
     }
 
     /**

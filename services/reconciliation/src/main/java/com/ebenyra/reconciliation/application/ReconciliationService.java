@@ -2,7 +2,9 @@ package com.ebenyra.reconciliation.application;
 
 import com.ebenyra.common.application.ports.AdmissionGate;
 import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.money.CurrencyUnit;
 import com.ebenyra.common.domain.valueobjects.Scope;
@@ -143,10 +145,11 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
     }
 
     private static final class Tally {
-        private final boolean recovering;
+        /** The recovery that the run belongs to; null for a routine run. */
+        private final Binding binding;
 
-        private Tally(boolean recovering) {
-            this.recovering = recovering;
+        private Tally(Binding binding) {
+            this.binding = binding;
         }
 
         private final AtomicInteger consistent = new AtomicInteger();
@@ -190,14 +193,21 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
 
     private record Binding(UUID incidentId, long epoch, long checkpointSequence) {}
 
-    /** @param runSequence the ticket that the run holds; 0 when the control plane issued none */
-    private record Executed(UUID runId, ReconciliationRun run, Tally tally, RunStatus status, long runSequence) {}
+    /**
+     * @param runSequence the ticket that the run holds; 0 when the control plane issued none
+     * @param obsolete the recovery epoch of the run has passed, so it states nothing
+     */
+    private record Executed(
+            UUID runId, ReconciliationRun run, Tally tally, RunStatus status, long runSequence, boolean obsolete) {}
 
     /**
      * A run for a recovery. It is bound to the incident, to the epoch of the lease that this service
      * holds and to the checkpoint that was restored, reads what the owners state about every
      * operation as well as the money, and hands its evidence to the control plane. It never
      * corrects anything either. Evidence that the control plane did not keep is stated, not hidden.
+     *
+     * <p>Every record of the run is written only while the transaction that writes it is admitted in that incident
+     * and epoch. Once they have passed, the run records no further finding, ends FAILED and states nothing.
      */
     public RecoveryRunResult recoveryRun(Scope scope, String requestedBy, UUID incidentId, long checkpointSequence) {
         if (recovery == null || evidence == null || epochs == null) {
@@ -206,9 +216,9 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
         Binding binding = new Binding(incidentId, epochs.currentEpoch(), checkpointSequence);
         Executed executed = execute(scope, requestedBy, binding);
         RunTotals totals = executed.tally().totals();
-        if (executed.runSequence() == 0) {
-            // Without a ticket nothing orders this run among the others of its scope, so nothing is stated: the run
-            // is FAILED here and the control plane keeps no evidence of it.
+        if (executed.runSequence() == 0 || executed.obsolete()) {
+            // Without a ticket nothing orders this run among the others of its scope, and a run whose recovery epoch
+            // has passed speaks for none: nothing is stated and the control plane keeps no evidence of it.
             return new RecoveryRunResult(
                     executed.run(),
                     binding.epoch(),
@@ -218,7 +228,7 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
                     executed.tally().found.size(),
                     null,
                     false,
-                    "NO_TICKET");
+                    executed.runSequence() == 0 ? "NO_TICKET" : "EPOCH_CHANGED");
         }
         RecoveryRunEvidence stated = new RecoveryRunEvidence(
                 incidentId,
@@ -246,15 +256,17 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
 
     private Executed execute(Scope scope, String requestedBy, Binding binding) {
         UUID runId = UUID.randomUUID();
-        transaction.admittedRun(AdmissionMode.RECONCILE, () -> {
+        transaction.admittedWith(AdmissionMode.RECONCILE, context -> {
             if (binding == null) {
                 runs.start(runId, scope, requestedBy);
             } else {
+                requireBound(binding, context);
                 runs.startRecovery(
                         runId, scope, requestedBy, binding.incidentId(), binding.epoch(), binding.checkpointSequence());
             }
+            return null;
         });
-        Tally tally = new Tally(binding != null);
+        Tally tally = new Tally(binding);
         long runSequence = 0;
         if (binding != null) {
             // The ticket comes before the run reads anything, so that a run that began later holds a higher one. The
@@ -266,9 +278,9 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
             } else {
                 // Never PASSED and never silently unserialized: the run says that it could not be ordered.
                 LOG.error("No ticket for recovery run {}: {}", runId, ticket.detail());
-                finish(runId, scope, RunStatus.FAILED, tally, binding, 0);
+                Finished ended = finish(runId, scope, RunStatus.FAILED, tally, 0);
                 ReconciliationRun failed = runs.find(scope, runId).orElseThrow(Problem::notFound);
-                return new Executed(runId, failed, tally, RunStatus.FAILED, 0);
+                return new Executed(runId, failed, tally, ended.status(), 0, ended.obsolete());
             }
         }
         RunStatus status;
@@ -279,7 +291,7 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
             List<UUID> recorded = binding == null ? List.of() : recovery.recordedWallets(scope);
             List<PlayerCashAccount> accounts = ledger.accounts(scope);
             List<UUID> walletIds = wallets.walletIds(scope);
-            Map<UUID, CurrencyUnit> currencies = checkAll(runId, scope, walletIds, tally, binding != null);
+            Map<UUID, CurrencyUnit> currencies = checkAll(runId, scope, walletIds, tally);
             Set<UUID> listed = new HashSet<>(walletIds);
             for (UUID unknown : recorded) {
                 if (!listed.contains(unknown)) {
@@ -316,9 +328,9 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
             LOG.error("Run {} has {} findings, more than one statement can carry", runId, tally.found.size());
             status = RunStatus.FAILED;
         }
-        finish(runId, scope, status, tally, binding, runSequence);
+        Finished ended = finish(runId, scope, status, tally, runSequence);
         ReconciliationRun finished = runs.find(scope, runId).orElseThrow(Problem::notFound);
-        return new Executed(runId, finished, tally, status, runSequence);
+        return new Executed(runId, finished, tally, ended.status(), runSequence, ended.obsolete());
     }
 
     /** A run that failed because it found more than a statement can carry states none of them. */
@@ -343,6 +355,28 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
         }
     }
 
+    private static boolean boundTo(Binding binding, AdmittedContext context) {
+        return context.epoch() == binding.epoch()
+                && binding.incidentId().toString().equals(context.incident());
+    }
+
+    /** Refuses a write whose transaction was admitted in another incident or epoch than the run's. */
+    private static void requireBound(Binding binding, AdmittedContext context) {
+        if (binding == null) {
+            return;
+        }
+        if (!binding.incidentId().toString().equals(context.incident())) {
+            throw Problem.conflict("INCIDENT_MISMATCH", "The incident is not the one of the current recovery epoch");
+        }
+        if (context.epoch() != binding.epoch()) {
+            throw new Problem(
+                    ErrorKind.UNAVAILABLE,
+                    "RECOVERY_EPOCH_MISMATCH",
+                    "The recovery epoch changed before admission",
+                    true);
+        }
+    }
+
     public Optional<ReconciliationRun> find(Scope scope, UUID runId) {
         return runs.find(scope, runId);
     }
@@ -357,8 +391,7 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
     }
 
     /** Returns the currency of every wallet. The first failure stops the remaining checks. */
-    private Map<UUID, CurrencyUnit> checkAll(
-            UUID runId, Scope scope, List<UUID> walletIds, Tally tally, boolean recovering) {
+    private Map<UUID, CurrencyUnit> checkAll(UUID runId, Scope scope, List<UUID> walletIds, Tally tally) {
         Map<UUID, CurrencyUnit> currencies = new ConcurrentHashMap<>();
         Semaphore permits = new Semaphore(parallelism);
         AtomicBoolean failed = new AtomicBoolean();
@@ -376,7 +409,7 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
                         MDC.setContextMap(logContext);
                     }
                     try {
-                        currencies.put(walletId, check(runId, scope, walletId, tally, recovering));
+                        currencies.put(walletId, check(runId, scope, walletId, tally));
                     } catch (RuntimeException e) {
                         failed.set(true);
                         throw e;
@@ -404,13 +437,19 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
     }
 
     private void report(UUID runId, Scope scope, Orphan orphan, Tally tally) {
-        record(
+        recordThenFreezeIfRefused(
+                runId,
                 scope,
-                () -> runs.recordOrphan(runId, scope, orphan),
                 orphan.walletId(),
-                Evaluator.Kind.ORPHAN_LEDGER_ACCOUNT,
-                QuarantineProposal.NONE,
-                tally);
+                false,
+                tally,
+                () -> record(
+                        scope,
+                        () -> runs.recordOrphan(runId, scope, orphan),
+                        orphan.walletId(),
+                        Evaluator.Kind.ORPHAN_LEDGER_ACCOUNT,
+                        QuarantineProposal.NONE,
+                        tally));
         tally.orphans.incrementAndGet();
         LOG.error("Orphan player cash account {} {} in run {}", orphan.accountRef(), orphan.currency(), runId);
         if (orphan.walletId() != null) {
@@ -438,20 +477,29 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
         LOG.error("Wallet {} is recorded by Transactions and unknown to the Wallet in run {}", walletId, runId);
     }
 
-    private void finish(UUID runId, Scope scope, RunStatus status, Tally tally, Binding binding, long runSequence) {
+    private record Finished(RunStatus status, boolean obsolete) {}
+
+    /**
+     * Ends the run. A recovery run whose transaction is admitted in another incident or epoch ends FAILED, without a
+     * digest, and keeps the incident and epoch that it began with.
+     */
+    private Finished finish(UUID runId, Scope scope, RunStatus status, Tally tally, long runSequence) {
+        Binding binding = tally.binding;
         RunTotals totals = tally.totals();
-        transaction.admittedRun(AdmissionMode.RECONCILE, () -> {
+        Finished finished = transaction.admittedWith(AdmissionMode.RECONCILE, context -> {
+            boolean current = binding == null || boundTo(binding, context);
+            RunStatus outcome = current ? status : RunStatus.FAILED;
             if (binding == null) {
-                runs.finish(runId, status, totals);
+                runs.finish(runId, outcome, totals);
             } else {
                 runs.finishRecovery(
                         runId,
-                        status,
+                        outcome,
                         totals,
                         tally.found.size(),
                         runSequence,
-                        // A run without a ticket states nothing, so it has no digest either.
-                        runSequence == 0
+                        // A run without a ticket or of a passed epoch states nothing, so it has no digest either.
+                        runSequence == 0 || !current
                                 ? null
                                 : new RecoveryRunEvidence(
                                                 binding.incidentId(),
@@ -460,15 +508,18 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
                                                 RecoveryRunEvidence.scopeOf(scope),
                                                 runId,
                                                 runSequence,
-                                                status,
+                                                outcome,
                                                 totals,
-                                                statedFindings(status, tally),
-                                                statedPending(status, tally))
+                                                statedFindings(outcome, tally),
+                                                statedPending(outcome, tally))
                                         .digest());
             }
-            events.runFinished(scope, runId, status, totals);
+            events.runFinished(scope, runId, outcome, totals);
+            return new Finished(outcome, !current);
         });
-        metrics.runFinished(status);
+        metrics.runFinished(finished.status());
+        // The epoch can also pass after the run ended and before its evidence is sent.
+        return new Finished(finished.status(), finished.obsolete() || (binding != null && !stillInEpoch(binding)));
     }
 
     /**
@@ -480,7 +531,8 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
 
     private record Evaluation(CurrencyUnit currency, Optional<Checked> checked) {}
 
-    private CurrencyUnit check(UUID runId, Scope scope, UUID walletId, Tally tally, boolean recovering) {
+    private CurrencyUnit check(UUID runId, Scope scope, UUID walletId, Tally tally) {
+        boolean recovering = tally.binding != null;
         Evaluation first = stableEvaluation(scope, walletId, recovering);
         if (first.checked().isEmpty()) {
             tally.inconclusive.incrementAndGet();
@@ -512,30 +564,48 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
 
     /** Evidence is committed before the freeze, so that a failed freeze cannot lose it. */
     private void report(UUID runId, Scope scope, UUID walletId, List<Evaluator.Finding> findings, Tally tally) {
-        for (Evaluator.Finding finding : findings) {
-            record(
-                    scope,
-                    () -> runs.recordFinding(runId, scope, walletId, finding),
-                    walletId,
-                    finding.kind(),
-                    QuarantineProposal.digestOf(finding.proposal()),
-                    tally);
-        }
-        LOG.error("Wallet {} disagrees with the Ledger in run {}; freezing it", walletId, runId);
         // A freeze that a regression made necessary starts the sequence that the wallet is judged by from now on:
         // a governed release of it later is not a regression.
-        freeze(
-                runId,
-                scope,
-                walletId,
-                findings.stream().anyMatch(finding -> finding.kind() == Evaluator.Kind.FREEZE_REGRESSION),
-                tally);
+        boolean regression = findings.stream().anyMatch(finding -> finding.kind() == Evaluator.Kind.FREEZE_REGRESSION);
+        recordThenFreezeIfRefused(runId, scope, walletId, regression, tally, () -> {
+            for (Evaluator.Finding finding : findings) {
+                record(
+                        scope,
+                        () -> runs.recordFinding(runId, scope, walletId, finding),
+                        walletId,
+                        finding.kind(),
+                        QuarantineProposal.digestOf(finding.proposal()),
+                        tally);
+            }
+        });
+        LOG.error("Wallet {} disagrees with the Ledger in run {}; freezing it", walletId, runId);
+        freeze(runId, scope, walletId, regression, tally);
+    }
+
+    /**
+     * A finding that is refused because the recovery epoch passed is not recorded, but the drift that it states was
+     * reproduced: the wallet is still frozen. Any other failure to record leaves the wallet to the next run.
+     */
+    private void recordThenFreezeIfRefused(
+            UUID runId, Scope scope, UUID walletId, boolean baseline, Tally tally, Runnable recording) {
+        try {
+            recording.run();
+        } catch (Problem refused) {
+            boolean passed = tally.binding != null
+                    && (refused.code().equals("RECOVERY_EPOCH_MISMATCH")
+                            || refused.code().equals("INCIDENT_MISMATCH"));
+            if (passed && walletId != null) {
+                freeze(runId, scope, walletId, baseline, tally);
+            }
+            throw refused;
+        }
     }
 
     /** Each finding commits with its fact; it is counted only once it is committed. */
     private void record(
             Scope scope, Supplier<UUID> insert, UUID walletId, Evaluator.Kind kind, String proposal, Tally tally) {
-        UUID recorded = transaction.admittedCall(AdmissionMode.RECONCILE, () -> {
+        UUID recorded = transaction.admittedWith(AdmissionMode.RECONCILE, context -> {
+            requireBound(tally.binding, context);
             UUID id = insert.get();
             events.discrepancyOpened(scope, id, walletId, kind);
             return id;
@@ -558,7 +628,7 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
             } catch (RuntimeException unreadable) {
                 // A routine run froze the wallet already and states nothing about a recovery: a Wallet that cannot
                 // give its freeze evidence now must not fail it. A recovery run needs the evidence and fails.
-                if (tally.recovering) {
+                if (tally.binding != null) {
                     throw unreadable;
                 }
                 LOG.warn(
@@ -568,12 +638,20 @@ public class ReconciliationService implements com.ebenyra.reconciliation.applica
             }
         }
         long sequence = read;
-        transaction.admittedRun(AdmissionMode.FREEZE, () -> {
-            runs.markFrozen(runId, walletId);
-            if (sequence > 0) {
-                runs.recordFreeze(scope, walletId, runId, sequence, baseline);
+        AdmittedContext admitted = transaction.admittedWith(AdmissionMode.FREEZE, context -> {
+            boolean current = tally.binding == null || boundTo(tally.binding, context);
+            if (current) {
+                runs.markFrozen(runId, walletId);
             }
+            if (sequence > 0) {
+                // That the Wallet confirmed this sequence stays remembered even when the epoch of the run passed: it
+                // can only raise what later runs expect. A baseline replaces what was expected before, so only a run
+                // of the current epoch may set one.
+                runs.recordFreeze(scope, walletId, runId, sequence, baseline && current);
+            }
+            return context;
         });
+        requireBound(tally.binding, admitted);
     }
 
     /**

@@ -50,6 +50,27 @@ functional service development begins.
 - Third-patch execution, failing-baseline or mutation evidence where not already recorded, independent review, both
   full gates and their drills on the exact final commit remain to be recorded. This checkpoint is not G3 or G6 approval.
 
+## Later evidence (2026-12-23)
+
+Merged as PR #10 (`cc8d6dd`). Independent reviews and guard-removal test evidence are recorded in
+[Spec 010 C0](../010-sports-events-markets/evidence/c0-baseline.md), which also records a further instance of the defect
+class in Reconciliation recovery runs. Items 3, 4 and 6 stay open.
+
+## Owner authorization: recovery-run epoch binding (2026-12-23)
+
+The owner approved "Option 2, strictly limited to resolving F1" of the Spec 010 C0 review:
+
+- trace `recordedFreezeSequence`, `recordFreeze` and `FREEZE_REGRESSION` first, including an obsolete baseline;
+- bind recovery-run creation, evidence writes and completion to the original incident and epoch using the
+  `AdmittedContext` of the admitted transaction;
+- on an epoch change fail closed: never persist PASSED or submit successful evidence for the obsolete run; end it FAILED
+  where admission permits, without relabeling it or blocking later attempts; keep the protective freeze;
+- deterministic race tests against real PostgreSQL; ordinary reconciliation unchanged;
+- a separate commit, a focused independent review and the required validation; then resume Spec 010 at T101.
+
+Excluded: database migrations, dependency changes, financial business-rule changes, unrelated recovery refactoring, the
+other registered findings, push and merge.
+
 ## Requirements to carry over
 
 Reproduce each race against real PostgreSQL before fixing it; admission first in the transaction that writes; no remote call

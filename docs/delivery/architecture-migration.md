@@ -1,5 +1,8 @@
 # Architecture migration handoff — ADR-026
 
+Update (2026-12-23): the migration is merged (PR #9, `0d6f367`). The status below is historical. The owner approved
+[Spec 010](../../specs/010-sports-events-markets/scope.md) as the next functional slice.
+
 Status (2026-12-15): the structural migration is implemented on branch `refactor/adr-026-modular-architecture`
 ([spec 008](../../specs/008-adr-026-modular-migration/spec.md), checkpoints C0 to C9 and the C10 corrections of
 Amendment 1) and is pending owner review and merge. It is not a G3/G6 sign-off and no benchmark, deployment or production claim is made. Functional expansion stays

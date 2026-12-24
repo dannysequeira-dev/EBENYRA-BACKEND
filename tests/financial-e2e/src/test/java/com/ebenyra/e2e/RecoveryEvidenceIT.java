@@ -27,7 +27,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 class RecoveryEvidenceIT {
 
     private Kernel kernel;
-    private final UUID incident = UUID.randomUUID();
+    /** The incident that the lease names; a recovery run of another one is refused. */
+    private UUID incident;
 
     @BeforeEach
     void startServices() throws IOException {
@@ -35,6 +36,7 @@ class RecoveryEvidenceIT {
         TestControlPlane.shared().clearEvidence();
         TestControlPlane.shared().answerEvidenceWith(200);
         TestControlPlane.shared().answerTicketsWith(200);
+        incident = TestControlPlane.shared().incidentId();
     }
 
     @AfterEach

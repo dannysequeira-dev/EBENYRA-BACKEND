@@ -57,13 +57,24 @@
       "name": "sports-catalog",
       "profile": "moderate-or-light-ddd-hexagonal",
       "profile_detail": "light-ddd-hexagonal",
-      "persistence": "orm-first-hybrid-permitted"
+      "persistence": "orm-first-hybrid-permitted",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/sports-catalog", "kind": "service"}]
     },
     {
       "id": "S07",
       "name": "event-lifecycle",
       "profile": "rich-ddd-hexagonal",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "modular",
+      "modules": [
+        {"path": "services/event-lifecycle/event-lifecycle-domain/event-lifecycle-domain-core", "kind": "domain-core"},
+        {"path": "services/event-lifecycle/event-lifecycle-domain/event-lifecycle-domain-service", "kind": "domain-service"},
+        {"path": "services/event-lifecycle/event-lifecycle-application", "kind": "application"},
+        {"path": "services/event-lifecycle/event-lifecycle-dataaccess", "kind": "dataaccess"},
+        {"path": "services/event-lifecycle/event-lifecycle-integration", "kind": "integration"},
+        {"path": "services/event-lifecycle/event-lifecycle-container", "kind": "container"}
+      ]
     },
     {
       "id": "S08",
@@ -81,7 +92,16 @@
       "id": "S10",
       "name": "market-catalog",
       "profile": "rich-ddd-hexagonal",
-      "persistence": "orm-first-hybrid-permitted"
+      "persistence": "orm-first-hybrid-permitted",
+      "layout_state": "modular",
+      "modules": [
+        {"path": "services/market-catalog/market-catalog-domain/market-catalog-domain-core", "kind": "domain-core"},
+        {"path": "services/market-catalog/market-catalog-domain/market-catalog-domain-service", "kind": "domain-service"},
+        {"path": "services/market-catalog/market-catalog-application", "kind": "application"},
+        {"path": "services/market-catalog/market-catalog-dataaccess", "kind": "dataaccess"},
+        {"path": "services/market-catalog/market-catalog-integration", "kind": "integration"},
+        {"path": "services/market-catalog/market-catalog-container", "kind": "container"}
+      ]
     },
     {
       "id": "S11",

@@ -1,0 +1,3 @@
+6c1dcd0ad8a95625308ccae08bd83d8b7e8aca1dd85db3b99ee0f718bc235b99  services/sports-catalog/src/main/resources/db/sports_catalog/V1__catalog.sql
+9bdb606383bf5f81a61d9690fced00cac690c30350dbfe6ec80561e6ead27e3e  services/event-lifecycle/event-lifecycle-container/src/main/resources/db/event_lifecycle/V1__events.sql
+dfdacd8042960f21eb0c8d10782c5cc3de22801bc524c5061caf57e14fd57b9c  services/market-catalog/market-catalog-container/src/main/resources/db/market_catalog/V1__markets.sql

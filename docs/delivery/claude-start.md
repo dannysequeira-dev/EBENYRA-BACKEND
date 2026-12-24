@@ -1,5 +1,8 @@
 # Claude handoff
 
+Update (2026-12-23): specs 008 and 009 (epoch-binding slice) are merged. The approved current work is
+[spec 010](../../specs/010-sports-events-markets/scope.md).
+
 For current work, read `CLAUDE.md`, [implementation progress](implementation-progress.md) and the
 [ADR-026 architecture migration handoff](architecture-migration.md). The scoped migration
 ([spec 008](../../specs/008-adr-026-modular-migration/spec.md)) is approved and implemented on its branch; any

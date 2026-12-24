@@ -6,7 +6,7 @@ top=$(git rev-parse --show-toplevel) || { echo "Not inside a git work tree." >&2
 cd "$top" || { echo "Cannot enter $top." >&2; exit 1; }
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-SERVICES="wallet ledger transactions reconciliation recovery-control"
+SERVICES="wallet ledger transactions reconciliation recovery-control sports-catalog event-lifecycle market-catalog"
 # The sandbox is opened with keys that are generated here, each run, and never committed. They live
 # in this directory until the run ends.
 RECOVERY=.artifacts/recovery
@@ -236,7 +236,7 @@ wait_for() {
 prometheus_targets_up() {
   compose exec -T prometheus wget -q -O - \
     'http://127.0.0.1:9090/api/v1/query?query=count(up%7Bjob%3D%22ebenyra%22%7D%3D%3D1)' \
-    | grep -q '"5"'
+    | grep -q '"8"'
 }
 money_metrics_present() {
   compose exec -T prometheus wget -q -O - \
@@ -317,12 +317,26 @@ out=$(call --header "Authorization: Bearer synthetic-sandbox-player-account-toke
 echo "$out" | grep -q '"available":"12.34"' || fail "the restored balance is wrong: $out"
 pass "every database restored with identical data and isolation; services and reconciliation pass on it"
 
+# Sports, events and markets: one manual workflow over the shipped images, then the restore of each database.
+sh scripts/catalog-smoke.sh ebenyra-smoke
+if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|-(app|owner)-synthetic'; then
+  fail "a credential appears in service logs after traffic"
+fi
+pass "logs carry no credential after the catalog workflow"
+
+# Check only the final shutdown, not an earlier stop during a restore drill.
+for s in $SERVICES; do
+  container=$(compose ps --all --quiet "$s")
+  [ "$(docker inspect --format '{{.State.Running}}' "$container")" = true ] || fail "$s was not running before SIGTERM"
+done
 compose stop --timeout 30 $SERVICES >/dev/null 2>&1
 for s in $SERVICES; do
-  code=$(docker inspect --format '{{.State.ExitCode}}' "$(compose ps --all --quiet "$s")")
+  container=$(compose ps --all --quiet "$s")
+  code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
+  started=$(docker inspect --format '{{.State.StartedAt}}' "$container")
   # 143 is a JVM that finished its shutdown hooks after SIGTERM; 137 would be a forced kill.
   [ "$code" = "143" ] || [ "$code" = "0" ] || fail "$s exited with $code after SIGTERM"
-  compose logs "$s" 2>/dev/null | grep -q 'Graceful shutdown complete' || fail "$s did not drain"
+  docker logs --since "$started" "$container" 2>&1 | grep -q 'Graceful shutdown complete' || fail "$s did not drain"
 done
 pass "services drain and stop on SIGTERM"
 

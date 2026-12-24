@@ -18,7 +18,7 @@ Private logical DB: `db_market_catalog`. Own credentials, migrations, backup, re
 ## Semantic contracts
 Commands/queries: RegisterMarketType; CreateMarket; AddSelection; ValidateSpecifier; ArchiveMarketDefinition.
 
-Published events: MarketDefined; SelectionDefined; MarketTemplateChanged.
+Published events: MarketDefined; SelectionDefined; MarketArchived; MarketTemplateChanged.
 
 Collaborators: event-lifecycle; pricing-engine; market-publication. These are contractual relationships, not direct database links or a finalized dependency graph.
 

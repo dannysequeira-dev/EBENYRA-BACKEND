@@ -81,7 +81,20 @@ it, and would still leave the restore-reuse and S10 findings.
 
 ## Within this scope
 
-The S10 finding is nonfinancial and authorized by D011-3 (T101). It does not close RB-7.
+The S10 finding is nonfinancial and authorized by D011-3 (T101). **Done; it does not close RB-7.**
+
+- New `SelectionDefined` facts (schema 2) have their own `MarketSelection` aggregate; `V2__selection_fact_identity.sql`
+  makes new facts unique on the natural key and refuses the earlier form. Earlier rows are unchanged, are never to be
+  relayed and can no longer be updated. `MarketArchived` is now written.
+- Focused run of `MarketCatalogIT`: 24 tests, 0 failures (`.artifacts/spec011/t101-focused-2.log`). The first run had one
+  failure, a wrong revision number in the new test (`t101-focused.log`).
+- One-off dump and restore of a database holding two earlier rows, on the pinned PostgreSQL image in a container with
+  no network: rows kept, constraint still not validated, both refusals in force (`legacy-restore.log`). This is a manual
+  check, not a repeated test; `scripts/catalog-smoke.sh` restores only databases that start at `V2`.
+- Review by `security-reviewer`, static, of the diff before commit: no High or Medium; three Low (legacy restore
+  unproven, stale service README, archive of a draft undocumented). Addressed by the check above and by the README,
+  contract and runbook text. These follow-up edits were not re-reviewed; none changes code.
+- Not done: the generic inbox (needs a consumer) and facts that later projections may need from S06.
 
 ## Broker and topology (T004, design notes only)
 

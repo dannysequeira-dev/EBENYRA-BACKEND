@@ -63,6 +63,10 @@ by the procedure, as `scripts/catalog-smoke.sh` does. There is no consistency ac
 restoring one to an earlier point, a market or fixture can name a revision that another database no longer has, and
 only new commands notice it. These databases are not part of the coordinated financial backup set.
 
+Restore the market catalog from a full dump, schema and data together. A data-only restore into a `V2` schema fails on
+`SelectionDefined` rows written before `V2`, because `selection_fact_has_own_aggregate` refuses their form on insert. The
+previous binary cannot define markets once `V2` is applied: roll forward.
+
 ## Accepted limits
 
 The limits of each API are in its contract. Across services: a reference read before a write can change before the

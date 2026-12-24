@@ -22,7 +22,7 @@ C0 evidence: [c0-baseline](evidence/c0-baseline.md) (T001 to T003 and T005; limi
 open. C1 is blocked by RB-7: [c1-rb7](evidence/c1-rb7.md).
 
 ## C1 — admission to first real messaging
-- [ ] T101 Add necessary nonfinancial forward migrations/facts, preserve
+- [x] T101 Add necessary nonfinancial forward migrations/facts, preserve
   legacy IDs/hashes, prove tuple uniqueness including S10 selection subjects.
 - [ ] T102 Verify D3 and all global RB-7 items with actual evidence; if
   finance change needed, stop before live publishers/consumers. No waiver.

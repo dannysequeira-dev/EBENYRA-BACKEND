@@ -1,0 +1,1 @@
+c10d63563a8667b1ee4933b8a769013e92b33bdd32469899468bcdae30787f71  services/market-catalog/market-catalog-container/src/main/resources/db/market_catalog/V2__selection_fact_identity.sql

@@ -8,6 +8,7 @@ import com.ebenyra.marketcatalog.domain.service.ports.output.message.MarketFacts
 import java.sql.Timestamp;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.slf4j.MDC;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,8 +26,14 @@ public final class JdbcMarketFacts implements MarketFacts {
 
     @Override
     public void record(MarketFact fact) {
+        // Only selections have a subject. Each is its own aggregate, so that the natural key names one fact (RB-7).
+        boolean selection = !fact.subject().isEmpty();
+        String aggregateType = selection ? "MarketSelection" : fact.aggregateType();
+        UUID aggregateId = selection
+                ? DerivedId.of("market-selection", fact.tenantId(), fact.aggregateId(), fact.subject())
+                : fact.aggregateId();
         Map<String, Object> values = new LinkedHashMap<>();
-        values.put("id", fact.aggregateId());
+        values.put("id", aggregateId);
         values.put("version", fact.aggregateVersion());
         if (fact.eventId() != null) {
             values.put("eventId", fact.eventId());
@@ -38,15 +45,17 @@ public final class JdbcMarketFacts implements MarketFacts {
             values.put("activeRevision", fact.templateRevision());
             values.put("archived", fact.archived());
         }
-        if (!fact.subject().isEmpty()) {
+        if (selection) {
             values.put("selectionKey", fact.subject());
+            values.put("marketId", fact.aggregateId());
+            values.put("marketRevision", fact.aggregateVersion());
         }
         String payload = json.writeValueAsString(values);
         jdbc.sql("""
                         INSERT INTO outbox_event (event_id, event_type, schema_version, aggregate_type, aggregate_id,
                             aggregate_version, subject, tenant_id, occurred_at, correlation_id, causation_id,
                             trace_id, actor, producer, idempotency_key, payload, payload_hash)
-                        VALUES (:id, :type, 1, :aggregateType, :aggregate, :version, :subject, :tenant, :occurred,
+                        VALUES (:id, :type, :schema, :aggregateType, :aggregate, :version, :subject, :tenant, :occurred,
                             :correlation, :causation, :trace, :actor, 'market-catalog', :causation,
                             CAST(:payload AS json), :hash)""")
                 .param(
@@ -54,13 +63,14 @@ public final class JdbcMarketFacts implements MarketFacts {
                         DerivedId.of(
                                 "market-fact",
                                 fact.tenantId(),
-                                fact.aggregateId(),
+                                aggregateId,
                                 fact.type(),
                                 fact.aggregateVersion(),
                                 fact.subject()))
                 .param("type", fact.type())
-                .param("aggregateType", fact.aggregateType())
-                .param("aggregate", fact.aggregateId())
+                .param("schema", selection ? 2 : 1)
+                .param("aggregateType", aggregateType)
+                .param("aggregate", aggregateId)
                 .param("version", fact.aggregateVersion())
                 .param("subject", fact.subject())
                 .param("tenant", fact.tenantId())

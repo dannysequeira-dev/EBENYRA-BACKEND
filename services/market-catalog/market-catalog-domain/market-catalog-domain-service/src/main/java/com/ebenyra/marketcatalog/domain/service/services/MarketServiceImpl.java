@@ -216,6 +216,8 @@ public final class MarketServiceImpl implements MarketService {
             requireRevision(market, expected);
             Market changed = market.archived();
             markets.save(changed, context.actor(), context.reason());
+            // An offer of this market has to stop: a consumer can only learn that from a fact.
+            fact(context, changed, "MarketArchived", "");
             return changed;
         });
     }

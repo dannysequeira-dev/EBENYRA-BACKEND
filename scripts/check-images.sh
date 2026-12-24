@@ -319,6 +319,10 @@ pass "every database restored with identical data and isolation; services and re
 
 # Sports, events and markets: one manual workflow over the shipped images, then the restore of each database.
 sh scripts/catalog-smoke.sh ebenyra-smoke
+if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|-(app|owner)-synthetic'; then
+  fail "a credential appears in service logs after traffic"
+fi
+pass "logs carry no credential after the catalog workflow"
 
 compose stop --timeout 30 $SERVICES >/dev/null 2>&1
 for s in $SERVICES; do

@@ -6,6 +6,7 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.marketcatalog.domain.service.dto.command.CommandContext;
 import com.ebenyra.marketcatalog.domain.service.dto.command.CreateMarket;
+import com.ebenyra.marketcatalog.domain.service.dto.response.MarketHistory;
 import com.ebenyra.marketcatalog.domain.service.dto.response.MarketView;
 import com.ebenyra.marketcatalog.domain.service.dto.response.Page;
 import com.ebenyra.marketcatalog.domain.service.policies.MarketPermissions;
@@ -113,6 +114,17 @@ public class MarketController {
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId) {
         return markets.get(readable(caller, tenantId, bookId), id);
+    }
+
+    @GetMapping("/{id}/history")
+    public MarketHistory history(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID id,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam(defaultValue = "0") int after,
+            @RequestParam(defaultValue = "50") int limit) {
+        return markets.history(readable(caller, tenantId, bookId), id, after, limit);
     }
 
     @GetMapping

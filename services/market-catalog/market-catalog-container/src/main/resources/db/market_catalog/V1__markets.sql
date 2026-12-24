@@ -70,6 +70,18 @@ CREATE TABLE market_selection (
     CHECK ((outcome IS NULL) <> (participant_id IS NULL))
 );
 
+-- Every revision of a market: who made it, why and when. Written with the change, never altered.
+CREATE TABLE market_revision (
+    market_id       uuid        NOT NULL REFERENCES market (id),
+    revision        integer     NOT NULL CHECK (revision >= 1),
+    state           text        NOT NULL CHECK (state IN ('DRAFT', 'DEFINED', 'ARCHIVED')),
+    actor           text        NOT NULL,
+    reason          text        NOT NULL,
+    recorded_at     timestamptz NOT NULL,
+    selection_count integer     NOT NULL CHECK (selection_count >= 0),
+    PRIMARY KEY (market_id, revision)
+);
+
 CREATE TABLE command_receipt (
     tenant_id    uuid     NOT NULL,
     command_key  text     NOT NULL,
@@ -178,6 +190,10 @@ CREATE TRIGGER market_selection_guard BEFORE INSERT ON market_selection
     FOR EACH ROW EXECUTE FUNCTION market_guard_selection();
 CREATE TRIGGER market_selection_keep BEFORE UPDATE OR DELETE ON market_selection
     FOR EACH ROW EXECUTE FUNCTION market_refuse();
+CREATE TRIGGER market_revision_keep BEFORE UPDATE OR DELETE ON market_revision
+    FOR EACH ROW EXECUTE FUNCTION market_refuse();
+CREATE TRIGGER market_revision_no_truncate BEFORE TRUNCATE ON market_revision
+    FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
 CREATE TRIGGER market_no_truncate BEFORE TRUNCATE ON market FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
 CREATE TRIGGER market_definition_no_truncate BEFORE TRUNCATE ON market_definition
     FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
@@ -190,7 +206,21 @@ CREATE TRIGGER outbox_event_no_truncate BEFORE TRUNCATE ON outbox_event
 CREATE TRIGGER market_selection_no_truncate BEFORE TRUNCATE ON market_selection
     FOR EACH STATEMENT EXECUTE FUNCTION market_refuse();
 
-GRANT SELECT, INSERT ON market_definition, market_definition_revision, market, market_selection, command_receipt,
+-- A claimed key is answered once; its command never changes.
+CREATE FUNCTION market_guard_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.response IS NOT NULL
+        OR (NEW.tenant_id, NEW.command_key, NEW.request_hash)
+            IS DISTINCT FROM (OLD.tenant_id, OLD.command_key, OLD.request_hash) THEN
+        RAISE EXCEPTION 'the receipt of command % never changes', OLD.command_key;
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER command_receipt_once BEFORE UPDATE ON command_receipt
+    FOR EACH ROW EXECUTE FUNCTION market_guard_receipt();
+
+GRANT SELECT, INSERT ON market_definition, market_definition_revision, market, market_selection, market_revision,
+    command_receipt,
     outbox_event TO market_catalog_app;
 GRANT UPDATE (latest_revision, active_revision, version, archived_at, archived_by, archive_reason)
     ON market_definition TO market_catalog_app;

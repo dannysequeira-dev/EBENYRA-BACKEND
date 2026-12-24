@@ -1,6 +1,7 @@
 package com.ebenyra.catalog;
 
 import static com.ebenyra.catalog.CatalogStack.EVENTS;
+import static com.ebenyra.catalog.CatalogStack.MARKET_READER;
 import static com.ebenyra.catalog.CatalogStack.OPERATIONS;
 import static com.ebenyra.catalog.CatalogStack.asOwner;
 import static com.ebenyra.catalog.CatalogStack.count;
@@ -13,6 +14,7 @@ import static com.ebenyra.catalog.MarketFixtures.TYPES;
 import static com.ebenyra.catalog.MarketFixtures.binding;
 import static com.ebenyra.catalog.MarketFixtures.outcome;
 import static com.ebenyra.catalog.MarketFixtures.participant;
+import static com.ebenyra.catalog.MarketFixtures.rule;
 import static com.ebenyra.catalog.MarketFixtures.specifier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -368,9 +370,81 @@ class MarketCatalogIT {
             UUID template = markets.create(TEMPLATES, unique(), content);
             assertThat(markets.activate(TEMPLATES, template, 1).code()).isEqualTo("INCOMPATIBLE_DEFINITION");
         }
+        // An optional specifier may be left out, so it tells nothing apart.
+        UUID optional = markets.active(
+                TYPES,
+                unique(),
+                Map.of(
+                        "type",
+                        Map.of(
+                                "specifiers",
+                                List.of(
+                                        rule("line", "DECIMAL", "scale", 2),
+                                        Map.of("name", "statistic", "kind", "STATISTIC", "required", false)),
+                                "participants",
+                                "NONE",
+                                "outcomes",
+                                List.of("OVER", "UNDER"))));
+        UUID open = markets.create(
+                TEMPLATES,
+                unique(),
+                binding(optional, both, List.of("REGULATION"), List.of(), List.of("CORNERS", "CARDS")));
+        assertThat(markets.activate(TEMPLATES, open, 1).code()).isEqualTo("INCOMPATIBLE_DEFINITION");
+        // A unit with no statistic would be compared with nothing.
+        UUID goals = markets.active(
+                TYPES,
+                unique(),
+                Map.of(
+                        "type",
+                        Map.of(
+                                "specifiers",
+                                List.of(rule("line", "DECIMAL", "scale", 2, "unit", "GOALS")),
+                                "participants",
+                                "NONE",
+                                "outcomes",
+                                List.of("OVER", "UNDER"))));
+        UUID unmeasured =
+                markets.create(TEMPLATES, unique(), binding(goals, sport, List.of("REGULATION"), List.of(), List.of()));
+        assertThat(markets.activate(TEMPLATES, unmeasured, 1).code()).isEqualTo("INCOMPATIBLE_DEFINITION");
         UUID whole = markets.create(
                 TEMPLATES, unique(), binding(totalType, sport, List.of("REGULATION"), List.of(), List.of("CORNERS")));
         ok(markets.activate(TEMPLATES, whole, 1));
+    }
+
+    @Test
+    void aMarketKeepsWhoChangedItAndWhyAndDefinitionsCanBeFoundAgain() {
+        var body = total("9.5", false);
+        body.put("reason", "first draft");
+        UUID market = UUID.fromString(ok(markets.market(body)).body().get("id").asString());
+        ok(markets.change(market, "archive", 1, "reason", "wrong line"));
+        String path = MarketFixtures.MARKETS_API + "/" + market + "/history" + stack.scopeQuery();
+        var first = ok(get(stack.markets, MARKET_READER, path + "&limit=1")).body();
+        assertThat(first.get("entries").get(0).get("reason").asString()).isEqualTo("first draft");
+        assertThat(first.get("entries").get(0).get("state").asString()).isEqualTo("DRAFT");
+        assertThat(first.get("next").asInt()).isOne();
+        var rest = ok(get(stack.markets, MARKET_READER, path + "&after=1")).body();
+        assertThat(rest.get("entries")).hasSize(1);
+        assertThat(rest.get("entries").get(0).get("state").asString()).isEqualTo("ARCHIVED");
+        assertThat(rest.get("entries").get(0).get("reason").asString()).isEqualTo("wrong line");
+        assertThat(rest.get("entries").get(0).get("actor").asString()).isEqualTo("operations");
+
+        // A draft type and a draft template are found again, and only by their tenant.
+        String code = unique();
+        UUID draftType = markets.create(TYPES, code, MarketFixtures.total());
+        UUID draft = markets.create(
+                TEMPLATES, unique(), binding(totalType, sport, List.of("REGULATION"), List.of(), List.of()));
+        for (var found : List.of(Map.entry(TYPES, draftType), Map.entry(TEMPLATES, draft))) {
+            var page = ok(get(stack.markets, MARKET_READER, found.getKey() + stack.scopeQuery() + "&limit=100"))
+                    .body();
+            assertThat(page.toString()).contains(found.getValue().toString(), "DRAFT");
+            assertThat(ok(get(
+                                    stack.markets,
+                                    OPERATIONS,
+                                    found.getKey() + "?tenantId=" + stack.otherTenant + "&bookId=" + stack.book))
+                            .body()
+                            .toString())
+                    .doesNotContain(found.getValue().toString());
+        }
     }
 
     private static String unique() {

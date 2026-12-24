@@ -26,4 +26,7 @@ public interface DefinitionService {
     DefinitionView get(UUID tenantId, String kind, UUID id, Integer revision);
 
     Page<DefinitionView> templates(UUID tenantId, UUID sportId, String periodCode, UUID after, int limit);
+
+    /** Every definition of a kind at its newest revision, whatever its state. */
+    Page<DefinitionView> list(UUID tenantId, String kind, UUID after, int limit);
 }

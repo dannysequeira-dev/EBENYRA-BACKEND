@@ -181,6 +181,28 @@ public final class DefinitionServiceImpl implements DefinitionService {
         });
     }
 
+    @Override
+    public Page<DefinitionView> list(UUID tenantId, String kind, UUID after, int limit) {
+        DefinitionKind definitionKind = kind(kind);
+        if (limit < 1 || limit > 100) {
+            throw Problem.invalid("INVALID_REQUEST", "A limit between 1 and 100 is required");
+        }
+        return transaction.snapshot(() -> {
+            List<Definition> found = definitions.list(tenantId, definitionKind, after, limit + 1);
+            boolean more = found.size() > limit;
+            List<Definition> page = more ? found.subList(0, limit) : found;
+            return new Page<>(
+                    page.stream()
+                            .map(definition -> Definitions.view(
+                                    definition,
+                                    definitions
+                                            .revision(definition.id(), definition.latestRevision())
+                                            .orElseThrow(Problem::notFound)))
+                            .toList(),
+                    more ? page.getLast().id() : null);
+        });
+    }
+
     private TypeSchema usableType(UUID tenantId, TemplateBinding binding) {
         Definition type = definitions
                 .lockShared(tenantId, binding.typeId())

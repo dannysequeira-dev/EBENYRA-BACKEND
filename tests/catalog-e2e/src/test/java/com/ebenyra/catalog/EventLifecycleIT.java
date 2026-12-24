@@ -1,5 +1,6 @@
 package com.ebenyra.catalog;
 
+import static com.ebenyra.catalog.CatalogStack.EVENT_READER;
 import static com.ebenyra.catalog.CatalogStack.OPERATIONS;
 import static com.ebenyra.catalog.CatalogStack.count;
 import static com.ebenyra.catalog.CatalogStack.get;
@@ -10,6 +11,7 @@ import static com.ebenyra.catalog.EventFixtures.facts;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.common.domain.identity.DerivedId;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -192,6 +194,17 @@ class EventLifecycleIT {
         var unknown = events.createBody(league, "bad-revision", KICKOFF);
         unknown.put("season", Map.of("id", league.season(), "revision", 9));
         refused.add(unknown);
+
+        // A revision that exists and was superseded is not usable either.
+        EventFixtures.League moved = events.league(league.sport(), "MOVED");
+        String revisions = SportFixtures.CATALOG + "competitions/" + moved.competition() + "/revisions";
+        ok(post(
+                stack.catalog,
+                OPERATIONS,
+                revisions,
+                stack.command("expectedRevision", 1, "name", "renamed", "definition", Map.of())));
+        ok(post(stack.catalog, OPERATIONS, revisions + "/2/activation", stack.command()));
+        refused.add(events.createBody(moved, "superseded", KICKOFF));
 
         for (var body : refused) {
             var reply = post(stack.events, OPERATIONS, EVENTS_API, body);
@@ -446,6 +459,14 @@ class EventLifecycleIT {
         stack.restartEvents();
 
         assertThat(count("event_lifecycle", identity, id)).isEqualTo(before);
+        // The identity of a fact is derived from what it states, so a consumer recognises a repeat.
+        assertThat(count(
+                        "event_lifecycle",
+                        "SELECT count(*) FROM outbox_event WHERE aggregate_id = ? AND event_type = 'EventInProgress'"
+                                + " AND event_id = ?",
+                        id,
+                        DerivedId.of("event-fact", stack.tenant, id, "EventInProgress", 3)))
+                .isOne();
         assertThat(ok(events.read(id, "")).body()).isEqualTo(snapshot);
         assertThat(count(
                         "event_lifecycle",
@@ -458,6 +479,18 @@ class EventLifecycleIT {
                         stack.tenant,
                         league.sport().toString()))
                 .isOne();
+    }
+
+    @Test
+    void aReaderCannotWriteAFixtureAndANulNeverReachesTheDatabase() {
+        var body = events.createBody(league, "read-only", KICKOFF);
+        assertThat(post(stack.events, EVENT_READER, EVENTS_API, body).status()).isEqualTo(403);
+        body.put("reason", "a\u0000b");
+        assertThat(post(stack.events, OPERATIONS, EVENTS_API, body).status()).isEqualTo(400);
+        var sport = stack.command("code", "NUL", "name", "a\u0000b", "definition", SportFixtures.soccer());
+        assertThat(post(stack.catalog, OPERATIONS, SportFixtures.CATALOG + "sports", sport)
+                        .code())
+                .isEqualTo("INVALID_NAME");
     }
 
     @Test

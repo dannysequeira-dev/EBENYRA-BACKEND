@@ -6,6 +6,7 @@ import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.marketcatalog.domain.core.entities.Definition;
 import com.ebenyra.marketcatalog.domain.core.entities.DefinitionRevision;
 import com.ebenyra.marketcatalog.domain.core.entities.Market;
+import com.ebenyra.marketcatalog.domain.core.entities.MarketChange;
 import com.ebenyra.marketcatalog.domain.core.policies.Selections;
 import com.ebenyra.marketcatalog.domain.core.policies.Specifiers;
 import com.ebenyra.marketcatalog.domain.core.valueobjects.DefinitionKind;
@@ -20,6 +21,7 @@ import com.ebenyra.marketcatalog.domain.service.dto.command.CommandContext;
 import com.ebenyra.marketcatalog.domain.service.dto.command.CreateMarket;
 import com.ebenyra.marketcatalog.domain.service.dto.message.FixtureSnapshot;
 import com.ebenyra.marketcatalog.domain.service.dto.message.MarketFact;
+import com.ebenyra.marketcatalog.domain.service.dto.response.MarketHistory;
 import com.ebenyra.marketcatalog.domain.service.dto.response.MarketView;
 import com.ebenyra.marketcatalog.domain.service.dto.response.Page;
 import com.ebenyra.marketcatalog.domain.service.mappers.Definitions;
@@ -235,6 +237,31 @@ public final class MarketServiceImpl implements MarketService {
         return new Page<>(
                 page.stream().map(Definitions::view).toList(),
                 more ? page.getLast().id() : null);
+    }
+
+    @Override
+    public MarketHistory history(UUID tenantId, UUID marketId, int after, int limit) {
+        if (limit < 1 || limit > 100 || after < 0) {
+            throw Problem.invalid("INVALID_REQUEST", "The limit is 1 to 100 and the revision not negative");
+        }
+        List<MarketChange> found = transaction.snapshot(() -> {
+            markets.find(tenantId, marketId).orElseThrow(Problem::notFound);
+            return markets.history(marketId, after, limit + 1);
+        });
+        boolean more = found.size() > limit;
+        List<MarketChange> page = more ? found.subList(0, limit) : found;
+        return new MarketHistory(
+                marketId,
+                page.stream()
+                        .map(change -> new MarketHistory.Entry(
+                                change.revision(),
+                                change.state().name(),
+                                change.actor(),
+                                change.reason(),
+                                change.recordedAt(),
+                                change.selections()))
+                        .toList(),
+                more ? page.getLast().revision() : null);
     }
 
     private interface Change {

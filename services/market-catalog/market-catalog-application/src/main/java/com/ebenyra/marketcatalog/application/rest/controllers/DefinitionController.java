@@ -101,15 +101,35 @@ public class DefinitionController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
-            @RequestParam UUID sportId,
+            @RequestParam(required = false) String sportId,
             @RequestParam(required = false) String periodCode,
             @RequestParam(required = false) String after,
             @RequestParam(defaultValue = "50") int limit) {
         if (periodCode != null && periodCode.isBlank()) {
             throw Problem.invalid("INVALID_REQUEST", "A parameter is blank or malformed");
         }
-        return definitions.templates(
-                readable(caller, tenantId, bookId), sportId, periodCode, stated(after, UUID::fromString), limit);
+        UUID tenant = readable(caller, tenantId, bookId);
+        UUID cursor = stated(after, UUID::fromString);
+        // With a sport: what can be built on. Without one: every template, drafts and archived ones included.
+        UUID sport = stated(sportId, UUID::fromString);
+        if (sport == null) {
+            if (periodCode != null) {
+                throw Problem.invalid("INVALID_REQUEST", "A period is asked for together with its sport");
+            }
+            return definitions.list(tenant, "TEMPLATE", cursor, limit);
+        }
+        return definitions.templates(tenant, sport, periodCode, cursor, limit);
+    }
+
+    @GetMapping("/market-types")
+    public Page<DefinitionView> types(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam(required = false) String after,
+            @RequestParam(defaultValue = "50") int limit) {
+        return definitions.list(
+                readable(caller, tenantId, bookId), "MARKET_TYPE", stated(after, UUID::fromString), limit);
     }
 
     private static String kind(String collection) {

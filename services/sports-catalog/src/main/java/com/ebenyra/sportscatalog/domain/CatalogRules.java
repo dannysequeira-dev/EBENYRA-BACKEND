@@ -23,17 +23,24 @@ public final class CatalogRules {
     }
 
     public static void requireName(String name) {
-        if (name == null || name.isBlank() || name.length() > 200) {
+        if (name == null || name.isBlank() || name.length() > 200 || name.indexOf(0) >= 0) {
             throw Problem.invalid("INVALID_NAME", "A name of at most 200 characters is required");
         }
     }
 
     /** A draft may be incomplete, but it is kept for ever: it is bounded from the start. */
     public static void requireBounded(Definition definition) {
+        int total = 0;
         for (Object field : Definitions.fields(definition)) {
-            if (field instanceof String text && text.length() > 64) {
-                throw invalid("A code or unit is at most 64 characters");
+            String text = String.valueOf(field);
+            if (field instanceof String && (text.length() > 64 || text.indexOf(0) >= 0)) {
+                throw invalid("A code or unit is at most 64 characters and holds no NUL");
             }
+            total += text.length();
+        }
+        // Lists are bounded one by one below; together they are bounded too.
+        if (total > 200_000) {
+            throw invalid("The definition is too large");
         }
         boolean large = switch (definition) {
             case Definition.Sport sport ->

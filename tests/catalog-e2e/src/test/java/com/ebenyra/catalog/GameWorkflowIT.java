@@ -219,7 +219,7 @@ class GameWorkflowIT {
                 sport,
                 List.of("Q1"),
                 List.of(),
-                List.of());
+                List.of("TEAM_POINTS"));
         defined(define(
                 game.event(),
                 teamTotal,

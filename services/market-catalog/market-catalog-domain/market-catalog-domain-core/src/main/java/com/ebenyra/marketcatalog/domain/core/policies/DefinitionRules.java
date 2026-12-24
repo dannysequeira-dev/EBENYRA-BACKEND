@@ -91,12 +91,15 @@ public final class DefinitionRules {
                 }
             }
             boolean conditioned = states(type, listed.kind());
+            boolean alwaysStated =
+                    type.specifiers().stream().anyMatch(rule -> rule.kind() == listed.kind() && rule.required());
             if (conditioned && listed.codes().isEmpty()) {
                 throw incompatible("The type needs " + listed.kind() + " values that the template does not list");
             }
             // Without a specifier that says which one, two listed values would share one market identity.
-            if (!conditioned && listed.codes().size() > 1) {
-                throw incompatible("Several " + listed.kind() + " values need a specifier that tells them apart");
+            if (!alwaysStated && listed.codes().size() > 1) {
+                throw incompatible(
+                        "Several " + listed.kind() + " values need a required specifier that tells them apart");
             }
         }
         for (SpecifierRule rule : type.specifiers()) {
@@ -104,11 +107,13 @@ public final class DefinitionRules {
                     && !binding.periods().stream().allMatch(sport.elapsedByPeriod()::get)) {
                 throw incompatible("A time condition needs periods with an elapsed clock");
             }
+            // A unit with no listed statistic would be compared with nothing.
             if (rule.unit() != null
-                    && !binding.statistics().stream()
-                            .allMatch(code -> rule.unit()
-                                    .equals(sport.statistics().get(code).unit()))) {
-                throw incompatible("A statistic has another unit than the line");
+                    && (binding.statistics().isEmpty()
+                            || !binding.statistics().stream()
+                                    .allMatch(code -> rule.unit()
+                                            .equals(sport.statistics().get(code).unit())))) {
+                throw incompatible("A line has the unit of the statistics that the template lists");
             }
         }
     }

@@ -7,6 +7,7 @@ import com.ebenyra.marketcatalog.dataaccess.market.entities.StoredDocuments;
 import com.ebenyra.marketcatalog.dataaccess.market.mappers.StoredMapper;
 import com.ebenyra.marketcatalog.domain.core.entities.Definition;
 import com.ebenyra.marketcatalog.domain.core.entities.DefinitionRevision;
+import com.ebenyra.marketcatalog.domain.core.valueobjects.DefinitionKind;
 import com.ebenyra.marketcatalog.domain.service.ports.dataaccess.DefinitionRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -119,6 +120,22 @@ public class JpaDefinitionRepository implements DefinitionRepository {
         row.update(StoredMapper.values(definition));
         entities.flush();
         return row;
+    }
+
+    @Override
+    public List<Definition> list(UUID tenantId, DefinitionKind kind, UUID after, int limit) {
+        var query = entities.createQuery(
+                        "from MarketDefinitionRow d where d.tenantId = :tenant and d.kind = :kind"
+                                + (after == null ? "" : " and d.id > :after") + " order by d.id",
+                        DefinitionRow.class)
+                .setParameter("tenant", tenantId)
+                .setParameter("kind", kind.name());
+        if (after != null) {
+            query.setParameter("after", after);
+        }
+        return query.setMaxResults(limit).getResultList().stream()
+                .map(row -> StoredMapper.definition(row.values()))
+                .toList();
     }
 
     /** Plain SQL: the binding of a template lives in the document of its active revision. */

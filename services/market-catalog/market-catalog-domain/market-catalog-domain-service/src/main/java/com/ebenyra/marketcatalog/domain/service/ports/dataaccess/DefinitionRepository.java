@@ -2,6 +2,7 @@ package com.ebenyra.marketcatalog.domain.service.ports.dataaccess;
 
 import com.ebenyra.marketcatalog.domain.core.entities.Definition;
 import com.ebenyra.marketcatalog.domain.core.entities.DefinitionRevision;
+import com.ebenyra.marketcatalog.domain.core.valueobjects.DefinitionKind;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,4 +30,7 @@ public interface DefinitionRepository {
 
     /** Usable templates of a sport, and of a period when one is named, after the given identity. */
     List<Definition> templates(UUID tenantId, UUID sportId, String periodCode, UUID after, int limit);
+
+    /** Every definition of a kind, drafts and archived ones included, after the given identity. */
+    List<Definition> list(UUID tenantId, DefinitionKind kind, UUID after, int limit);
 }

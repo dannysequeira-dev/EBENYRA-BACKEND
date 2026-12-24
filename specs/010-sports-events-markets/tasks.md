@@ -92,7 +92,7 @@ test evidence; no unchecked requirements are implicitly waived. Add
   runbook, next-spec map; scope and release blockers accurate. Handoff
   S07 live filters/facts to later S14/S35/gateway work, retain RB-7 and document
   RT-01–05 (independent navigation/board, book visibility, replay/resnapshot).
-- [ ] T504 Independent architect, security-reviewer, operator-reviewer review.
+- [x] T504 Independent architect, security-reviewer, operator-reviewer review.
   Address in-scope blockers and record exact unresolved non-blockers.
 - [ ] T505 Format, commit with hooks, run Local Quality Gate and Image Gate
   sequentially on exact clean final HEAD; capture actual evidence.

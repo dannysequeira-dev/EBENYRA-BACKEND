@@ -44,7 +44,7 @@ public class CatalogService {
             if (idempotencyKey == null || !KEY.matcher(idempotencyKey).matches()) {
                 throw Problem.invalid("INVALID_COMMAND_KEY", "A well-formed idempotency key is required");
             }
-            if (reason == null || reason.isBlank() || reason.length() > 500) {
+            if (reason == null || reason.isBlank() || reason.length() > 500 || reason.indexOf(0) >= 0) {
                 throw Problem.invalid("REASON_REQUIRED", "A reason of at most 500 characters is required");
             }
         }

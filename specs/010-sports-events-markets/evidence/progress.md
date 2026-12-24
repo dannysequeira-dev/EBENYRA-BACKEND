@@ -121,3 +121,23 @@ Registered for the owner; out of the scope of Spec 010.
   services. The Grafana service dashboard selects any scraped service; no catalog-specific panel or alert was added.
 - Docs: runbook and handoff in `docs/operations/sports-events-markets.md`, service cards, implementation progress.
 - Next exact task: T504 (three independent reviews), then the gates on the final HEAD.
+- C5 committed as `c5781b6`; full gate passed.
+
+## T504 — final independent reviews (architect, security-reviewer, operator-reviewer)
+
+Read-only reviews of the C5 tree. Fixed, with tests: optional specifier that left the measure open (architecture F1);
+unit without a statistic (F2); no market history (operator B1: `market_revision` and `/history`); types and draft
+templates not listable (B2); missing S06 contract (B3); superseded-revision, read-only-write and derived-identity
+evidence (A03, A12, A21); NUL giving 500 in S06/S07 (security L1); total size of a catalog definition (M1, part);
+receipts answered once and truncate protection (F7/L7); log scan after catalog traffic (F3/L6); runbook correction
+guide and failure table (N1, N2, N7). Targeted run: architecture 469, catalog 54, all passed
+(`.artifacts/spec010/fin-it.log`). These fixes were not reviewed again.
+
+Recorded, not fixed:
+
+- Request body and owner response size limits: platform change outside this scope, registered as RB-15.
+- Idempotency key space per tenant, book-scoped writers on tenant data, one token for two owners, shared
+  observability network, refusals without identifiers, no audit read of definitions, no name in lists, event links
+  not readable: stated in contracts or runbook (N6 in the S07 contract).
+- F4: the drain check of the catalog services can be satisfied by the stop inside the restore exercise; the exit code
+  check is current. F5: restore does not prove new writes. A19: recorded plans cover key columns only.

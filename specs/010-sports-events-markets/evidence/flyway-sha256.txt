@@ -1,3 +1,3 @@
-280d27c44a73236f1e445be279f3ee8ccd73c1730de6859dbd931e43976b8960  services/sports-catalog/src/main/resources/db/sports_catalog/V1__catalog.sql
-72ab2d98281f3dbaec14347fbe6894a604a56c3a9aaceb580fa861e28e9662ac  services/event-lifecycle/event-lifecycle-container/src/main/resources/db/event_lifecycle/V1__events.sql
-6730e90abbb246fa6270c1ae3a7f2253100779c5a68ba338ff2120a86c8c4825  services/market-catalog/market-catalog-container/src/main/resources/db/market_catalog/V1__markets.sql
+6c1dcd0ad8a95625308ccae08bd83d8b7e8aca1dd85db3b99ee0f718bc235b99  services/sports-catalog/src/main/resources/db/sports_catalog/V1__catalog.sql
+9bdb606383bf5f81a61d9690fced00cac690c30350dbfe6ec80561e6ead27e3e  services/event-lifecycle/event-lifecycle-container/src/main/resources/db/event_lifecycle/V1__events.sql
+dfdacd8042960f21eb0c8d10782c5cc3de22801bc524c5061caf57e14fd57b9c  services/market-catalog/market-catalog-container/src/main/resources/db/market_catalog/V1__markets.sql

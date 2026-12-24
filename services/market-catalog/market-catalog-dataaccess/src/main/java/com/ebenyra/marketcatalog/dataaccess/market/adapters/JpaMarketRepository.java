@@ -1,16 +1,20 @@
 package com.ebenyra.marketcatalog.dataaccess.market.adapters;
 
 import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.marketcatalog.dataaccess.market.entities.MarketRevisionRow;
 import com.ebenyra.marketcatalog.dataaccess.market.entities.MarketRow;
 import com.ebenyra.marketcatalog.dataaccess.market.entities.SelectionRow;
 import com.ebenyra.marketcatalog.dataaccess.market.mappers.StoredMapper;
 import com.ebenyra.marketcatalog.domain.core.entities.Market;
+import com.ebenyra.marketcatalog.domain.core.entities.MarketChange;
+import com.ebenyra.marketcatalog.domain.core.valueobjects.MarketState;
 import com.ebenyra.marketcatalog.domain.core.valueobjects.SelectionOption;
 import com.ebenyra.marketcatalog.domain.service.ports.dataaccess.MarketRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.TypedQuery;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,8 +47,41 @@ public class JpaMarketRepository implements MarketRepository {
             throw refused;
         }
         add(market, 0);
+        record(market, actor, reason);
         // A market made DEFINED at once: its selections are stored before the database closes them.
         entities.flush();
+    }
+
+    private void record(Market market, String actor, String reason) {
+        entities.persist(new MarketRevisionRow(
+                new MarketRevisionRow.Key(market.id(), market.revision()),
+                market.state().name(),
+                actor,
+                reason,
+                Instant.now(),
+                market.selections().size()));
+    }
+
+    @Override
+    public List<MarketChange> history(UUID marketId, int after, int limit) {
+        return entities
+                .createQuery(
+                        "from MarketChangeRow c where c.key.marketId = :market and c.key.revision > :after"
+                                + " order by c.key.revision",
+                        MarketRevisionRow.class)
+                .setParameter("market", marketId)
+                .setParameter("after", after)
+                .setMaxResults(limit)
+                .getResultList()
+                .stream()
+                .map(row -> new MarketChange(
+                        row.revision(),
+                        MarketState.valueOf(row.state()),
+                        row.actor(),
+                        row.reason(),
+                        row.recordedAt(),
+                        row.selections()))
+                .toList();
     }
 
     private void add(Market market, int stored) {
@@ -99,6 +136,7 @@ public class JpaMarketRepository implements MarketRepository {
         add(market, stored);
         entities.flush();
         row.change(market.state().name(), market.revision(), actor, reason);
+        record(market, actor, reason);
         entities.flush();
     }
 

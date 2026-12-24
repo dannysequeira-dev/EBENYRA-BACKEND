@@ -19,6 +19,9 @@ A market here is a definition of what could be decided: it has no price, offer, 
 | `POST /internal/v1/markets/{id}/definition` | `expectedRevision` |
 | `POST /internal/v1/markets/{id}/archive` | `expectedRevision` |
 | `GET /internal/v1/markets/{id}`, `GET /internal/v1/markets?eventId=` | list: `after`, `limit` 1..100 |
+| `GET /internal/v1/markets/{id}/history` | revision, state, actor, reason, time, selection count; `after` revision, `limit` |
+| `GET /internal/v1/market-types` | every type, drafts and archived ones included; `after`, `limit` |
+| `GET /internal/v1/market-templates` without `sportId` | every template, drafts and archived ones included |
 
 Every command also takes `idempotencyKey` and `reason`. A repeated key with the same command answers as the first one
 did; with another command it is `IDEMPOTENCY_CONFLICT`.
@@ -36,8 +39,8 @@ reads `ruleResolvable: false`.
 Drafts are revised; an active revision never changes. Activating a template requires its type revision to be the active
 one and its sport revision to be the current active one.
 
-A template lists several event types or statistics only when the type has a specifier that says which one; otherwise
-it lists at most one. An event type or statistic without listed periods is allowed only in the sport's whole contest,
+A template lists several event types or statistics only when the type has a **required** specifier that says which
+one; otherwise it lists at most one. A line with a unit needs a listed statistic of that unit. An event type or statistic without listed periods is allowed only in the sport's whole contest,
 the single period without a parent; with several such periods it is allowed in none. Player conditions need a
 statistic measured on an individual, and no participant condition takes a measure of the whole event.
 
@@ -85,12 +88,15 @@ The window is elapsed seconds with the start in and the end out. No clock, goal 
 
 ## Accepted limits
 
-- No read of a market by its identity fields, no list across events, no list of market types, and no read of the facts
-  besides the outbox table. The template list reads each revision separately.
+- No read of a market by its identity fields, no list across events, and no read of the facts besides the outbox
+  table. The definition lists read each revision separately; definitions have no history read.
+- Refusals do not name the conflicting market or reference.
+- Idempotency keys are shared by every caller and book of a tenant.
 - Selections are never removed and an archived market keeps its identity: a draft with a wrong selection, or one whose
   template was revised, can only be archived, and that identity cannot be defined again for the event.
 - A fixture keeps the sport revision it was created with. After the catalog activates a newer one, a template of the
-  newer revision does not fit that fixture and the older template cannot be activated again.
+  newer revision does not fit that fixture and the older template cannot be activated again. Templates already active
+  on the older revision stop working too: no market can be created or completed on that fixture.
 - A decimal line is signed. Whose line it is is stated only when the type has a `SIDE` or `PLAYER` specifier; nothing
   makes a type that means a handicap have one.
 - The command hash covers the values as stated (`2.5` and `2.50` under one key conflict).

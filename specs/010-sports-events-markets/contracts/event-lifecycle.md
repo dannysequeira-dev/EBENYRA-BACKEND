@@ -63,3 +63,8 @@ Start, suspend and resume (ids shortened; absent values are omitted):
 
 `EventSuspended` states `previousStatus` `IN_PROGRESS`, `status` `SUSPENDED`; the resume is `EventInProgress` with
 `previousStatus` `SUSPENDED`; the end is `EventEnded` with `status` `ENDED`, which is not a result.
+
+## Further limits
+
+- Idempotency keys are shared by every caller and book of a tenant.
+- A writer scoped to one book changes fixtures that every book of the tenant uses, with no second approver.

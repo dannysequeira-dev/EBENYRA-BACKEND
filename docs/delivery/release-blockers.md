@@ -22,6 +22,7 @@ development level, synthetic funds only. Decisions of the owner are in the ADRs 
 | RB-12 | Metrics and an alert on a lift (only control log entries and the table exist) | ADR-021 | Open |
 | RB-13 | A scope inventory for scheduled reconciliation, a check with several instances in several processes, and behaviour under load. A routine run does not detect an undeclared restore | ADR-025 | Open |
 | RB-14 | The database role separation stops mistakes and injection, not a process that holds several credentials, and not a superuser | runbook | Open (accepted limit, to be revisited at G6) |
+| RB-15 | No service limits the size of a request body or of an owner response: one authenticated caller can exhaust the memory of a service. Predates Spec 010 | Spec 010 security review | Open, mandatory before any deployment outside the sandbox |
 
 ## Decided by the owner (development), recorded so they are not reopened by accident
 

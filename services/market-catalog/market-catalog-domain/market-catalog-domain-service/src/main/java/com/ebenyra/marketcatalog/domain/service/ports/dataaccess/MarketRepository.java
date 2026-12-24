@@ -1,6 +1,7 @@
 package com.ebenyra.marketcatalog.domain.service.ports.dataaccess;
 
 import com.ebenyra.marketcatalog.domain.core.entities.Market;
+import com.ebenyra.marketcatalog.domain.core.entities.MarketChange;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,4 +23,7 @@ public interface MarketRepository {
 
     /** Ordered by identity, after the given one. */
     List<Market> byEvent(UUID tenantId, UUID eventId, UUID after, int limit);
+
+    /** Revisions above the given one, oldest first. */
+    List<MarketChange> history(UUID marketId, int after, int limit);
 }

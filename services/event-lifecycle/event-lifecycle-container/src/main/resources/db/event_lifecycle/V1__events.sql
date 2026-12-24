@@ -118,6 +118,23 @@ CREATE TRIGGER event_revision_no_truncate BEFORE TRUNCATE ON event_revision
 CREATE TRIGGER event_relationship_no_truncate BEFORE TRUNCATE ON event_relationship
     FOR EACH STATEMENT EXECUTE FUNCTION event_refuse();
 
+-- A claimed key is answered once; its command never changes.
+CREATE FUNCTION event_guard_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.response IS NOT NULL
+        OR (NEW.tenant_id, NEW.command_key, NEW.request_hash)
+            IS DISTINCT FROM (OLD.tenant_id, OLD.command_key, OLD.request_hash) THEN
+        RAISE EXCEPTION 'the receipt of command % never changes', OLD.command_key;
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER command_receipt_once BEFORE UPDATE ON command_receipt
+    FOR EACH ROW EXECUTE FUNCTION event_guard_receipt();
+CREATE TRIGGER command_receipt_no_truncate BEFORE TRUNCATE ON command_receipt
+    FOR EACH STATEMENT EXECUTE FUNCTION event_refuse();
+CREATE TRIGGER outbox_event_no_truncate BEFORE TRUNCATE ON outbox_event
+    FOR EACH STATEMENT EXECUTE FUNCTION event_refuse();
+
 GRANT SELECT, INSERT ON event, event_revision, event_relationship, command_receipt, outbox_event
     TO event_lifecycle_app;
 GRANT UPDATE (status, scheduled_start, revision, status_changed_at) ON event TO event_lifecycle_app;

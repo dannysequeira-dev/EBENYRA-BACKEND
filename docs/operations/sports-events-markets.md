@@ -37,8 +37,10 @@ The answer of a completed command is stored with it, so a repeat after a lost re
 
 ## Correcting mistakes
 
-**Before activating a new sport revision:** every existing fixture of that sport stops taking markets, also live ones,
-because a fixture keeps its sport revision. Only cancelling and recreating a not-yet-started fixture gets around it.
+**Before activating a new sport revision:** existing fixtures keep their pinned schema. An already active matching
+template can still create or complete their markets. New fixtures and template activations require the current sport
+revision. Keep distinct template identities for concurrently used sport revisions; superseding a template itself or
+archiving the sport still stops new market work. Do not rewrite existing fixtures.
 
 | Mistake | What can be done |
 | --- | --- |
@@ -67,7 +69,8 @@ The limits of each API are in its contract. Across services: a reference read be
 commit; the write keeps the revision it checked. Nothing may be offered or wagered on these definitions until that
 race is addressed.
 
-The restore check reads and repeats commands after a restore; it does not prove new writes. The services share the
+The restore check reads and repeats commands after a restore, then requires fresh sport, live fixture and defined
+market commands with new committed facts. It does not prove coordinated catalog recovery. The services share the
 `observability` network with the financial services, the market catalog uses one token for both owners, and request
 bodies have no size limit (RB-15): none of this is acceptable outside the sandbox.
 

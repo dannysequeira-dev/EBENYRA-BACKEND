@@ -11,19 +11,31 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-/** The sport revision that something new is built on: not archived, active, and the newest active one. */
+/** Current schemas for new bindings, and pinned schemas for existing fixtures. */
 final class SportReader {
 
     private SportReader() {}
 
     static SportSchema current(CatalogSports catalog, CommandContext context, UUID sportId, int revision) {
+        return read(catalog, context, sportId, revision, true);
+    }
+
+    static SportSchema pinned(CatalogSports catalog, CommandContext context, UUID sportId, int revision) {
+        return read(catalog, context, sportId, revision, false);
+    }
+
+    private static SportSchema read(
+            CatalogSports catalog, CommandContext context, UUID sportId, int revision, boolean requireCurrent) {
         SportSnapshot sport = catalog.sport(context.tenantId(), context.bookId(), sportId, revision)
                 .orElseThrow(() -> unusable("The sport does not exist in the scope"));
         if (sport.archived()
-                || sport.activeRevision() != revision
+                || !sportId.equals(sport.id())
+                || revision < 1
+                || sport.activeRevision() < revision
                 || sport.revision() != revision
-                || !"ACTIVE".equals(sport.state())) {
-            throw unusable("The sport revision is archived, superseded or inactive");
+                || !"ACTIVE".equals(sport.state())
+                || (requireCurrent && sport.activeRevision() != revision)) {
+            throw unusable("The sport revision is archived, inactive or not usable for this binding");
         }
         List<String> roots = sport.periods().stream()
                 .filter(period -> period.parent() == null)

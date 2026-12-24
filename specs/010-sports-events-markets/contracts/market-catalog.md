@@ -94,9 +94,11 @@ The window is elapsed seconds with the start in and the end out. No clock, goal 
 - Idempotency keys are shared by every caller and book of a tenant.
 - Selections are never removed and an archived market keeps its identity: a draft with a wrong selection, or one whose
   template was revised, can only be archived, and that identity cannot be defined again for the event.
-- A fixture keeps the sport revision it was created with. After the catalog activates a newer one, a template of the
-  newer revision does not fit that fixture and the older template cannot be activated again. Templates already active
-  on the older revision stop working too: no market can be created or completed on that fixture.
+- A fixture keeps the immutable sport revision it was created with. After a newer one is activated, a template
+  already active on the fixture's pinned revision can still create or complete its markets. New fixtures and template
+  activations require the current revision. An archived sport, inactive revision or mismatched reference is refused.
+  Keep distinct template identities active for different sport revisions while their fixtures coexist; superseding
+  or archiving the template itself still prevents new market work on its old template revision.
 - A decimal line is signed. Whose line it is is stated only when the type has a `SIDE` or `PLAYER` specifier; nothing
   makes a type that means a handicap have one.
 - The command hash covers the values as stated (`2.5` and `2.50` under one key conflict).

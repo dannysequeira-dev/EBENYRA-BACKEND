@@ -293,6 +293,47 @@ class MarketCatalogIT {
     }
 
     @Test
+    void aLiveFixtureKeepsTakingMarketsOfItsPinnedSportRevision() {
+        events.move(game.event(), "IN_PROGRESS");
+        var body = total("33.5", false);
+        body.put("selections", List.of(outcome("OVER")));
+        UUID draft = id(markets.market(body));
+
+        String path = SportFixtures.CATALOG + "sports/" + sport;
+        var sports = new SportFixtures(stack);
+        ok(post(
+                stack.catalog,
+                OPERATIONS,
+                path + "/revisions",
+                stack.command("expectedRevision", 1, "name", "Second schema", "definition", SportFixtures.soccer())));
+        ok(sports.activate("sports", sport, 2));
+
+        // The old template, fixture and market still agree on revision 1.
+        UUID defined = id(markets.market(total("34.5", true)));
+        assertThat(ok(markets.read(defined)).body().get("sport").get("revision").asInt())
+                .isOne();
+        ok(markets.change(draft, "selections", 1, "selections", List.of(outcome("UNDER"))));
+        assertThat(ok(markets.change(draft, "definition", 2))
+                        .body()
+                        .get("state")
+                        .asString())
+                .isEqualTo("DEFINED");
+
+        // A new template or fixture must still bind the current sport revision.
+        UUID late = markets.create(
+                TEMPLATES, unique(), binding(totalType, sport, List.of("REGULATION"), List.of(), List.of()));
+        assertThat(markets.activate(TEMPLATES, late, 1).code()).isEqualTo("UNUSABLE_REFERENCE");
+        var stale = events.createBody(game.league(), unique(), java.time.Instant.parse("2027-06-01T18:00:00Z"));
+        assertThat(post(stack.events, OPERATIONS, EventFixtures.EVENTS_API, stale)
+                        .code())
+                .isEqualTo("UNUSABLE_REFERENCE");
+
+        // Supersession is not archival: an archived sport still refuses new market work.
+        ok(post(stack.catalog, OPERATIONS, path + "/archive", stack.command("expectedRevision", 2)));
+        assertThat(markets.market(total("35.5", true)).code()).isEqualTo("UNUSABLE_REFERENCE");
+    }
+
+    @Test
     void aTemplateMustFitItsSport() {
         for (var content : List.of(
                 binding(totalType, sport, List.of("H9"), List.of(), List.of()),

@@ -338,7 +338,8 @@ public final class MarketServiceImpl implements MarketService {
             throw Problem.conflict(
                     "INCOMPATIBLE_REFERENCE", "The template and the fixture are of another sport revision");
         }
-        return SportReader.current(catalog, context, binding.sportId(), binding.sportRevision());
+        // Both owners already pinned this immutable schema; a newer sport revision is not a rewrite.
+        return SportReader.pinned(catalog, context, binding.sportId(), binding.sportRevision());
     }
 
     private void defined(CommandContext context, Market market) {

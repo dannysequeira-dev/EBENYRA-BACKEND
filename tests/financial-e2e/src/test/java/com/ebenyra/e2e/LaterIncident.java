@@ -123,13 +123,19 @@ final class LaterIncident {
         advance(incident, "REASSERTING");
         awaitGates(epoch + "|REASSERTING");
         Response reasserted = Kernel.await(
+                java.time.Duration.ofSeconds(180),
                 () -> kernel.post(
                         kernel.transactionsUri(),
                         Kernel.RESTORE_ALL_OPERATOR,
                         "/v1/money/restore/reassertions",
                         Map.of("incidentId", incident)),
-                answer -> answer.status() != 503);
+                answer -> answer.status() != 503
+                        && (answer.status() != 200
+                                || answer.body().path("settled").asBoolean()));
         assertThat(reasserted.status()).as(reasserted.body().toString()).isEqualTo(200);
+        assertThat(reasserted.body().path("evidenceKept").asBoolean())
+                .as(reasserted.body().toString())
+                .isTrue();
         advance(incident, "RECONCILING");
         // The services hold a lease of the new phase within a moment.
         Thread.sleep(2_000);

@@ -153,3 +153,27 @@ market_facts=$(facts db_market_catalog)
 [ "$(facts db_event_lifecycle)" = "$events_facts" ] || fail "a replay wrote a fixture fact"
 [ "$(facts db_market_catalog)" = "$market_facts" ] || fail "a replay wrote a market fact"
 pass "each catalog database restored with identical data; history, live list, market and receipts answer as before"
+
+# Replaying receipts proves persistence, not restored write access, constraints or sequences.
+# Execute fresh commands with new keys through each actual service, then check their committed facts.
+catalog_facts=$(facts db_sports_catalog)
+RESTORED_SPORT=$(active sports SMOKE-RESTORED "{\"scoring\":{\"unit\":\"GOALS\",\"value\":\"COUNT\"},\"periods\":[$PERIOD],\"eventTypes\":[],\"statistics\":[]}")
+[ -n "$RESTORED_SPORT" ] && [ "$RESTORED_SPORT" != "$SPORT" ] || fail "no new sport after restore"
+body "$(read_ "$CATALOG/sports/$RESTORED_SPORT?$QUERY")" | grep -q '"activeRevision":1' || fail "new sport not active"
+
+RESTORED_FIXTURE_BODY=$(printf '%s' "$FIXTURE_BODY" | sed 's/smoke-fixture/smoke-restored-fixture/')
+RESTORED_EVENT=$(created "$EVENTS" smoke-restored-fixture "$RESTORED_FIXTURE_BODY")
+[ -n "$RESTORED_EVENT" ] && [ "$RESTORED_EVENT" != "$EVENT" ] || fail "no new fixture after restore"
+created "$EVENTS/$RESTORED_EVENT/status" smoke-restored-scheduled ',"expectedRevision":1,"status":"SCHEDULED"' >/dev/null
+created "$EVENTS/$RESTORED_EVENT/status" smoke-restored-live ',"expectedRevision":2,"status":"IN_PROGRESS"' >/dev/null
+live | grep -q "$RESTORED_EVENT" || fail "new fixture is not live after restore"
+
+RESTORED_MARKET_BODY=$(printf '%s' "$MARKET_BODY" | sed "s/$EVENT/$RESTORED_EVENT/")
+RESTORED_MARKET=$(created "$MARKETS/markets" smoke-restored-market "$RESTORED_MARKET_BODY")
+[ -n "$RESTORED_MARKET" ] && [ "$RESTORED_MARKET" != "$MARKET" ] || fail "no new market after restore"
+body "$(read_ "$MARKETS/markets/$RESTORED_MARKET?$QUERY")" | grep -q '"state":"DEFINED"' || fail "new market not defined"
+
+[ "$(facts db_sports_catalog)" -eq "$((catalog_facts + 2))" ] || fail "new sport facts not committed after restore"
+[ "$(facts db_event_lifecycle)" -eq "$((events_facts + 3))" ] || fail "new fixture facts not committed after restore"
+[ "$(facts db_market_catalog)" -eq "$((market_facts + 4))" ] || fail "new market facts not committed after restore"
+pass "each restored catalog database accepts fresh commands and commits new facts"

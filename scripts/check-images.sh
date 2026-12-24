@@ -324,12 +324,19 @@ if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-toke
 fi
 pass "logs carry no credential after the catalog workflow"
 
+# Check only the final shutdown, not an earlier stop during a restore drill.
+for s in $SERVICES; do
+  container=$(compose ps --all --quiet "$s")
+  [ "$(docker inspect --format '{{.State.Running}}' "$container")" = true ] || fail "$s was not running before SIGTERM"
+done
 compose stop --timeout 30 $SERVICES >/dev/null 2>&1
 for s in $SERVICES; do
-  code=$(docker inspect --format '{{.State.ExitCode}}' "$(compose ps --all --quiet "$s")")
+  container=$(compose ps --all --quiet "$s")
+  code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
+  started=$(docker inspect --format '{{.State.StartedAt}}' "$container")
   # 143 is a JVM that finished its shutdown hooks after SIGTERM; 137 would be a forced kill.
   [ "$code" = "143" ] || [ "$code" = "0" ] || fail "$s exited with $code after SIGTERM"
-  compose logs "$s" 2>/dev/null | grep -q 'Graceful shutdown complete' || fail "$s did not drain"
+  docker logs --since "$started" "$container" 2>&1 | grep -q 'Graceful shutdown complete' || fail "$s did not drain"
 done
 pass "services drain and stop on SIGTERM"
 

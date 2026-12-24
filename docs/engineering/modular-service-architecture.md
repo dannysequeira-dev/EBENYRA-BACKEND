@@ -260,7 +260,7 @@ common/java/common-application         UnitOfWork, OutboxWriter, IdempotentComma
 common/java/common-recovery-trust      canonical and signed statements, lift and reopening verification
 infrastructure/platform/java           service authentication, transport policy, errors, correlation, strict JSON
 infrastructure/dataaccess/java         Spring UnitOfWork, command receipts
-infrastructure/outbox/java             outbox append
+infrastructure/outbox/java             outbox append, consumer inbox
 infrastructure/recovery-admission/java fence lease client, admission gate, epoch header filter
 services/parent                        parent of the executables
 services/{wallet,ledger}               domain (core, service), application, dataaccess, container

@@ -1,6 +1,6 @@
 # Spec 011 progress journal
 
-Status: **blocked** at RB-7 ([c1-rb7.md](c1-rb7.md)). Logs: ignored `.artifacts/spec011/`.
+Status: **in progress**; RB-7 mechanism built under D011-15 ([c1-rb7.md](c1-rb7.md)). Logs: ignored `.artifacts/spec011/`.
 
 ## 2026-12-24
 
@@ -14,3 +14,7 @@ Status: **blocked** at RB-7 ([c1-rb7.md](c1-rb7.md)). Logs: ignored `.artifacts/
 - Next: both gates on the clean final HEAD; results are reported outside the commit (`.artifacts/spec011/`).
 - **Stop: T102 needs an owner decision on the financial RB-7 slice.** T102 to T606 stay open, except that the final gates
   are run on what exists. This does not complete T605 or T606 for Spec 011.
+- Owner amendment D011-15 authorized the financial RB-7 hardening; the stop above is lifted. T102 done
+  ([closure](c1-rb7.md#closure-under-d011-15)): focused run exit 0, two independent reviews, findings addressed.
+- Decision: a broker is proved in test scope at C1; the compose broker, relay wiring and first listener land with the
+  first real consumer (S14, C4), as ADR-015 requires. T104 stays open until then.

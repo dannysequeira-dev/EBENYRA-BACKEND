@@ -72,6 +72,7 @@ final class ArchitectureRules {
     /** The shared classes that carry out persistence, publication and transactions. */
     static final List<String> SHARED_MECHANISMS = List.of(
             "com.ebenyra.infrastructure.outbox.Outbox",
+            "com.ebenyra.infrastructure.outbox.Inbox",
             "com.ebenyra.infrastructure.dataaccess.CommandReceipts",
             "com.ebenyra.infrastructure.dataaccess.SpringUnitOfWork",
             "com.ebenyra.infrastructure.recoveryadmission.FenceMonitor",

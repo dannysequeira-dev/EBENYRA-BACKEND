@@ -194,6 +194,14 @@ narrower role of this design may. The scripts say so where they do it. The contr
 `control_backup` in `ControlRolesIT` and restored there by its administrator, because the control cluster provisions no
 restore role; no script restores it, and a restore of it is detected only against an anchor ([ADR-023](../adr/ADR-023-watermark-trust-anchor.md)), which is built at development level and off by default.
 
+## Outbox natural key (RB-7)
+
+Wallet V11, Ledger V7, Transactions V14 and Reconciliation V13 make `(aggregate_id, event_type, aggregate_version)`
+unique. Take a new coordinated set after migrating. A set of the earlier schema migrates when its services start; if a
+database holds two facts with one key, the migration fails as a whole, the service does not start and no row is changed.
+Keep it closed and examine the rows. Before swapping in an older set, this read on the scratch copy must return nothing:
+`SELECT aggregate_id, event_type, aggregate_version FROM outbox_event GROUP BY 1, 2, 3 HAVING count(*) > 1`.
+
 ## Scripts
 
 All scripts are in `scripts/dr/`. They use the synthetic credentials of the sandbox and hold no key.

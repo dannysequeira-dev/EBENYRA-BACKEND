@@ -1,6 +1,8 @@
 # RB-7 — inventory, reviews and proposed repair
 
-State at base `e84cb3a`: **open**. Every finding below is static reading; no test or database run proves it.
+**Current state (2026-12-24): the mechanism is built and tested at development level, under the owner amendment D011-15
+([closure below](#closure-under-d011-15)).** The sections before it are the inventory and reviews at base `e84cb3a`,
+when RB-7 was open; they are kept as history.
 
 ## Requirement
 
@@ -107,3 +109,46 @@ Kafka in KRaft mode, one broker, private listener only (D011-4); version, digest
 
 T102, after the owner decides on the financial slice. No publisher, relay, consumer, broker or gateway before RB-7 is
 closed with evidence and independent review.
+
+## Closure under D011-15
+
+| Requirement | What meets it |
+| --- | --- |
+| Deterministic identity | `Outbox.identityOf` over `DerivedId` (`outbox-fact/1`); S06, S07 and S10 already derived theirs |
+| Natural-key uniqueness | Wallet V11, Ledger V7, Transactions V14, Reconciliation V13, forward only; S06/S07 exact tuple; S10 T101 |
+| Deduplicating inbox | `Inbox` and `ebenyra/inbox-schema.sql`: identifier and natural key, own content hash, per-producer slots, quarantine |
+| Historical events | Random identifiers kept, no row deleted or rewritten; the inbox recognises them by natural key |
+| "In every consumer" | **No consumer exists.** Each new consumer must wire this inbox and prove it in its own tests |
+
+### Runs
+
+Focused run `.artifacts/spec011/rb7-focused.log`, exit 0: 435 financial end-to-end tests and the architecture tests
+(`ProductionArchitectureTest` 246, `RuleDetectionTest` 66, `FlywayHistoryTest` 2), no failure or skip. It includes
+`OutboxNaturalKeyIT` (10: derived identity on the write paths of the four producers; migration of populated, dumped and
+duplicate-holding databases; a set of the earlier schema restored, migrated and written to by the real services),
+`InboxIT` (10, and three guard tests added after that run: duplicates, conflicts, quarantine, rollback, concurrency, restore) and `UnfinishedResolutionIT` (17: a
+fact written by recovery has the normal identifier). The exact-head gate is reported outside the commit.
+
+### Reviews of the change
+
+Both static, neither a certification. `architect`: design compliant, no ADR-018/026 violation; asked for the recorded
+authorization, the consumer rule after a restore, the gate entry for `Inbox` and more proof. `security-reviewer`: no
+High; producer side GO; closure NO-GO on three Medium (cross-type contradiction, coordinated-restore proof, gate entry).
+All were addressed (D011-15, the slot declaration and the restore-generation rule in the contract, `SHARED_MECHANISMS`
+with a negative fixture, the tests above, grants, append-only evidence, isolation check, hash encoding). Re-review of
+the fixes by the same `security-reviewer`: **GO at development level** (not for a financial relay, a specific consumer
+or production). Its remaining Low items: stale text and three untested guards (both done after that review and not
+re-reviewed), the restore limits below, and one delivery per transaction, which the first consumer must prove.
+
+### Limits that remain
+
+- The restore test uses the services and single-database dumps. It does not run the control-plane fence or the
+  `scripts/dr` scripts from a set of the earlier schema; the image gate drills the current schema only.
+- `scripts/dr` checks neither constraints nor indexes in its fingerprint, and would migrate only after it replaced a live
+  database; a set holding duplicate keys would fail closed there. No path that creates duplicates was found. Changing the
+  DR scripts is outside D011-15.
+- No test drives the resolver into the constraint; by reading, it rolls back and reports `LOST`.
+- If the constraint ever refused a request, the API would answer 409 `the effect already exists` although nothing was
+  applied.
+- Before any release gate, run the scripted drill from a set taken before the migration.
+- The inbox detects no gap and no stale version; consumers own those guards (T103).

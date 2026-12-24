@@ -19,12 +19,12 @@ in exact tested commit, with evidence in the final local report.
   without fabricating evidence. Commit through hooks; stop if blocked.
 
 C0 evidence: [c0-baseline](evidence/c0-baseline.md) (T001 to T003 and T005; limits of T002 stated there). T004 is
-open. C1 is blocked by RB-7: [c1-rb7](evidence/c1-rb7.md).
+open. T102 closed under D011-15: [c1-rb7](evidence/c1-rb7.md#closure-under-d011-15), with its recorded limits.
 
 ## C1 — admission to first real messaging
 - [x] T101 Add necessary nonfinancial forward migrations/facts, preserve
   legacy IDs/hashes, prove tuple uniqueness including S10 selection subjects.
-- [ ] T102 Verify D3 and all global RB-7 items with actual evidence; if
+- [x] T102 Verify D3 and all global RB-7 items with actual evidence; if
   finance change needed, stop before live publishers/consumers. No waiver.
 - [ ] T103 Implement generic outbox/inbox/relay mechanics, payload validation,
   dedup and version guards; independent architecture/security recovery review.

@@ -34,9 +34,33 @@ proposal and STOP before starting any real broker producer/consumer
 architecture/security/recovery review of actual evidence and the exact
 scope in release-blockers.md. It is not sufficient to leave financial
 topics disabled. No change to financial functions, DDL or recovery code
-authorized in this spec. No waiver by claiming sports-only nonfinancial use.
+authorized in this spec, except the items of the owner amendment D011-15 (scope.md). No waiver by claiming sports-only nonfinancial use.
 A blocked run may deliver safe local pure computation only if it does not
 violate mandatory prerequisite; never mark Spec 011 complete.
+
+## Identity, slots and restore (D011-15)
+
+- New financial facts have `event_id = DerivedId("outbox-fact/1", producer, tenant, book, aggregate type,
+  aggregate id, event type, aggregate version)`. Earlier rows keep their random identifiers. A consumer treats the
+  identifier as opaque and deduplicates by identifier **and** natural key (`Inbox`).
+- A consumer declares, per producer that it accepts, which facts exclude each other at one version:
+
+| Producer | Declaration |
+|---|---|
+| `wallet` | one fact per version, any type |
+| `ledger` | per type; a journal states one fact, so `JournalPosted` and `JournalReversed` share a slot |
+| `transactions` | per type; `MoneyOperationCommitted` and `MoneyOperationRejected` share a slot |
+| `reconciliation` | per type; the three run outcomes share a slot |
+| S06, S07, S10 | per type; each publishes its exclusive types with its wire schema (T105) |
+
+- Transactions versions are not monotonic: terminal facts are version 1 and `MoneyOperationRecoveryResumed` is the
+  blocked epoch plus 1. A consumer must not drop a fact only because its version is lower.
+- The inbox alone is not restore protection: a restored owner can reach a version again with another type or
+  content. After an owner restore a consumer starts a new generation of its projection from the owner's snapshot.
+- A consumer parses a payload so that decimals stay exact (`BigDecimal`, or strings); the inbox refuses a binary
+  floating point number.
+- No financial outbox is enrolled in a relay here. Enrolling one needs a recorded cutover and a snapshot bootstrap,
+  because of the earlier random identifiers.
 
 ## Messaging after verified RB-7 closure
 

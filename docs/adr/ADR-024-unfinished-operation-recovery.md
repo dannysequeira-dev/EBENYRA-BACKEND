@@ -154,6 +154,10 @@ fact is worse than a duplicate that every consumer already has to tolerate. This
 broker exists the owner should decide either a unique natural key on the outbox, or a deterministic event identifier.
 This slice changes neither.
 
+**Note of 2026-12-24 (Spec 011 D011-15).** The finding above describes the code of that date. The identifier is now
+derived, the natural key is unique in the four financial outboxes and a generic inbox exists; see
+[the RB-7 evidence](../../specs/011-odds-pricing-realtime/evidence/c1-rb7.md#closure-under-d011-15).
+
 ## Admission mode `RESOLVE`
 
 `AdmissionMode.RESOLVE` is added to the platform (`libs/platform`). It is admitted:

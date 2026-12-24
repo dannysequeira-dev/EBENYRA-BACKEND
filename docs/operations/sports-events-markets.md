@@ -95,5 +95,5 @@ S07 provides persisted, versioned fixture snapshots, internal filters and one du
 - RT-05: the end-to-end Argentina vs Germany scenario of `specs/010-sports-events-markets/spec.md` is a later
   acceptance test. Spec 010 proves only its S07 part.
 
-RB-7 (`docs/delivery/release-blockers.md`) stays open: it must be resolved and tested before the first real publisher
-or consumer. No later spec is numbered or approved by this document.
+RB-7 (`docs/delivery/release-blockers.md`) is met at development level for the producer side and the generic inbox
+(Spec 011 D011-15); each new consumer still has to prove its own inbox. No later spec is numbered or approved by this document.

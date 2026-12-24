@@ -9,9 +9,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.ebenyra.common.application.ports.AdmissionGate;
 import com.ebenyra.common.application.ports.AdmissionMode;
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.e2e.FaultProxy.Mode;
 import com.ebenyra.e2e.Kernel.Balance;
 import com.ebenyra.e2e.Kernel.Response;
+import com.ebenyra.infrastructure.outbox.Outbox;
 import com.ebenyra.transactions.domain.core.entities.MoneyOperation;
 import com.ebenyra.transactions.domain.core.valueobjects.OwnerAnswer;
 import com.ebenyra.transactions.domain.core.valueobjects.Step;
@@ -164,6 +166,16 @@ class UnfinishedResolutionIT {
                 .isEqualTo("FINISHED/WALLET_CREDIT/DONE");
         // Exactly the normal terminal fact, once; and nothing was sent to an owner to get here.
         assertThat(events(deposit, "MoneyOperationCommitted")).isOne();
+        // A fact written by recovery has the identifier that the normal path would have given it (ADR-024 D3).
+        assertThat(Databases.value("transactions", "SELECT event_id FROM outbox_event WHERE aggregate_id = ?", deposit))
+                .isEqualTo(Outbox.identityOf(
+                                "transactions",
+                                new Scope(kernel.tenant, kernel.book),
+                                "MoneyOperation",
+                                deposit,
+                                "MoneyOperationCommitted",
+                                1L)
+                        .toString());
         assertThat(kernel.movementsFor(deposit)).isEqualTo(movements);
         assertThat(kernel.journalsFor(deposit)).isEqualTo(journals);
         assertThat(kernel.balance(wallet)).isEqualTo(new Balance("125.00", "0.00"));

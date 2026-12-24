@@ -131,6 +131,11 @@ class RuleDetectionTest {
                         "controlleroutbox",
                         "PublishingEndpoint"),
                 violation(
+                        "controller receives through shared code",
+                        ArchitectureRules.inboundAdaptersOnlyCallUseCases(VIOLATIONS + "controllerinbox"),
+                        "controllerinbox",
+                        "ReceivingEndpoint"),
+                violation(
                         "hidden outbound adapter without a port",
                         ArchitectureRules.outboundAdaptersImplementPorts(VIOLATIONS + "hiddenadapter"),
                         "hiddenadapter",

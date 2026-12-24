@@ -72,6 +72,9 @@ final class Kernel implements AutoCloseable {
 
     private static final String DB_HOST = System.getenv().getOrDefault("EBENYRA_TEST_DB_HOST", "localhost");
 
+    /** Set by a test that starts services with further settings of its own; null means none. */
+    static volatile Function<String, List<String>> extraArguments;
+
     /** Set by a test that runs the services against the real control plane; null means the stand-in. */
     static volatile Function<String, List<String>> recoveryArguments;
 
@@ -277,6 +280,10 @@ final class Kernel implements AutoCloseable {
         args.addAll(
                 real != null ? real.apply(service) : TestControlPlane.shared().arguments(service));
         args.addAll(Arrays.asList(extra));
+        Function<String, List<String>> further = extraArguments;
+        if (further != null) {
+            args.addAll(further.apply(service));
+        }
         return args;
     }
 

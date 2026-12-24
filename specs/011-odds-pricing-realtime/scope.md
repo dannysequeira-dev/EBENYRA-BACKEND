@@ -140,6 +140,23 @@ module clones. Gateways are not business authorities.
   exact clean final HEAD. No push, PR, merge, release or deployment. Stop
   on material authority changes or unresolved blocking findings.
 
+## Owner amendment of 2026-12-24 (D011-15)
+
+The owner authorized the narrowly scoped financial RB-7 hardening and resumption at T102 from `2117b31`. This
+amends D011-3, the exclusions below and PRE-02 for these items only:
+
+- Deterministic event identity in the shared `Outbox.append`, reusing `DerivedId`.
+- Forward-only uniqueness migrations in Wallet, Ledger, Transactions and Reconciliation.
+- Historical event compatibility, without deleting or rewriting historical facts.
+- Transactional inbox, deduplication and payload hash conflict detection.
+- Automated migration, concurrency, recovery, restore and replay tests.
+- Required migration manifests, architecture tests, contracts and RB-7 evidence.
+
+It does not extend to financial business rules, balances, reservations, sagas, recovery admission, fences or
+coordinated disaster recovery topology. Duplicates are not silently discarded, conflicting payloads are not ignored
+and ADR-024 D3 is not weakened. After RB-7 is satisfied the remaining checkpoints through C6 continue without
+further approval between them; local commits only, no push, pull request, merge or deployment.
+
 ## Exclusions
 
 No S09 official results, actual game occurrences, match clock, observed score,

@@ -1,6 +1,7 @@
 package com.ebenyra.infrastructure.outbox;
 
 import com.ebenyra.common.application.ports.OutboxWriter;
+import com.ebenyra.common.domain.identity.DerivedId;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import java.util.Map;
@@ -13,6 +14,12 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Producer-owned transactional outbox. A fact is stored in the same local transaction as the state
  * change. No publisher exists until the broker is introduced (ADR-015); rows are retained.
+ *
+ * <p>The identifier of a fact is derived from what the fact is (ADR-024 D3), so that the same fact written again,
+ * on any instance or after a restore, has the same identifier. It does not cover the payload: a consumer compares the
+ * content, because a restored owner can reach the same version with another one. Rows written before this rule keep
+ * their random identifiers. A second fact with the same natural key is refused by the database and fails the whole
+ * transaction.
  */
 public class Outbox implements OutboxWriter {
 
@@ -46,7 +53,7 @@ public class Outbox implements OutboxWriter {
                         VALUES (:eventId, :eventType, :schemaVersion, :aggregateType, :aggregateId,
                             :aggregateVersion, :tenant, :book, :correlationId, :producer,
                             CAST(:payload AS jsonb))""")
-                .param("eventId", UUID.randomUUID())
+                .param("eventId", identityOf(producer, scope, aggregateType, aggregateId, eventType, aggregateVersion))
                 .param("eventType", eventType)
                 .param("schemaVersion", SCHEMA_VERSION)
                 .param("aggregateType", aggregateType)
@@ -58,5 +65,24 @@ public class Outbox implements OutboxWriter {
                 .param("producer", producer)
                 .param("payload", json.writeValueAsString(payload))
                 .update();
+    }
+
+    /** The identifier of one fact of a producer: its scope, its natural key and the type of its aggregate. */
+    public static UUID identityOf(
+            String producer,
+            Scope scope,
+            String aggregateType,
+            UUID aggregateId,
+            String eventType,
+            long aggregateVersion) {
+        return DerivedId.of(
+                "outbox-fact/1",
+                producer,
+                scope.tenantId(),
+                scope.bookId(),
+                aggregateType,
+                aggregateId,
+                eventType,
+                aggregateVersion);
     }
 }

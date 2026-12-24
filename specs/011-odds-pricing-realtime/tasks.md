@@ -1,0 +1,119 @@
+# Spec 011 — execution checklist
+
+All tasks initially unchecked. IDs are stable. Record actual command, exit
+code, result, evidence path and commit when checking; never check a task
+because a plan or test was merely written. Gate items may remain unchecked
+in exact tested commit, with evidence in the final local report.
+
+## C0 — baseline, scope, authority
+- [x] T001 Verify branch/base, PR #11 gate/tree evidence and clean/prepared tree;
+  reconcile Spec 009/010 evidence and unresolved issues. PRE-01.
+- [x] T002 Read authorities, source notes, skills, roles, actual code and
+  topology; bounded inventory of existing outbox, security and API contracts.
+- [x] T003 Independent architect/security recovery review of prerequisites.
+  Enumerate RB-7/D3 actual financial and nonfinancial writes and uniqueness,
+  identity, legacy facts/inbox; explicit allowed repair vs owner stop. PRE-02.
+- [ ] T004 Design broker choice/ADR, DB grants, resource/rollback/restore
+  plan, event topology and contracts; record findings and C1 go/no-go.
+- [x] T005 Write C0 baseline and progress, record supplied scope approval
+  without fabricating evidence. Commit through hooks; stop if blocked.
+
+C0 evidence: [c0-baseline](evidence/c0-baseline.md) (T001 to T003 and T005; limits of T002 stated there). T004 is
+open. C1 is blocked by RB-7: [c1-rb7](evidence/c1-rb7.md).
+
+## C1 — admission to first real messaging
+- [ ] T101 Add necessary nonfinancial forward migrations/facts, preserve
+  legacy IDs/hashes, prove tuple uniqueness including S10 selection subjects.
+- [ ] T102 Verify D3 and all global RB-7 items with actual evidence; if
+  finance change needed, stop before live publishers/consumers. No waiver.
+- [ ] T103 Implement generic outbox/inbox/relay mechanics, payload validation,
+  dedup and version guards; independent architecture/security recovery review.
+- [ ] T104 Only after verified RB-7 closure, accept scoped Kafka KRaft ADR,
+  pin image/client, private listener, topology, metrics/quotas, bounded retry;
+  actual broker and real transactional integration tests. A12.
+- [ ] T105 Establish versioned wire contracts and nonfinancial event
+  bootstrap/cutover, negative fixtures, log evidence and coherent commit.
+
+## C2 — probability and price
+
+- [ ] T201 Register S11 profile, JdbcClient DB, model/version/coverage/
+  validation/approval/retirement and snapshot contracts, pure math. MOD-01–03.
+- [ ] T202 Register S12 rich modular profile, domain core/service,
+  application/dataaccess/integration/messaging/container, DB and contracts.
+- [ ] T203 Exact odds types/conversions, rational, ladder, policy validation,
+  post-round constraints, versioned config and limits. PX-01–02; A01–02.
+- [ ] T204 Model/ref/manual strategies with full batch, one-side and
+  counterpart policies, correct weighted payout and refusal. PX-03; A02–04.
+- [ ] T205 Pure evaluator and covered derivatives incl. opposite signed
+  spread, totals, 1X2/DNB/DC, push/Asian split, prop contract. PX-04; A03/A07.
+- [ ] T206 Versioned price batch and family generation persistence, history,
+  idempotency, outbox/receipt, scoped APIs/locks and rejected audit. PX-05.
+- [ ] T207 Golden/property/integration tests, actual independent math and
+  architecture review, fix/re-review, evidence and coherent commit.
+
+## C3 — trader control and interchangeable provider adapters
+- [ ] T301 Register S08 functional core, six-private-DB plan, provider
+  mapping/health/sequence/receipt/evidence/schema, partner auth. FEED-01/03.
+- [ ] T302 Actual bounded REST push and SSE/WS pull synthetic provider,
+  same normalized contract, resume/gap/duplicate and health; tests. FEED-02.
+- [ ] T303 Register S13 scoped instructions/history/status and workflow,
+  immutable old/new values and calculation audit. TD-01/02.
+- [ ] T304 Versioned MAIN/alternate profiles, main-line pointer, follow
+  precedence and lock/expiry, version/conflict guards. TD-03; A05–06.
+- [ ] T305 Durable idempotent orchestration, complete generation and
+  ambiguity/status lookup, stale/out-of-order race and fail-closed suspension.
+  TD-04; A04/A06/A12.
+- [ ] T306 Provider security and trader audit genuine tests incl. negative,
+  recovery, request limits; review and fix/re-review, evidence and commit.
+
+## C4 — offered market and live board
+- [ ] T401 Register S14 profile/DB and atomic scoped publication snapshot
+  with expected owner revisions, dependencies and generation guards. BOARD-03.
+- [ ] T402 Board intent + effective availability, scheduled/live/paused/
+  terminal states, individual market suspend/resume/close, expiry and
+  OFF_BOARD priority, explicit eligible resume. BOARD-01/02.
+- [ ] T403 Real committed fact consumer paths from canonical owners/
+  S08/S11/S12/S13; inbox, invalidation and idle freshness, bounded owner calls.
+- [ ] T404 Actual API/DB/broker tests of board state, reprice/re-onboard
+  race, stale data and terminal/restore, no financial effect. A08–09/A12.
+- [ ] T405 Independent operator/security review, fix/re-review, contracts
+  and evidence commit.
+
+## C5 — materialized experience and gateways
+- [ ] T501 Register S35, independent projection DB, replay log/inbox,
+  scope/version guards, bootstrap/rebuild and consistent generation. RT-01.
+- [ ] T502 Query navigation and distinct live counts ordered independent
+  of board filter, competitions/seasons/tournaments and event board,
+  typed main/derived/prop group and price queries. READ-01/02.
+- [ ] T503 Auth/scope/profile and bounded cursor/response, stale/lock,
+  negative query plans and projection tests. READ-03; A07–08/A11/A14.
+- [ ] T504 Register stateless API gateway allowlisted staff/player/partner
+  paths, strip spoofing, scoped auth/deadlines/resource limits. RT-02.
+- [ ] T505 Register stateless WebSocket gateway auth/ticket/origin/session,
+  independent nav/board/markets/ticker, quotas, heartbeat. RT-02/03/04.
+- [ ] T506 Snapshot+cursor atomic consistency, actual replay/delta/gap/
+  resnapshot, authorized invalidation and re-onboard watch, logout/revoke.
+- [ ] T507 Real distributed tests with separate clients and partner/trader
+  update, subscribed different league, no refresh, offboard lock, failure
+  and reconnect/restart, negative scope/flood/slow consumer. A06–11/A14.
+- [ ] T508 Review architecture, math, security and operator workflows;
+  fix/re-review, update contracts/evidence and coherent commit.
+
+## C6 — complete delivery
+- [ ] T601 Extend root reactor/service registry, ArchUnit controls and
+  Dockerfiles, isolated network permissions/role/db grants, health/metrics,
+  Grafana and runbook. OPS-01/A14.
+- [ ] T602 Full sandbox restoration and new-write proof six DBs, independent
+  broker restart, offset ahead/behind rebuild, stale locks and no stale
+  reopen. SIGTERM test tied to current boot. Preserve coordinated DR.
+  OPS-02/A13/A15.
+- [ ] T603 Full acceptance A01–A15 traceability matrix with actual results;
+  independent final architect/risk/security/operator reviews, re-review
+  all blocking fixes, list deferred limits.
+- [ ] T604 Update status/registry/ADR/contracts/docs/tasks, format preflight,
+  commit changes with normal hooks and confirm clean final HEAD.
+- [ ] T605 Execute full Local Quality Gate against exact final clean HEAD,
+  actual totals, failures/skips and exit; write ignored logs and report.
+- [ ] T606 Execute complete Image Gate against **same** clean HEAD, actual
+  DR, new restores/new writes, isolation, drain, vuln/SBOM, broker/replay
+  outcomes, and exit. No push. Report exact SHA/tree, evidence and state.

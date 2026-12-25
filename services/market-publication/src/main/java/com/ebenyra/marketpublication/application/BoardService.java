@@ -85,18 +85,24 @@ public class BoardService {
                             store.lock(command.scope(), command.eventId()).takeOff()));
         }
         Scope scope = command.scope();
+        if (transaction.readOnly(() -> store.answered(scope, command.idempotencyKey()))) {
+            return apply(command, hash, () -> {
+                throw new IllegalStateException("A committed command does not run again");
+            });
+        }
+        Instant asked = now();
         EventBoard.Sporting sporting = fixtures.find(scope.tenantId(), scope.bookId(), command.eventId())
                 .orElseThrow(Problem::notFound);
         // What the owner stated is kept even when it refuses the command.
-        transaction.run(() -> store.save(
-                scope, command.eventId(), store.lock(scope, command.eventId()).observed(sporting, now())));
+        transaction.run(() ->
+                BoardObservation.record(store, facts, scope, command.eventId(), sporting, asked, command.actor()));
         return apply(
                 command,
                 hash,
                 () -> changed(
                         command,
-                        store.lock(scope, command.eventId())
-                                .observed(sporting, now())
+                        BoardObservation.record(
+                                        store, facts, scope, command.eventId(), sporting, asked, command.actor())
                                 .putOn(command.expectedRevision())));
     }
 

@@ -47,7 +47,8 @@ public record EventBoard(Intent intent, long revision, String sportingStatus, in
 
     /**
      * Records what the owner states, also when it stops the event from being put on. A terminal status stays, and an
-     * older revision than the one seen is not believed.
+     * older revision than the one seen is not believed. A change since the last statement raises the board revision,
+     * so that nothing offered before it counts after it.
      */
     public EventBoard observed(Sporting sporting, Instant at) {
         if (sporting.revision() < ownerRevision) {
@@ -56,7 +57,9 @@ public record EventBoard(Intent intent, long revision, String sportingStatus, in
         if (closed()) {
             return this;
         }
-        return new EventBoard(intent, revision, sporting.status(), sporting.revision(), at);
+        boolean changed = sportingStatus != null
+                && (ownerRevision != sporting.revision() || !sportingStatus.equals(sporting.status()));
+        return new EventBoard(intent, changed ? revision + 1 : revision, sporting.status(), sporting.revision(), at);
     }
 
     public EventBoard putOn(long expectedRevision) {

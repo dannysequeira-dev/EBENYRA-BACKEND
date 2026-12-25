@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** @param maxAuthorityAge how long a statement of an owner counts, at most five minutes */
 @ConfigurationProperties("ebenyra.publication")
-public record PublicationProperties(Duration maxAuthorityAge, Owner events) {
+public record PublicationProperties(Duration maxAuthorityAge, Owner events, Owner prices, Owner markets) {
 
     public record Owner(URI url, String token) {}
 

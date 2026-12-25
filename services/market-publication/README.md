@@ -34,7 +34,18 @@ read showing a scheduled or running event; the statement counts for `max-authori
 Taking it off needs no other service.
 
 Until S14 consumes facts, a sporting change is seen only at the next board command: a cancelled event can stay
-visible for up to the authority age. Not implemented: publication of prices, market suspension, facts from owners.
+visible for up to the authority age. `POST /internal/v1/publications` offers one S12 generation as a whole, for an event that is on the board at the seen
+revision, when every market is defined at the priced revision and every price is current. Offered markets of an earlier
+generation that it does not cover are suspended. `GET /internal/v1/offers/{marketId}` says what is offered and whether
+it is available now. An offer counts only at the board revision it was published under: taking the event off and on, or a change of the
+S07 event seen since, needs a new publication with new prices. A profile offers one calculation of an event at a time:
+publishing another suspends every open market that it does not cover. An offer is not renewed: it ends after
+`max-authority-age`. Owner reads of a publication have no total deadline yet, and a restored board needs taking off
+before anything is published again. Putting an event on again, even when it is on, also raises the board revision,
+so its offers need publishing again. Offers locked by a board change keep the stored state `OPEN` with no fact of
+their own: a consumer compares the offer's board revision with `EventBoardChanged`. The S13 instruction and main
+pointer are not pinned yet.
+Not implemented: trader suspend, resume and close, expiry facts, facts from owners.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

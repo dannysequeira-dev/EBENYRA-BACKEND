@@ -47,6 +47,19 @@ public class JdbcBoardStore implements BoardStore {
     }
 
     @Override
+    public boolean answered(Scope scope, String commandKey) {
+        return jdbc.sql("""
+                        SELECT count(*) FROM command_receipt
+                        WHERE tenant_id = :tenant AND book_id = :book AND command_key = :key""")
+                        .param("tenant", scope.tenantId())
+                        .param("book", scope.bookId())
+                        .param("key", commandKey)
+                        .query(Long.class)
+                        .single()
+                > 0;
+    }
+
+    @Override
     public void save(Scope scope, UUID eventId, EventBoard board) {
         statement(scope, eventId, """
                         UPDATE event_board SET intent = :intent, revision = :revision, sporting_status = :status,

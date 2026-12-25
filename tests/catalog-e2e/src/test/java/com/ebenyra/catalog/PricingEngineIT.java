@@ -15,6 +15,7 @@ import static com.ebenyra.catalog.MarketFixtures.specifier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ebenyra.marketpublication.MarketPublicationApplication;
 import com.ebenyra.pricingengine.container.PricingEngineApplication;
 import com.ebenyra.probabilitymodel.ProbabilityModelApplication;
 import com.ebenyra.tradingoperations.TradingOperationsApplication;
@@ -60,6 +61,7 @@ class PricingEngineIT {
     private static UUID model;
 
     private static ConfigurableApplicationContext trading;
+    private static ConfigurableApplicationContext publication;
 
     @BeforeAll
     static void start() {
@@ -81,12 +83,26 @@ class PricingEngineIT {
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-token"),
                         "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_MARKET_PUBLICATION_SHA256=" + sha("synthetic-publication-token"),
+                        "--EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES=" + scopes,
                         "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
                         "--EBENYRA_MARKETS_TOKEN=" + PRICING,
                         "--EBENYRA_MODELS_URL=" + CatalogStack.url(models),
                         "--EBENYRA_MODELS_TOKEN=" + PRICING));
         prepare();
         trading = trading(CatalogStack.url(pricing));
+        publication = MarketPublicationApplication.builder()
+                .run(CatalogStack.arguments(
+                        "market_publication",
+                        WITHOUT_ORM,
+                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_EVENTS_URL=" + CatalogStack.url(stack.events),
+                        "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token",
+                        "--EBENYRA_PRICING_URL=" + CatalogStack.url(pricing),
+                        "--EBENYRA_PRICING_TOKEN=synthetic-publication-token",
+                        "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                        "--EBENYRA_MARKETS_TOKEN=synthetic-publication-token"));
     }
 
     private static ConfigurableApplicationContext trading(String pricingUrl) {
@@ -103,6 +119,7 @@ class PricingEngineIT {
 
     @AfterAll
     static void stop() {
+        publication.close();
         trading.close();
         pricing.close();
         models.close();
@@ -633,5 +650,95 @@ class PricingEngineIT {
         assertThat(get(pricing, OPERATIONS, path + "?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID())
                         .status())
                 .isEqualTo(403);
+    }
+
+    private static int board(String intent, Integer expected) {
+        Map<String, Object> command = stack.command("intent", intent);
+        if (expected != null) {
+            command.put("expectedRevision", expected);
+        }
+        return ok(post(publication, OPERATIONS, "/internal/v1/board/events/" + event, command))
+                .body()
+                .get("revision")
+                .asInt();
+    }
+
+    private static CatalogStack.Response publish(tools.jackson.databind.JsonNode generation, int board) {
+        return post(
+                publication,
+                OPERATIONS,
+                "/internal/v1/publications",
+                stack.command(
+                        "generationId", generation.get("generationId").asString(), "expectedBoardRevision", board));
+    }
+
+    private static tools.jackson.databind.JsonNode offer(UUID market, UUID profile) {
+        return ok(get(
+                        publication,
+                        OPERATIONS,
+                        "/internal/v1/offers/" + market + stack.scopeQuery() + "&profileId=" + profile))
+                .body();
+    }
+
+    @Test
+    void aGenerationIsOfferedAsAWholeAndNeverMixedWithAnotherAndTakingOffLocksIt() {
+        UUID profile = UUID.randomUUID();
+        var first = ok(calculate(calculation(
+                        "profileId", profile, "markets", List.of(modelled(total25, 0), modelled(total35, 0)))))
+                .body();
+        int revision = view();
+        assertThat(publish(first, revision).code()).isEqualTo("EVENT_NOT_OFFERED");
+        revision = board("ON_BOARD", revision);
+
+        var command =
+                stack.command("generationId", first.get("generationId").asString(), "expectedBoardRevision", revision);
+        var receipt = ok(post(publication, OPERATIONS, "/internal/v1/publications", command))
+                .body();
+        assertThat(receipt.get("opened").asInt()).isEqualTo(2);
+        assertThat(offer(total25, profile).get("available").asBoolean()).isTrue();
+        assertThat(publish(first, revision).code()).isEqualTo("STALE_PRICE");
+
+        var narrower = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 1)))))
+                .body();
+        assertThat(publish(first, revision).code()).isEqualTo("PRICE_SUPERSEDED");
+        assertThat(ok(publish(narrower, revision)).body().get("suspended").asInt())
+                .isEqualTo(1);
+        assertThat(offer(total25, profile).get("priceVersion").asInt()).isEqualTo(2);
+        // A retry of the first publication answers as it did and changes nothing.
+        assertThat(ok(post(publication, OPERATIONS, "/internal/v1/publications", command))
+                        .body())
+                .isEqualTo(receipt);
+        assertThat(offer(total25, profile).get("priceVersion").asInt()).isEqualTo(2);
+        var left = offer(total35, profile);
+        assertThat(left.get("cause").asString()).isEqualTo("SUPERSEDED_GENERATION");
+        assertThat(left.get("available").asBoolean()).isFalse();
+
+        // Another calculation of the same event locks what it does not cover, though they share no market.
+        var other = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total35, 1)))))
+                .body();
+        assertThat(ok(publish(other, revision)).body().get("suspended").asInt()).isEqualTo(1);
+        assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
+        var open = ok(publish(
+                        ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 2)))))
+                                .body(),
+                        revision))
+                .body();
+        assertThat(open.get("opened").asInt()).isEqualTo(1);
+        int off = board("OFF_BOARD", null);
+        assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
+        var last = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 3)))))
+                .body();
+        assertThat(publish(last, revision).code()).isEqualTo("REVISION_CONFLICT");
+        assertThat(publish(last, off).code()).isEqualTo("EVENT_NOT_OFFERED");
+        // Putting the event back on does not bring the old offer back.
+        board("ON_BOARD", off);
+        assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
+    }
+
+    private static int view() {
+        return ok(get(publication, OPERATIONS, "/internal/v1/board/events/" + event + stack.scopeQuery()))
+                .body()
+                .get("revision")
+                .asInt();
     }
 }

@@ -1,0 +1,29 @@
+package com.ebenyra.marketpublication.domain;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * One price version as the pricing owner states it, with what a publication has to check. The odds are shown and never
+ * computed with.
+ *
+ * @param statement everything the pricing owner stated, kept as received so that no pin is lost
+ */
+public record PricedMarket(
+        UUID marketId,
+        UUID profileId,
+        UUID generationId,
+        long version,
+        int marketRevision,
+        UUID eventId,
+        Instant validUntil,
+        List<Selection> selections,
+        String statement) {
+
+    public record Selection(String key, String american, String decimal) {}
+
+    public PricedMarket {
+        selections = List.copyOf(selections);
+    }
+}

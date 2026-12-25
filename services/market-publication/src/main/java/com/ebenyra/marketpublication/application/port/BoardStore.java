@@ -14,6 +14,9 @@ public interface BoardStore {
 
     void save(Scope scope, UUID eventId, EventBoard board);
 
+    /** Whether a command with this key has committed. A replay is answered without asking any owner. */
+    boolean answered(Scope scope, String commandKey);
+
     /** Appends a change of the board to its history. */
     void record(Scope scope, UUID eventId, EventBoard board, String actor, String reason);
 }

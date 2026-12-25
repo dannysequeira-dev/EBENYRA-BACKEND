@@ -7,10 +7,16 @@ import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.marketpublication.adapter.out.http.HttpFixtures;
+import com.ebenyra.marketpublication.adapter.out.http.HttpMarkets;
+import com.ebenyra.marketpublication.adapter.out.http.HttpPrices;
 import com.ebenyra.marketpublication.application.BoardService;
+import com.ebenyra.marketpublication.application.PublicationService;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.Fixtures;
+import com.ebenyra.marketpublication.application.port.Markets;
+import com.ebenyra.marketpublication.application.port.OfferStore;
+import com.ebenyra.marketpublication.application.port.Prices;
 import java.time.Clock;
 import java.util.Set;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -48,5 +54,41 @@ public class MarketPublicationConfiguration {
         CallerPolicy.requireExplicitScopes(callers, Set.of("board:read", "board:write"));
         return new BoardService(
                 store, facts, fixtures, commands, transaction, Clock.systemUTC(), properties.maxAuthorityAge());
+    }
+
+    @Bean
+    Prices prices(
+            PublicationProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        return new HttpPrices(properties.prices().url(), properties.prices().token(), builder, json, transport);
+    }
+
+    @Bean
+    Markets markets(
+            PublicationProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        return new HttpMarkets(properties.markets().url(), properties.markets().token(), builder, json, transport);
+    }
+
+    @Bean
+    PublicationService publicationService(
+            OfferStore offers,
+            BoardStore boards,
+            BoardFacts facts,
+            Prices prices,
+            Markets markets,
+            Fixtures fixtures,
+            IdempotentCommands commands,
+            UnitOfWork transaction,
+            PublicationProperties properties) {
+        return new PublicationService(
+                offers,
+                boards,
+                facts,
+                prices,
+                markets,
+                fixtures,
+                commands,
+                transaction,
+                Clock.systemUTC(),
+                properties.maxAuthorityAge());
     }
 }

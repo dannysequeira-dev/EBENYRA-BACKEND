@@ -1,0 +1,131 @@
+package com.ebenyra.marketpublication.adapter.out.persistence;
+
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.marketpublication.application.port.OfferStore;
+import com.ebenyra.marketpublication.domain.Offer;
+import com.ebenyra.marketpublication.domain.PricedMarket;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Snapshots are appended; the offer of a market is a pointer to one of them with its state. */
+@Component
+public class JdbcOfferStore implements OfferStore {
+
+    private final JdbcClient jdbc;
+    private final JsonMapper json;
+
+    public JdbcOfferStore(JdbcClient jdbc, JsonMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    @Override
+    public Optional<Offer> find(Scope scope, UUID profileId, UUID marketId) {
+        return statement(scope, profileId, """
+                        SELECT state, cause, version, revision, board_revision, valid_until FROM market_offer
+                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
+                            AND market_id = :market""")
+                .param("market", marketId)
+                .query((row, n) -> offer(row))
+                .optional();
+    }
+
+    @Override
+    public Optional<PricedMarket> published(Scope scope, UUID profileId, UUID marketId) {
+        return statement(scope, profileId, """
+                        SELECT p.content FROM market_offer o
+                        JOIN publication p USING (tenant_id, book_id, profile_id, market_id, version)
+                        WHERE o.tenant_id = :tenant AND o.book_id = :book AND o.profile_id = :profile
+                            AND o.market_id = :market""")
+                .param("market", marketId)
+                .query((row, n) -> json.readValue(row.getString("content"), PricedMarket.class))
+                .optional();
+    }
+
+    @Override
+    public Map<UUID, Offer> open(Scope scope, UUID profileId, UUID eventId) {
+        Map<UUID, Offer> open = new LinkedHashMap<>();
+        statement(scope, profileId, """
+                        SELECT o.market_id, o.state, o.cause, o.version, o.revision, o.board_revision, o.valid_until
+                        FROM market_offer o
+                        JOIN publication p USING (tenant_id, book_id, profile_id, market_id, version)
+                        WHERE o.tenant_id = :tenant AND o.book_id = :book AND o.profile_id = :profile
+                            AND o.state = 'OPEN' AND p.event_id = :event
+                        ORDER BY o.market_id""")
+                .param("event", eventId)
+                .query((row, n) -> Map.entry(row.getObject("market_id", UUID.class), offer(row)))
+                .list()
+                .forEach(entry -> open.put(entry.getKey(), entry.getValue()));
+        return open;
+    }
+
+    @Override
+    public void publish(Scope scope, PricedMarket price, Offer offer, String actor, String reason) {
+        statement(scope, price.profileId(), """
+                        INSERT INTO publication (tenant_id, book_id, profile_id, market_id, version, event_id,
+                            generation_id, board_revision, content, actor, reason)
+                        VALUES (:tenant, :book, :profile, :market, :version, :event, :generation, :boardRevision,
+                            CAST(:content AS json), :actor, :reason)""")
+                .param("market", price.marketId())
+                .param("version", price.version())
+                .param("event", price.eventId())
+                .param("generation", price.generationId())
+                .param("boardRevision", offer.boardRevision())
+                .param("content", json.writeValueAsString(price))
+                .param("actor", actor)
+                .param("reason", reason)
+                .update();
+        statement(scope, price.profileId(), """
+                        INSERT INTO market_offer (tenant_id, book_id, profile_id, market_id, state, version,
+                            revision, board_revision, valid_until)
+                        VALUES (:tenant, :book, :profile, :market, 'OPEN', :version, :revision, :boardRevision,
+                            :until)
+                        ON CONFLICT (tenant_id, book_id, profile_id, market_id)
+                        DO UPDATE SET state = 'OPEN', cause = NULL, version = :version, revision = :revision,
+                            board_revision = :boardRevision, valid_until = :until""")
+                .param("market", price.marketId())
+                .param("version", offer.version())
+                .param("revision", offer.revision())
+                .param("boardRevision", offer.boardRevision())
+                .param("until", Timestamp.from(offer.validUntil()))
+                .update();
+    }
+
+    @Override
+    public void save(Scope scope, UUID profileId, UUID marketId, Offer offer) {
+        statement(scope, profileId, """
+                        UPDATE market_offer SET state = :state, cause = :cause, revision = :revision
+                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
+                            AND market_id = :market""")
+                .param("market", marketId)
+                .param("state", offer.state().name())
+                .param("revision", offer.revision())
+                .param("cause", offer.cause(), java.sql.Types.VARCHAR)
+                .update();
+    }
+
+    private JdbcClient.StatementSpec statement(Scope scope, UUID profileId, String sql) {
+        return jdbc.sql(sql)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("profile", profileId);
+    }
+
+    private static Offer offer(ResultSet row) throws SQLException {
+        return new Offer(
+                Offer.State.valueOf(row.getString("state")),
+                row.getString("cause"),
+                row.getLong("version"),
+                row.getLong("revision"),
+                row.getLong("board_revision"),
+                row.getTimestamp("valid_until").toInstant());
+    }
+}

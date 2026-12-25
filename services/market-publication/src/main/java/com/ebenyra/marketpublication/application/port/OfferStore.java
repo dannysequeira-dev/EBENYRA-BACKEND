@@ -1,0 +1,25 @@
+package com.ebenyra.marketpublication.application.port;
+
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.marketpublication.domain.Offer;
+import com.ebenyra.marketpublication.domain.PricedMarket;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Offers and the immutable snapshots they point to. Writers hold the lock of the event board. */
+public interface OfferStore {
+
+    Optional<Offer> find(Scope scope, UUID profileId, UUID marketId);
+
+    /** The snapshot that the offer points to. */
+    Optional<PricedMarket> published(Scope scope, UUID profileId, UUID marketId);
+
+    /** Every open offer of an event in a profile. */
+    Map<UUID, Offer> open(Scope scope, UUID profileId, UUID eventId);
+
+    /** Appends the snapshot and points the offer at it. */
+    void publish(Scope scope, PricedMarket price, Offer offer, String actor, String reason);
+
+    void save(Scope scope, UUID profileId, UUID marketId, Offer offer);
+}

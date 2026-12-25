@@ -35,3 +35,8 @@ Image gate passed with the S11, S12 and S08 images on the tree of 970d3e0 plus t
 S13 first slice committed; resume: T304-T305 and S14 (T401), with T103-T105, T203-T207 and the S08 gaps still open.
 
 Architect plan for T103/T104/T401-T403 (8 slices): slice 1 (S12 generation read) and slice 2 (S14 board) done. Next: slice 3, atomic publication of one generation, then suspend/resume/close, then ADR-028 and the relay.
+
+Slice 3 (S14 atomic publication) reviewed GO. Open before a relay: facts lack validUntil, event and generation ids,
+and EventBoardChanged lacks sporting status. Before S13 orchestrates publication: a concurrent duplicate command can
+receive a conflict while the first attempt commits. Owner reads have no total deadline or size cap.
+One gate run failed in QuarantineLiftAdmissionIT because the host entered standby during it; rerun unchanged.

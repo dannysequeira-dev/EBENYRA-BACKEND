@@ -1,0 +1,212 @@
+package com.ebenyra.marketpublication.application;
+
+import com.ebenyra.common.application.ports.IdempotentCommands;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.RequestHash;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.marketpublication.application.port.BoardFacts;
+import com.ebenyra.marketpublication.application.port.BoardStore;
+import com.ebenyra.marketpublication.application.port.Fixtures;
+import com.ebenyra.marketpublication.application.port.Markets;
+import com.ebenyra.marketpublication.application.port.OfferStore;
+import com.ebenyra.marketpublication.application.port.Prices;
+import com.ebenyra.marketpublication.domain.EventBoard;
+import com.ebenyra.marketpublication.domain.Offer;
+import com.ebenyra.marketpublication.domain.PricedMarket;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Publishes one calculation as a whole. Every owner is read outside the transaction; the transaction holds the board of
+ * the event, so that taking the event off wins over a publication that was prepared before.
+ */
+public class PublicationService {
+
+    private final OfferStore offers;
+    private final BoardStore boards;
+    private final BoardFacts facts;
+    private final Prices prices;
+    private final Markets markets;
+    private final Fixtures fixtures;
+    private final IdempotentCommands commands;
+    private final UnitOfWork transaction;
+    private final Clock clock;
+    private final Duration maxAuthorityAge;
+
+    public PublicationService(
+            OfferStore offers,
+            BoardStore boards,
+            BoardFacts facts,
+            Prices prices,
+            Markets markets,
+            Fixtures fixtures,
+            IdempotentCommands commands,
+            UnitOfWork transaction,
+            Clock clock,
+            Duration maxAuthorityAge) {
+        this.offers = offers;
+        this.boards = boards;
+        this.facts = facts;
+        this.prices = prices;
+        this.markets = markets;
+        this.fixtures = fixtures;
+        this.commands = commands;
+        this.transaction = transaction;
+        this.clock = clock;
+        this.maxAuthorityAge = maxAuthorityAge;
+    }
+
+    public record Command(
+            Scope scope,
+            UUID generationId,
+            Long expectedBoardRevision,
+            String actor,
+            String idempotencyKey,
+            String reason) {
+        public Command {
+            if (reason == null || reason.isBlank() || reason.length() > 500 || reason.indexOf(0) >= 0) {
+                throw Problem.invalid("REASON_REQUIRED", "A reason of at most 500 characters is required");
+            }
+            if (generationId == null || expectedBoardRevision == null) {
+                throw Problem.invalid("INVALID_REQUEST", "Name the generation and the board revision that was seen");
+            }
+        }
+    }
+
+    public record Receipt(UUID generationId, UUID eventId, int opened, int suspended) {}
+
+    /** What a book offers for a market now. */
+    public record View(
+            UUID marketId,
+            UUID profileId,
+            Offer.State state,
+            String cause,
+            boolean available,
+            long priceVersion,
+            Instant validUntil,
+            List<PricedMarket.Selection> selections) {
+        public View {
+            selections = List.copyOf(selections);
+        }
+    }
+
+    public Receipt publish(Command command) {
+        Scope scope = command.scope();
+        String hash = RequestHash.of(command.generationId(), command.expectedBoardRevision(), command.reason());
+        if (transaction.readOnly(() -> boards.answered(scope, command.idempotencyKey()))) {
+            return transaction.call(() -> commands.execute(scope, command.idempotencyKey(), hash, Receipt.class, () -> {
+                throw new IllegalStateException("A committed command does not run again");
+            }));
+        }
+        List<PricedMarket> generation = prices.generation(scope.tenantId(), scope.bookId(), command.generationId())
+                .orElseThrow(Problem::notFound);
+        UUID event = generation.getFirst().eventId();
+        UUID profile = generation.getFirst().profileId();
+        for (PricedMarket price : generation) {
+            if (!price.eventId().equals(event) || !price.profileId().equals(profile)) {
+                throw Problem.conflict("MIXED_GENERATION", "A publication covers one event and profile");
+            }
+            Markets.Definition market = markets.find(scope.tenantId(), scope.bookId(), price.marketId())
+                    .orElseThrow(Problem::notFound);
+            if (!"DEFINED".equals(market.state()) || market.revision() != price.marketRevision()) {
+                throw Problem.conflict("MARKET_CHANGED", "A market is not defined at the priced revision");
+            }
+            long current = prices.currentVersion(scope.tenantId(), scope.bookId(), profile, price.marketId())
+                    .orElseThrow(Problem::notFound);
+            if (current != price.version()) {
+                throw Problem.conflict("PRICE_SUPERSEDED", "A price of the generation is not the current one");
+            }
+        }
+        Instant asked = now();
+        EventBoard.Sporting sporting =
+                fixtures.find(scope.tenantId(), scope.bookId(), event).orElseThrow(Problem::notFound);
+        // What the owner stated is kept even when it refuses the publication.
+        transaction.run(() -> BoardObservation.record(boards, facts, scope, event, sporting, asked, command.actor()));
+        return transaction.call(() -> commands.execute(
+                scope,
+                command.idempotencyKey(),
+                hash,
+                Receipt.class,
+                () -> write(command, event, profile, sporting, asked, generation)));
+    }
+
+    public View view(Scope scope, UUID profileId, UUID marketId) {
+        // One snapshot, so that the state and the prices are of the same publication.
+        return transaction.snapshot(() -> {
+            Offer offer = offers.find(scope, profileId, marketId).orElseThrow(Problem::notFound);
+            PricedMarket price = offers.published(scope, profileId, marketId).orElseThrow(Problem::notFound);
+            EventBoard board = boards.find(scope, price.eventId()).orElseGet(EventBoard::initial);
+            Instant now = clock.instant();
+            return new View(
+                    marketId,
+                    profileId,
+                    offer.state(),
+                    offer.cause(),
+                    offer.available(board, board.visibility(now, maxAuthorityAge), now),
+                    offer.version(),
+                    offer.validUntil(),
+                    price.selections());
+        });
+    }
+
+    private Receipt write(
+            Command command,
+            UUID event,
+            UUID profile,
+            EventBoard.Sporting sporting,
+            Instant asked,
+            List<PricedMarket> generation) {
+        Scope scope = command.scope();
+        Instant now = now();
+        EventBoard board = BoardObservation.record(boards, facts, scope, event, sporting, asked, command.actor());
+        if (board.revision() != command.expectedBoardRevision()) {
+            throw Problem.conflict("REVISION_CONFLICT", "The board has another revision");
+        }
+        if (board.visibility(now, maxAuthorityAge) == EventBoard.Visibility.NONE) {
+            throw Problem.conflict("EVENT_NOT_OFFERED", "The event is not on the board");
+        }
+        List<UUID> members = generation.stream().map(PricedMarket::marketId).toList();
+        var earlierOpen = offers.open(scope, profile, event);
+        for (PricedMarket price : generation) {
+            var earlier = offers.find(scope, profile, price.marketId());
+            if (earlier.isPresent() && price.version() <= earlier.get().version()) {
+                throw Problem.conflict("STALE_PRICE", "A newer or the same price is published already");
+            }
+            Instant authority = board.observedAt().plus(maxAuthorityAge);
+            Instant until = price.validUntil().isBefore(authority) ? price.validUntil() : authority;
+            if (!until.isAfter(now)) {
+                throw Problem.conflict("PRICE_EXPIRED", "A price of the generation has expired");
+            }
+            Offer offer = new Offer(
+                    Offer.State.OPEN,
+                    null,
+                    price.version(),
+                    earlier.map(Offer::revision).orElse(0L) + 1,
+                    board.revision(),
+                    until);
+            offers.publish(scope, price, offer, command.actor(), command.reason());
+            facts.offered(scope, profile, price.marketId(), offer);
+        }
+        // A profile offers one calculation of an event at a time: every open market that this one does not cover
+        // is locked.
+        int suspended = 0;
+        for (var sibling : earlierOpen.entrySet()) {
+            if (!members.contains(sibling.getKey())) {
+                Offer locked = sibling.getValue().suspended("SUPERSEDED_GENERATION");
+                offers.save(scope, profile, sibling.getKey(), locked);
+                facts.offered(scope, profile, sibling.getKey(), locked);
+                suspended++;
+            }
+        }
+        return new Receipt(command.generationId(), event, members.size(), suspended);
+    }
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+}

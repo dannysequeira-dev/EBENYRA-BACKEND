@@ -85,6 +85,8 @@ final class CatalogStack implements AutoCloseable {
                         "market_catalog",
                         "--EBENYRA_CATALOG_URL=" + catalogUrl,
                         "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(PRICING),
+                        "--EBENYRA_CALLER_MARKET_PUBLICATION_SHA256=" + sha("synthetic-publication-token"),
+                        "--EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256=" + sha("synthetic-feed-adapter-token"),
                         "--EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SCOPES=" + scopes,

@@ -43,4 +43,25 @@ class EventBoardTest {
         assertThatThrownBy(() -> live.observed(new EventBoard.Sporting("SCHEDULED", 0), NOW))
                 .hasMessageContaining("older revision");
     }
+
+    @Test
+    void nothingOfferedBeforeAChangeOfTheBoardCountsAfterIt() {
+        EventBoard published = on("SCHEDULED");
+        Offer offer = new Offer(Offer.State.OPEN, null, 1, 1, published.revision(), NOW.plus(AGE));
+        assertThat(offer.available(published, published.visibility(NOW, AGE), NOW))
+                .isTrue();
+
+        EventBoard again = published.takeOff();
+        again = again.putOn(again.revision());
+        assertThat(offer.available(again, again.visibility(NOW, AGE), NOW)).isFalse();
+
+        EventBoard paused = published.observed(new EventBoard.Sporting("POSTPONED", 2), NOW);
+        EventBoard back = paused.observed(new EventBoard.Sporting("SCHEDULED", 3), NOW);
+        assertThat(back.visibility(NOW, AGE)).isEqualTo(EventBoard.Visibility.SCHEDULE);
+        assertThat(offer.available(back, back.visibility(NOW, AGE), NOW)).isFalse();
+        assertThat(published
+                        .observed(new EventBoard.Sporting("SCHEDULED", 1), NOW.plusSeconds(1))
+                        .revision())
+                .isEqualTo(published.revision());
+    }
 }

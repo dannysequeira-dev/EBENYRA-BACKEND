@@ -67,3 +67,9 @@ ebenyra:
     events:
       url: ${EBENYRA_EVENTS_URL}
       token: ${EBENYRA_EVENTS_TOKEN}
+    prices:
+      url: ${EBENYRA_PRICING_URL}
+      token: ${EBENYRA_PRICING_TOKEN}
+    markets:
+      url: ${EBENYRA_MARKETS_URL}
+      token: ${EBENYRA_MARKETS_TOKEN}

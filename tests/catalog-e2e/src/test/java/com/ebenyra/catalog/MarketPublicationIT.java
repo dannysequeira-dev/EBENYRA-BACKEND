@@ -46,7 +46,12 @@ class MarketPublicationIT {
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                         "--EBENYRA_EVENTS_URL=" + eventsUrl,
-                        "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token"));
+                        "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token",
+                        // Publication is proved with real prices in PricingEngineIT.
+                        "--EBENYRA_PRICING_URL=http://127.0.0.1:1",
+                        "--EBENYRA_PRICING_TOKEN=synthetic-publication-token",
+                        "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                        "--EBENYRA_MARKETS_TOKEN=synthetic-publication-token"));
     }
 
     @AfterAll

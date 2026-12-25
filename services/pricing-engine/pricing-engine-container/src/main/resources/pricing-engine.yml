@@ -64,6 +64,10 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_TRADING_OPERATIONS_SHA256}
         permissions: ["prices:calculate"]
         scopes: ${EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES}
+      market-publication:
+        token-sha256: ${EBENYRA_CALLER_MARKET_PUBLICATION_SHA256}
+        permissions: ["prices:read"]
+        scopes: ${EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES}
   # Each owner is read with this service's own read-only credential.
   markets:
     url: ${EBENYRA_MARKETS_URL}

@@ -762,6 +762,32 @@ class PricingEngineIT {
         board("ON_BOARD", off);
         assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
         obeysTheFactContract();
+
+        // After contradicting facts not even a refused publication makes the event visible again.
+        var facts = publication.getBean(com.ebenyra.marketpublication.application.OwnerFactService.class);
+        for (String payload : new String[] {"{\"n\":1}", "{\"n\":2}"}) {
+            facts.eventStated(
+                    new com.ebenyra.marketpublication.domain.Delivery(
+                            UUID.randomUUID(),
+                            "event-lifecycle",
+                            "EventSuspended",
+                            1,
+                            "Event",
+                            event,
+                            99,
+                            stack.tenant,
+                            null,
+                            payload),
+                    event,
+                    "SCHEDULED",
+                    99);
+        }
+        assertThat(publish(last, off).code()).isEqualTo("EVENT_QUARANTINED");
+        assertThat(ok(get(publication, OPERATIONS, "/internal/v1/board/events/" + event + stack.scopeQuery()))
+                        .body()
+                        .get("visibility")
+                        .asString())
+                .isEqualTo("NONE");
     }
 
     private static void obeysTheFactContract() {

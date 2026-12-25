@@ -21,7 +21,8 @@ final class BoardObservation {
             Instant at,
             String actor) {
         EventBoard before = boards.lock(scope, eventId);
-        EventBoard after = before.observed(sporting, at);
+        // A quarantined owner is not believed, so that not even a refused command restores authority.
+        EventBoard after = boards.quarantined(eventId) ? before.distrusted() : before.observed(sporting, at);
         boards.save(scope, eventId, after);
         if (after.revision() != before.revision()) {
             boards.record(scope, eventId, after, actor, "OWNER_STATE_CHANGED");

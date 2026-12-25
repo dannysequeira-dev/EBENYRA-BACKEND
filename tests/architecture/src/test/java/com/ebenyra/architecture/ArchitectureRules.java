@@ -67,7 +67,8 @@ final class ArchitectureRules {
             "org.springframework.web.client.RestTemplate",
             "org.springframework.web.reactive.function.client.WebClient",
             "java.net.http.HttpClient",
-            "java.net.Socket");
+            "java.net.Socket",
+            "org.apache.kafka.clients.producer.KafkaProducer");
 
     /** The shared classes that carry out persistence, publication and transactions. */
     static final List<String> SHARED_MECHANISMS = List.of(
@@ -877,6 +878,19 @@ final class ArchitectureRules {
                 .dependOnClassesThat()
                 .resideInAnyPackage(services.stream().map(s -> s + "..").toArray(String[]::new))
                 .as(shared + " depends on no service");
+    }
+
+    /** Broker client classes live in the transport module and nowhere else (ADR-028). */
+    static ArchRule brokerClientsStayInTransport(String root, String transport) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + "..")
+                .and()
+                .resideOutsideOfPackage(transport + "..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage("org.apache.kafka..", "org.springframework.kafka..")
+                .as("broker client classes of " + root + " live only in " + transport);
     }
 
     static ArchRule sharedCodeOwnsNoBusinessConcept(String shared) {

@@ -37,21 +37,23 @@ class MarketPublicationIT {
         publication = publication(CatalogStack.url(stack.events));
     }
 
-    private static ConfigurableApplicationContext publication(String eventsUrl) {
+    private static ConfigurableApplicationContext publication(String eventsUrl, String... extra) {
         String scopes = stack.tenant + "/" + stack.book;
+        String[] base = CatalogStack.arguments(
+                "market_publication",
+                WITHOUT_ORM,
+                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                "--EBENYRA_EVENTS_URL=" + eventsUrl,
+                "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token",
+                // Publication is proved with real prices in PricingEngineIT.
+                "--EBENYRA_PRICING_URL=http://127.0.0.1:1",
+                "--EBENYRA_PRICING_TOKEN=synthetic-publication-token",
+                "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                "--EBENYRA_MARKETS_TOKEN=synthetic-publication-token");
         return MarketPublicationApplication.builder()
-                .run(CatalogStack.arguments(
-                        "market_publication",
-                        WITHOUT_ORM,
-                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
-                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
-                        "--EBENYRA_EVENTS_URL=" + eventsUrl,
-                        "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token",
-                        // Publication is proved with real prices in PricingEngineIT.
-                        "--EBENYRA_PRICING_URL=http://127.0.0.1:1",
-                        "--EBENYRA_PRICING_TOKEN=synthetic-publication-token",
-                        "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
-                        "--EBENYRA_MARKETS_TOKEN=synthetic-publication-token"));
+                .run(java.util.stream.Stream.concat(java.util.Arrays.stream(base), java.util.Arrays.stream(extra))
+                        .toArray(String[]::new));
     }
 
     @AfterAll
@@ -98,12 +100,82 @@ class MarketPublicationIT {
         assertThat(view(event).get("visibility").asString()).isEqualTo("NONE");
         assertThat(view(event).get("revision").asInt()).isEqualTo(2);
         assertThat(CatalogStack.count(
-                        "market_publication", "SELECT count(*) FROM outbox_event WHERE tenant_id = ?", stack.tenant))
+                        "market_publication",
+                        "SELECT count(*) FROM outbox_event WHERE tenant_id = ? AND payload ->> 'eventId' = ?",
+                        stack.tenant,
+                        event.toString()))
                 .isEqualTo(2);
     }
 
     @Test
+    void aCancellationReachesTheBoardThroughTheBrokerWithoutAnyCommand() {
+        String broker = System.getenv("EBENYRA_TEST_BROKER");
+        assertThat(broker).as("the gate runs a broker").isNotNull();
+        String code = "C" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID cancelled =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
+        try (var relaying =
+                        stack.startEvents(CatalogStack.url(stack.catalog), bootstrap, "--ebenyra.broker.relay=true");
+                var consuming = publication(CatalogStack.url(relaying), bootstrap)) {
+            var put = ok(set(consuming, cancelled, command("ON_BOARD", 0))).body();
+            assertThat(put.get("revision").asInt()).isEqualTo(1);
+            int revision = ok(get(relaying, OPERATIONS, "/internal/v1/events/" + cancelled + stack.scopeQuery()))
+                    .body()
+                    .get("revision")
+                    .asInt();
+            ok(post(
+                    relaying,
+                    OPERATIONS,
+                    "/internal/v1/events/" + cancelled + "/status",
+                    stack.command("expectedRevision", revision, "status", "CANCELLED")));
+
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(60))
+                    .untilAsserted(() -> assertThat(
+                                    view(cancelled).get("sportingStatus").asString())
+                            .isEqualTo("CANCELLED"));
+            assertThat(view(cancelled).get("visibility").asString()).isEqualTo("NONE");
+
+            // The same version stated differently ends the authority and keeps the event off.
+            UUID contradicted = new MarketFixtures(stack)
+                    .game(events, events.sport(code + "X"), code + "X")
+                    .event();
+            ok(set(consuming, contradicted, command("ON_BOARD", 0)));
+            var facts = consuming.getBean(com.ebenyra.marketpublication.application.OwnerFactService.class);
+            facts.eventStated(statement(contradicted, "{\"n\":1}"), contradicted, "SCHEDULED", 9);
+            facts.eventStated(statement(contradicted, "{\"n\":2}"), contradicted, "SCHEDULED", 9);
+            assertThat(view(contradicted).get("visibility").asString()).isEqualTo("NONE");
+            int seen = view(contradicted).get("revision").asInt();
+            assertThat(set(consuming, contradicted, command("ON_BOARD", seen)).code())
+                    .isEqualTo("EVENT_QUARANTINED");
+        }
+    }
+
+    private static com.ebenyra.marketpublication.domain.Delivery statement(UUID id, String payload) {
+        return new com.ebenyra.marketpublication.domain.Delivery(
+                UUID.randomUUID(), "event-lifecycle", "EventSuspended", 1, "Event", id, 9, stack.tenant, null, payload);
+    }
+
+    @Test
     void anUnknownEventAndAnotherBookAreRefused() {
+        // Evidence of an earlier projection generation does not keep a rebuilt one closed.
+        String code = "G" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID rebuilt =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        try (var connection = CatalogStack.connect("market_publication", "owner");
+                var insert = connection.prepareStatement(
+                        "INSERT INTO inbox_conflict (consumer, event_id, content_hash,"
+                                + " producer, aggregate_id, fact_slot, aggregate_version, content) VALUES"
+                                + " ('market-publication-board/0', gen_random_uuid(), 'h', 'event-lifecycle', ?, 's', 1, 'c')")) {
+            insert.setObject(1, rebuilt);
+            insert.executeUpdate();
+        } catch (java.sql.SQLException failed) {
+            throw new IllegalStateException(failed);
+        }
+        ok(set(publication, rebuilt, command("ON_BOARD", 0)));
         assertThat(set(publication, UUID.randomUUID(), command("ON_BOARD", 0)).status())
                 .isEqualTo(404);
         var foreign = new LinkedHashMap<>(command("OFF_BOARD", null));

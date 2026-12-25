@@ -18,6 +18,7 @@ other ID remains open.
 | [ADR-024](ADR-024-unfinished-operation-recovery.md) | accepted for development implementation by owner mandate of 2026-12-08, not G3 approval: recovery of operations that were unfinished at the checkpoint; slice H1-A only |
 | [ADR-026](ADR-026-modular-service-architecture.md) | accepted target: language-neutral modular Rich DDD; migration implemented on the spec 008 branch, pending owner review and merge; ADR-013 runtime and ADR-018 profiles unchanged |
 | [ADR-027](ADR-027-service-persistence-strategy.md) | accepted direction: bounded ORM-first/hybrid services; JDBC elsewhere; partially supersedes ADR-013 persistence only; implementation pending |
+| [ADR-028](ADR-028-catalog-fact-transport.md) | proposed: Kafka transport for catalog facts in the sandbox; implementation in progress |
 
 An accepted record is not rewritten. A clarification or narrowing is added to it as a dated
 amendment that says what it changes, and the record's status names it. A different decision needs a

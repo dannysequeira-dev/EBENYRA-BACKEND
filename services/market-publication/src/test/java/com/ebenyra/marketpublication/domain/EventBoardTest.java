@@ -64,4 +64,20 @@ class EventBoardTest {
                         .revision())
                 .isEqualTo(published.revision());
     }
+
+    @Test
+    void aFactOnlyLowersAndNeverExtendsAuthority() {
+        EventBoard live = on("IN_PROGRESS");
+        assertThat(live.reported(new EventBoard.Sporting("ENDED", 1))).isEqualTo(live);
+
+        EventBoard suspended = live.reported(new EventBoard.Sporting("SUSPENDED", 2));
+        assertThat(suspended.visibility(NOW, AGE)).isEqualTo(EventBoard.Visibility.NONE);
+        EventBoard resumed = suspended.reported(new EventBoard.Sporting("IN_PROGRESS", 3));
+        assertThat(resumed.visibility(NOW, AGE)).isEqualTo(EventBoard.Visibility.NONE);
+        assertThat(resumed.revision()).isGreaterThan(live.revision());
+
+        EventBoard ended = live.reported(new EventBoard.Sporting("ENDED", 2));
+        assertThat(ended.reported(new EventBoard.Sporting("IN_PROGRESS", 3))).isEqualTo(ended);
+        assertThat(live.distrusted().visibility(NOW, AGE)).isEqualTo(EventBoard.Visibility.NONE);
+    }
 }

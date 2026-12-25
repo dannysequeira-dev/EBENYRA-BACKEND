@@ -25,6 +25,7 @@
     <module>infrastructure/platform/java</module>
     <module>infrastructure/dataaccess/java</module>
     <module>infrastructure/outbox/java</module>
+    <module>infrastructure/messaging/java</module>
     <module>infrastructure/recovery-admission/java</module>
     <module>services/parent</module>
     <module>services/wallet</module>
@@ -300,6 +301,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-market-publication</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-messaging</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

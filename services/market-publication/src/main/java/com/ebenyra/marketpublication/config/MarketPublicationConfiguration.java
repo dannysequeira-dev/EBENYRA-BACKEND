@@ -11,9 +11,11 @@ import com.ebenyra.marketpublication.adapter.out.http.HttpMarkets;
 import com.ebenyra.marketpublication.adapter.out.http.HttpPrices;
 import com.ebenyra.marketpublication.application.BoardService;
 import com.ebenyra.marketpublication.application.OfferService;
+import com.ebenyra.marketpublication.application.OwnerFactService;
 import com.ebenyra.marketpublication.application.PublicationService;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
+import com.ebenyra.marketpublication.application.port.Deliveries;
 import com.ebenyra.marketpublication.application.port.Fixtures;
 import com.ebenyra.marketpublication.application.port.Markets;
 import com.ebenyra.marketpublication.application.port.OfferStore;
@@ -115,5 +117,11 @@ public class MarketPublicationConfiguration {
                 transaction,
                 Clock.systemUTC(),
                 properties.maxAuthorityAge());
+    }
+
+    @Bean
+    OwnerFactService ownerFactService(
+            Deliveries deliveries, BoardStore boards, BoardFacts facts, UnitOfWork transaction) {
+        return new OwnerFactService(deliveries, boards, facts, transaction);
     }
 }

@@ -110,6 +110,10 @@ calculations, torn offer read, missing snapshot pins, no offer revision). Trader
 recording of lapsed offers, the S14 fact contract and the logical restore of its database in the catalog smoke drill
 are built. T401-T405 stay open: owner facts through a broker, race/rollback/expiry tests and the T405 review.
 
+Transport (partial): the S07 relay, the broker transport module and the S14 consumer of S07 facts are built and were
+reviewed to GO for a local commit with the transport off by default. ADR-028 awaits owner acceptance. The sandbox
+composition, principals and access lists, alerts, restore and fault tests are open, as are the S10 and S12 relays.
+
 ## C5 — materialized experience and gateways
 - [ ] T501 Register S35, independent projection DB, replay log/inbox,
   scope/version guards, bootstrap/rebuild and consistent generation. RT-01.

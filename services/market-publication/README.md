@@ -33,7 +33,7 @@ with its current visibility. An event is off by default. Putting it on needs the
 read showing a scheduled or running event; the statement counts for `max-authority-age` (60 s, at most 5 min).
 Taking it off needs no other service.
 
-Until S14 consumes facts, a sporting change is seen only at the next board command: a cancelled event can stay
+Without a broker, a sporting change is seen only at the next board command: a cancelled event can stay
 visible for up to the authority age. `POST /internal/v1/publications` offers one S12 generation as a whole, for an event that is on the board at the seen
 revision, when every market is defined at the priced revision and every price is current. Offered markets of an earlier
 generation that it does not cover are suspended. `GET /internal/v1/offers/{marketId}` says what is offered and whether
@@ -51,7 +51,8 @@ another calculation is offered or the published price no longer stands. Closing 
 contains a closed market is refused as a whole. A sweep records offers that expired or were published before a board
 change; availability never depends on it.
 
-Not implemented: facts from owners, a broker relay.
+With a broker configured (ADR-028), S14 consumes S07 facts, which only lower availability; the sandbox does not
+configure one yet.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

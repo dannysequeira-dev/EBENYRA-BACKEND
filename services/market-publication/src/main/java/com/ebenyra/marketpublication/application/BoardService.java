@@ -90,6 +90,9 @@ public class BoardService {
                 throw new IllegalStateException("A committed command does not run again");
             });
         }
+        if (transaction.readOnly(() -> store.quarantined(command.eventId()))) {
+            throw Problem.conflict("EVENT_QUARANTINED", "The event owner stated contradicting facts");
+        }
         Instant asked = now();
         EventBoard.Sporting sporting = fixtures.find(scope.tenantId(), scope.bookId(), command.eventId())
                 .orElseThrow(Problem::notFound);
@@ -118,6 +121,9 @@ public class BoardService {
     }
 
     private Receipt changed(Command command, EventBoard board) {
+        if (command.intent() == EventBoard.Intent.ON_BOARD && store.quarantined(command.eventId())) {
+            throw Problem.conflict("EVENT_QUARANTINED", "The event owner stated contradicting facts");
+        }
         store.save(command.scope(), command.eventId(), board);
         store.record(command.scope(), command.eventId(), board, command.actor(), command.reason());
         facts.changed(command.scope(), command.eventId(), board);

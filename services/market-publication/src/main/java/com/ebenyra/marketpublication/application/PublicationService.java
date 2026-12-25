@@ -167,6 +167,9 @@ public class PublicationService {
         Scope scope = command.scope();
         Instant now = now();
         EventBoard board = BoardObservation.record(boards, facts, scope, event, sporting, asked, command.actor());
+        if (boards.quarantined(event)) {
+            throw Problem.conflict("EVENT_QUARANTINED", "The event owner stated contradicting facts");
+        }
         if (board.revision() != command.expectedBoardRevision()) {
             throw Problem.conflict("REVISION_CONFLICT", "The board has another revision");
         }

@@ -4,6 +4,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import java.sql.Timestamp;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -44,6 +45,29 @@ public class JdbcBoardStore implements BoardStore {
                                 ? null
                                 : row.getTimestamp("observed_at").toInstant()))
                 .optional();
+    }
+
+    @Override
+    public List<UUID> books(UUID tenantId, UUID eventId) {
+        return jdbc.sql("""
+                        SELECT book_id FROM event_board
+                        WHERE tenant_id = :tenant AND event_id = :event ORDER BY book_id""")
+                .param("tenant", tenantId)
+                .param("event", eventId)
+                .query(UUID.class)
+                .list();
+    }
+
+    @Override
+    public boolean quarantined(UUID eventId) {
+        return jdbc.sql("""
+                        SELECT count(*) FROM inbox_conflict
+                        WHERE consumer = :consumer AND producer = 'event-lifecycle' AND aggregate_id = :event""")
+                        .param("consumer", JdbcDeliveries.CONSUMER)
+                        .param("event", eventId)
+                        .query(Long.class)
+                        .single()
+                > 0;
     }
 
     @Override

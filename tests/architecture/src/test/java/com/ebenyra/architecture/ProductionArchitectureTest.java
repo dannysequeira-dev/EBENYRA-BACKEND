@@ -94,6 +94,7 @@ class ProductionArchitectureTest {
         Stream<ArchRule> global = Stream.of(
                 ArchitectureRules.everyClassHasAnOwner("com.ebenyra", owners),
                 ArchitectureRules.packagesAreFreeOfCycles("com.ebenyra"),
+                ArchitectureRules.brokerClientsStayInTransport("com.ebenyra", "com.ebenyra.infrastructure.messaging"),
                 ArchitectureRules.noPlaceholderTypes("com.ebenyra"),
                 // What domain and application layers may use is plain Java.
                 ArchitectureRules.isFrameworkFree("com.ebenyra.common.domain"),

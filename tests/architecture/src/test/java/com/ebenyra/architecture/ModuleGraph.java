@@ -29,6 +29,8 @@ final class ModuleGraph {
             "infrastructure-platform", Set.of("common-domain", "common-application"),
             "infrastructure-dataaccess", Set.of("common-domain", "common-application"),
             "infrastructure-outbox", Set.of("common-domain", "common-application", "infrastructure-platform"),
+            "infrastructure-messaging",
+                    Set.of("common-domain", "common-application", "infrastructure-platform", "infrastructure-outbox"),
             "infrastructure-recovery-admission",
                     Set.of("common-domain", "common-application", "common-recovery-trust", "infrastructure-platform"));
 
@@ -54,6 +56,7 @@ final class ModuleGraph {
     private static final String PLATFORM = "ebenyra-infrastructure-platform";
     private static final String DATAACCESS = "ebenyra-infrastructure-dataaccess";
     private static final String OUTBOX = "ebenyra-infrastructure-outbox";
+    private static final String MESSAGING = "ebenyra-infrastructure-messaging";
     private static final String ADMISSION = "ebenyra-infrastructure-recovery-admission";
 
     /**
@@ -72,13 +75,13 @@ final class ModuleGraph {
             Map.entry("reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
             Map.entry("recovery-control", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("sports-catalog", Set.of(PLATFORM, DATAACCESS)),
-            Map.entry("event-lifecycle", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("event-lifecycle", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
             Map.entry("market-catalog", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("probability-model", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
             Map.entry("pricing-engine", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
             Map.entry("sports-feed-adapter", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
             Map.entry("trading-operations", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
-            Map.entry("market-publication", Set.of(PLATFORM, DATAACCESS, OUTBOX)));
+            Map.entry("market-publication", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)));
 
     /** The kinds that are libraries of an executable: a starter belongs to the executable that wires it. */
     private static final Set<String> STARTER_FREE_KINDS =
@@ -199,7 +202,9 @@ final class ModuleGraph {
                 "domain-core".equals(to)
                         || "domain-service".equals(to)
                         || COMMONS.contains(to)
-                        || INFRASTRUCTURE_EDGES.containsKey(to);
+                        || INFRASTRUCTURE_EDGES.containsKey(to)
+                                // Only the messaging of a service reaches the broker transport.
+                                && (!"infrastructure-messaging".equals(to) || "messaging".equals(kind));
             // Another service was refused above: what remains is its own modules and the shared ones.
             case "container", "service" -> true;
             default -> false;

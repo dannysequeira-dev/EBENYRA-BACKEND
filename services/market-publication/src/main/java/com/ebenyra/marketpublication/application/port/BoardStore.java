@@ -2,6 +2,7 @@ package com.ebenyra.marketpublication.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.domain.EventBoard;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,6 +14,12 @@ public interface BoardStore {
     Optional<EventBoard> find(Scope scope, UUID eventId);
 
     void save(Scope scope, UUID eventId, EventBoard board);
+
+    /** The books of a tenant that have a board for the event, in a fixed order. */
+    List<UUID> books(UUID tenantId, UUID eventId);
+
+    /** Whether contradicting facts of the event were received. Nothing of it is offered until it is rebuilt. */
+    boolean quarantined(UUID eventId);
 
     /** Whether a command with this key has committed. A replay is answered without asking any owner. */
     boolean answered(Scope scope, String commandKey);

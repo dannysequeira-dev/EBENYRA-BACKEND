@@ -352,6 +352,12 @@ class RuleDetectionTest {
                         "escapingcharset",
                         "CharsetChoosingVerifier"),
                 violation(
+                        "broker client outside the transport module",
+                        ArchitectureRules.brokerClientsStayInTransport(
+                                VIOLATIONS + "brokerclient", VIOLATIONS + "brokerclient.transport"),
+                        "brokerclient",
+                        "DirectPublisher"),
+                violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
                         "placeholder",

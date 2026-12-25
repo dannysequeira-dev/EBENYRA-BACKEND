@@ -155,6 +155,8 @@ class ModuleGraphTest {
                 refused("infrastructure-recovery-admission", internal("infrastructure-outbox")),
                 refused("wallet-domain-core", internal("common-application")),
                 refused("wallet-domain-core", slf4j),
+                refused("wallet-application", internal("infrastructure-messaging")),
+                refused("wallet-dataaccess", internal("infrastructure-messaging")),
                 refused("wallet-domain-service", web),
                 refused("wallet-domain-service", external("org.slf4j", "slf4j-simple")),
                 refused("wallet-domain-service", internal("common-recovery-trust")),

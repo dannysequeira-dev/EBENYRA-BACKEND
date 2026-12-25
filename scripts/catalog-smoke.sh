@@ -1,11 +1,11 @@
 #!/bin/sh
-# Smoke and restore drill of sports, events and markets in a running sandbox. Called by check-images.sh.
+# Smoke and restore drill of sports, events, markets and the board in a running sandbox. Called by check-images.sh.
 # One manual workflow from a sport to a defined market over the shipped images, network isolation, a logical
-# dump, drop and restore of each of the three databases, and the same answers afterwards: the replayed commands,
+# dump, drop and restore of each of the four databases, and the same answers afterwards: the replayed commands,
 # the live list, the market and the identities of the facts. Usage: sh scripts/catalog-smoke.sh <compose project>
 #
 # This proves the logical procedure on synthetic data, one database at a time. It claims no consistency across
-# the three databases, point-in-time recovery or RPO/RTO (gate G6).
+# the four databases, point-in-time recovery or RPO/RTO (gate G6).
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 project=${1:?compose project name}
@@ -20,7 +20,7 @@ compose() {
 fail() { echo "CATALOG SMOKE FAILURE: $*" >&2; exit 1; }
 pass() { echo "ok - $*"; }
 
-SERVICES="sports-catalog event-lifecycle market-catalog"
+SERVICES="sports-catalog event-lifecycle market-catalog market-publication"
 TENANT=00000000-0000-4000-8000-000000000001
 BOOK=00000000-0000-4000-8000-000000000002
 QUERY="tenantId=$TENANT&bookId=$BOOK"
@@ -78,6 +78,10 @@ created "$MARKETS/market-templates/$TEMPLATE/revisions/1/activation" smoke-templ
 MARKET_BODY=",\"eventId\":\"$EVENT\",\"templateId\":\"$TEMPLATE\",\"periodCode\":\"REGULATION\",\"specifiers\":[],\"selections\":[{\"participantId\":\"$HOME_\"},{\"participantId\":\"$AWAY\"},{\"outcome\":\"DRAW\"}],\"define\":true"
 MARKET=$(created "$MARKETS/markets" smoke-market "$MARKET_BODY")
 
+BOARD=http://market-publication:8080/internal/v1/board/events
+send "$BOARD/$EVENT" smoke-board ',"intent":"ON_BOARD","expectedRevision":0' | grep -q ' 200' \
+  || fail "the event could not be put on the board"
+board() { read_ "$BOARD/$EVENT?$QUERY" | tail -n 1 | grep -o '"intent":"[A-Z_]*","revision":[0-9]*'; }
 body() { echo "$1" | tail -n 1; }
 live() { body "$(read_ "$EVENTS?$QUERY&view=LIVE&sportId=$SPORT")"; }
 market() { body "$(read_ "$MARKETS/markets/$MARKET?$QUERY")"; }
@@ -101,8 +105,9 @@ pass "the catalog cluster and the financial and control clusters do not reach ea
 live_before=$(live)
 market_before=$(market)
 history_before=$(history_)
+board_before=$(board)
 
-DATABASES="sports_catalog event_lifecycle market_catalog"
+DATABASES="sports_catalog event_lifecycle market_catalog market_publication"
 psql_admin() {
   database=$1
   shift
@@ -144,6 +149,7 @@ compose up --detach --wait --wait-timeout 180 $SERVICES >/dev/null 2>&1 \
 [ "$(live)" = "$live_before" ] || fail "the live list differs after restore"
 [ "$(market)" = "$market_before" ] || fail "the market differs after restore"
 [ "$(history_)" = "$history_before" ] || fail "the history differs after restore"
+[ "$(board)" = "$board_before" ] || fail "the board differs after restore"
 # The receipts survived: the same commands answer as before and write nothing.
 facts() { psql_admin "$1" -c 'SELECT count(*) FROM outbox_event'; }
 events_facts=$(facts db_event_lifecycle)
@@ -152,7 +158,7 @@ market_facts=$(facts db_market_catalog)
 [ "$(created "$MARKETS/markets" smoke-market "$MARKET_BODY")" = "$MARKET" ] || fail "the market command was not replayed"
 [ "$(facts db_event_lifecycle)" = "$events_facts" ] || fail "a replay wrote a fixture fact"
 [ "$(facts db_market_catalog)" = "$market_facts" ] || fail "a replay wrote a market fact"
-pass "each catalog database restored with identical data; history, live list, market and receipts answer as before"
+pass "each database of the catalog cluster restored with identical data; history, live list, market and receipts answer as before"
 
 # Replaying receipts proves persistence, not restored write access, constraints or sequences.
 # Execute fresh commands with new keys through each actual service, then check their committed facts.

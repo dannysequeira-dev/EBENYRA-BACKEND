@@ -7,7 +7,9 @@ import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -68,6 +70,25 @@ public class JdbcOfferStore implements OfferStore {
     }
 
     @Override
+    public List<Lapsed> lapsed(Instant now, int limit) {
+        return jdbc.sql("""
+                        SELECT o.tenant_id, o.book_id, o.profile_id, o.market_id, p.event_id FROM market_offer o
+                        JOIN publication p USING (tenant_id, book_id, profile_id, market_id, version)
+                        JOIN event_board b ON b.tenant_id = o.tenant_id AND b.book_id = o.book_id
+                            AND b.event_id = p.event_id
+                        WHERE o.state = 'OPEN' AND (o.valid_until <= :now OR o.board_revision <> b.revision)
+                        ORDER BY o.valid_until LIMIT :limit""")
+                .param("now", Timestamp.from(now))
+                .param("limit", limit)
+                .query((row, n) -> new Lapsed(
+                        new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
+                        row.getObject("profile_id", UUID.class),
+                        row.getObject("market_id", UUID.class),
+                        row.getObject("event_id", UUID.class)))
+                .list();
+    }
+
+    @Override
     public void publish(Scope scope, PricedMarket price, Offer offer, String actor, String reason) {
         statement(scope, price.profileId(), """
                         INSERT INTO publication (tenant_id, book_id, profile_id, market_id, version, event_id,
@@ -85,22 +106,25 @@ public class JdbcOfferStore implements OfferStore {
                 .update();
         statement(scope, price.profileId(), """
                         INSERT INTO market_offer (tenant_id, book_id, profile_id, market_id, state, version,
-                            revision, board_revision, valid_until)
-                        VALUES (:tenant, :book, :profile, :market, 'OPEN', :version, :revision, :boardRevision,
-                            :until)
+                            revision, board_revision, valid_until, cause)
+                        VALUES (:tenant, :book, :profile, :market, :state, :version, :revision, :boardRevision,
+                            :until, :cause)
                         ON CONFLICT (tenant_id, book_id, profile_id, market_id)
-                        DO UPDATE SET state = 'OPEN', cause = NULL, version = :version, revision = :revision,
+                        DO UPDATE SET state = :state, cause = :cause, version = :version, revision = :revision,
                             board_revision = :boardRevision, valid_until = :until""")
                 .param("market", price.marketId())
                 .param("version", offer.version())
                 .param("revision", offer.revision())
                 .param("boardRevision", offer.boardRevision())
                 .param("until", Timestamp.from(offer.validUntil()))
+                .param("state", offer.state().name())
+                .param("cause", offer.cause(), java.sql.Types.VARCHAR)
                 .update();
+        append(scope, price.profileId(), price.marketId(), offer, actor, reason);
     }
 
     @Override
-    public void save(Scope scope, UUID profileId, UUID marketId, Offer offer) {
+    public void save(Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason) {
         statement(scope, profileId, """
                         UPDATE market_offer SET state = :state, cause = :cause, revision = :revision
                         WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
@@ -109,6 +133,23 @@ public class JdbcOfferStore implements OfferStore {
                 .param("state", offer.state().name())
                 .param("revision", offer.revision())
                 .param("cause", offer.cause(), java.sql.Types.VARCHAR)
+                .update();
+        append(scope, profileId, marketId, offer, actor, reason);
+    }
+
+    private void append(Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason) {
+        statement(scope, profileId, """
+                        INSERT INTO offer_change (tenant_id, book_id, profile_id, market_id, revision, state, cause,
+                            version, actor, reason)
+                        VALUES (:tenant, :book, :profile, :market, :revision, :state, :cause, :version, :actor,
+                            :reason)""")
+                .param("market", marketId)
+                .param("revision", offer.revision())
+                .param("state", offer.state().name())
+                .param("cause", offer.cause(), java.sql.Types.VARCHAR)
+                .param("version", offer.version())
+                .param("actor", actor)
+                .param("reason", reason)
                 .update();
     }
 

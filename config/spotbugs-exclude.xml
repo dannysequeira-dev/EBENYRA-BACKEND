@@ -48,6 +48,7 @@
       <Field type="com.ebenyra.marketpublication.application.port.BoardFacts"/>
       <Field type="com.ebenyra.marketpublication.application.port.Fixtures"/>
       <Field type="com.ebenyra.marketpublication.application.PublicationService"/>
+      <Field type="com.ebenyra.marketpublication.application.OfferService"/>
       <Field type="com.ebenyra.marketpublication.application.port.OfferStore"/>
       <Field type="com.ebenyra.marketpublication.application.port.Prices"/>
       <Field type="com.ebenyra.marketpublication.application.port.Markets"/>

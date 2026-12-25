@@ -57,6 +57,7 @@ class PricingEngineIT {
     private static UUID totalTemplate;
     private static UUID resultTemplate;
     private static UUID total35;
+    private static UUID total15;
     private static UUID threeWay;
     private static UUID model;
 
@@ -141,6 +142,7 @@ class PricingEngineIT {
         totalTemplate = totals;
         total25 = market(markets, totals, List.of(specifier("line", "2.5")), overUnder());
         total35 = market(markets, totals, List.of(specifier("line", "3.5")), overUnder());
+        total15 = market(markets, totals, List.of(specifier("line", "1.5")), overUnder());
 
         UUID resultType = markets.active(
                 TYPES,
@@ -713,26 +715,85 @@ class PricingEngineIT {
         assertThat(left.get("cause").asString()).isEqualTo("SUPERSEDED_GENERATION");
         assertThat(left.get("available").asBoolean()).isFalse();
 
+        // A trader's hold stays through a new publication until it is resumed; closing is final.
+        long held = ok(control(total25, profile, "SUSPEND", null))
+                .body()
+                .get("revision")
+                .asLong();
+        var again = ok(publish(
+                        ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 2)))))
+                                .body(),
+                        revision))
+                .body();
+        assertThat(again.get("held").asInt()).isEqualTo(1);
+        assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
+        assertThat(control(total25, profile, "RESUME", held).code()).isEqualTo("REVISION_CONFLICT");
+        ok(control(
+                total25,
+                profile,
+                "RESUME",
+                offer(total25, profile).get("revision").asLong()));
+        assertThat(offer(total25, profile).get("available").asBoolean()).isTrue();
+        ok(control(
+                total35,
+                profile,
+                "CLOSE",
+                offer(total35, profile).get("revision").asLong()));
+        assertThat(control(total35, profile, "SUSPEND", null).code()).isEqualTo("MARKET_CLOSED");
+
         // Another calculation of the same event locks what it does not cover, though they share no market.
-        var other = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total35, 1)))))
+        var other = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total15, 0)))))
                 .body();
         assertThat(ok(publish(other, revision)).body().get("suspended").asInt()).isEqualTo(1);
         assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
         var open = ok(publish(
-                        ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 2)))))
+                        ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 3)))))
                                 .body(),
                         revision))
                 .body();
         assertThat(open.get("opened").asInt()).isEqualTo(1);
         int off = board("OFF_BOARD", null);
         assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
-        var last = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 3)))))
+        var last = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 4)))))
                 .body();
         assertThat(publish(last, revision).code()).isEqualTo("REVISION_CONFLICT");
         assertThat(publish(last, off).code()).isEqualTo("EVENT_NOT_OFFERED");
         // Putting the event back on does not bring the old offer back.
         board("ON_BOARD", off);
         assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
+        obeysTheFactContract();
+    }
+
+    private static void obeysTheFactContract() {
+        try (var connection = CatalogStack.connect("market_publication", "owner");
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery(
+                        "SELECT event_type, schema_version, aggregate_type, payload::text FROM outbox_event")) {
+            var contract = FactContract.published();
+            var seen = new java.util.HashSet<String>();
+            while (rows.next()) {
+                seen.add(rows.getString(1));
+                assertThat(contract.problems(
+                                "market-publication",
+                                rows.getString(1),
+                                rows.getInt(2),
+                                rows.getString(3),
+                                CatalogStack.JSON.readTree(rows.getString(4))))
+                        .isEmpty();
+            }
+            assertThat(seen)
+                    .contains("EventBoardChanged", "MarketOpened", "MarketResumed", "MarketSuspended", "MarketClosed");
+        } catch (java.sql.SQLException | java.io.IOException failed) {
+            throw new IllegalStateException(failed);
+        }
+    }
+
+    private static CatalogStack.Response control(UUID market, UUID profile, String action, Long expected) {
+        Map<String, Object> command = stack.command("profileId", profile, "action", action);
+        if (expected != null) {
+            command.put("expectedRevision", expected);
+        }
+        return post(publication, OPERATIONS, "/internal/v1/offers/" + market, command);
     }
 
     private static int view() {

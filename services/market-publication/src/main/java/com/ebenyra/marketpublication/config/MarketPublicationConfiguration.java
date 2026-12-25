@@ -10,6 +10,7 @@ import com.ebenyra.marketpublication.adapter.out.http.HttpFixtures;
 import com.ebenyra.marketpublication.adapter.out.http.HttpMarkets;
 import com.ebenyra.marketpublication.adapter.out.http.HttpPrices;
 import com.ebenyra.marketpublication.application.BoardService;
+import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.PublicationService;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
@@ -23,11 +24,13 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The composition root of S14. */
 @Configuration(proxyBeanMethods = false)
+@EnableScheduling
 @EnableConfigurationProperties(PublicationProperties.class)
 public class MarketPublicationConfiguration {
 
@@ -86,6 +89,28 @@ public class MarketPublicationConfiguration {
                 prices,
                 markets,
                 fixtures,
+                commands,
+                transaction,
+                Clock.systemUTC(),
+                properties.maxAuthorityAge());
+    }
+
+    @Bean
+    OfferService offerService(
+            OfferStore offers,
+            BoardStore boards,
+            BoardFacts facts,
+            Prices prices,
+            Markets markets,
+            IdempotentCommands commands,
+            UnitOfWork transaction,
+            PublicationProperties properties) {
+        return new OfferService(
+                offers,
+                boards,
+                facts,
+                prices,
+                markets,
                 commands,
                 transaction,
                 Clock.systemUTC(),

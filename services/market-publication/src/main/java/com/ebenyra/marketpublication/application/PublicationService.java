@@ -78,7 +78,8 @@ public class PublicationService {
         }
     }
 
-    public record Receipt(UUID generationId, UUID eventId, int opened, int suspended) {}
+    /** @param held markets that got the new price and stay suspended by a trader */
+    public record Receipt(UUID generationId, UUID eventId, int opened, int suspended, int held) {}
 
     /** What a book offers for a market now. */
     public record View(
@@ -86,6 +87,7 @@ public class PublicationService {
             UUID profileId,
             Offer.State state,
             String cause,
+            long revision,
             boolean available,
             long priceVersion,
             Instant validUntil,
@@ -147,6 +149,7 @@ public class PublicationService {
                     profileId,
                     offer.state(),
                     offer.cause(),
+                    offer.revision(),
                     offer.available(board, board.visibility(now, maxAuthorityAge), now),
                     offer.version(),
                     offer.validUntil(),
@@ -172,8 +175,10 @@ public class PublicationService {
         }
         List<UUID> members = generation.stream().map(PricedMarket::marketId).toList();
         var earlierOpen = offers.open(scope, profile, event);
+        int held = 0;
         for (PricedMarket price : generation) {
             var earlier = offers.find(scope, profile, price.marketId());
+            earlier.ifPresent(Offer::requireNotClosed);
             if (earlier.isPresent() && price.version() <= earlier.get().version()) {
                 throw Problem.conflict("STALE_PRICE", "A newer or the same price is published already");
             }
@@ -182,15 +187,17 @@ public class PublicationService {
             if (!until.isAfter(now)) {
                 throw Problem.conflict("PRICE_EXPIRED", "A price of the generation has expired");
             }
+            boolean hold = earlier.map(Offer::held).orElse(false);
             Offer offer = new Offer(
-                    Offer.State.OPEN,
-                    null,
+                    hold ? Offer.State.SUSPENDED : Offer.State.OPEN,
+                    hold ? Offer.TRADER_HOLD : null,
                     price.version(),
                     earlier.map(Offer::revision).orElse(0L) + 1,
                     board.revision(),
                     until);
             offers.publish(scope, price, offer, command.actor(), command.reason());
-            facts.offered(scope, profile, price.marketId(), offer);
+            facts.offered(scope, hold ? BoardFacts.Change.SUSPENDED : BoardFacts.Change.OPENED, price, offer);
+            held += hold ? 1 : 0;
         }
         // A profile offers one calculation of an event at a time: every open market that this one does not cover
         // is locked.
@@ -198,12 +205,16 @@ public class PublicationService {
         for (var sibling : earlierOpen.entrySet()) {
             if (!members.contains(sibling.getKey())) {
                 Offer locked = sibling.getValue().suspended("SUPERSEDED_GENERATION");
-                offers.save(scope, profile, sibling.getKey(), locked);
-                facts.offered(scope, profile, sibling.getKey(), locked);
+                offers.save(scope, profile, sibling.getKey(), locked, command.actor(), command.reason());
+                facts.offered(
+                        scope,
+                        BoardFacts.Change.SUSPENDED,
+                        offers.published(scope, profile, sibling.getKey()).orElseThrow(),
+                        locked);
                 suspended++;
             }
         }
-        return new Receipt(command.generationId(), event, members.size(), suspended);
+        return new Receipt(command.generationId(), event, members.size() - held, suspended, held);
     }
 
     private Instant now() {

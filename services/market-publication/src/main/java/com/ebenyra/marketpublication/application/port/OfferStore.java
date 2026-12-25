@@ -3,6 +3,8 @@ package com.ebenyra.marketpublication.application.port;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,5 +23,11 @@ public interface OfferStore {
     /** Appends the snapshot and points the offer at it. */
     void publish(Scope scope, PricedMarket price, Offer offer, String actor, String reason);
 
-    void save(Scope scope, UUID profileId, UUID marketId, Offer offer);
+    /** Changes the state of an offer and appends the change to its history. */
+    void save(Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason);
+
+    /** Open offers that have expired or were published under an earlier board revision, in any scope. */
+    List<Lapsed> lapsed(Instant now, int limit);
+
+    record Lapsed(Scope scope, UUID profileId, UUID marketId, UUID eventId) {}
 }

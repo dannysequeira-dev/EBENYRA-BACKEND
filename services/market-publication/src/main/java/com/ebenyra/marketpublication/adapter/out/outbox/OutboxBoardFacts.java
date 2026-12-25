@@ -6,6 +6,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import com.ebenyra.marketpublication.domain.Offer;
+import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -28,23 +29,35 @@ public class OutboxBoardFacts implements BoardFacts {
                 "EventBoard",
                 DerivedId.of("event-board", scope.tenantId(), scope.bookId(), eventId),
                 board.revision(),
-                Map.of("eventId", eventId.toString(), "intent", board.intent().name(), "revision", board.revision()));
+                Map.of(
+                        "eventId", eventId.toString(),
+                        "intent", board.intent().name(),
+                        "revision", board.revision(),
+                        "sportingStatus", board.sportingStatus() == null ? "" : board.sportingStatus(),
+                        "ownerRevision", board.ownerRevision()));
     }
 
     @Override
-    public void offered(Scope scope, UUID profileId, UUID marketId, Offer offer) {
-        boolean open = offer.state() == Offer.State.OPEN;
+    public void offered(Scope scope, Change change, PricedMarket price, Offer offer) {
         outbox.append(
                 scope,
-                open ? "MarketOpened" : "MarketSuspended",
+                switch (change) {
+                    case OPENED -> "MarketOpened";
+                    case RESUMED -> "MarketResumed";
+                    case SUSPENDED -> "MarketSuspended";
+                    case CLOSED -> "MarketClosed";
+                },
                 "MarketOffer",
-                DerivedId.of("market-offer", scope.tenantId(), scope.bookId(), profileId, marketId),
+                DerivedId.of("market-offer", scope.tenantId(), scope.bookId(), price.profileId(), price.marketId()),
                 offer.revision(),
                 Map.of(
-                        "marketId", marketId.toString(),
-                        "profileId", profileId.toString(),
+                        "marketId", price.marketId().toString(),
+                        "profileId", price.profileId().toString(),
+                        "eventId", price.eventId().toString(),
+                        "generationId", price.generationId().toString(),
                         "priceVersion", offer.version(),
                         "boardRevision", offer.boardRevision(),
-                        "cause", open ? "" : offer.cause()));
+                        "validUntil", offer.validUntil().toString(),
+                        "cause", offer.cause() == null ? "" : offer.cause()));
     }
 }

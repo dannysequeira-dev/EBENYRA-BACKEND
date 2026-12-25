@@ -45,7 +45,13 @@ before anything is published again. Putting an event on again, even when it is o
 so its offers need publishing again. Offers locked by a board change keep the stored state `OPEN` with no fact of
 their own: a consumer compares the offer's board revision with `EventBoardChanged`. The S13 instruction and main
 pointer are not pinned yet.
-Not implemented: trader suspend, resume and close, expiry facts, facts from owners.
+`POST /internal/v1/offers/{marketId}` lets a trader suspend, resume or close one offer. Suspending and closing need no
+other service. A hold stays through later publications; resuming checks the market and price again and refuses when
+another calculation is offered or the published price no longer stands. Closing is final, and a calculation that
+contains a closed market is refused as a whole. A sweep records offers that expired or were published before a board
+change; availability never depends on it.
+
+Not implemented: facts from owners, a broker relay.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

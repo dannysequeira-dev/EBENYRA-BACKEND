@@ -1,5 +1,5 @@
 {
-  "description": "Wire contracts of the catalog facts (Spec 011 T105). A payload has every required field, any of the optional ones and no other. An absent value is omitted, except where null is named. Types of one 'exclusive' list never occur together at one version of an aggregate. SelectionDefined rows written before schema version 2 name the market as their aggregate and are not relayed.",
+  "description": "Wire contracts of the catalog facts (Spec 011 T105). A payload has every required field, any of the optional ones and no other. An absent value is omitted, except where null is named. Types of one 'exclusive' list never occur together at one version of an aggregate. SelectionDefined rows written before schema version 2 name the market as their aggregate and are not relayed. An offer of market-publication counts only while its boardRevision is the revision of the latest EventBoardChanged and before validUntil; offers that stopped counting may be recorded as suspended later or not yet. The aggregate version of an offer fact is the offer revision.",
   "producers": {
     "sports-catalog": {
       "exclusive": [
@@ -399,6 +399,100 @@
             "version": "integer",
             "activeRevision": "integer",
             "archived": "boolean"
+          },
+          "optional": {}
+        }
+      }
+    },
+    "market-publication": {
+      "exclusive": [
+        [
+          "MarketOpened",
+          "MarketResumed",
+          "MarketSuspended",
+          "MarketClosed"
+        ]
+      ],
+      "facts": {
+        "EventBoardChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "EventBoard"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "intent": "string",
+            "revision": "integer",
+            "sportingStatus": "string",
+            "ownerRevision": "integer"
+          },
+          "optional": {}
+        },
+        "MarketOpened": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketOffer"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "generationId": "uuid",
+            "priceVersion": "integer",
+            "boardRevision": "integer",
+            "validUntil": "instant",
+            "cause": "string"
+          },
+          "optional": {}
+        },
+        "MarketResumed": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketOffer"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "generationId": "uuid",
+            "priceVersion": "integer",
+            "boardRevision": "integer",
+            "validUntil": "instant",
+            "cause": "string"
+          },
+          "optional": {}
+        },
+        "MarketSuspended": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketOffer"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "generationId": "uuid",
+            "priceVersion": "integer",
+            "boardRevision": "integer",
+            "validUntil": "instant",
+            "cause": "string"
+          },
+          "optional": {}
+        },
+        "MarketClosed": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketOffer"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "generationId": "uuid",
+            "priceVersion": "integer",
+            "boardRevision": "integer",
+            "validUntil": "instant",
+            "cause": "string"
           },
           "optional": {}
         }

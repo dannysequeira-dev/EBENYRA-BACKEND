@@ -34,6 +34,10 @@ open. T102 closed under D011-15: [c1-rb7](evidence/c1-rb7.md#closure-under-d011-
 - [ ] T105 Establish versioned wire contracts and nonfinancial event
   bootstrap/cutover, negative fixtures, log evidence and coherent commit.
 
+T105 progress: `contracts/facts/catalog-facts.v1.json` states the S06, S07 and S10 facts and their exclusive types,
+checked against committed facts by `FactContractIT`. Open: event bootstrap and cutover, contracts of the S08, S11, S12
+and S13 facts, and coverage of facts that the test run does not produce.
+
 ## C2 — probability and price
 
 - [x] T201 Register S11 profile, JdbcClient DB, model/version/coverage/

@@ -1,0 +1,89 @@
+package com.ebenyra.catalog;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+
+/** Checks a fact against the published contract; answers what is wrong, or nothing. */
+final class FactContract {
+
+    private final JsonNode producers;
+
+    private FactContract(JsonNode document) {
+        this.producers = document.get("producers");
+    }
+
+    static FactContract published() throws IOException {
+        Path file = Path.of("../../contracts/facts/catalog-facts.v1.json");
+        return new FactContract(CatalogStack.JSON.readTree(Files.readString(file)));
+    }
+
+    JsonNode producers() {
+        return producers;
+    }
+
+    List<String> problems(String producer, String type, int schemaVersion, String aggregateType, JsonNode payload) {
+        JsonNode fact = producers.path(producer).path("facts").path(type);
+        if (fact.isMissingNode()) {
+            return List.of("no contract for " + type + " of " + producer);
+        }
+        List<String> problems = new ArrayList<>();
+        if (fact.get("schemaVersion").asInt() != schemaVersion) {
+            problems.add(type + " has schema version " + schemaVersion);
+        }
+        boolean known = false;
+        for (JsonNode allowed : fact.get("aggregateTypes")) {
+            known |= allowed.asString().equals(aggregateType);
+        }
+        if (!known) {
+            problems.add(type + " is of aggregate " + aggregateType);
+        }
+        fact.get("required").propertyNames().forEach(name -> {
+            if (!payload.has(name)) {
+                problems.add(type + " lacks " + name);
+            }
+        });
+        payload.propertyNames().forEach(name -> {
+            JsonNode kind = fact.get("required").has(name)
+                    ? fact.get("required").get(name)
+                    : fact.get("optional").path(name);
+            if (kind.isMissingNode()) {
+                problems.add(type + " has the unknown field " + name);
+            } else if (!is(kind.asString(), payload.get(name))) {
+                problems.add(type + "." + name + " is no " + kind.asString());
+            }
+        });
+        return problems;
+    }
+
+    private static boolean is(String kind, JsonNode value) {
+        return switch (kind) {
+            case "string" -> value.isString();
+            case "integer" -> value.isIntegralNumber();
+            case "boolean" -> value.isBoolean();
+            case "uuid|null" -> value.isNull() || is("uuid", value);
+            case "uuid" -> {
+                try {
+                    yield value.isString()
+                            && UUID.fromString(value.asString()).toString().equals(value.asString());
+                } catch (IllegalArgumentException malformed) {
+                    yield false;
+                }
+            }
+            case "instant" -> {
+                try {
+                    yield value.isString() && Instant.parse(value.asString()) != null;
+                } catch (DateTimeParseException malformed) {
+                    yield false;
+                }
+            }
+            default -> false;
+        };
+    }
+}

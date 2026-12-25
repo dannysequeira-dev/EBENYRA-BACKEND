@@ -128,7 +128,8 @@ public class PublicationService {
         EventBoard.Sporting sporting =
                 fixtures.find(scope.tenantId(), scope.bookId(), event).orElseThrow(Problem::notFound);
         // What the owner stated is kept even when it refuses the publication.
-        transaction.run(() -> BoardObservation.record(boards, facts, scope, event, sporting, asked, command.actor()));
+        transaction.run(() -> BoardObservation.record(
+                boards, facts, scope, event, sporting, asked, command.actor(), maxAuthorityAge, false));
         return transaction.call(() -> commands.execute(
                 scope,
                 command.idempotencyKey(),
@@ -166,7 +167,8 @@ public class PublicationService {
             List<PricedMarket> generation) {
         Scope scope = command.scope();
         Instant now = now();
-        EventBoard board = BoardObservation.record(boards, facts, scope, event, sporting, asked, command.actor());
+        EventBoard board = BoardObservation.record(
+                boards, facts, scope, event, sporting, asked, command.actor(), maxAuthorityAge, false);
         if (boards.quarantined(event)) {
             throw Problem.conflict("EVENT_QUARANTINED", "The event owner stated contradicting facts");
         }

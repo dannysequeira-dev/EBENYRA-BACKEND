@@ -97,15 +97,23 @@ public class BoardService {
         EventBoard.Sporting sporting = fixtures.find(scope.tenantId(), scope.bookId(), command.eventId())
                 .orElseThrow(Problem::notFound);
         // What the owner stated is kept even when it refuses the command.
-        transaction.run(() ->
-                BoardObservation.record(store, facts, scope, command.eventId(), sporting, asked, command.actor()));
+        transaction.run(() -> BoardObservation.record(
+                store, facts, scope, command.eventId(), sporting, asked, command.actor(), maxAuthorityAge, false));
         return apply(
                 command,
                 hash,
                 () -> changed(
                         command,
                         BoardObservation.record(
-                                        store, facts, scope, command.eventId(), sporting, asked, command.actor())
+                                        store,
+                                        facts,
+                                        scope,
+                                        command.eventId(),
+                                        sporting,
+                                        asked,
+                                        command.actor(),
+                                        maxAuthorityAge,
+                                        true)
                                 .putOn(command.expectedRevision())));
     }
 

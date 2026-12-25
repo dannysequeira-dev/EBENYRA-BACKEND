@@ -11,6 +11,7 @@ import com.ebenyra.marketpublication.adapter.out.http.HttpFixtures;
 import com.ebenyra.marketpublication.adapter.out.http.HttpMarkets;
 import com.ebenyra.marketpublication.adapter.out.http.HttpPrices;
 import com.ebenyra.marketpublication.adapter.out.outbox.OutboxBoardFacts;
+import com.ebenyra.marketpublication.application.AuthorityService;
 import com.ebenyra.marketpublication.application.BoardService;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
@@ -66,6 +67,17 @@ public class MarketPublicationConfiguration {
         CallerPolicy.requireExplicitScopes(callers, Set.of("board:read", "board:write"));
         return new BoardService(
                 store, facts, fixtures, commands, transaction, Clock.systemUTC(), properties.maxAuthorityAge());
+    }
+
+    @Bean
+    AuthorityService authorityService(
+            BoardStore store,
+            BoardFacts facts,
+            Fixtures fixtures,
+            UnitOfWork transaction,
+            PublicationProperties properties) {
+        return new AuthorityService(
+                store, facts, fixtures, transaction, Clock.systemUTC(), properties.maxAuthorityAge());
     }
 
     @Bean

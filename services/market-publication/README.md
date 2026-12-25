@@ -33,15 +33,20 @@ with its current visibility. An event is off by default. Putting it on needs the
 read showing a scheduled or running event; the statement counts for `max-authority-age` (60 s, at most 5 min).
 Taking it off needs no other service.
 
-Without a broker, a sporting change is seen only at the next board command: a cancelled event can stay
-visible for up to the authority age. `POST /internal/v1/publications` offers one S12 generation as a whole, for an event that is on the board at the seen
+While an event is on and its authority counts, S14 asks S07 again after half the authority age; a change of status is
+seen then. Authority that lapsed (an S07 outage) or was withdrawn is never restored by itself: the event keeps the
+intent `ON_BOARD`, is not visible, and an operator puts it on again at the seen revision. A sporting
+pause is not lapsed authority: a fresh read of a resumed event within the authority age shows it again, at a new board
+revision and without its old offers. Of two overlapping commands, the one that commits last states the authority time. Open: the sweep reads owners
+one after another without a total deadline or fairness between tenants; there is no list or metric of lapsed events; a
+renewal writes a fact about every half authority age per visible event and no retention of facts is decided. `POST /internal/v1/publications` offers one S12 generation as a whole, for an event that is on the board at the seen
 revision, when every market is defined at the priced revision and every price is current. Offered markets of an earlier
 generation that it does not cover are suspended. `GET /internal/v1/offers/{marketId}` says what is offered and whether
 it is available now. An offer counts only at the board revision it was published under: taking the event off and on, or a change of the
 S07 event seen since, needs a new publication with new prices. A profile offers one calculation of an event at a time:
 publishing another suspends every open market that it does not cover. An offer is not renewed: it ends after
-`max-authority-age`. Owner reads of a publication have no total deadline yet, and a restored board needs taking off
-before anything is published again. Putting an event on again, even when it is on, also raises the board revision,
+`max-authority-age`. Owner reads of a publication have no total deadline yet, and every restored board is taken off before
+use. Putting an event on again, even when it is on, also raises the board revision,
 so its offers need publishing again. Offers locked by a board change keep the stored state `OPEN` with no fact of
 their own: a consumer compares the offer's board revision with `EventBoardChanged`. The S13 instruction and main
 pointer are not pinned yet.

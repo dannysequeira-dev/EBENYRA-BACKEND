@@ -101,7 +101,8 @@ class MarketPublicationIT {
         assertThat(view(event).get("revision").asInt()).isEqualTo(2);
         assertThat(CatalogStack.count(
                         "market_publication",
-                        "SELECT count(*) FROM outbox_event WHERE tenant_id = ? AND payload ->> 'eventId' = ?",
+                        "SELECT count(*) FROM outbox_event WHERE tenant_id = ? AND payload ->> 'eventId' = ?"
+                                + " AND event_type = 'EventBoardChanged'",
                         stack.tenant,
                         event.toString()))
                 .isEqualTo(2);
@@ -156,6 +157,59 @@ class MarketPublicationIT {
     private static com.ebenyra.marketpublication.domain.Delivery statement(UUID id, String payload) {
         return new com.ebenyra.marketpublication.domain.Delivery(
                 UUID.randomUUID(), "event-lifecycle", "EventSuspended", 1, "Event", id, 9, stack.tenant, null, payload);
+    }
+
+    @Test
+    void authorityIsRenewedWhileTheOwnerStatesTheEventAndIsNeverRevived() throws Exception {
+        String code = "R" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID renewed =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        String renewals = "SELECT count(*) FROM outbox_event WHERE tenant_id = ? AND payload ->> 'eventId' = ?"
+                + " AND event_type = 'EventBoardAuthorityRenewed'";
+        try (var brief = publication(
+                CatalogStack.url(stack.events),
+                "--EBENYRA_MAX_AUTHORITY_AGE=4s",
+                "--ebenyra.publication.sweep-delay=200ms")) {
+            ok(set(brief, renewed, command("ON_BOARD", 0)));
+            // Well past the age of the first statement it is still offered, at the same revision.
+            Thread.sleep(6_000);
+            var seen = ok(get(brief, OPERATIONS, "/internal/v1/board/events/" + renewed + stack.scopeQuery()))
+                    .body();
+            assertThat(seen.get("visibility").asString()).isEqualTo("SCHEDULE");
+            assertThat(seen.get("revision").asInt()).isEqualTo(1);
+            assertThat(CatalogStack.count("market_publication", renewals, stack.tenant, renewed.toString()))
+                    .isGreaterThanOrEqualTo(1);
+
+            try (var connection = CatalogStack.connect("market_publication", "owner");
+                    var lapse = connection.prepareStatement(
+                            "UPDATE event_board SET observed_at = now() - interval '1 hour' WHERE event_id = ?")) {
+                lapse.setObject(1, renewed);
+                lapse.executeUpdate();
+            }
+            long before = CatalogStack.count("market_publication", renewals, stack.tenant, renewed.toString());
+            Thread.sleep(1_500);
+            assertThat(ok(get(brief, OPERATIONS, "/internal/v1/board/events/" + renewed + stack.scopeQuery()))
+                            .body()
+                            .get("visibility")
+                            .asString())
+                    .isEqualTo("NONE");
+            assertThat(CatalogStack.count("market_publication", renewals, stack.tenant, renewed.toString()))
+                    .isEqualTo(before);
+            // A refused command does not bring lapsed authority back; putting it on at the seen revision does.
+            assertThat(set(brief, renewed, command("ON_BOARD", 0)).code()).isEqualTo("REVISION_CONFLICT");
+            assertThat(ok(get(brief, OPERATIONS, "/internal/v1/board/events/" + renewed + stack.scopeQuery()))
+                            .body()
+                            .get("visibility")
+                            .asString())
+                    .isEqualTo("NONE");
+            ok(set(brief, renewed, command("ON_BOARD", 1)));
+            assertThat(ok(get(brief, OPERATIONS, "/internal/v1/board/events/" + renewed + stack.scopeQuery()))
+                            .body()
+                            .get("visibility")
+                            .asString())
+                    .isEqualTo("SCHEDULE");
+        }
     }
 
     @Test

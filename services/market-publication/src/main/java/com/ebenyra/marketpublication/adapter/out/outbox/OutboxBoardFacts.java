@@ -48,6 +48,21 @@ public final class OutboxBoardFacts implements BoardFacts {
     }
 
     @Override
+    public void renewed(Scope scope, UUID eventId, long renewal, EventBoard board) {
+        outbox.append(
+                scope,
+                "EventBoardAuthorityRenewed",
+                "EventBoardAuthority",
+                DerivedId.of("event-board-authority", scope.tenantId(), scope.bookId(), eventId),
+                renewal,
+                Map.of(
+                        "eventId", eventId.toString(),
+                        "boardRevision", board.revision(),
+                        "authorityUntil",
+                                board.observedAt().plus(maxAuthorityAge).toString()));
+    }
+
+    @Override
     public void offered(Scope scope, Change change, PricedMarket price, Offer offer) {
         outbox.append(
                 scope,

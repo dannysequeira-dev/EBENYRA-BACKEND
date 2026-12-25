@@ -2,8 +2,10 @@ package com.ebenyra.marketpublication.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardStore;
+import com.ebenyra.marketpublication.application.port.DueAuthority;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -98,6 +100,29 @@ public class JdbcBoardStore implements BoardStore {
                         board.observedAt() == null ? null : Timestamp.from(board.observedAt()),
                         java.sql.Types.TIMESTAMP)
                 .update();
+    }
+
+    @Override
+    public List<DueAuthority> due(Instant statedAfter, Instant statedNotAfter, int limit) {
+        return jdbc.sql("""
+                        SELECT tenant_id, book_id, event_id FROM event_board
+                        WHERE intent = 'ON_BOARD' AND sporting_status IN ('SCHEDULED', 'IN_PROGRESS')
+                            AND observed_at > :after AND observed_at <= :notAfter
+                        ORDER BY observed_at LIMIT :limit""")
+                .param("after", Timestamp.from(statedAfter))
+                .param("notAfter", Timestamp.from(statedNotAfter))
+                .param("limit", limit)
+                .query((row, n) -> new DueAuthority(
+                        new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
+                        row.getObject("event_id", UUID.class)))
+                .list();
+    }
+
+    @Override
+    public long renewal(Scope scope, UUID eventId) {
+        return statement(scope, eventId, """
+                        UPDATE event_board SET renewals = renewals + 1
+                        WHERE tenant_id = :tenant AND book_id = :book AND event_id = :event RETURNING renewals""").query(Long.class).single();
     }
 
     @Override

@@ -11,6 +11,9 @@ public interface BoardFacts {
 
     void changed(Scope scope, UUID eventId, EventBoard board);
 
+    /** The authority of a board was extended without any change of the board. */
+    void renewed(Scope scope, UUID eventId, long renewal, EventBoard board);
+
     enum Change {
         OPENED,
         RESUMED,

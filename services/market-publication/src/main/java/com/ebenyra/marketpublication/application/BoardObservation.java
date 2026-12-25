@@ -4,14 +4,19 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.domain.EventBoard;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Keeps a statement of the event owner under the lock of the board; a change of the board is history and a fact. */
+/**
+ * Keeps a statement of the event owner under the lock of the board. A change of the board is history and a fact; an
+ * extension of the authority of a board that is on is a fact of its own.
+ */
 final class BoardObservation {
 
     private BoardObservation() {}
 
+    /** @param restores whether lapsed or withdrawn authority of a board that is on counts again: only for putting on */
     static EventBoard record(
             BoardStore boards,
             BoardFacts facts,
@@ -19,14 +24,24 @@ final class BoardObservation {
             UUID eventId,
             EventBoard.Sporting sporting,
             Instant at,
-            String actor) {
+            String actor,
+            Duration maxAuthorityAge,
+            boolean restores) {
         EventBoard before = boards.lock(scope, eventId);
+        boolean extending =
+                restores || before.intent() != EventBoard.Intent.ON_BOARD || before.stated(at, maxAuthorityAge);
         // A quarantined owner is not believed, so that not even a refused command restores authority.
-        EventBoard after = boards.quarantined(eventId) ? before.distrusted() : before.observed(sporting, at);
+        EventBoard after = boards.quarantined(eventId)
+                ? before.distrusted()
+                : before.observed(sporting, extending ? at : before.observedAt());
         boards.save(scope, eventId, after);
         if (after.revision() != before.revision()) {
             boards.record(scope, eventId, after, actor, "OWNER_STATE_CHANGED");
             facts.changed(scope, eventId, after);
+        } else if (after.intent() == EventBoard.Intent.ON_BOARD
+                && before.observedAt() != null
+                && after.observedAt().isAfter(before.observedAt())) {
+            facts.renewed(scope, eventId, boards.renewal(scope, eventId), after);
         }
         return after;
     }

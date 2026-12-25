@@ -108,6 +108,20 @@ public record EventBoard(Intent intent, long revision, String sportingStatus, in
         return "IN_PROGRESS".equals(sportingStatus) ? Visibility.LIVE : Visibility.SCHEDULE;
     }
 
+    /** Whether the last statement of the owner still counts. */
+    public boolean stated(Instant now, Duration maxAuthorityAge) {
+        return observedAt != null && now.isBefore(observedAt.plus(maxAuthorityAge));
+    }
+
+    /**
+     * Whether the authority still counts and is old enough to be asked for again. Lapsed or withdrawn authority is
+     * never renewed by itself: only a command brings it back.
+     */
+    public boolean renewable(Instant now, Duration maxAuthorityAge) {
+        return visibility(now, maxAuthorityAge) != Visibility.NONE
+                && !now.isBefore(observedAt.plus(maxAuthorityAge.dividedBy(2)));
+    }
+
     private static boolean bettable(String status) {
         return "SCHEDULED".equals(status) || "IN_PROGRESS".equals(status);
     }

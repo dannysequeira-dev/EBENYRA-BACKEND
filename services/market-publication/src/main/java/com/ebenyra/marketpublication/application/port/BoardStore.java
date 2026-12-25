@@ -2,6 +2,7 @@ package com.ebenyra.marketpublication.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.domain.EventBoard;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +24,14 @@ public interface BoardStore {
 
     /** Whether a command with this key has committed. A replay is answered without asking any owner. */
     boolean answered(Scope scope, String commandKey);
+
+    /**
+     * Boards put on whose event can be offered and was last stated in the given span, the oldest statement first.
+     */
+    List<DueAuthority> due(Instant statedAfter, Instant statedNotAfter, int limit);
+
+    /** Counts one more renewal of the board and returns the count. */
+    long renewal(Scope scope, UUID eventId);
 
     /** Appends a change of the board to its history. */
     void record(Scope scope, UUID eventId, EventBoard board, String actor, String reason);

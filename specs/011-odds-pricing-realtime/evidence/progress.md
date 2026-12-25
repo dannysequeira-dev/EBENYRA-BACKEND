@@ -27,3 +27,5 @@ Status: **in progress**; RB-7 mechanism built under D011-15 ([c1-rb7.md](c1-rb7.
   architecture review by `risk-reviewer` and `architect`, two rounds, development level only; they ran no tests.
   The last fixes (unoriented roles, refusal attribution, input checks) and their tests had no third review.
 - Resume point: T203-T207 gaps as listed in `tasks.md`, then C3 (T301).
+
+S08 sports-feed-adapter committed with open items listed under C3 in `tasks.md`. Resume: S13 trading-operations (T303), with T203-T207 and T103-T105 still open. Image gate not run since before RB-7.

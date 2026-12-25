@@ -69,6 +69,10 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_PRICING_ENGINE_SHA256}
         permissions: ["markets:read"]
         scopes: ${EBENYRA_CALLER_PRICING_ENGINE_SCOPES}
+      sports-feed-adapter:
+        token-sha256: ${EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256}
+        permissions: ["markets:read"]
+        scopes: ${EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SCOPES}
   # Each owner is read with this service's own read-only credential.
   catalog:
     url: ${EBENYRA_CATALOG_URL}

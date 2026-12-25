@@ -65,17 +65,18 @@ final class ModuleGraph {
      * leases), so it takes neither. A service that is not listed may declare none, which forces its first
      * infrastructure dependency to be justified here.
      */
-    static final Map<String, Set<String>> EXECUTABLE_INFRASTRUCTURE = Map.of(
-            "wallet", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
-            "ledger", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
-            "transactions", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
-            "reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
-            "recovery-control", Set.of(PLATFORM, DATAACCESS),
-            "sports-catalog", Set.of(PLATFORM, DATAACCESS),
-            "event-lifecycle", Set.of(PLATFORM, DATAACCESS),
-            "market-catalog", Set.of(PLATFORM, DATAACCESS),
-            "probability-model", Set.of(PLATFORM, DATAACCESS, OUTBOX),
-            "pricing-engine", Set.of(PLATFORM, DATAACCESS, OUTBOX));
+    static final Map<String, Set<String>> EXECUTABLE_INFRASTRUCTURE = Map.ofEntries(
+            Map.entry("wallet", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
+            Map.entry("ledger", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
+            Map.entry("transactions", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
+            Map.entry("reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
+            Map.entry("recovery-control", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("sports-catalog", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("event-lifecycle", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("market-catalog", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("probability-model", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
+            Map.entry("pricing-engine", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
+            Map.entry("sports-feed-adapter", Set.of(PLATFORM, DATAACCESS, OUTBOX)));
 
     /** The kinds that are libraries of an executable: a starter belongs to the executable that wires it. */
     private static final Set<String> STARTER_FREE_KINDS =

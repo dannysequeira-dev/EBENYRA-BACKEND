@@ -77,6 +77,12 @@ HTTP, exact band boundaries, three-way redistribution values and the contract's 
 - [ ] T306 Provider security and trader audit genuine tests incl. negative,
   recovery, request limits; review and fix/re-review, evidence and commit.
 
+C3 evidence (S08 only): sports-feed-adapter is built with push, snapshot, mappings, one SSE pull and a security
+review with re-review (GO for a development-level local commit). T301, T302 and T306 stay open: no WebSocket pull,
+provider health for an idle feed, OpenAPI or schema and sample files, general rate limit, mapping retirement, or
+concurrency, restart and outbox-failure tests. The open limits are in the service README. T303-T305 (S13) are not
+started.
+
 ## C4 — offered market and live board
 - [ ] T401 Register S14 profile/DB and atomic scoped publication snapshot
   with expected owner revisions, dependencies and generation guards. BOARD-03.

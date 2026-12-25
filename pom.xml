@@ -37,6 +37,7 @@
     <module>services/market-catalog</module>
     <module>services/probability-model</module>
     <module>services/pricing-engine</module>
+    <module>services/sports-feed-adapter</module>
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
     <module>tests/catalog-e2e</module>
@@ -282,6 +283,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-pricing-engine</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-sports-feed-adapter</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

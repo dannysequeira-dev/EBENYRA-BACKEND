@@ -80,7 +80,9 @@
       "id": "S08",
       "name": "sports-feed-adapter",
       "profile": "functional-core-adapters",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/sports-feed-adapter", "kind": "service"}]
     },
     {
       "id": "S09",

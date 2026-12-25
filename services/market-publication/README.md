@@ -56,6 +56,13 @@ another calculation is offered or the published price no longer stands. Closing 
 contains a closed market is refused as a whole. A sweep records offers that expired or were published before a board
 change; availability never depends on it.
 
+`GET /internal/v1/board/snapshot` pages the boards of one scope with their offers, for a consumer that builds or
+repairs its view; it shows selections only, never the inputs of a price. A consumer takes facts from before its first
+page, because an event added behind the cursor appears only through them; ignores a board or offer row with an older
+revision than it holds; keeps the later `authorityUntil` at an equal board revision, since a renewal does not raise it;
+and starts a new view after S14 is restored, because revisions can repeat. A page is bounded in events, not in offers
+or bytes (open).
+
 With a broker configured (ADR-028), S14 consumes S07 facts, which only lower availability; the sandbox does not
 configure one yet.
 

@@ -232,6 +232,27 @@ class MarketPublicationIT {
         ok(set(publication, rebuilt, command("ON_BOARD", 0)));
         assertThat(set(publication, UUID.randomUUID(), command("ON_BOARD", 0)).status())
                 .isEqualTo(404);
+        // The snapshot pages the boards of the scope in event order and only of it.
+        String snapshot = "/internal/v1/board/snapshot" + stack.scopeQuery();
+        var first = ok(get(publication, OPERATIONS, snapshot + "&limit=1")).body();
+        assertThat(first.get("events").size()).isEqualTo(1);
+        var rest = ok(get(
+                        publication,
+                        OPERATIONS,
+                        snapshot + "&limit=50&after=" + first.get("next").asString()))
+                .body();
+        assertThat(rest.get("events")
+                        .valueStream()
+                        .map(seen -> seen.get("eventId").asString()))
+                .doesNotContain(first.get("events").get(0).get("eventId").asString());
+        assertThat(get(publication, OPERATIONS, snapshot + "&limit=51").status())
+                .isEqualTo(400);
+        assertThat(get(
+                                publication,
+                                OPERATIONS,
+                                "/internal/v1/board/snapshot?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID())
+                        .status())
+                .isEqualTo(403);
         var foreign = new LinkedHashMap<>(command("OFF_BOARD", null));
         foreign.put("bookId", UUID.randomUUID());
         assertThat(set(publication, event, foreign).status()).isEqualTo(403);

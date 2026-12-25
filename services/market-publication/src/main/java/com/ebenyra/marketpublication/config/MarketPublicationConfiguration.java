@@ -16,6 +16,7 @@ import com.ebenyra.marketpublication.application.BoardService;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
 import com.ebenyra.marketpublication.application.PublicationService;
+import com.ebenyra.marketpublication.application.SnapshotService;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.Deliveries;
@@ -78,6 +79,12 @@ public class MarketPublicationConfiguration {
             PublicationProperties properties) {
         return new AuthorityService(
                 store, facts, fixtures, transaction, Clock.systemUTC(), properties.maxAuthorityAge());
+    }
+
+    @Bean
+    SnapshotService snapshotService(
+            BoardStore boards, OfferStore offers, UnitOfWork transaction, PublicationProperties properties) {
+        return new SnapshotService(boards, offers, transaction, Clock.systemUTC(), properties.maxAuthorityAge());
     }
 
     @Bean

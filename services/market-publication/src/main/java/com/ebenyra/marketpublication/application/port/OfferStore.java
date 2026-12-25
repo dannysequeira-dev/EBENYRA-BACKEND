@@ -17,6 +17,11 @@ public interface OfferStore {
     /** The snapshot that the offer points to. */
     Optional<PricedMarket> published(Scope scope, UUID profileId, UUID marketId);
 
+    /** Every offer of the given events in any profile, with the snapshot it points to, in a fixed order. */
+    List<Published> ofEvents(Scope scope, List<UUID> eventIds);
+
+    record Published(Offer offer, PricedMarket price) {}
+
     /** Every open offer of an event in a profile. */
     Map<UUID, Offer> open(Scope scope, UUID profileId, UUID eventId);
 

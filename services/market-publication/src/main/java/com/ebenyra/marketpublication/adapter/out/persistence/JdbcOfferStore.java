@@ -53,6 +53,22 @@ public class JdbcOfferStore implements OfferStore {
     }
 
     @Override
+    public List<Published> ofEvents(Scope scope, List<UUID> eventIds) {
+        return jdbc.sql("""
+                        SELECT o.state, o.cause, o.version, o.revision, o.board_revision, o.valid_until, p.content
+                        FROM market_offer o
+                        JOIN publication p USING (tenant_id, book_id, profile_id, market_id, version)
+                        WHERE o.tenant_id = :tenant AND o.book_id = :book AND p.event_id IN (:events)
+                        ORDER BY p.event_id, o.profile_id, o.market_id""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("events", eventIds)
+                .query((row, n) ->
+                        new Published(offer(row), json.readValue(row.getString("content"), PricedMarket.class)))
+                .list();
+    }
+
+    @Override
     public Map<UUID, Offer> open(Scope scope, UUID profileId, UUID eventId) {
         Map<UUID, Offer> open = new LinkedHashMap<>();
         statement(scope, profileId, """

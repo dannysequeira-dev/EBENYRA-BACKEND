@@ -763,6 +763,11 @@ class PricingEngineIT {
         assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
         obeysTheFactContract();
 
+        var shown = ok(get(publication, OPERATIONS, "/internal/v1/board/snapshot" + stack.scopeQuery() + "&limit=50"))
+                .body()
+                .toString();
+        assertThat(shown).contains("\"american\"").contains(event.toString()).doesNotContain("fairShare");
+
         // After contradicting facts not even a refused publication makes the event visible again.
         var facts = publication.getBean(com.ebenyra.marketpublication.application.OwnerFactService.class);
         for (String payload : new String[] {"{\"n\":1}", "{\"n\":2}"}) {

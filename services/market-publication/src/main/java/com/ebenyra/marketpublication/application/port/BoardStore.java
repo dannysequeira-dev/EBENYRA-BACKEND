@@ -4,6 +4,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,6 +16,9 @@ public interface BoardStore {
     Optional<EventBoard> find(Scope scope, UUID eventId);
 
     void save(Scope scope, UUID eventId, EventBoard board);
+
+    /** Up to {@code limit} boards of the scope after the given event, in event order. */
+    Map<UUID, EventBoard> page(Scope scope, UUID afterEventId, int limit);
 
     /** The books of a tenant that have a board for the event, in a fixed order. */
     List<UUID> books(UUID tenantId, UUID eventId);

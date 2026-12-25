@@ -4,9 +4,13 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.DueAuthority;
 import com.ebenyra.marketpublication.domain.EventBoard;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -34,18 +38,29 @@ public class JdbcBoardStore implements BoardStore {
         return select(scope, eventId, "");
     }
 
+    @Override
+    public Map<UUID, EventBoard> page(Scope scope, UUID afterEventId, int limit) {
+        Map<UUID, EventBoard> page = new LinkedHashMap<>();
+        jdbc.sql("""
+                        SELECT event_id, intent, revision, sporting_status, owner_revision, observed_at
+                        FROM event_board
+                        WHERE tenant_id = :tenant AND book_id = :book AND event_id > :after
+                        ORDER BY event_id LIMIT :limit""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("after", afterEventId)
+                .param("limit", limit)
+                .query((row, n) -> Map.entry(row.getObject("event_id", UUID.class), board(row)))
+                .list()
+                .forEach(entry -> page.put(entry.getKey(), entry.getValue()));
+        return page;
+    }
+
     private Optional<EventBoard> select(Scope scope, UUID eventId, String lock) {
         return statement(scope, eventId, """
                         SELECT intent, revision, sporting_status, owner_revision, observed_at FROM event_board
                         WHERE tenant_id = :tenant AND book_id = :book AND event_id = :event""" + lock)
-                .query((row, n) -> new EventBoard(
-                        EventBoard.Intent.valueOf(row.getString("intent")),
-                        row.getLong("revision"),
-                        row.getString("sporting_status"),
-                        row.getInt("owner_revision"),
-                        row.getTimestamp("observed_at") == null
-                                ? null
-                                : row.getTimestamp("observed_at").toInstant()))
+                .query((row, n) -> board(row))
                 .optional();
     }
 
@@ -145,5 +160,16 @@ public class JdbcBoardStore implements BoardStore {
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("event", eventId);
+    }
+
+    private static EventBoard board(ResultSet row) throws SQLException {
+        return new EventBoard(
+                EventBoard.Intent.valueOf(row.getString("intent")),
+                row.getLong("revision"),
+                row.getString("sporting_status"),
+                row.getInt("owner_revision"),
+                row.getTimestamp("observed_at") == null
+                        ? null
+                        : row.getTimestamp("observed_at").toInstant());
     }
 }

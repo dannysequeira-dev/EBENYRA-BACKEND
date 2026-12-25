@@ -80,8 +80,11 @@ HTTP, exact band boundaries, three-way redistribution values and the contract's 
 C3 evidence (S08 only): sports-feed-adapter is built with push, snapshot, mappings, one SSE pull and a security
 review with re-review (GO for a development-level local commit). T301, T302 and T306 stay open: no WebSocket pull,
 provider health for an idle feed, OpenAPI or schema and sample files, general rate limit, mapping retirement, or
-concurrency, restart and outbox-failure tests. The open limits are in the service README. T303-T305 (S13) are not
-started.
+concurrency, restart and outbox-failure tests. The open limits are in the service README.
+
+C3 evidence (S13): the first slice is built (instructions that reach CALCULATED or REJECTED), reviewed and re-reviewed.
+T303 stays open: workflow to publication (needs S14), complete audit, and tests of overlapping attempts, database
+guards and foreign-scope reads. T304-T305 are not started.
 
 ## C4 — offered market and live board
 - [ ] T401 Register S14 profile/DB and atomic scoped publication snapshot

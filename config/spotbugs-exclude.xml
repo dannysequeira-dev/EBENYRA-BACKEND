@@ -40,6 +40,9 @@
       <Field type="com.ebenyra.sportsfeedadapter.application.port.ProviderStream"/>
       <Field type="com.ebenyra.sportsfeedadapter.application.FeedService"/>
       <Field type="com.ebenyra.sportsfeedadapter.application.PullService"/>
+      <Field type="com.ebenyra.tradingoperations.application.InstructionService"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.InstructionStore"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.Pricing"/>
       <Field type="com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository"/>
       <Field type="com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository"/>
       <Field type="com.ebenyra.pricingengine.domain.service.ports.input.service.PricingService"/>

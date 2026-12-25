@@ -61,7 +61,10 @@ Open from review, to decide before S13, S14 or S35 consume prices:
 - That a template registered as a manual partition is exclusive and complete is the registrant's duty.
 - A total of one side can only be registered as a manual partition.
 - A selection priced without a model that names a participant or a covering side carries no role.
-- A lost refusal record is not logged or counted.
+- A refusal that cannot be recorded is not counted in a metric.
+
+A command key has one outcome: the generation it wrote or the refusal that ended it. A new attempt after a refusal
+needs a new key. A refusal that cannot be recorded is answered as retryable.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

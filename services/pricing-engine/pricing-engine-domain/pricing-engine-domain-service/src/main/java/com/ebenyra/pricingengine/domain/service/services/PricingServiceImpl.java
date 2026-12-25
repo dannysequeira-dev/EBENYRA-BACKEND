@@ -125,29 +125,53 @@ public class PricingServiceImpl implements PricingService {
             }
             return transaction.call(() -> write(caller, scope, command, hash, inputs, current));
         } catch (Problem refused) {
-            if (refused.kind() == ErrorKind.INVALID
-                    || refused.kind() == ErrorKind.CONFLICT
-                    || refused.kind() == ErrorKind.NOT_FOUND) {
-                try {
-                    recordRefusal(caller, scope, command, hash, current[0], refused.code());
-                } catch (RuntimeException notRecorded) {
-                    // The refusal is what the caller has to see.
-                    refused.addSuppressed(notRecorded);
-                }
+            if (refused.kind() != ErrorKind.INVALID
+                    && refused.kind() != ErrorKind.CONFLICT
+                    && refused.kind() != ErrorKind.NOT_FOUND) {
+                throw refused;
+            }
+            Optional<Generation> won;
+            try {
+                won = settle(caller, scope, command, hash, current[0], refused);
+            } catch (RuntimeException notRecorded) {
+                // A refusal that is not recorded is not final: a slower attempt of the key could still write.
+                Problem open = notRecorded instanceof Problem problem
+                        ? problem
+                        : new Problem(ErrorKind.UNAVAILABLE, "REFUSAL_NOT_RECORDED", "Ask again", true);
+                open.addSuppressed(refused);
+                throw open;
+            }
+            if (won.isPresent()) {
+                return won.get();
             }
             throw refused;
         }
     }
 
-    /** Kept apart from the price history: a refusal is no version. */
-    private void recordRefusal(
-            Actor caller, Scope scope, CalculatePrices command, String hash, UUID market, String code) {
-        UUID refusal = DerivedId.of(
-                "price-refusal", scope.tenantId(), scope.bookId(), command.idempotencyKey(), hash, market, code);
-        transaction.run(() -> {
-            if (prices.refused(scope, refusal, command.idempotencyKey(), market, caller.name(), code)) {
-                facts.rejected(scope, refusal, command.profileId(), command.idempotencyKey(), market, code);
+    /**
+     * Ends the key with the refusal, in one transaction with its record. When another attempt of the key ended it first,
+     * its outcome is the answer: the generation is returned, or its refusal is thrown.
+     */
+    private Optional<Generation> settle(
+            Actor caller, Scope scope, CalculatePrices command, String hash, UUID market, Problem refused) {
+        String key = command.idempotencyKey();
+        UUID refusal =
+                DerivedId.of("price-refusal", scope.tenantId(), scope.bookId(), key, hash, market, refused.code());
+        return transaction.call(() -> {
+            boolean claimed = prices.refuseKey(
+                    scope,
+                    key,
+                    hash,
+                    caller.name(),
+                    command.reason(),
+                    new PriceRepository.Refusal(refused.kind().name(), refused.code()));
+            if (!claimed) {
+                return repeat(scope, key, hash);
             }
+            if (prices.refused(scope, refusal, key, market, caller.name(), refused.code())) {
+                facts.rejected(scope, refusal, command.profileId(), key, market, refused.code());
+            }
+            return Optional.<Generation>empty();
         });
     }
 
@@ -252,6 +276,13 @@ public class PricingServiceImpl implements PricingService {
         return prices.recorded(scope, key).map(recorded -> {
             if (!recorded.requestHash().equals(hash)) {
                 throw Problem.conflict("IDEMPOTENCY_CONFLICT", "The command key was used with another payload");
+            }
+            if (recorded.refusal() != null) {
+                throw new Problem(
+                        ErrorKind.valueOf(recorded.refusal().kind()),
+                        recorded.refusal().code(),
+                        "The command was refused",
+                        false);
             }
             return recorded.generation();
         });

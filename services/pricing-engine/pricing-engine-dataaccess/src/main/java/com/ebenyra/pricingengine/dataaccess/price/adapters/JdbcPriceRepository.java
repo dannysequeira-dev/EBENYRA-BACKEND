@@ -15,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** The batches are kept as written; only the pointer of a market in a profile moves. */
 public final class JdbcPriceRepository implements PriceRepository {
 
-    private record Command(String hash, UUID generationId) {}
+    private record Command(String hash, UUID generationId, String refusalKind, String refusalCode) {}
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -28,15 +28,40 @@ public final class JdbcPriceRepository implements PriceRepository {
     @Override
     public Optional<Recorded> recorded(Scope scope, String commandKey) {
         return jdbc.sql("""
-                        SELECT request_hash, generation_id FROM price_command
+                        SELECT request_hash, generation_id, refusal_kind, refusal_code FROM price_command
                         WHERE tenant_id = :tenant AND book_id = :book AND command_key = :key""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("key", commandKey)
-                .query((row, n) ->
-                        new Command(row.getString("request_hash"), row.getObject("generation_id", UUID.class)))
+                .query((row, n) -> new Command(
+                        row.getString("request_hash"),
+                        row.getObject("generation_id", UUID.class),
+                        row.getString("refusal_kind"),
+                        row.getString("refusal_code")))
                 .optional()
-                .map(command -> new Recorded(command.hash(), new Generation(command.generationId(), batches(command))));
+                .map(command -> command.generationId() == null
+                        ? new Recorded(command.hash(), null, new Refusal(command.refusalKind(), command.refusalCode()))
+                        : new Recorded(command.hash(), new Generation(command.generationId(), batches(command)), null));
+    }
+
+    @Override
+    public boolean refuseKey(
+            Scope scope, String commandKey, String requestHash, String actor, String reason, Refusal refusal) {
+        return jdbc.sql("""
+                        INSERT INTO price_command (tenant_id, book_id, command_key, request_hash, actor, reason,
+                            refusal_kind, refusal_code)
+                        VALUES (:tenant, :book, :key, :hash, :actor, :reason, :kind, :code)
+                        ON CONFLICT DO NOTHING""")
+                        .param("tenant", scope.tenantId())
+                        .param("book", scope.bookId())
+                        .param("key", commandKey)
+                        .param("hash", requestHash)
+                        .param("actor", actor)
+                        .param("reason", reason)
+                        .param("kind", refusal.kind())
+                        .param("code", refusal.code())
+                        .update()
+                == 1;
     }
 
     private List<PriceBatch> batches(Command command) {

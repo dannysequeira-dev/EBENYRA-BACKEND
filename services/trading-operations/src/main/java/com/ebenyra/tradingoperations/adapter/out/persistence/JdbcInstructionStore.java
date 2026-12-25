@@ -1,0 +1,154 @@
+package com.ebenyra.tradingoperations.adapter.out.persistence;
+
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.platform.CorrelationFilter;
+import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.Priced;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.MDC;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The instruction as received is never rewritten: its decision has columns of its own. */
+@Component
+public class JdbcInstructionStore implements InstructionStore {
+
+    private final JdbcClient jdbc;
+    private final JsonMapper json;
+
+    public JdbcInstructionStore(JdbcClient jdbc, JsonMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    private static final String COLUMNS = "content, state, refusal_code, generation_id, prices, decided_at";
+
+    @Override
+    public boolean insert(Scope scope, Instruction instruction) {
+        boolean inserted = statement(scope, """
+                                INSERT INTO trading_instruction (id, tenant_id, book_id, idempotency_key, state,
+                                    received_at, content)
+                                VALUES (:id, :tenant, :book, :key, 'RECEIVED', :received, CAST(:content AS json))
+                                ON CONFLICT DO NOTHING""")
+                        .param("id", instruction.id())
+                        .param("key", instruction.idempotencyKey())
+                        .param("received", Timestamp.from(instruction.receivedAt()))
+                        .param("content", json.writeValueAsString(instruction))
+                        .update()
+                == 1;
+        if (inserted) {
+            instruction
+                    .markets()
+                    .forEach(change -> statement(scope, """
+                            INSERT INTO trading_instruction_market (tenant_id, book_id, market_id, instruction_id)
+                            VALUES (:tenant, :book, :market, :id)""")
+                            .param("market", change.marketId())
+                            .param("id", instruction.id())
+                            .update());
+            record(instruction, instruction.actor());
+        }
+        return inserted;
+    }
+
+    @Override
+    public Optional<Instruction> byKey(Scope scope, String idempotencyKey) {
+        return statement(scope, "SELECT " + COLUMNS + """
+                         FROM trading_instruction
+                        WHERE tenant_id = :tenant AND book_id = :book AND idempotency_key = :key""")
+                .param("key", idempotencyKey)
+                .query((row, n) -> instruction(row))
+                .optional();
+    }
+
+    @Override
+    public Optional<Instruction> byId(Scope scope, UUID id) {
+        return statement(scope, "SELECT " + COLUMNS + """
+                         FROM trading_instruction
+                        WHERE tenant_id = :tenant AND book_id = :book AND id = :id""")
+                .param("id", id)
+                .query((row, n) -> instruction(row))
+                .optional();
+    }
+
+    @Override
+    public boolean decide(Scope scope, Instruction instruction, String actor) {
+        boolean decided = statement(scope, """
+                                UPDATE trading_instruction SET state = :state, refusal_code = :code,
+                                    generation_id = :generation, prices = CAST(:prices AS json), decided_at = :decided
+                                WHERE tenant_id = :tenant AND book_id = :book AND id = :id AND state = 'RECEIVED'""")
+                        .param("id", instruction.id())
+                        .param("state", instruction.state().name())
+                        .param("code", instruction.refusalCode(), java.sql.Types.VARCHAR)
+                        .param("generation", instruction.generationId(), java.sql.Types.OTHER)
+                        .param(
+                                "prices",
+                                instruction.generationId() == null
+                                        ? null
+                                        : json.writeValueAsString(instruction.prices()),
+                                java.sql.Types.VARCHAR)
+                        .param("decided", Timestamp.from(instruction.decidedAt()))
+                        .update()
+                == 1;
+        if (decided) {
+            record(instruction, actor);
+        }
+        return decided;
+    }
+
+    @Override
+    public List<Instruction> history(Scope scope, UUID marketId, UUID after, int limit) {
+        return statement(scope, "SELECT " + COLUMNS + """
+                         FROM trading_instruction_market m
+                        JOIN trading_instruction i ON i.id = m.instruction_id
+                        WHERE m.tenant_id = :tenant AND m.book_id = :book AND m.market_id = :market
+                            AND i.sequence > COALESCE(
+                                (SELECT sequence FROM trading_instruction
+                                    WHERE tenant_id = :tenant AND book_id = :book AND id = :after), 0)
+                        ORDER BY i.sequence LIMIT :limit""")
+                .param("market", marketId)
+                .param("after", after, java.sql.Types.OTHER)
+                .param("limit", limit)
+                .query((row, n) -> instruction(row))
+                .list();
+    }
+
+    private void record(Instruction instruction, String actor) {
+        jdbc.sql("""
+                        INSERT INTO trading_transition (instruction_id, state, code, actor, correlation_id)
+                        VALUES (:id, :state, :code, :actor, :correlation)""")
+                .param("id", instruction.id())
+                .param("state", instruction.state().name())
+                .param("code", instruction.refusalCode(), java.sql.Types.VARCHAR)
+                .param("actor", actor)
+                .param("correlation", MDC.get(CorrelationFilter.MDC_KEY), java.sql.Types.VARCHAR)
+                .update();
+    }
+
+    private JdbcClient.StatementSpec statement(Scope scope, String sql) {
+        return jdbc.sql(sql).param("tenant", scope.tenantId()).param("book", scope.bookId());
+    }
+
+    private Instruction instruction(ResultSet row) throws SQLException {
+        Instruction received = json.readValue(row.getString("content"), Instruction.class);
+        return switch (Instruction.State.valueOf(row.getString("state"))) {
+            case RECEIVED -> received;
+            case REJECTED -> received.rejected(row.getString("refusal_code"), decidedAt(row));
+            case CALCULATED ->
+                received.calculated(
+                        row.getObject("generation_id", UUID.class),
+                        List.of(json.readValue(row.getString("prices"), Priced[].class)),
+                        decidedAt(row));
+        };
+    }
+
+    private static java.time.Instant decidedAt(ResultSet row) throws SQLException {
+        return row.getTimestamp("decided_at").toInstant();
+    }
+}

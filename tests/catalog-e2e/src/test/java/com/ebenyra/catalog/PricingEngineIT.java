@@ -17,12 +17,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.pricingengine.container.PricingEngineApplication;
 import com.ebenyra.probabilitymodel.ProbabilityModelApplication;
+import com.ebenyra.tradingoperations.TradingOperationsApplication;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -49,6 +59,8 @@ class PricingEngineIT {
     private static UUID threeWay;
     private static UUID model;
 
+    private static ConfigurableApplicationContext trading;
+
     @BeforeAll
     static void start() {
         stack = new CatalogStack();
@@ -67,15 +79,31 @@ class PricingEngineIT {
                         WITHOUT_ORM,
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-token"),
+                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
                         "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
                         "--EBENYRA_MARKETS_TOKEN=" + PRICING,
                         "--EBENYRA_MODELS_URL=" + CatalogStack.url(models),
                         "--EBENYRA_MODELS_TOKEN=" + PRICING));
         prepare();
+        trading = trading(CatalogStack.url(pricing));
+    }
+
+    private static ConfigurableApplicationContext trading(String pricingUrl) {
+        String scopes = stack.tenant + "/" + stack.book;
+        return TradingOperationsApplication.builder()
+                .run(CatalogStack.arguments(
+                        "trading_operations",
+                        WITHOUT_ORM,
+                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_PRICING_URL=" + pricingUrl,
+                        "--EBENYRA_PRICING_TOKEN=synthetic-trading-token"));
     }
 
     @AfterAll
     static void stop() {
+        trading.close();
         pricing.close();
         models.close();
         stack.close();
@@ -435,5 +463,155 @@ class PricingEngineIT {
                 "SELECT count(*) FROM outbox_event WHERE event_type = ? AND payload ->> 'generationId' = ?",
                 type,
                 generation);
+    }
+
+    private static Map<String, Object> instruction(UUID profile, String type, Object... markets) {
+        Map<String, Object> command = stack.command("profileId", profile, "type", type, "policyVersion", 1);
+        command.put("markets", List.of(markets));
+        return command;
+    }
+
+    private static CatalogStack.Response instruct(ConfigurableApplicationContext at, Map<String, Object> command) {
+        return post(at, OPERATIONS, "/internal/v1/trading/instructions", command);
+    }
+
+    private static Map<String, Object> traded(String strategy, int expected, String over, String under) {
+        return Map.of(
+                "marketId",
+                total25,
+                "marketRevision",
+                revision(total25),
+                "strategy",
+                strategy,
+                "expectedVersion",
+                expected,
+                "source",
+                "trader",
+                "selections",
+                List.of(selection("OUTCOME:OVER", over), selection("OUTCOME:UNDER", under)));
+    }
+
+    @Test
+    void aTraderInstructionIsCalculatedOnceAndAStaleOneIsRejected() {
+        UUID profile = UUID.randomUUID();
+        var set = instruction(profile, "SET_MARKET_PRICES", traded("MANUAL", 0, "-110", "-110"));
+
+        var first = ok(instruct(trading, set)).body();
+        assertThat(first.get("state").asString()).isEqualTo("CALCULATED");
+        assertThat(first.get("actor").asString()).isEqualTo("operations");
+        assertThat(first.get("prices").get(0).get("version").asInt()).isEqualTo(1);
+        assertThat(ok(instruct(trading, set)).body()).isEqualTo(first);
+        var altered = new LinkedHashMap<>(set);
+        altered.put("reason", "another reason");
+        assertThat(instruct(trading, altered).code()).isEqualTo("IDEMPOTENCY_CONFLICT");
+
+        var adjusted = ok(instruct(
+                        trading,
+                        instruction(profile, "ADJUST_SELECTION_ODDS", traded("MANUAL_ONE_SIDE", 1, "+100", null))))
+                .body();
+        assertThat(adjusted.get("state").asString()).isEqualTo("CALCULATED");
+        assertThat(adjusted.get("prices").get(0).get("version").asInt()).isEqualTo(2);
+
+        var stale = ok(instruct(
+                        trading, instruction(profile, "SET_MARKET_PRICES", traded("MANUAL", 0, "-105", "-115"))))
+                .body();
+        assertThat(stale.get("state").asString()).isEqualTo("REJECTED");
+        assertThat(stale.get("refusalCode").asString()).isEqualTo("VERSION_CONFLICT");
+
+        var history = ok(get(
+                        trading,
+                        OPERATIONS,
+                        "/internal/v1/trading/history" + stack.scopeQuery() + "&marketId=" + total25 + "&limit=100"))
+                .body()
+                .get("instructions");
+        assertThat(history.size()).isGreaterThanOrEqualTo(3);
+        var foreign = new LinkedHashMap<>(set);
+        foreign.put("bookId", UUID.randomUUID());
+        assertThat(instruct(trading, foreign).status()).isEqualTo(403);
+    }
+
+    @Test
+    void anUnreachablePricingOwnerLeavesTheInstructionOpenUntilItIsRepeated() {
+        var set = instruction(UUID.randomUUID(), "SET_MARKET_PRICES", traded("MANUAL", 0, "-110", "-110"));
+        String id;
+        try (var cut = trading("http://127.0.0.1:1")) {
+            var open = ok(instruct(cut, set)).body();
+            assertThat(open.get("state").asString()).isEqualTo("RECEIVED");
+            id = open.get("id").asString();
+        }
+
+        var decided = ok(instruct(trading, set)).body();
+        assertThat(decided.get("id").asString()).isEqualTo(id);
+        assertThat(decided.get("state").asString()).isEqualTo("CALCULATED");
+    }
+
+    @Test
+    void aRefusedKeyStaysRefusedEvenWhenItWouldSucceedLater() {
+        UUID profile = UUID.randomUUID();
+        var early = calculation("profileId", profile, "markets", List.of(traded("MANUAL", 1, "-105", "-115")));
+        assertThat(calculate(early).code()).isEqualTo("VERSION_CONFLICT");
+        ok(calculate(calculation("profileId", profile, "markets", List.of(traded("MANUAL", 0, "-110", "-110")))));
+
+        assertThat(calculate(early).code()).isEqualTo("VERSION_CONFLICT");
+        assertThat(ok(price(total25, profile, "")).body().get("version").asInt())
+                .isEqualTo(1);
+    }
+
+    /** Forwards to pricing and then answers what a test says instead, as a lost or foreign answer would. */
+    private static HttpServer between(AtomicReference<String> instead) throws IOException {
+        HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        HttpClient client = HttpClient.newHttpClient();
+        proxy.createContext("/", exchange -> {
+            try {
+                byte[] asked = exchange.getRequestBody().readAllBytes();
+                var forwarded = client.send(
+                        HttpRequest.newBuilder(URI.create(CatalogStack.url(pricing) + exchange.getRequestURI()))
+                                .header(
+                                        "Authorization",
+                                        exchange.getRequestHeaders().getFirst("Authorization"))
+                                .header("Content-Type", "application/json")
+                                .POST(HttpRequest.BodyPublishers.ofByteArray(asked))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                String other = instead.get();
+                byte[] body = other == null ? forwarded.body() : other.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(other == null ? forwarded.statusCode() : 404, body.length);
+                exchange.getResponseBody().write(body);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        proxy.start();
+        return proxy;
+    }
+
+    @Test
+    void aLostAnswerAndAForeignNotFoundDecideNothingAndTheRepeatFindsTheOneGeneration() throws IOException {
+        var instead = new AtomicReference<>("{\"code\":\"INVALID_REQUEST\",\"retryable\":false}");
+        HttpServer proxy = between(instead);
+        UUID profile = UUID.randomUUID();
+        var set = instruction(profile, "SET_MARKET_PRICES", traded("MANUAL", 0, "-110", "-110"));
+        try (var through = trading("http://127.0.0.1:" + proxy.getAddress().getPort())) {
+            // Pricing wrote the generation, but its answer never arrived.
+            assertThat(ok(instruct(through, set)).body().get("state").asString())
+                    .isEqualTo("RECEIVED");
+            instead.set(null);
+            var decided = ok(instruct(through, set)).body();
+
+            assertThat(decided.get("state").asString()).isEqualTo("CALCULATED");
+            assertThat(decided.get("prices").get(0).get("version").asInt()).isEqualTo(1);
+            var read = ok(get(
+                            through,
+                            OPERATIONS,
+                            "/internal/v1/trading/instructions/"
+                                    + decided.get("id").asString() + stack.scopeQuery()))
+                    .body();
+            assertThat(read).isEqualTo(decided);
+        } finally {
+            proxy.stop(0);
+        }
     }
 }

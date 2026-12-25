@@ -76,7 +76,8 @@ final class ModuleGraph {
             Map.entry("market-catalog", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("probability-model", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
             Map.entry("pricing-engine", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
-            Map.entry("sports-feed-adapter", Set.of(PLATFORM, DATAACCESS, OUTBOX)));
+            Map.entry("sports-feed-adapter", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
+            Map.entry("trading-operations", Set.of(PLATFORM, DATAACCESS, OUTBOX)));
 
     /** The kinds that are libraries of an executable: a starter belongs to the executable that wires it. */
     private static final Set<String> STARTER_FREE_KINDS =

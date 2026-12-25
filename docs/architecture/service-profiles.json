@@ -132,7 +132,9 @@
       "id": "S13",
       "name": "trading-operations",
       "profile": "moderate-or-light-ddd-hexagonal",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/trading-operations", "kind": "service"}]
     },
     {
       "id": "S14",

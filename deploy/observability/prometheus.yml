@@ -15,5 +15,6 @@ scrape_configs:
       - {targets: ["probability-model:9090"], labels: {service: probability-model}}
       - {targets: ["pricing-engine:9090"], labels: {service: pricing-engine}}
       - {targets: ["sports-feed-adapter:9090"], labels: {service: sports-feed-adapter}}
+      - {targets: ["trading-operations:9090"], labels: {service: trading-operations}}
       - {targets: ["event-lifecycle:9090"], labels: {service: event-lifecycle}}
       - {targets: ["market-catalog:9090"], labels: {service: market-catalog}}

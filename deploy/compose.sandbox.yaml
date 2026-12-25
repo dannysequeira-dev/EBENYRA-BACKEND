@@ -197,7 +197,7 @@ services:
     environment:
       POSTGRES_USER: catalog_admin
       POSTGRES_PASSWORD: catalog-admin-synthetic
-      EBENYRA_SERVICES: "sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter"
+      EBENYRA_SERVICES: "sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations"
       EBENYRA_APP_TRANSACTION_TIMEOUT: "5s"
     volumes:
       - ./postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
@@ -262,6 +262,8 @@ services:
       EBENYRA_DB_OWNER_PASSWORD: pricing_engine-owner-synthetic
       EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
       EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_TRADING_OPERATIONS_SHA256: 40d7c48614312c22b1079a7017edd2b48af02d44d186c6c8e020aeef0a3019d2
+      EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_MARKETS_URL: http://market-catalog:8080
       EBENYRA_MARKETS_TOKEN: synthetic-sandbox-pricing-engine-token
       EBENYRA_MODELS_URL: http://probability-model:8080
@@ -286,6 +288,24 @@ services:
       EBENYRA_CALLER_SYNTHETIC_PROVIDER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_MARKETS_URL: http://market-catalog:8080
       EBENYRA_MARKETS_TOKEN: synthetic-sandbox-sports-feed-adapter-token
+    networks: [catalog-data, catalog-api, observability]
+
+  trading-operations:
+    <<: *service
+    image: ebenyra/trading-operations:local
+    build: {context: .., dockerfile: services/trading-operations/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_trading_operations
+      EBENYRA_DB_APP_PASSWORD: trading_operations-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: trading_operations-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_PRICING_URL: http://pricing-engine:8080
+      EBENYRA_PRICING_TOKEN: synthetic-sandbox-trading-operations-token
     networks: [catalog-data, catalog-api, observability]
 
   event-lifecycle:

@@ -1,6 +1,6 @@
 # S13 — trading-operations
 
-**Design only** | Markets and pricing | P0/P1
+**First slice built for development use (Spec 011 T303)** | Markets and pricing | P0/P1
 
 Source: Backend Architecture and Microservices v0.1 (03), §5, S13; functional mapping [D14](../../docs/domains/d14.md), [D15](../../docs/domains/d15.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
 
@@ -13,7 +13,7 @@ Own trader instructions, follow/lock, main line movement, manual overrides, circ
 ## Owned conceptual model
 TradingInstruction; FollowRule; ManualOverride; LineProfile; ProfilePriceRule; TradingApproval; TraderAction.
 
-Private logical DB: `db_trading_operations`. Own credentials, migrations, backup, restore and retention; no foreign service SQL. Physical schemas and storage engine remain unselected.
+The sandbox schema is `db/trading_operations`; production storage decisions remain open.
 
 ## Semantic contracts
 Commands/queries: MoveMainLine; SetOddsOverride; SetFollowRule; AssignLineProfile; SuspendTrading; ApproveHighRiskOverride.
@@ -26,6 +26,20 @@ Collaborators: pricing-engine; market-publication; player-trading-risk; operatio
 MAIN profile differs from main line; new point line has distinct market identity; reason, expiry and approval; no hard-cap bypass.
 
 Reject incomplete instructions; never publish partially applied changes.
+
+## Implemented (Spec 011)
+Internal API `/internal/v1/trading`: `POST /instructions` (SET_MARKET_PRICES, ADJUST_SELECTION_ODDS,
+SET_MODEL_STRATEGY), `GET /instructions/{id}`, `GET /history` by market. An instruction is recorded, S12 is asked
+under a key derived from it, and it becomes CALCULATED or REJECTED. While the outcome is unknown it stays RECEIVED
+until the same request is repeated.
+
+Open limits: the actor is the workload, not a person; the odds that were written are held only by S12; transitions
+keep a correlation id only when the request has one.
+
+Not tested: overlapping attempts of one key, database guards, foreign-scope reads and the input bounds.
+
+Not implemented: publication (S14 does not exist), so nothing is offered; main-line moves, follow rules, overrides,
+locks and line profiles (T304); background retry and orchestration (T305); history by event, profile or time.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

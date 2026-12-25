@@ -1,0 +1,41 @@
+package com.ebenyra.tradingoperations.config;
+
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.infrastructure.platform.CallerPolicy;
+import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.tradingoperations.adapter.out.http.HttpPricing;
+import com.ebenyra.tradingoperations.application.InstructionService;
+import com.ebenyra.tradingoperations.application.port.InstructionFacts;
+import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.application.port.Pricing;
+import java.time.Clock;
+import java.util.Set;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The composition root of S13. */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(TradingProperties.class)
+public class TradingOperationsConfiguration {
+
+    @Bean
+    Pricing pricing(
+            TradingProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        return new HttpPricing(properties.url(), properties.token(), builder, json, transport);
+    }
+
+    @Bean
+    InstructionService instructionService(
+            InstructionStore store,
+            InstructionFacts facts,
+            Pricing pricing,
+            UnitOfWork transaction,
+            ServiceAuthProperties callers) {
+        CallerPolicy.requireExplicitScopes(callers, Set.of("trading:instruct", "trading:read"));
+        return new InstructionService(store, facts, pricing, transaction, Clock.systemUTC());
+    }
+}

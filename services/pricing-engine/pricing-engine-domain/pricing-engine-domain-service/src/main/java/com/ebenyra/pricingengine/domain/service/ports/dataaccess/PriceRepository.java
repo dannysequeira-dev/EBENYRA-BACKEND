@@ -10,8 +10,13 @@ import java.util.UUID;
 /** The price history of one scope. */
 public interface PriceRepository {
 
-    /** A command that already produced a generation, with the hash of what it asked. */
-    record Recorded(String requestHash, Generation generation) {}
+    /** The one outcome of a command key: a generation or a refusal, with the hash of what it asked. */
+    record Recorded(String requestHash, Generation generation, Refusal refusal) {}
+
+    record Refusal(String kind, String code) {}
+
+    /** Ends the key with a refusal. False when it has an outcome already; waits for a concurrent writer of the key. */
+    boolean refuseKey(Scope scope, String commandKey, String requestHash, String actor, String reason, Refusal refusal);
 
     Optional<Recorded> recorded(Scope scope, String commandKey);
 

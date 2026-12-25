@@ -176,6 +176,12 @@ public class PricingServiceImpl implements PricingService {
     }
 
     @Override
+    public Generation generation(Actor caller, Scope scope, UUID generationId) {
+        caller.require(PricingPermissions.READ);
+        return transaction.readOnly(() -> prices.generation(scope, generationId).orElseThrow(Problem::notFound));
+    }
+
+    @Override
     public PriceBatch current(Actor caller, Scope scope, UUID profileId, UUID marketId) {
         caller.require(PricingPermissions.READ);
         return transaction.readOnly(

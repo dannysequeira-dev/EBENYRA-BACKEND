@@ -63,6 +63,8 @@ Open from review, to decide before S13, S14 or S35 consume prices:
 - A selection priced without a model that names a participant or a covering side carries no role.
 - A refusal that cannot be recorded is not counted in a metric.
 
+`GET /internal/v1/price-generations/{generationId}` answers every price of one calculation.
+
 A command key has one outcome: the generation it wrote or the refusal that ended it. A new attempt after a refusal
 needs a new key. A refusal that cannot be recorded is answered as retryable.
 

@@ -41,7 +41,10 @@ public final class JdbcPriceRepository implements PriceRepository {
                 .optional()
                 .map(command -> command.generationId() == null
                         ? new Recorded(command.hash(), null, new Refusal(command.refusalKind(), command.refusalCode()))
-                        : new Recorded(command.hash(), new Generation(command.generationId(), batches(command)), null));
+                        : new Recorded(
+                                command.hash(),
+                                new Generation(command.generationId(), batches(command.generationId())),
+                                null));
     }
 
     @Override
@@ -64,9 +67,22 @@ public final class JdbcPriceRepository implements PriceRepository {
                 == 1;
     }
 
-    private List<PriceBatch> batches(Command command) {
+    @Override
+    public Optional<Generation> generation(Scope scope, UUID generationId) {
+        return jdbc.sql("""
+                        SELECT generation_id FROM price_command
+                        WHERE tenant_id = :tenant AND book_id = :book AND generation_id = :generation""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("generation", generationId)
+                .query((row, n) -> row.getObject("generation_id", UUID.class))
+                .optional()
+                .map(found -> new Generation(found, batches(found)));
+    }
+
+    private List<PriceBatch> batches(UUID generationId) {
         return jdbc.sql("SELECT content FROM price_batch WHERE generation_id = :generation ORDER BY ordinal")
-                .param("generation", command.generationId())
+                .param("generation", generationId)
                 .query((row, n) -> read(row.getString("content")))
                 .list();
     }

@@ -20,6 +20,9 @@ public interface PriceRepository {
 
     Optional<Recorded> recorded(Scope scope, String commandKey);
 
+    /** Every price of one calculation, or empty when the scope has no such generation. */
+    Optional<Generation> generation(Scope scope, UUID generationId);
+
     /** False when the key is recorded already; a concurrent command with the same key waits for this answer. */
     boolean record(Scope scope, String commandKey, String requestHash, UUID generationId, String actor, String reason);
 

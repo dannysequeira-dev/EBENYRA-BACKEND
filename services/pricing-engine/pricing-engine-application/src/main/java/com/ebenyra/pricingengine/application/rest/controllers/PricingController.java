@@ -85,6 +85,15 @@ public class PricingController {
                         request.markets()));
     }
 
+    @GetMapping("/price-generations/{generationId}")
+    public Generation generation(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID generationId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId) {
+        return prices.generation(caller, caller.scope(tenantId, bookId), generationId);
+    }
+
     @GetMapping("/prices/{marketId}")
     public PriceBatch current(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,

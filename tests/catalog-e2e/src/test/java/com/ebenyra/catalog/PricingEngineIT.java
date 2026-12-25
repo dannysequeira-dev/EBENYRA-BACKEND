@@ -614,4 +614,24 @@ class PricingEngineIT {
             proxy.stop(0);
         }
     }
+
+    @Test
+    void aGenerationAnswersItsWholeMemberSetToItsOwnScopeOnly() {
+        UUID profile = UUID.randomUUID();
+        var written = ok(calculate(calculation(
+                        "profileId", profile, "markets", List.of(modelled(total25, 0), modelled(total35, 0)))))
+                .body();
+        String path =
+                "/internal/v1/price-generations/" + written.get("generationId").asString();
+
+        var read = ok(get(pricing, OPERATIONS, path + stack.scopeQuery())).body();
+        assertThat(read).isEqualTo(written);
+        assertThat(read.get("batches")).hasSize(2);
+        assertThat(get(pricing, OPERATIONS, "/internal/v1/price-generations/" + UUID.randomUUID() + stack.scopeQuery())
+                        .status())
+                .isEqualTo(404);
+        assertThat(get(pricing, OPERATIONS, path + "?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID())
+                        .status())
+                .isEqualTo(403);
+    }
 }

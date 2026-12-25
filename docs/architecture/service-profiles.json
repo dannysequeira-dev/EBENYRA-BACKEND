@@ -140,7 +140,9 @@
       "id": "S14",
       "name": "market-publication",
       "profile": "simplified-cqrs-orchestration",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/market-publication", "kind": "service"}]
     },
     {
       "id": "S15",

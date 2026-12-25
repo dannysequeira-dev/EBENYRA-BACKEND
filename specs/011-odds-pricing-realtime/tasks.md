@@ -103,6 +103,10 @@ guards and foreign-scope reads. T304-T305 are not started.
 - [ ] T405 Independent operator/security review, fix/re-review, contracts
   and evidence commit.
 
+C4 evidence (partial): S14 is registered with board intent only (on/off with a bounded-age S07 read). T401-T405 stay
+open: publication of price generations, market suspension, expiry facts, owner facts through a broker, restore proof
+and independent review.
+
 ## C5 — materialized experience and gateways
 - [ ] T501 Register S35, independent projection DB, replay log/inbox,
   scope/version guards, bootstrap/rebuild and consistent generation. RT-01.

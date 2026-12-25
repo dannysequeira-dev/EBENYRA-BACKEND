@@ -1,0 +1,87 @@
+package com.ebenyra.marketpublication.adapter.out.persistence;
+
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.marketpublication.application.port.BoardStore;
+import com.ebenyra.marketpublication.domain.EventBoard;
+import java.sql.Timestamp;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+@Component
+public class JdbcBoardStore implements BoardStore {
+
+    private final JdbcClient jdbc;
+
+    public JdbcBoardStore(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public EventBoard lock(Scope scope, UUID eventId) {
+        statement(scope, eventId, """
+                        INSERT INTO event_board (tenant_id, book_id, event_id) VALUES (:tenant, :book, :event)
+                        ON CONFLICT DO NOTHING""").update();
+        return select(scope, eventId, " FOR UPDATE").orElseThrow();
+    }
+
+    @Override
+    public Optional<EventBoard> find(Scope scope, UUID eventId) {
+        return select(scope, eventId, "");
+    }
+
+    private Optional<EventBoard> select(Scope scope, UUID eventId, String lock) {
+        return statement(scope, eventId, """
+                        SELECT intent, revision, sporting_status, owner_revision, observed_at FROM event_board
+                        WHERE tenant_id = :tenant AND book_id = :book AND event_id = :event""" + lock)
+                .query((row, n) -> new EventBoard(
+                        EventBoard.Intent.valueOf(row.getString("intent")),
+                        row.getLong("revision"),
+                        row.getString("sporting_status"),
+                        row.getInt("owner_revision"),
+                        row.getTimestamp("observed_at") == null
+                                ? null
+                                : row.getTimestamp("observed_at").toInstant()))
+                .optional();
+    }
+
+    @Override
+    public void save(Scope scope, UUID eventId, EventBoard board) {
+        statement(scope, eventId, """
+                        UPDATE event_board SET intent = :intent, revision = :revision, sporting_status = :status,
+                            owner_revision = :owner, observed_at = :observed
+                        WHERE tenant_id = :tenant AND book_id = :book AND event_id = :event""")
+                .param("intent", board.intent().name())
+                .param("revision", board.revision())
+                .param("status", board.sportingStatus(), java.sql.Types.VARCHAR)
+                .param("owner", board.ownerRevision())
+                .param(
+                        "observed",
+                        board.observedAt() == null ? null : Timestamp.from(board.observedAt()),
+                        java.sql.Types.TIMESTAMP)
+                .update();
+    }
+
+    @Override
+    public void record(Scope scope, UUID eventId, EventBoard board, String actor, String reason) {
+        statement(scope, eventId, """
+                        INSERT INTO event_board_change (tenant_id, book_id, event_id, revision, intent,
+                            sporting_status, owner_revision, actor, reason)
+                        VALUES (:tenant, :book, :event, :revision, :intent, :status, :owner, :actor, :reason)""")
+                .param("revision", board.revision())
+                .param("intent", board.intent().name())
+                .param("status", board.sportingStatus(), java.sql.Types.VARCHAR)
+                .param("owner", board.ownerRevision())
+                .param("actor", actor)
+                .param("reason", reason)
+                .update();
+    }
+
+    private JdbcClient.StatementSpec statement(Scope scope, UUID eventId, String sql) {
+        return jdbc.sql(sql)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("event", eventId);
+    }
+}

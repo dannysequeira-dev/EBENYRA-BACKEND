@@ -6,7 +6,7 @@ top=$(git rev-parse --show-toplevel) || { echo "Not inside a git work tree." >&2
 cd "$top" || { echo "Cannot enter $top." >&2; exit 1; }
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-SERVICES="wallet ledger transactions reconciliation recovery-control sports-catalog event-lifecycle market-catalog probability-model pricing-engine sports-feed-adapter trading-operations"
+SERVICES="wallet ledger transactions reconciliation recovery-control sports-catalog event-lifecycle market-catalog probability-model pricing-engine sports-feed-adapter trading-operations market-publication"
 # The sandbox is opened with keys that are generated here, each run, and never committed. They live
 # in this directory until the run ends.
 RECOVERY=.artifacts/recovery

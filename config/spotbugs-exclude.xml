@@ -43,6 +43,10 @@
       <Field type="com.ebenyra.tradingoperations.application.InstructionService"/>
       <Field type="com.ebenyra.tradingoperations.application.port.InstructionStore"/>
       <Field type="com.ebenyra.tradingoperations.application.port.Pricing"/>
+      <Field type="com.ebenyra.marketpublication.application.BoardService"/>
+      <Field type="com.ebenyra.marketpublication.application.port.BoardStore"/>
+      <Field type="com.ebenyra.marketpublication.application.port.BoardFacts"/>
+      <Field type="com.ebenyra.marketpublication.application.port.Fixtures"/>
       <Field type="com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository"/>
       <Field type="com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository"/>
       <Field type="com.ebenyra.pricingengine.domain.service.ports.input.service.PricingService"/>

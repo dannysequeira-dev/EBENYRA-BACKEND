@@ -33,3 +33,5 @@ S08 sports-feed-adapter committed with open items listed under C3 in `tasks.md`.
 Image gate passed with the S11, S12 and S08 images on the tree of 970d3e0 plus the scrape-target count fix in scripts/check-images.sh. Whether its restore steps cover the three new databases has not been checked (T601).
 
 S13 first slice committed; resume: T304-T305 and S14 (T401), with T103-T105, T203-T207 and the S08 gaps still open.
+
+Architect plan for T103/T104/T401-T403 (8 slices): slice 1 (S12 generation read) and slice 2 (S14 board) done. Next: slice 3, atomic publication of one generation, then suspend/resume/close, then ADR-028 and the relay.

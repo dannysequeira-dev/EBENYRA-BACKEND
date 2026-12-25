@@ -65,6 +65,10 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_MARKET_CATALOG_SHA256}
         permissions: ["events:read"]
         scopes: ${EBENYRA_CALLER_MARKET_CATALOG_SCOPES}
+      market-publication:
+        token-sha256: ${EBENYRA_CALLER_MARKET_PUBLICATION_SHA256}
+        permissions: ["events:read"]
+        scopes: ${EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES}
   # The catalog is read with this service's own read-only credential.
   catalog:
     url: ${EBENYRA_CATALOG_URL}

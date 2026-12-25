@@ -233,10 +233,12 @@ wait_for() {
   done
   fail "$description"
 }
+# Every service of the list, counted so that adding one cannot leave it unscraped.
 prometheus_targets_up() {
+  expected=$(echo "$SERVICES" | wc -w | tr -d ' ')
   compose exec -T prometheus wget -q -O - \
     'http://127.0.0.1:9090/api/v1/query?query=count(up%7Bjob%3D%22ebenyra%22%7D%3D%3D1)' \
-    | grep -q '"8"'
+    | grep -q "\"$expected\""
 }
 money_metrics_present() {
   compose exec -T prometheus wget -q -O - \

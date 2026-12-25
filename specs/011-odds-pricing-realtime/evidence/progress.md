@@ -29,3 +29,5 @@ Status: **in progress**; RB-7 mechanism built under D011-15 ([c1-rb7.md](c1-rb7.
 - Resume point: T203-T207 gaps as listed in `tasks.md`, then C3 (T301).
 
 S08 sports-feed-adapter committed with open items listed under C3 in `tasks.md`. Resume: S13 trading-operations (T303), with T203-T207 and T103-T105 still open. Image gate not run since before RB-7.
+
+Image gate passed with the S11, S12 and S08 images on the tree of 970d3e0 plus the scrape-target count fix in scripts/check-images.sh. Whether its restore steps cover the three new databases has not been checked (T601).

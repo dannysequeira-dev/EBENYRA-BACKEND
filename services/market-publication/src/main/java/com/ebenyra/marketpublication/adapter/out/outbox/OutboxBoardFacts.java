@@ -7,34 +7,44 @@ import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.stereotype.Component;
 
-/** Nothing relays these facts yet. */
-@Component
-public class OutboxBoardFacts implements BoardFacts {
+/** Nothing relays these facts yet. A consumer reads a missing {@code authorityUntil} as no authority. */
+public final class OutboxBoardFacts implements BoardFacts {
 
     private final OutboxWriter outbox;
+    private final Duration maxAuthorityAge;
 
-    public OutboxBoardFacts(OutboxWriter outbox) {
+    public OutboxBoardFacts(OutboxWriter outbox, Duration maxAuthorityAge) {
         this.outbox = outbox;
+        this.maxAuthorityAge = maxAuthorityAge;
     }
 
     @Override
     public void changed(Scope scope, UUID eventId, EventBoard board) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("eventId", eventId.toString());
+        payload.put("intent", board.intent().name());
+        payload.put("revision", board.revision());
+        payload.put("sportingStatus", board.sportingStatus() == null ? "" : board.sportingStatus());
+        payload.put("ownerRevision", board.ownerRevision());
+        // Withdrawn or never given authority is stated by leaving it out.
+        if (board.observedAt() != null && board.observedAt().isAfter(Instant.EPOCH)) {
+            payload.put(
+                    "authorityUntil", board.observedAt().plus(maxAuthorityAge).toString());
+        }
         outbox.append(
                 scope,
                 "EventBoardChanged",
                 "EventBoard",
                 DerivedId.of("event-board", scope.tenantId(), scope.bookId(), eventId),
                 board.revision(),
-                Map.of(
-                        "eventId", eventId.toString(),
-                        "intent", board.intent().name(),
-                        "revision", board.revision(),
-                        "sportingStatus", board.sportingStatus() == null ? "" : board.sportingStatus(),
-                        "ownerRevision", board.ownerRevision()));
+                payload);
     }
 
     @Override
@@ -58,6 +68,16 @@ public class OutboxBoardFacts implements BoardFacts {
                         "priceVersion", offer.version(),
                         "boardRevision", offer.boardRevision(),
                         "validUntil", offer.validUntil().toString(),
-                        "cause", offer.cause() == null ? "" : offer.cause()));
+                        "cause", offer.cause() == null ? "" : offer.cause(),
+                        "marketRevision", price.marketRevision(),
+                        "selections", shown(price.selections())));
+    }
+
+    /** Only what is shown of a selection: never the inputs of its price. */
+    private static List<Map<String, Object>> shown(List<PricedMarket.Selection> selections) {
+        return selections.stream()
+                .map(selection -> Map.<String, Object>of(
+                        "key", selection.key(), "american", selection.american(), "decimal", selection.decimal()))
+                .toList();
     }
 }

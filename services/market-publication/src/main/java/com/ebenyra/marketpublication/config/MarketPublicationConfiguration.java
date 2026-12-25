@@ -1,6 +1,7 @@
 package com.ebenyra.marketpublication.config;
 
 import com.ebenyra.common.application.ports.IdempotentCommands;
+import com.ebenyra.common.application.ports.OutboxWriter;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.infrastructure.dataaccess.CommandReceipts;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
@@ -9,6 +10,7 @@ import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.marketpublication.adapter.out.http.HttpFixtures;
 import com.ebenyra.marketpublication.adapter.out.http.HttpMarkets;
 import com.ebenyra.marketpublication.adapter.out.http.HttpPrices;
+import com.ebenyra.marketpublication.adapter.out.outbox.OutboxBoardFacts;
 import com.ebenyra.marketpublication.application.BoardService;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
@@ -45,6 +47,11 @@ public class MarketPublicationConfiguration {
     Fixtures fixtures(
             PublicationProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
         return new HttpFixtures(properties.events().url(), properties.events().token(), builder, json, transport);
+    }
+
+    @Bean
+    BoardFacts boardFacts(OutboxWriter outbox, PublicationProperties properties) {
+        return new OutboxBoardFacts(outbox, properties.maxAuthorityAge());
     }
 
     @Bean

@@ -67,6 +67,14 @@ final class FactContract {
             case "string" -> value.isString();
             case "integer" -> value.isIntegralNumber();
             case "boolean" -> value.isBoolean();
+            case "selections" ->
+                value.isArray()
+                        && !value.isEmpty()
+                        && value.valueStream()
+                                .allMatch(selection -> selection.size() == 3
+                                        && selection.path("key").isString()
+                                        && selection.path("american").isString()
+                                        && selection.path("decimal").isString());
             case "uuid|null" -> value.isNull() || is("uuid", value);
             case "uuid" -> {
                 try {

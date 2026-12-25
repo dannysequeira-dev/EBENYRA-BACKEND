@@ -788,6 +788,14 @@ class PricingEngineIT {
                         .get("visibility")
                         .asString())
                 .isEqualTo("NONE");
+        // A consumer of the facts learns that the authority was withdrawn.
+        assertThat(CatalogStack.count(
+                        "market_publication",
+                        "SELECT count(*) FROM (SELECT payload FROM outbox_event WHERE event_type = 'EventBoardChanged'"
+                                + " AND payload ->> 'eventId' = ? ORDER BY sequence DESC LIMIT 1) latest"
+                                + " WHERE latest.payload -> 'authorityUntil' IS NULL",
+                        event.toString()))
+                .isEqualTo(1);
     }
 
     private static void obeysTheFactContract() {

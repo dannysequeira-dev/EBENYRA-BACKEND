@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -166,6 +167,18 @@ public class PublicationService {
             Instant asked,
             List<PricedMarket> generation) {
         Scope scope = command.scope();
+        // Market statements are locked first, in one order, and before any board.
+        for (PricedMarket price : generation.stream()
+                .sorted(Comparator.comparing(PricedMarket::marketId))
+                .toList()) {
+            if (offers.marketStated(scope.tenantId(), price.marketId(), price.marketRevision())
+                    > price.marketRevision()) {
+                throw Problem.conflict("MARKET_CHANGED", "A market is not defined at the priced revision");
+            }
+            if (boards.marketQuarantined(price.marketId())) {
+                throw Problem.conflict("MARKET_QUARANTINED", "The market owner stated contradicting facts");
+            }
+        }
         Instant now = now();
         EventBoard board = BoardObservation.record(
                 boards, facts, scope, event, sporting, asked, command.actor(), maxAuthorityAge, false);

@@ -154,6 +154,8 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
   Built and tested. Open: no meter for a view left blocked after its cause is gone; no tenant-wide block; no test of a
   well-formed fact with a malformed event id.
 - [ ] K07 S10 relay and offer invalidation (9).
+  Built and tested. Open: tests of a command in flight against a market fact, market reconcile, and the S10 cutover
+  with a legacy row; the bounds stated in ADR-028 "Not built".
 - [ ] K08 S12 relay; a newer accepted price locks only the offer it supersedes (9).
 - [ ] K09 Invalidation commands for provider degradation, model retirement, trading suspension and policy, repeated
   until acknowledged (9).

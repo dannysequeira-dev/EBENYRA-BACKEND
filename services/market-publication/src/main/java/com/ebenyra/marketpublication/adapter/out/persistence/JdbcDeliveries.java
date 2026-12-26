@@ -30,7 +30,9 @@ public class JdbcDeliveries implements Deliveries {
                             "EventCancelled",
                             "EventAbandoned")
                     .stream()
-                    .collect(Collectors.toMap(Function.identity(), type -> "status"))));
+                    .collect(Collectors.toMap(Function.identity(), type -> "status"))),
+            "market-catalog",
+            Inbox.Slots.perType(Map.of("MarketDefined", "state", "MarketArchived", "state")));
 
     private final Inbox inbox;
     private final JsonMapper json;

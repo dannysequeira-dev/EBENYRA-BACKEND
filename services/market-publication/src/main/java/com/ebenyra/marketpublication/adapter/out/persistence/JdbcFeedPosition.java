@@ -17,5 +17,6 @@ public class JdbcFeedPosition implements FeedPosition {
     @Override
     public void forget() {
         positions.forget(CONSUMER);
+        positions.forget(MARKETS);
     }
 }

@@ -13,7 +13,7 @@ import org.slf4j.MDC;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The outbox of this service, written in the transaction of the change. Nothing relays it yet. */
+/** The outbox of this service, written in the transaction of the change. The relay sends it on (ADR-028). */
 public final class JdbcMarketFacts implements MarketFacts {
 
     private final JdbcClient jdbc;

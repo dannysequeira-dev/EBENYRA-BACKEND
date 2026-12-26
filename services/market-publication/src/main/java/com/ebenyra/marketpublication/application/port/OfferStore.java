@@ -35,4 +35,13 @@ public interface OfferStore {
     List<Lapsed> lapsed(Instant now, int limit);
 
     record Lapsed(Scope scope, UUID profileId, UUID marketId, UUID eventId) {}
+
+    /** Keeps the newest revision stated of a market, holding it until the transaction ends, and answers it. */
+    int marketStated(UUID tenantId, UUID marketId, int revision);
+
+    /** The open offers of a market in every book of the tenant, ordered by event. */
+    List<Lapsed> openOf(UUID tenantId, UUID marketId);
+
+    /** Every open offer. */
+    List<Lapsed> openEverywhere();
 }

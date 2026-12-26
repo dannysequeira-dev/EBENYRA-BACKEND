@@ -63,6 +63,7 @@ class PricingEngineIT {
 
     private static ConfigurableApplicationContext trading;
     private static ConfigurableApplicationContext publication;
+    private static String[] publicationArguments;
 
     @BeforeAll
     static void start() {
@@ -92,20 +93,20 @@ class PricingEngineIT {
                         "--EBENYRA_MODELS_TOKEN=" + PRICING));
         prepare();
         trading = trading(CatalogStack.url(pricing));
-        publication = MarketPublicationApplication.builder()
-                .run(CatalogStack.arguments(
-                        "market_publication",
-                        WITHOUT_ORM,
-                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
-                        "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(ExperienceView.BOARD_TOKEN),
-                        "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + stack.tenant + "/" + stack.book,
-                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
-                        "--EBENYRA_EVENTS_URL=" + CatalogStack.url(stack.events),
-                        "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token",
-                        "--EBENYRA_PRICING_URL=" + CatalogStack.url(pricing),
-                        "--EBENYRA_PRICING_TOKEN=synthetic-publication-token",
-                        "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
-                        "--EBENYRA_MARKETS_TOKEN=synthetic-publication-token"));
+        publicationArguments = CatalogStack.arguments(
+                "market_publication",
+                WITHOUT_ORM,
+                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(ExperienceView.BOARD_TOKEN),
+                "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + stack.tenant + "/" + stack.book,
+                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                "--EBENYRA_EVENTS_URL=" + CatalogStack.url(stack.events),
+                "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token",
+                "--EBENYRA_PRICING_URL=" + CatalogStack.url(pricing),
+                "--EBENYRA_PRICING_TOKEN=synthetic-publication-token",
+                "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                "--EBENYRA_MARKETS_TOKEN=synthetic-publication-token");
+        publication = MarketPublicationApplication.builder().run(publicationArguments);
     }
 
     private static ConfigurableApplicationContext trading(String pricingUrl) {
@@ -271,6 +272,22 @@ class PricingEngineIT {
         selection.put("key", key);
         selection.put("american", american);
         return selection;
+    }
+
+    private static Map<String, Object> typed(UUID market, int expected) {
+        return Map.of(
+                "marketId",
+                market,
+                "marketRevision",
+                revision(market),
+                "strategy",
+                "MANUAL",
+                "expectedVersion",
+                expected,
+                "source",
+                "trader",
+                "selections",
+                List.of(selection("OUTCOME:OVER", "-110"), selection("OUTCOME:UNDER", "-110")));
     }
 
     private static Map<String, Object> modelled(UUID market, int expected) {
@@ -682,6 +699,97 @@ class PricingEngineIT {
                         OPERATIONS,
                         "/internal/v1/offers/" + market + stack.scopeQuery() + "&profileId=" + profile))
                 .body();
+    }
+
+    @Test
+    void contradictingOrUnappliedMarketFactsKeepTheMarketFromBeingOffered() {
+        var fixtures = new MarketFixtures(stack);
+        // Lines that no model covers, priced by hand under the registered template.
+        UUID contradicted = market(fixtures, totalTemplate, List.of(specifier("line", "4.5")), overUnder());
+        UUID unapplied = market(fixtures, totalTemplate, List.of(specifier("line", "5.5")), overUnder());
+        var facts = publication.getBean(com.ebenyra.marketpublication.application.MarketFactService.class);
+        UUID profile = UUID.randomUUID();
+        int board = board("ON_BOARD", view());
+        var first = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(contradicted, 0)))))
+                .body();
+        ok(publish(first, board));
+
+        // Two facts that state one revision differently: the offer goes down and nothing brings the market back.
+        for (String said : List.of("one", "another")) {
+            facts.marketStated(
+                    new com.ebenyra.marketpublication.domain.Delivery(
+                            UUID.randomUUID(),
+                            "market-catalog",
+                            "MarketDefined",
+                            1,
+                            "Market",
+                            contradicted,
+                            revision(contradicted),
+                            stack.tenant,
+                            null,
+                            "{\"said\":\"" + said + "\"}"),
+                    revision(contradicted));
+        }
+        assertThat(offer(contradicted, profile).get("cause").asString()).isEqualTo("MARKET_CONFLICT");
+        long held = ok(control(contradicted, profile, "SUSPEND", null))
+                .body()
+                .get("revision")
+                .asLong();
+        assertThat(control(contradicted, profile, "RESUME", held).code()).isEqualTo("MARKET_QUARANTINED");
+        var next = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(contradicted, 1)))))
+                .body();
+        assertThat(publish(next, board).code()).isEqualTo("MARKET_QUARANTINED");
+
+        // A fact that could not be applied refuses a command whose read of the market is older than it.
+        var other = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(unapplied, 0)))))
+                .body();
+        facts.distrustMarket(stack.tenant, unapplied, revision(unapplied) + 1L);
+        assertThat(publish(other, board).code()).isEqualTo("MARKET_CHANGED");
+        board("OFF_BOARD", null);
+    }
+
+    @Test
+    void anArchivedMarketTakesItsOfferDownThroughTheBroker() {
+        String broker = System.getenv("EBENYRA_TEST_BROKER");
+        assertThat(broker).as("the gate runs a broker").isNotNull();
+        String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
+        var fixtures = new MarketFixtures(stack);
+        UUID total45 = market(fixtures, totalTemplate, List.of(specifier("line", "0.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total45, 0)))))
+                .body();
+        int revision = view();
+        ok(publish(generation, board("ON_BOARD", revision)));
+        assertThat(offer(total45, profile).get("available").asBoolean()).isTrue();
+
+        var consuming = java.util.stream.Stream.concat(
+                        java.util.Arrays.stream(publicationArguments), java.util.stream.Stream.of(bootstrap))
+                .toArray(String[]::new);
+        try (var relaying = stack.startMarkets(
+                        CatalogStack.url(stack.catalog),
+                        CatalogStack.url(stack.events),
+                        bootstrap,
+                        "--ebenyra.broker.relay=true");
+                var consumer = MarketPublicationApplication.builder().run(consuming)) {
+            assertThat(consumer.isRunning()).isTrue();
+            assertThat(relaying.isRunning()).isTrue();
+            // Recovery at the first start finds the offer as the owner has it.
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(60))
+                    .until(() -> CatalogStack.count(
+                                    "market_publication",
+                                    "SELECT count(*) FROM consumer_position"
+                                            + " WHERE consumer = 'market-publication-markets-1'")
+                            > 0);
+            assertThat(offer(total45, profile).get("available").asBoolean()).isTrue();
+
+            ok(fixtures.change(total45, "archive", revision(total45)));
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(60))
+                    .until(() -> !offer(total45, profile).get("available").asBoolean());
+            assertThat(offer(total45, profile).get("cause").asString()).isEqualTo("MARKET_CHANGED");
+        }
+        board("OFF_BOARD", null);
     }
 
     @Test

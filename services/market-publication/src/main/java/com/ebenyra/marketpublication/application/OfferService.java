@@ -152,6 +152,16 @@ public class OfferService {
         Scope scope = command.scope();
         UUID profile = command.profileId();
         UUID market = command.marketId();
+        if (command.action() == Action.RESUME) {
+            // The statement is locked first; a fact that arrives meanwhile waits and then sees this offer.
+            if (offers.marketStated(scope.tenantId(), market, published.marketRevision())
+                    > published.marketRevision()) {
+                throw Problem.conflict("REPUBLISH_REQUIRED", "The market changed since it was published");
+            }
+            if (boards.marketQuarantined(market)) {
+                throw Problem.conflict("MARKET_QUARANTINED", "The market owner stated contradicting facts");
+            }
+        }
         EventBoard board = boards.lock(scope, published.eventId());
         Offer offer = offers.find(scope, profile, market).orElseThrow(Problem::notFound);
         if (command.expectedRevision() != null && command.expectedRevision() != offer.revision()) {

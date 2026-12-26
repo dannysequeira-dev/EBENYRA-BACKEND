@@ -13,6 +13,7 @@ import com.ebenyra.marketpublication.adapter.out.http.HttpPrices;
 import com.ebenyra.marketpublication.adapter.out.outbox.OutboxBoardFacts;
 import com.ebenyra.marketpublication.application.AuthorityService;
 import com.ebenyra.marketpublication.application.BoardService;
+import com.ebenyra.marketpublication.application.MarketFactService;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
 import com.ebenyra.marketpublication.application.PublicationService;
@@ -156,5 +157,16 @@ public class MarketPublicationConfiguration {
     @Bean
     ReconciliationService reconciliationService(AuthorityService authority, FeedPosition feed, UnitOfWork transaction) {
         return new ReconciliationService(authority, feed, transaction);
+    }
+
+    @Bean
+    MarketFactService marketFactService(
+            Deliveries deliveries,
+            OfferStore offers,
+            BoardStore boards,
+            BoardFacts facts,
+            Markets markets,
+            UnitOfWork transaction) {
+        return new MarketFactService(deliveries, offers, boards, facts, markets, transaction);
     }
 }

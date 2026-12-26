@@ -185,4 +185,47 @@ public class JdbcOfferStore implements OfferStore {
                 row.getLong("board_revision"),
                 row.getTimestamp("valid_until").toInstant());
     }
+
+    @Override
+    public int marketStated(UUID tenantId, UUID marketId, int revision) {
+        return jdbc.sql("""
+                        INSERT INTO market_statement AS held (tenant_id, market_id, revision)
+                        VALUES (:tenant, :market, :revision)
+                        ON CONFLICT (tenant_id, market_id)
+                        DO UPDATE SET revision = greatest(held.revision, :revision)
+                        RETURNING revision""")
+                .param("tenant", tenantId)
+                .param("market", marketId)
+                .param("revision", revision)
+                .query(Integer.class)
+                .single();
+    }
+
+    @Override
+    public List<Lapsed> openOf(UUID tenantId, UUID marketId) {
+        return open(jdbc.sql(OPEN + " AND o.tenant_id = :tenant AND o.market_id = :market" + OPEN_ORDER)
+                .param("tenant", tenantId)
+                .param("market", marketId));
+    }
+
+    @Override
+    public List<Lapsed> openEverywhere() {
+        return open(jdbc.sql(OPEN + OPEN_ORDER));
+    }
+
+    private static final String OPEN = """
+            SELECT o.tenant_id, o.book_id, o.profile_id, o.market_id, p.event_id FROM market_offer o
+            JOIN publication p USING (tenant_id, book_id, profile_id, market_id, version)
+            WHERE o.state = 'OPEN'""";
+
+    private static final String OPEN_ORDER = " ORDER BY p.event_id, o.book_id, o.profile_id, o.market_id";
+
+    private static List<Lapsed> open(JdbcClient.StatementSpec query) {
+        return query.query((row, n) -> new Lapsed(
+                        new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
+                        row.getObject("profile_id", UUID.class),
+                        row.getObject("market_id", UUID.class),
+                        row.getObject("event_id", UUID.class)))
+                .list();
+    }
 }

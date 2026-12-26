@@ -32,6 +32,9 @@ public interface BoardStore {
     /** Whether contradicting facts of the event were received. Nothing of it is offered until it is rebuilt. */
     boolean quarantined(UUID eventId);
 
+    /** Whether contradicting facts of the market were received. */
+    boolean marketQuarantined(UUID marketId);
+
     /** Whether a command with this key has committed. A replay is answered without asking any owner. */
     boolean answered(Scope scope, String commandKey);
 

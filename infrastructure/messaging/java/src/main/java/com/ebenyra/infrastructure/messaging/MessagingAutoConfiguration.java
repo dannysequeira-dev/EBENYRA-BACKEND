@@ -1,6 +1,7 @@
 package com.ebenyra.infrastructure.messaging;
 
 import com.ebenyra.infrastructure.outbox.OutboxRelay;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -38,7 +39,10 @@ public final class MessagingAutoConfiguration {
 
     @Bean
     @ConditionalOnBean(FactHandler.class)
-    ListenerLoop factListener(BrokerProperties broker, JsonMapper json, FactHandler handler, JdbcClient jdbc) {
-        return new ListenerLoop(broker, json, handler, new ConsumerPositions(jdbc), new FactQuarantine(jdbc));
+    ListenerLoops factListeners(BrokerProperties broker, JsonMapper json, List<FactHandler> handlers, JdbcClient jdbc) {
+        return new ListenerLoops(handlers.stream()
+                .map(handler ->
+                        new ListenerLoop(broker, json, handler, new ConsumerPositions(jdbc), new FactQuarantine(jdbc)))
+                .toList());
     }
 }

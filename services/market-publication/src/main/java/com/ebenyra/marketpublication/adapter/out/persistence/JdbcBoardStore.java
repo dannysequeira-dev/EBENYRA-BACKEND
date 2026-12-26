@@ -92,11 +92,21 @@ public class JdbcBoardStore implements BoardStore {
 
     @Override
     public boolean quarantined(UUID eventId) {
+        return contradicted("event-lifecycle", eventId);
+    }
+
+    @Override
+    public boolean marketQuarantined(UUID marketId) {
+        return contradicted("market-catalog", marketId);
+    }
+
+    private boolean contradicted(String producer, UUID aggregate) {
         return jdbc.sql("""
                         SELECT count(*) FROM inbox_conflict
-                        WHERE consumer = :consumer AND producer = 'event-lifecycle' AND aggregate_id = :event""")
+                        WHERE consumer = :consumer AND producer = :producer AND aggregate_id = :aggregate""")
                         .param("consumer", JdbcDeliveries.CONSUMER)
-                        .param("event", eventId)
+                        .param("producer", producer)
+                        .param("aggregate", aggregate)
                         .query(Long.class)
                         .single()
                 > 0;

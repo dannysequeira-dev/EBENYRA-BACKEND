@@ -4,7 +4,6 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.binder.MeterBinder;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -28,7 +27,6 @@ import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.SmartLifecycle;
 import org.springframework.dao.NonTransientDataAccessResourceException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
@@ -42,7 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
  * its event or else the whole consumer. A failure of the consumer's own database or of a remote owner moves nothing
  * and is not counted against the record.
  */
-final class ListenerLoop implements SmartLifecycle, MeterBinder {
+final class ListenerLoop {
 
     private static final int ATTEMPTS = 8;
     private static final long FIRST_DELAY_MILLIS = 200;
@@ -82,18 +80,18 @@ final class ListenerLoop implements SmartLifecycle, MeterBinder {
         this.positions = positions;
     }
 
-    @Override
-    public void bindTo(MeterRegistry registry) {
+    void bindTo(MeterRegistry registry) {
         Gauge.builder("ebenyra.facts.stalled", this, loop -> loop.stalled ? 1 : 0)
+                .tag("producer", handler.producer())
                 .register(registry);
         FunctionCounter.builder("ebenyra.facts.quarantined", quarantined, AtomicLong::get)
+                .tag("producer", handler.producer())
                 .register(registry);
     }
 
-    @Override
-    public synchronized void start() {
+    synchronized void start() {
         running = true;
-        thread = new Thread(this::run, "fact-listener");
+        thread = new Thread(this::run, "fact-listener-" + handler.producer());
         thread.start();
     }
 
@@ -358,8 +356,7 @@ final class ListenerLoop implements SmartLifecycle, MeterBinder {
         }
     }
 
-    @Override
-    public synchronized void stop() {
+    synchronized void stop() {
         if (thread != null) {
             running = false;
             if (consumer != null) {
@@ -374,8 +371,7 @@ final class ListenerLoop implements SmartLifecycle, MeterBinder {
         }
     }
 
-    @Override
-    public synchronized boolean isRunning() {
+    synchronized boolean isRunning() {
         return thread != null;
     }
 }

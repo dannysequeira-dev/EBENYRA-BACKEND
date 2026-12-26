@@ -17,7 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Delivers one record at a time and commits its offset after the handler returned. A record that keeps failing blocks
- * its partition and nothing is skipped; a record that is no fact at all is logged and passed over (ADR-028).
+ * its partition. A record that is no fact at all is logged and passed over, and the position is the broker's: both are
+ * short of ADR-028, which requires quarantine and a consumer-held position before the broker is enabled.
  */
 final class ListenerLoop implements SmartLifecycle {
 

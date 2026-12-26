@@ -111,7 +111,7 @@ recording of lapsed offers, the S14 fact contract and the logical restore of its
 are built. T401-T405 stay open: owner facts through a broker, race/rollback/expiry tests and the T405 review.
 
 Transport (partial): the S07 relay, the broker transport module and the S14 consumer of S07 facts are built and were
-reviewed to GO for a local commit with the transport off by default. ADR-028 awaits owner acceptance. The sandbox
+reviewed to GO for a local commit with the transport off by default. ADR-028 was accepted by the owner on 2026-12-26 with nine enabling conditions. The sandbox
 composition, principals and access lists, alerts, restore and fault tests are open, as are the S10 and S12 relays.
 
 ## C5 — materialized experience and gateways
@@ -138,6 +138,21 @@ C5 progress (partial, nothing above is ticked): S14 states authority and prices 
 a snapshot and relays; S35 projects board and offer facts and serves event and market reads of one book. Open: names,
 navigation and ordering (T502), profile entitlement and cursors (T503), gateways (T504-T505), replay log, stream and
 rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508).
+
+## ADR-028 enablement (owner conditions 2026-12-26)
+- [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
+  Exclusion record and cutover test done; the relay scan is still unbounded.
+- [ ] K02 Broker image lock, scan, SBOM, retention and resource bounds (2, 7).
+- [ ] K03 S35 projection generations and rebuild from the S14 snapshot (3).
+- [ ] K04 S14 owner statements and reconciliation; withdrawal-race regression (3, 9).
+- [ ] K05 Consumer-held positions and gap detection; retention-gap, restore and offset regressions (3, 8).
+- [ ] K06 Bounded retry, quarantine and metrics (1, 8).
+- [ ] K07 S10 relay and offer invalidation (9).
+- [ ] K08 S12 relay; a newer accepted price locks only the offer it supersedes (9).
+- [ ] K09 Invalidation commands for provider degradation, model retirement, trading suspension and policy, repeated
+  until acknowledged (9).
+- [ ] K10 Per-service authentication, access lists and network isolation (6).
+- [ ] K11 Drills, alerts, evidence and sandbox enablement (5, 8).
 
 ## C6 — complete delivery
 - [ ] T601 Extend root reactor/service registry, ArchUnit controls and

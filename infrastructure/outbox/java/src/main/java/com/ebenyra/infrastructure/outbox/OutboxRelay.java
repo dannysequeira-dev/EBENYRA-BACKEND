@@ -7,7 +7,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Sends the facts of this producer that have no delivery record yet, in the order in which they were written, and
+ * Sends the facts of this producer that have neither a delivery nor an exclusion record, in the order in which they were written, and
  * records each one after the sink accepted it (ADR-028). A crash between the two sends a fact again. Rows are chosen
  * by the missing record and not by a cursor, because a lower sequence can commit after a higher one.
  */
@@ -31,6 +31,7 @@ public class OutboxRelay {
                         SELECT (to_jsonb(o) - 'payload')::text AS record, o.payload::text AS payload
                         FROM outbox_event o
                         WHERE NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.event_id)
+                            AND NOT EXISTS (SELECT 1 FROM outbox_exclusion x WHERE x.event_id = o.event_id)
                         ORDER BY o.sequence LIMIT :limit""")
                 .param("limit", limit)
                 .query((row, n) -> pending(json.readTree(row.getString("record")), row.getString("payload")))

@@ -160,7 +160,7 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
   Built and tested. Open: a command in flight against a price fact and price reconcile have no test of their own. No S12 facts are in contracts/facts/catalog-facts.v1.json yet.
 - [ ] K09 Invalidation commands for provider degradation, model retirement, trading suspension and policy, repeated
   until acknowledged (9).
-  Model retirement, feed degradation and pricing policy built. Open: S13 trading suspension.
+  Model retirement, feed degradation, pricing policy and trading suspension built.
 - [ ] K10 Per-service authentication, access lists and network isolation (6).
 - [ ] K11 Drills, alerts, evidence and sandbox enablement (5, 8).
 

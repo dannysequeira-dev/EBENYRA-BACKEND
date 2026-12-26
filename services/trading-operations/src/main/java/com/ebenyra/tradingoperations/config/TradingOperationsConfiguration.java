@@ -6,9 +6,11 @@ import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPricing;
 import com.ebenyra.tradingoperations.application.InstructionService;
+import com.ebenyra.tradingoperations.application.SuspensionService;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.Pricing;
+import com.ebenyra.tradingoperations.application.port.SuspensionStore;
 import java.time.Clock;
 import java.util.Set;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -37,5 +39,10 @@ public class TradingOperationsConfiguration {
             ServiceAuthProperties callers) {
         CallerPolicy.requireExplicitScopes(callers, Set.of("trading:instruct", "trading:read"));
         return new InstructionService(store, facts, pricing, transaction, Clock.systemUTC());
+    }
+
+    @Bean
+    SuspensionService suspensionService(SuspensionStore store, InstructionFacts facts, UnitOfWork transaction) {
+        return new SuspensionService(store, facts, transaction);
     }
 }

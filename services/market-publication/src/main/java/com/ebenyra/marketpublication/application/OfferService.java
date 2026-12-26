@@ -170,6 +170,9 @@ public class OfferService {
             if (priced.contradicted()) {
                 throw Problem.conflict("PRICE_QUARANTINED", "The pricing owner stated contradicting facts");
             }
+            if (offers.tradingSuspended(scope, profile, market)) {
+                throw Problem.conflict("TRADING_SUSPENDED", "A trader holds the market suspended");
+            }
             if (offers.invalidations(scope).stream().anyMatch(stated -> stated.covers(published.lineage()))) {
                 throw Problem.conflict("REPUBLISH_REQUIRED", "An owner withdrew what the price depends on");
             }

@@ -18,7 +18,7 @@ The sandbox schema is `db/trading_operations`; production storage decisions rema
 ## Semantic contracts
 Commands/queries: MoveMainLine; SetOddsOverride; SetFollowRule; AssignLineProfile; SuspendTrading; ApproveHighRiskOverride.
 
-Published events: TradingInstructionCreated; LineProfileChanged; MainLineChanged; TradingSuspensionRequested.
+Published events: TradingInstructionCreated; LineProfileChanged; MainLineChanged; TradingSuspensionChanged.
 
 Collaborators: pricing-engine; market-publication; player-trading-risk; operations; operational-limits. These are contractual relationships, not direct database links or a finalized dependency graph.
 

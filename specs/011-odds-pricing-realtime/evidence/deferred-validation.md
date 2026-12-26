@@ -10,3 +10,4 @@ Everything listed is covered again only by the final run of both gates on the fi
 | K07 (market catalog relay, offer invalidation) | gate lint steps, focused catalog and architecture tests | full gate, image gate |
 | K08 (S12 relay, offer superseded by a newer price) | gate lint steps, focused catalog and architecture tests | full gate, image gate |
 | K09 (owner invalidations: model, feed, policy) | gate lint steps, focused catalog and architecture tests | full gate, image gate |
+| K09 (trading suspension) | gate lint steps, focused catalog and architecture tests | full gate, image gate |

@@ -1,14 +1,16 @@
 package com.ebenyra.tradingoperations.adapter.out.outbox;
 
 import com.ebenyra.common.application.ports.OutboxWriter;
+import com.ebenyra.common.domain.identity.DerivedId;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.Suspension;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
-/** Nothing relays these facts yet. */
+/** Only suspension changes are sent on, to the publication service. */
 @Component
 public class OutboxInstructionFacts implements InstructionFacts {
 
@@ -36,5 +38,27 @@ public class OutboxInstructionFacts implements InstructionFacts {
             payload.put("refusalCode", instruction.refusalCode());
         }
         outbox.append(scope, "TradingInstructionDecided", "TradingInstruction", instruction.id(), 1, payload);
+    }
+
+    @Override
+    public void suspensionChanged(Scope scope, Suspension suspension, String actor, String reason) {
+        outbox.append(
+                scope,
+                "TradingSuspensionChanged",
+                "TradingSuspension",
+                DerivedId.of(
+                        "trading-suspension",
+                        scope.tenantId(),
+                        scope.bookId(),
+                        suspension.profileId(),
+                        suspension.marketId()),
+                suspension.version(),
+                Map.of(
+                        "profileId", suspension.profileId().toString(),
+                        "marketId", suspension.marketId().toString(),
+                        "suspended", suspension.suspended(),
+                        "version", suspension.version(),
+                        "actor", actor,
+                        "reason", reason));
     }
 }

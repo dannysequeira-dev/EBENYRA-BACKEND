@@ -98,6 +98,8 @@ class PricingEngineIT {
                 "market_publication",
                 WITHOUT_ORM,
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-invalidation-token"),
+                "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_CALLER_PROBABILITY_MODEL_SHA256=" + sha("synthetic-model-invalidation-token"),
                 "--EBENYRA_CALLER_PROBABILITY_MODEL_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256=" + sha("synthetic-feed-invalidation-token"),
@@ -116,16 +118,18 @@ class PricingEngineIT {
         publication = MarketPublicationApplication.builder().run(publicationArguments);
     }
 
-    private static ConfigurableApplicationContext trading(String pricingUrl) {
+    private static ConfigurableApplicationContext trading(String pricingUrl, String... extra) {
         String scopes = stack.tenant + "/" + stack.book;
         return TradingOperationsApplication.builder()
-                .run(CatalogStack.arguments(
-                        "trading_operations",
-                        WITHOUT_ORM,
-                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
-                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
-                        "--EBENYRA_PRICING_URL=" + pricingUrl,
-                        "--EBENYRA_PRICING_TOKEN=synthetic-trading-token"));
+                .run(with(
+                        CatalogStack.arguments(
+                                "trading_operations",
+                                WITHOUT_ORM,
+                                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                                "--EBENYRA_PRICING_URL=" + pricingUrl,
+                                "--EBENYRA_PRICING_TOKEN=synthetic-trading-token"),
+                        extra));
     }
 
     @AfterAll
@@ -862,6 +866,92 @@ class PricingEngineIT {
 
         CatalogStack.count(
                 "market_publication", "WITH gone AS (DELETE FROM invalidation RETURNING 1) SELECT count(*) FROM gone");
+        board("OFF_BOARD", null);
+    }
+
+    @Test
+    void aTradingSuspensionTakesTheOfferDownAndLiftingItReopensNothing() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "10.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(market, 0)))))
+                .body();
+        int board = board("ON_BOARD", view());
+        ok(publish(generation, board));
+
+        try (var trader = trading(
+                CatalogStack.url(pricing),
+                "--ebenyra.invalidation.url=" + CatalogStack.url(publication),
+                "--ebenyra.invalidation.token=synthetic-trading-invalidation-token",
+                "--ebenyra.invalidation.delay=200ms")) {
+            Map<String, Object> hold = new LinkedHashMap<>();
+            hold.put("tenantId", stack.tenant);
+            hold.put("bookId", stack.book);
+            hold.put("profileId", profile);
+            hold.put("marketId", market);
+            hold.put("suspended", true);
+            hold.put("expectedVersion", 0);
+            hold.put("reason", "news");
+            var held = ok(post(trader, OPERATIONS, "/internal/v1/trading/suspensions", hold))
+                    .body();
+            assertThat(ok(post(trader, OPERATIONS, "/internal/v1/trading/suspensions", hold))
+                            .body())
+                    .isEqualTo(held);
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(30))
+                    .until(() -> !offer(market, profile).get("available").asBoolean());
+            assertThat(offer(market, profile).get("cause").asString()).isEqualTo("TRADING_SUSPENDED");
+            long revision = offer(market, profile).get("revision").asLong();
+            assertThat(control(market, profile, "RESUME", revision).code()).isEqualTo("TRADING_SUSPENDED");
+            assertThat(publish(generation, board).code()).isEqualTo("TRADING_SUSPENDED");
+
+            assertThat(ok(get(
+                                    trader,
+                                    OPERATIONS,
+                                    "/internal/v1/trading/suspensions" + stack.scopeQuery() + "&profileId=" + profile
+                                            + "&marketId=" + market))
+                            .body()
+                            .get("version")
+                            .asLong())
+                    .isEqualTo(1);
+            var lift = new LinkedHashMap<>(hold);
+            lift.put("suspended", false);
+            lift.put("expectedVersion", 1);
+            ok(post(trader, OPERATIONS, "/internal/v1/trading/suspensions", lift));
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(30))
+                    .until(() -> CatalogStack.count(
+                                    "market_publication",
+                                    "SELECT count(*) FROM trading_suspension WHERE market_id = ? AND NOT suspended",
+                                    market)
+                            > 0);
+            assertThat(offer(market, profile).get("available").asBoolean()).isFalse();
+            long again = ok(control(market, profile, "SUSPEND", null))
+                    .body()
+                    .get("revision")
+                    .asLong();
+            ok(control(market, profile, "RESUME", again));
+        }
+        board("OFF_BOARD", null);
+    }
+
+    @Test
+    void aLiftThatOvertakesItsSuspensionStillTakesTheOfferDown() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "11.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(market, 0)))))
+                .body();
+        int board = board("ON_BOARD", view());
+        ok(publish(generation, board));
+
+        assertThat(invalidate(
+                                "trading",
+                                "TradingSuspensionChanged",
+                                Map.of("profileId", profile, "marketId", market, "suspended", false, "version", 2))
+                        .status())
+                .isEqualTo(204);
+        assertThat(offer(market, profile).get("cause").asString()).isEqualTo("TRADING_SUSPENDED");
         board("OFF_BOARD", null);
     }
 

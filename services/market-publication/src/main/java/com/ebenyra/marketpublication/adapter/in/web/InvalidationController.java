@@ -41,6 +41,10 @@ public class InvalidationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void invalidate(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody Statement statement) {
         caller.require("invalidations:write");
+        if ("TradingSuspensionChanged".equals(statement.eventType())) {
+            trading(caller, statement);
+            return;
+        }
         Source source = statement.eventType() == null ? null : SOURCES.get(statement.eventType());
         if (source == null || !source.caller().equals(caller.name())) {
             throw Problem.invalid("INVALID_REQUEST", "The caller does not state this invalidation");
@@ -68,5 +72,34 @@ public class InvalidationController {
             throw Problem.invalid("INVALID_REQUEST", "The invalidation is incomplete");
         }
         invalidations.invalidate(new Scope(statement.tenantId(), statement.bookId()), invalidation);
+    }
+
+    private void trading(Caller caller, Statement statement) {
+        if (!"trading-operations".equals(caller.name())) {
+            throw Problem.invalid("INVALID_REQUEST", "The caller does not state this invalidation");
+        }
+        JsonNode payload = statement.payload();
+        if (statement.tenantId() == null
+                || statement.bookId() == null
+                || payload == null
+                || !payload.path("suspended").isBoolean()
+                || payload.path("version").asLong(0) < 1) {
+            throw Problem.invalid("INVALID_REQUEST", "The invalidation is incomplete");
+        }
+        caller.scope(statement.tenantId(), statement.bookId());
+        UUID profile;
+        UUID market;
+        try {
+            profile = UUID.fromString(payload.path("profileId").asString(""));
+            market = UUID.fromString(payload.path("marketId").asString(""));
+        } catch (IllegalArgumentException unusable) {
+            throw Problem.invalid("INVALID_REQUEST", "The invalidation is incomplete");
+        }
+        invalidations.trading(
+                new Scope(statement.tenantId(), statement.bookId()),
+                profile,
+                market,
+                payload.path("version").asLong(),
+                payload.path("suspended").asBoolean());
     }
 }

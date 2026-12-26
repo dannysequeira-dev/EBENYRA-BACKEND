@@ -1,10 +1,13 @@
 package com.ebenyra.tradingoperations.adapter.in.web;
 
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.tradingoperations.application.InstructionService;
+import com.ebenyra.tradingoperations.application.SuspensionService;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
+import com.ebenyra.tradingoperations.domain.Suspension;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -24,9 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TradingController {
 
     private final InstructionService instructions;
+    private final SuspensionService suspensions;
 
-    public TradingController(InstructionService instructions) {
+    public TradingController(InstructionService instructions, SuspensionService suspensions) {
         this.instructions = instructions;
+        this.suspensions = suspensions;
     }
 
     public record InstructionRequest(
@@ -46,6 +51,45 @@ public class TradingController {
         public List<MarketChange> markets() {
             return Collections.unmodifiableList(markets);
         }
+    }
+
+    public record SuspensionRequest(
+            UUID tenantId,
+            UUID bookId,
+            UUID profileId,
+            UUID marketId,
+            Boolean suspended,
+            Long expectedVersion,
+            String reason) {}
+
+    /** The hold as it is, so that a trader knows which version to change. Version 0 when there was never one. */
+    @GetMapping("/suspensions")
+    public Suspension suspension(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam UUID profileId,
+            @RequestParam UUID marketId) {
+        caller.require("trading:read");
+        return suspensions.current(caller.scope(tenantId, bookId), profileId, marketId);
+    }
+
+    @PostMapping("/suspensions")
+    public Suspension suspend(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody SuspensionRequest request) {
+        caller.require("trading:instruct");
+        Scope scope = caller.scope(request.tenantId(), request.bookId());
+        if (request.suspended() == null || request.expectedVersion() == null) {
+            throw Problem.invalid("INVALID_REQUEST", "The state and the expected version are required");
+        }
+        return suspensions.change(new SuspensionService.Command(
+                scope,
+                caller.name(),
+                request.profileId(),
+                request.marketId(),
+                request.suspended(),
+                request.expectedVersion(),
+                request.reason()));
     }
 
     @PostMapping("/instructions")

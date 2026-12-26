@@ -302,4 +302,37 @@ public class JdbcOfferStore implements OfferStore {
                         row.getObject("effective_at", OffsetDateTime.class).toInstant()))
                 .list();
     }
+
+    @Override
+    public void tradingStated(Scope scope, UUID profileId, UUID marketId, long version, boolean suspended) {
+        jdbc.sql("""
+                        INSERT INTO trading_suspension AS held (tenant_id, book_id, profile_id, market_id, version,
+                            suspended)
+                        VALUES (:tenant, :book, :profile, :market, :version, :suspended)
+                        ON CONFLICT (tenant_id, book_id, profile_id, market_id)
+                        DO UPDATE SET version = :version, suspended = :suspended
+                        WHERE held.version < :version OR held.version = :version AND :suspended""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("profile", profileId)
+                .param("market", marketId)
+                .param("version", version)
+                .param("suspended", suspended)
+                .update();
+    }
+
+    @Override
+    public boolean tradingSuspended(Scope scope, UUID profileId, UUID marketId) {
+        return jdbc.sql("""
+                        SELECT count(*) FROM trading_suspension
+                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
+                            AND market_id = :market AND suspended""")
+                        .param("tenant", scope.tenantId())
+                        .param("book", scope.bookId())
+                        .param("profile", profileId)
+                        .param("market", marketId)
+                        .query(Long.class)
+                        .single()
+                > 0;
+    }
 }

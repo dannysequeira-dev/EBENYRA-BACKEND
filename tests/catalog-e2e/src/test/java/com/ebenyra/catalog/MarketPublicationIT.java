@@ -43,6 +43,8 @@ class MarketPublicationIT {
                 "market_publication",
                 WITHOUT_ORM,
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-invalidation-token"),
+                "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_CALLER_PROBABILITY_MODEL_SHA256=" + sha("synthetic-model-invalidation-token"),
                 "--EBENYRA_CALLER_PROBABILITY_MODEL_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256=" + sha("synthetic-feed-invalidation-token"),

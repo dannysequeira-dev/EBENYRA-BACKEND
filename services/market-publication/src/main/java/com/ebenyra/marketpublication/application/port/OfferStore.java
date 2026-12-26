@@ -61,4 +61,9 @@ public interface OfferStore {
 
     /** Every open offer of one tenant and book. */
     List<Lapsed> openIn(Scope scope);
+
+    /** Keeps what trading stated with the highest version; of two that state one version, the suspension. */
+    void tradingStated(Scope scope, UUID profileId, UUID marketId, long version, boolean suspended);
+
+    boolean tradingSuspended(Scope scope, UUID profileId, UUID marketId);
 }

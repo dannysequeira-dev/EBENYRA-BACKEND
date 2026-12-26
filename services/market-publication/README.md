@@ -63,7 +63,7 @@ revision than it holds; keeps the later `authorityUntil` at an equal board revis
 and starts a new view after S14 is restored, because revisions can repeat. A page is bounded in events, not in offers
 or bytes (open).
 
-With a broker configured (ADR-028), S14 consumes S07 facts, which only lower availability; the sandbox does not
+With `ebenyra.broker.relay` S14 relays its board and offer facts to S35. With a broker configured (ADR-028), S14 consumes S07 facts, which only lower availability; the sandbox does not
 configure one yet.
 
 ## Implementation gates

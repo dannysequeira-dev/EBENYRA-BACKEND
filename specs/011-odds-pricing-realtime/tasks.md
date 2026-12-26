@@ -134,6 +134,11 @@ composition, principals and access lists, alerts, restore and fault tests are op
 - [ ] T508 Review architecture, math, security and operator workflows;
   fix/re-review, update contracts/evidence and coherent commit.
 
+C5 progress (partial, nothing above is ticked): S14 states authority and prices in its facts, renews authority, pages
+a snapshot and relays; S35 projects board and offer facts and serves event and market reads of one book. Open: names,
+navigation and ordering (T502), profile entitlement and cursors (T503), gateways (T504-T505), replay log, stream and
+rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508).
+
 ## C6 — complete delivery
 - [ ] T601 Extend root reactor/service registry, ArchUnit controls and
   Dockerfiles, isolated network permissions/role/db grants, health/metrics,

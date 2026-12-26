@@ -41,6 +41,7 @@
     <module>services/sports-feed-adapter</module>
     <module>services/trading-operations</module>
     <module>services/market-publication</module>
+    <module>services/experience-query</module>
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
     <module>tests/catalog-e2e</module>
@@ -301,6 +302,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-market-publication</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-experience-query</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

@@ -34,7 +34,8 @@ No load, ordering or recovery measurement exists yet.
 
 - **Scope.** A single-node KRaft broker in the development sandbox and the local gate. It is not a production or
   high-availability topology.
-- **Producers.** Only S07, S10 and S12 may be relayed; S07 is today, S10 and S12 follow. No financial outbox is enrolled. The legacy `SelectionDefined`
+- **Producers.** Only S07, S10, S12 and S14 may be relayed; S07 (to S14) and S14 (to S35) are today, S10 and S12 follow. S14 facts
+of offers stored before they stated selections are marked delivered and never sent. No financial outbox is enrolled. The legacy `SelectionDefined`
   rows that name a market as their aggregate are never relayed.
 - **Topics and order.** One topic per producer, `ebenyra.facts.<producer>.v1`, keyed by tenant and aggregate id, so
   the facts of one aggregate keep their order.

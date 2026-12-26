@@ -20,7 +20,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 /** S14 board commands against the real event owner. */
 class MarketPublicationIT {
 
-    private static final String WITHOUT_ORM = "--spring.autoconfigure.exclude="
+    static final String WITHOUT_ORM = "--spring.autoconfigure.exclude="
             + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
             + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration";
 
@@ -209,6 +209,44 @@ class MarketPublicationIT {
                             .get("visibility")
                             .asString())
                     .isEqualTo("SCHEDULE");
+        }
+    }
+
+    @Test
+    void theBoardReachesTheExperienceViewThroughTheBrokerAndLeavesItWhenTakenOff() {
+        String broker = System.getenv("EBENYRA_TEST_BROKER");
+        assertThat(broker).as("the gate runs a broker").isNotNull();
+        String code = "X" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID shown =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
+        try (var relaying = publication(CatalogStack.url(stack.events), bootstrap, "--ebenyra.broker.relay=true");
+                var experience = ExperienceView.start(stack, bootstrap)) {
+            ok(set(relaying, shown, command("ON_BOARD", 0)));
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(60))
+                    .untilAsserted(() ->
+                            assertThat(ExperienceView.events(experience, stack)).contains(shown.toString()));
+            assertThat(ok(ExperienceView.markets(experience, stack, shown))
+                            .body()
+                            .get("data")
+                            .size())
+                    .isZero();
+            assertThat(get(
+                                    experience,
+                                    ExperienceView.PLAYER,
+                                    "/v1/events?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID())
+                            .status())
+                    .isEqualTo(403);
+
+            ok(set(relaying, shown, command("OFF_BOARD", null)));
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(60))
+                    .untilAsserted(() ->
+                            assertThat(ExperienceView.events(experience, stack)).doesNotContain(shown.toString()));
+            assertThat(ExperienceView.markets(experience, stack, shown).status())
+                    .isEqualTo(404);
         }
     }
 

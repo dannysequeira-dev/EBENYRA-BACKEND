@@ -1,0 +1,15 @@
+package com.ebenyra.experiencequery.application.port;
+
+import com.ebenyra.experiencequery.domain.Delivery;
+
+/** The inbox of the facts this projection is built from. Joins the transaction of the effect. */
+public interface Deliveries {
+
+    enum Verdict {
+        APPLY,
+        DUPLICATE,
+        CONFLICT
+    }
+
+    Verdict receive(Delivery delivery);
+}

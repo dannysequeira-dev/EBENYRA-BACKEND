@@ -296,7 +296,9 @@
       "id": "S35",
       "name": "experience-query",
       "profile": "simplified-cqrs-orchestration",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/experience-query", "kind": "service"}]
     }
   ],
   "technical_deployables": [

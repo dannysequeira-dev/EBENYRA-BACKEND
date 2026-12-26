@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Nothing relays these facts yet. A consumer reads a missing {@code authorityUntil} as no authority. */
+/** The relay sends these facts only where it is switched on. A consumer reads a missing {@code authorityUntil} as no authority. */
 public final class OutboxBoardFacts implements BoardFacts {
 
     private final OutboxWriter outbox;

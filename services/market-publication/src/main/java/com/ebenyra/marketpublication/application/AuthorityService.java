@@ -63,6 +63,37 @@ public class AuthorityService {
         }
     }
 
+    /**
+     * Asks the owner again for every event that is on a board, for facts that were lost. An event that cannot be read
+     * loses its authority: nothing stays offered on a statement that a lost fact may have withdrawn.
+     */
+    public void reconcile() {
+        for (DueAuthority on :
+                transaction.readOnly(() -> store.due(Instant.EPOCH, clock.instant(), Integer.MAX_VALUE))) {
+            try {
+                Instant asked = clock.instant().truncatedTo(ChronoUnit.MICROS);
+                EventBoard.Sporting sporting = fixtures.find(
+                                on.scope().tenantId(), on.scope().bookId(), on.eventId())
+                        .orElseThrow(() -> new IllegalStateException("The event owner no longer knows the event"));
+                transaction.run(() -> BoardObservation.record(
+                        store, facts, on.scope(), on.eventId(), sporting, asked, ACTOR, maxAuthorityAge, false));
+            } catch (RuntimeException unread) {
+                transaction.run(() -> distrust(on));
+            }
+        }
+    }
+
+    private void distrust(DueAuthority on) {
+        store.ownerStated(on.scope().tenantId(), on.eventId(), 0);
+        EventBoard before = store.lock(on.scope(), on.eventId());
+        EventBoard after = before.distrusted();
+        if (after.revision() != before.revision()) {
+            store.save(on.scope(), on.eventId(), after);
+            store.record(on.scope(), on.eventId(), after, ACTOR, "OWNER_UNREAD_AFTER_GAP");
+            facts.changed(on.scope(), on.eventId(), after);
+        }
+    }
+
     private void renew(DueAuthority due) {
         Instant asked = clock.instant().truncatedTo(ChronoUnit.MICROS);
         EventBoard.Sporting sporting = fixtures.find(

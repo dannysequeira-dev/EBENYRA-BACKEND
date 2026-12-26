@@ -4,6 +4,7 @@ import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
+import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import java.util.List;
 import java.util.UUID;
@@ -15,12 +16,19 @@ import java.util.UUID;
 public class RebuildService {
 
     private final ProjectionStore store;
+    private final FeedPosition feed;
     private final BoardSnapshots snapshots;
     private final UnitOfWork transaction;
     private final List<Scope> scopes;
 
-    public RebuildService(ProjectionStore store, BoardSnapshots snapshots, UnitOfWork transaction, List<Scope> scopes) {
+    public RebuildService(
+            ProjectionStore store,
+            FeedPosition feed,
+            BoardSnapshots snapshots,
+            UnitOfWork transaction,
+            List<Scope> scopes) {
         this.store = store;
+        this.feed = feed;
         this.snapshots = snapshots;
         this.transaction = transaction;
         this.scopes = List.copyOf(scopes);
@@ -31,6 +39,12 @@ public class RebuildService {
     /** The books of the view; a rebuild closes and reads all of them. */
     public List<Scope> scopes() {
         return List.copyOf(scopes);
+    }
+
+    /** An operator's rebuild: facts older than the log end of the consumer's recovery are not read again. */
+    public Result requested() {
+        transaction.run(feed::forget);
+        return rebuild();
     }
 
     public Result rebuild() {

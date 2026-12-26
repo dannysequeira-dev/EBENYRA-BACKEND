@@ -21,6 +21,6 @@ public class RebuildController {
         caller.require("experience:rebuild");
         // The rebuild closes the view of every book, so the caller has to cover every one of them.
         rebuilds.scopes().forEach(scope -> caller.scope(scope.tenantId(), scope.bookId()));
-        return rebuilds.rebuild();
+        return rebuilds.requested();
     }
 }

@@ -8,6 +8,7 @@ import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.RebuildService;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
 import com.ebenyra.experiencequery.application.port.Deliveries;
+import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
@@ -36,12 +37,16 @@ public class ExperienceQueryConfiguration {
 
     @Bean
     RebuildService rebuildService(
-            ProjectionStore store, BoardSnapshots snapshots, UnitOfWork transaction, ExperienceProperties properties) {
+            ProjectionStore store,
+            FeedPosition feed,
+            BoardSnapshots snapshots,
+            UnitOfWork transaction,
+            ExperienceProperties properties) {
         List<Scope> scopes = properties.scopes().stream()
                 .map(scope -> scope.split("/", 2))
                 .map(parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])))
                 .toList();
-        return new RebuildService(store, snapshots, transaction, scopes);
+        return new RebuildService(store, feed, snapshots, transaction, scopes);
     }
 
     @Bean

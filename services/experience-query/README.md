@@ -34,10 +34,9 @@ distrusted or of another book is not listed and is answered as unknown. An offer
 to the shown board revision and has not expired. A profile whose unlocked offers name more than one calculation
 is locked as a whole. Open: the offers of every profile of the book are returned, with no player entitlement to a
 profile, which must be resolved before a gateway exposes this; names, sports, competitions and navigation; ordering by start;
-the replay log and stream cursor; after a restore of either service an operator runs `POST /internal/v1/projection/rebuild`, which reads the S14 snapshot
-and keeps the view closed until it is complete; nothing detects the need yet. **After an S14 restore the rebuild is not
-enough yet**: facts from before the restore that are still in the log carry higher revisions and can show a withdrawn
-event again until its old authority ends. A player scope outside the projection scopes is not refused at start; market groups; the sandbox has no broker yet, so this view stays empty there.
+the replay log and stream cursor; the view rebuilds itself
+from the S14 snapshot when the log cannot continue its position; after a restore of S14, which nothing detects, an
+operator runs `POST /internal/v1/projection/rebuild`, and the view stays closed until it is complete; A player scope outside the projection scopes is not refused at start; market groups; the sandbox has no broker yet, so this view stays empty there.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

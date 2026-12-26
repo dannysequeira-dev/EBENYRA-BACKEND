@@ -2,6 +2,7 @@ package com.ebenyra.marketpublication.adapter.in.messaging;
 
 import com.ebenyra.infrastructure.messaging.FactHandler;
 import com.ebenyra.infrastructure.messaging.ReceivedFact;
+import com.ebenyra.marketpublication.application.AuthorityService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
 import com.ebenyra.marketpublication.domain.Delivery;
 import java.util.UUID;
@@ -13,9 +14,16 @@ import tools.jackson.databind.JsonNode;
 public class EventFactListener implements FactHandler {
 
     private final OwnerFactService facts;
+    private final AuthorityService authority;
 
-    public EventFactListener(OwnerFactService facts) {
+    public EventFactListener(OwnerFactService facts, AuthorityService authority) {
         this.facts = facts;
+        this.authority = authority;
+    }
+
+    @Override
+    public void recover() {
+        authority.reconcile();
     }
 
     @Override

@@ -224,7 +224,8 @@ class MarketPublicationIT {
                 new MarketFixtures(stack).game(events, events.sport(code), code).event();
         String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
         try (var relaying = publication(CatalogStack.url(stack.events), bootstrap, "--ebenyra.broker.relay=true");
-                var experience = ExperienceView.start(stack, bootstrap)) {
+                var experience =
+                        ExperienceView.start(stack, bootstrap, "--EBENYRA_BOARD_URL=" + CatalogStack.url(relaying))) {
             ok(set(relaying, shown, command("ON_BOARD", 0)));
             org.awaitility.Awaitility.await()
                     .atMost(java.time.Duration.ofSeconds(60))
@@ -326,6 +327,149 @@ class MarketPublicationIT {
             ok(post(experience, ExperienceView.OPERATOR, rebuild, Map.of()));
             assertThat(ExperienceView.events(experience, stack)).doesNotContain(shown.toString());
         }
+    }
+
+    @Test
+    void aConsumerWhoseFactsWereDroppedRebuildsInsteadOfSkippingAhead() throws Exception {
+        String broker = System.getenv("EBENYRA_TEST_BROKER");
+        assertThat(broker).as("the gate runs a broker").isNotNull();
+        String code = "R" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID shown =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
+        String topic = "ebenyra.facts.market-publication.v1";
+        try (var relaying = publication(CatalogStack.url(stack.events), bootstrap, "--ebenyra.broker.relay=true")) {
+            String board = "--EBENYRA_BOARD_URL=" + CatalogStack.url(relaying);
+            try (var experience = ExperienceView.start(stack, bootstrap, board)) {
+                ok(set(relaying, shown, command("ON_BOARD", 0)));
+                until(() -> {
+                    // Not yet readable while it recovers at its first start.
+                    var response = get(experience, ExperienceView.PLAYER, "/v1/events" + stack.scopeQuery());
+                    return response.status() == 200
+                            && response.body().toString().contains(shown.toString());
+                });
+            }
+            // The event is taken off while the consumer is down, and the log loses that fact before it returns.
+            ok(set(relaying, shown, command("OFF_BOARD", null)));
+            until(() -> CatalogStack.count(
+                            "market_publication",
+                            "SELECT count(*) FROM outbox_event o WHERE NOT EXISTS"
+                                    + " (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.event_id)"
+                                    + " AND NOT EXISTS (SELECT 1 FROM outbox_exclusion x WHERE x.event_id = o.event_id)")
+                    == 0);
+            dropAll(broker, topic);
+            try (var experience = ExperienceView.start(stack, bootstrap, board)) {
+                until(() -> {
+                    var response = get(experience, ExperienceView.PLAYER, "/v1/events" + stack.scopeQuery());
+                    return response.status() == 200
+                            && !response.body().toString().contains(shown.toString());
+                });
+                // A position that lies beyond the end of the log is not continued from either.
+                try (var connection = CatalogStack.connect("experience_query", "app");
+                        var statement = connection.createStatement()) {
+                    statement.executeUpdate("UPDATE consumer_position SET next_offset = 1000000000");
+                }
+            }
+            try (var experience = ExperienceView.start(stack, bootstrap, board)) {
+                until(() -> CatalogStack.count(
+                                        "experience_query",
+                                        "SELECT count(*) FROM consumer_position WHERE next_offset >= 1000000000")
+                                == 0
+                        && CatalogStack.count("experience_query", "SELECT count(*) FROM consumer_position") > 0);
+                assertThat(ExperienceView.events(experience, stack)).doesNotContain(shown.toString());
+            }
+        }
+    }
+
+    private static void until(java.util.concurrent.Callable<Boolean> condition) {
+        org.awaitility.Awaitility.await()
+                .atMost(java.time.Duration.ofSeconds(60))
+                .pollInterval(java.time.Duration.ofMillis(250))
+                .until(condition);
+    }
+
+    /** What retention does when a consumer stays away too long. */
+    private static void dropAll(String broker, String topic) throws Exception {
+        try (var admin =
+                org.apache.kafka.clients.admin.Admin.create(Map.<String, Object>of("bootstrap.servers", broker))) {
+            var partitions = admin.describeTopics(java.util.List.of(topic))
+                    .allTopicNames()
+                    .get()
+                    .get(topic)
+                    .partitions();
+            for (var info : partitions) {
+                var partition = new org.apache.kafka.common.TopicPartition(topic, info.partition());
+                long end = admin.listOffsets(Map.of(partition, org.apache.kafka.clients.admin.OffsetSpec.latest()))
+                        .partitionResult(partition)
+                        .get()
+                        .offset();
+                admin.deleteRecords(Map.of(partition, org.apache.kafka.clients.admin.RecordsToDelete.beforeOffset(end)))
+                        .all()
+                        .get();
+            }
+        }
+    }
+
+    @Test
+    void aRunningConsumerNoticesThatTheTopicChangedUnderIt() throws Exception {
+        String broker = System.getenv("EBENYRA_TEST_BROKER");
+        assertThat(broker).as("the gate runs a broker").isNotNull();
+        String topic = "ebenyra.facts.market-publication.v1";
+        String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
+        try (var admin = org.apache.kafka.clients.admin.Admin.create(
+                        Map.<String, Object>of("bootstrap.servers", broker));
+                var experience = ExperienceView.start(
+                        stack, bootstrap, "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication))) {
+            // The topic exists once another test or this one has published to it.
+            try {
+                admin.createTopics(java.util.List.of(new org.apache.kafka.clients.admin.NewTopic(topic, 1, (short) 1)))
+                        .all()
+                        .get();
+            } catch (java.util.concurrent.ExecutionException exists) {
+                assertThat(exists).hasCauseInstanceOf(org.apache.kafka.common.errors.TopicExistsException.class);
+            }
+            int before = partitions(admin, topic);
+            assertThat(experience.isRunning()).isTrue();
+            until(() -> positionsHeld() == before);
+            admin.createPartitions(Map.of(topic, org.apache.kafka.clients.admin.NewPartitions.increaseTo(before + 1)))
+                    .all()
+                    .get();
+            until(() -> positionsHeld() == before + 1);
+        }
+    }
+
+    private static int partitions(org.apache.kafka.clients.admin.Admin admin, String topic) {
+        try {
+            return admin.describeTopics(java.util.List.of(topic))
+                    .allTopicNames()
+                    .get()
+                    .get(topic)
+                    .partitions()
+                    .size();
+        } catch (InterruptedException | java.util.concurrent.ExecutionException failed) {
+            throw new IllegalStateException(failed);
+        }
+    }
+
+    private static long positionsHeld() {
+        return CatalogStack.count("experience_query", "SELECT count(*) FROM consumer_position");
+    }
+
+    @Test
+    void recoveryTakesAuthorityFromABoardWhoseOwnerCannotBeRead() {
+        String code = "U" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID shown =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        ok(set(publication, shown, command("ON_BOARD", 0)));
+        String unread = "SELECT count(*) FROM event_board_change WHERE reason = 'OWNER_UNREAD_AFTER_GAP'"
+                + " AND event_id = '" + shown + "'";
+        try (var cut = publication("http://127.0.0.1:1")) {
+            cut.getBean(com.ebenyra.marketpublication.application.AuthorityService.class)
+                    .reconcile();
+        }
+        assertThat(CatalogStack.count("market_publication", unread)).isOne();
     }
 
     @Test

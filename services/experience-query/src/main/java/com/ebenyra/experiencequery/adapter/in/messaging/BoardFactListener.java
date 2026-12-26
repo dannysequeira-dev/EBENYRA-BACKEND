@@ -1,6 +1,8 @@
 package com.ebenyra.experiencequery.adapter.in.messaging;
 
 import com.ebenyra.experiencequery.application.ProjectionService;
+import com.ebenyra.experiencequery.application.RebuildService;
+import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Delivery;
 import com.ebenyra.experiencequery.domain.OfferRow;
@@ -17,9 +19,16 @@ import tools.jackson.databind.JsonNode;
 public class BoardFactListener implements FactHandler {
 
     private final ProjectionService projection;
+    private final RebuildService rebuilds;
 
-    public BoardFactListener(ProjectionService projection) {
+    public BoardFactListener(ProjectionService projection, RebuildService rebuilds) {
         this.projection = projection;
+        this.rebuilds = rebuilds;
+    }
+
+    @Override
+    public void recover() {
+        rebuilds.rebuild();
     }
 
     @Override
@@ -27,10 +36,9 @@ public class BoardFactListener implements FactHandler {
         return "market-publication";
     }
 
-    /** Its generation changes together with that of the inbox consumer in JdbcDeliveries. */
     @Override
     public String group() {
-        return "experience-query-board-1";
+        return FeedPosition.CONSUMER;
     }
 
     @Override

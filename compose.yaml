@@ -75,15 +75,42 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
       KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: "1"
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-      KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
-    mem_limit: 768m
-    memswap_limit: 768m
+      # Bounds of the sandbox broker (ADR-028): topics are declared, and the log is small and short lived.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: "3"
+      KAFKA_LOG_RETENTION_HOURS: "24"
+      KAFKA_LOG_RETENTION_BYTES: "33554432"
+      KAFKA_LOG_SEGMENT_BYTES: "8388608"
+      KAFKA_LOG_ROLL_HOURS: "1"
+      KAFKA_MESSAGE_MAX_BYTES: "1048576"
+      KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: "1"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx256m"
+    mem_limit: 512m
+    memswap_limit: 512m
     healthcheck:
-      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      # A socket check: the Kafka tools start a second JVM that does not fit beside the broker.
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
       interval: 5s
-      timeout: 10s
+      timeout: 5s
       retries: 30
+
+  test-broker-topics:
+    image: ebenyra/kafka:local
+    depends_on:
+      test-broker:
+        condition: service_healthy
+    environment:
+      KAFKA_HEAP_OPTS: "-Xmx128m"
+    mem_limit: 384m
+    memswap_limit: 384m
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        for producer in event-lifecycle market-catalog pricing-engine market-publication; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server test-broker:9092 --create --if-not-exists \
+            --topic "ebenyra.facts.$$producer.v1" --partitions 3 --replication-factor 1
+        done
 
   test:
     image: maven@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 # maven:3.9-eclipse-temurin-25
@@ -94,6 +121,8 @@ services:
         condition: service_healthy
       test-broker:
         condition: service_healthy
+      test-broker-topics:
+        condition: service_completed_successfully
     environment:
       EBENYRA_TEST_BROKER: test-broker:9092
       EBENYRA_TEST_DB_HOST: test-db

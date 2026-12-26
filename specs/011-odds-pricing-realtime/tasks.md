@@ -4,6 +4,7 @@ All tasks initially unchecked. IDs are stable. Record actual command, exit
 code, result, evidence path and commit when checking; never check a task
 because a plan or test was merely written. Gate items may remain unchecked
 in exact tested commit, with evidence in the final local report.
+Development and publication workflow until final delivery: owner decision of 2026-12-26 in [scope](scope.md).
 
 ## C0 — baseline, scope, authority
 - [x] T001 Verify branch/base, PR #11 gate/tree evidence and clean/prepared tree;
@@ -143,6 +144,7 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.
 - [ ] K02 Broker image lock, scan, SBOM, retention and resource bounds (2, 7).
+  Locks, drift failure, scan, SBOM and bounds built for the gate broker. Open: the sandbox broker service (K11).
 - [ ] K03 S35 projection generations and rebuild from the S14 snapshot (3).
   Built and tested for a lost or restored S35 view. Open: an owner epoch in S14 facts and snapshot, or a read of the log
   to its recorded end, so that facts from before an S14 restore cannot win (needed in K05 before enablement).

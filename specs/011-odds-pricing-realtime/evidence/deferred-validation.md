@@ -1,0 +1,9 @@
+# Full validations deferred on this branch
+
+Under the owner decision of 2026-12-26 ([scope](../scope.md)). "Full gate" is the pre-commit local quality gate,
+"image gate" is `scripts/check-images.sh`. A commit not listed here as deferred passed the full gate when committed.
+Everything listed is covered again only by the final run of both gates on the final HEAD.
+
+| Commit | Run instead | Deferred |
+|---|---|---|
+| K02 (Kafka image lock, scan, bounds) | gate lint steps, focused catalog and architecture tests, image gate (before a last lint-only change of the Kafka Dockerfile; that image rebuilt and its drift check repeated) | full gate |

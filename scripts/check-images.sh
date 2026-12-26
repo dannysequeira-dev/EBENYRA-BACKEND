@@ -342,8 +342,10 @@ for s in $SERVICES; do
 done
 pass "services drain and stop on SIGTERM"
 
+# The broker is not part of the sandbox yet; its image is built and held to the same scan.
+docker compose build --quiet test-broker
 mkdir -p .artifacts/sbom
-for s in $SERVICES; do
+for s in $SERVICES kafka; do
   docker save --output ".artifacts/$s.tar" "ebenyra/$s:local"
   MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd)/.artifacts:/artifacts" \
     -v ebenyra-trivy-cache:/root/.cache "$TRIVY" image --quiet --input "/artifacts/$s.tar" \

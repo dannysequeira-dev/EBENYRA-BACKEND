@@ -123,8 +123,10 @@ release (S35 rebuild, S14 `POST /internal/v1/board/reconcile`) and the `ebenyra.
 **Not built:** detection of a log that was cut and grew again relies on the client's leader-epoch check, which no test
 here exercises (broker drill, K11); S35 serves while it is behind the log end; S14's recovery can miss a board put on
 by a command that is in flight, until its next renewal; while its consumer is blocked,
-S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled; there is no S10 or S12 relay, invalidation command, tenant-wide block (what names no usable event blocks the whole consumer), broker configuration, principals, access lists, alerts or
-the remaining failure and recovery tests. No load measurement exists. The relay reads past all
+S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled; there is no S10 or S12 relay, invalidation command, tenant-wide block (what names no usable event blocks the whole consumer), sandbox broker service, principals, access lists, alerts or
+the remaining failure and recovery tests. The broker image locks its Alpine packages and jars and is scanned by the image gate, and the gate's broker
+declares its topics and bounds its heap, memory and retention; no test shows what happens when retention or memory is
+reached under load. No load measurement exists. The relay reads past all
 delivered history on every pass.
 
 ## Not decided here

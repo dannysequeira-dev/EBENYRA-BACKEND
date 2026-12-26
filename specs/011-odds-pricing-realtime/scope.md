@@ -179,3 +179,22 @@ A manual and provider change visibly update an already-connected authorized
 client without page refresh; off-board locks/removal and re-onboard are proved.
 No partial implementation, mere contract, mock transport, or skipped gate is
 reported as complete. The owner retains publication and merge approval.
+
+## Owner decision 2026-12-26: temporary development and publication workflow
+
+Applies only to `feat/spec-011-odds-pricing-realtime`, and expires at final delivery of Spec 011. It supersedes, for
+this branch, the earlier "local commits only, no push" and the rule that the full local gate runs before every commit
+and push.
+
+- Each slice still runs its unit, integration, architecture, formatting and static analysis checks, its regression
+  tests and its independent reviews.
+- Intermediate commits may use `git commit --no-verify` once those checks pass.
+- Checkpoint pushes to this branch may use `git push --no-verify origin HEAD:refs/heads/feat/spec-011-odds-pricing-realtime`,
+  after a clean working tree and a secret scan of the tree and of the unpublished history. The repository is public:
+  no credential, private key, environment file or sensitive artifact is published.
+- The image gate runs at integration checkpoints, before the sandbox broker is enabled, and at final delivery.
+- Hooks are not changed or disabled, no test is weakened, no finding is suppressed and no evidence is made up.
+  Deferred full validations are recorded in [evidence/deferred-validation.md](evidence/deferred-validation.md).
+- Final delivery uses `scripts/push-checked.sh`: both complete gates pass on the exact final HEAD, including the
+  financial tests, disaster recovery, Kafka recovery, database restores, image scan and SBOMs.
+- No force push, push to main, pull request, merge, tag or deployment.

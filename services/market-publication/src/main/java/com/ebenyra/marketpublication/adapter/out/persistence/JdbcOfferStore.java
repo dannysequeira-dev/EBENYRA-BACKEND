@@ -2,12 +2,15 @@ package com.ebenyra.marketpublication.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.OfferStore;
+import com.ebenyra.marketpublication.domain.Invalidation;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -220,6 +223,13 @@ public class JdbcOfferStore implements OfferStore {
 
     private static final String OPEN_ORDER = " ORDER BY p.event_id, o.book_id, o.profile_id, o.market_id";
 
+    @Override
+    public List<Lapsed> openIn(Scope scope) {
+        return open(jdbc.sql(OPEN + " AND o.tenant_id = :tenant AND o.book_id = :book" + OPEN_ORDER)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId()));
+    }
+
     private static List<Lapsed> open(JdbcClient.StatementSpec query) {
         return query.query((row, n) -> new Lapsed(
                         new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
@@ -247,5 +257,49 @@ public class JdbcOfferStore implements OfferStore {
                 .param("contradicted", contradicted)
                 .query((row, n) -> new PriceStatement(row.getLong("version"), row.getBoolean("contradicted")))
                 .single();
+    }
+
+    @Override
+    public void lockInvalidations(Scope scope, boolean alone) {
+        String lock = alone ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared";
+        jdbc.sql("SELECT count(*) FROM (SELECT " + lock + "(hashtextextended(:scope, 14))) locked")
+                .param("scope", "invalidation/" + scope.tenantId() + "/" + scope.bookId())
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
+    public void invalidated(Scope scope, Invalidation invalidation) {
+        jdbc.sql("""
+                        INSERT INTO invalidation (tenant_id, book_id, event_id, kind, model_id, model_version,
+                            policy_version, effective_at)
+                        VALUES (:tenant, :book, :event, :kind, :model, :version, :policy, :effective)
+                        ON CONFLICT DO NOTHING""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("event", invalidation.eventId())
+                .param("kind", invalidation.kind().name())
+                .param("model", invalidation.modelId())
+                .param("version", invalidation.modelVersion())
+                .param("policy", invalidation.policyVersion())
+                .param("effective", invalidation.effectiveAt().atOffset(ZoneOffset.UTC))
+                .update();
+    }
+
+    @Override
+    public List<Invalidation> invalidations(Scope scope) {
+        return jdbc.sql("""
+                        SELECT event_id, kind, model_id, model_version, policy_version, effective_at
+                        FROM invalidation WHERE tenant_id = :tenant AND book_id = :book""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .query((row, n) -> new Invalidation(
+                        row.getObject("event_id", UUID.class),
+                        Invalidation.Kind.valueOf(row.getString("kind")),
+                        row.getString("model_id"),
+                        row.getObject("model_version", Integer.class),
+                        row.getObject("policy_version", Long.class),
+                        row.getObject("effective_at", OffsetDateTime.class).toInstant()))
+                .list();
     }
 }

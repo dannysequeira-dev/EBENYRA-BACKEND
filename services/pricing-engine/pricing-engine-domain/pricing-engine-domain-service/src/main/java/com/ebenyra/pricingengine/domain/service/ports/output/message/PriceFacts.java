@@ -13,4 +13,7 @@ public interface PriceFacts {
 
     /** A refused calculation. It states the code and no price. */
     void rejected(Scope scope, UUID refusalId, UUID profileId, String commandKey, UUID marketId, String code);
+
+    /** A policy of a later version is in force, so prices of earlier ones are no longer to be offered. */
+    void policyChanged(Scope scope, long version);
 }

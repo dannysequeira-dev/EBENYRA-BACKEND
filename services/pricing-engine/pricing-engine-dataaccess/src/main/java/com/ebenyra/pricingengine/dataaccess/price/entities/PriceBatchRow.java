@@ -26,7 +26,8 @@ public record PriceBatchRow(
         String source,
         Instant quotedAt,
         Instant calculatedAt,
-        Instant validUntil) {
+        Instant validUntil,
+        Instant referencedAt) {
 
     public PriceBatchRow {
         selections = List.copyOf(selections);

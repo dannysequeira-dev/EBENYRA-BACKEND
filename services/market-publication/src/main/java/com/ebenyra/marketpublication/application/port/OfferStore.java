@@ -1,6 +1,7 @@
 package com.ebenyra.marketpublication.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.marketpublication.domain.Invalidation;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.time.Instant;
@@ -50,4 +51,14 @@ public interface OfferStore {
 
     /** Keeps the newest version and any contradiction, holding the row until the transaction ends. */
     PriceStatement priceStated(Scope scope, UUID profileId, UUID marketId, long version, boolean contradicted);
+
+    /** Held to the end of the transaction: commands share it, an invalidation holds it alone. */
+    void lockInvalidations(Scope scope, boolean alone);
+
+    void invalidated(Scope scope, Invalidation invalidation);
+
+    List<Invalidation> invalidations(Scope scope);
+
+    /** Every open offer of one tenant and book. */
+    List<Lapsed> openIn(Scope scope);
 }

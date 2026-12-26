@@ -113,6 +113,15 @@ Set by the owner on 2026-12-26. None is met until shown by evidence.
 8. Tests for broker restart, consumer restart, duplicates, retention gap, restore and offset recovery.
 9. The required dependency invalidation paths, without enrolling a financial outbox.
 
+**Commands without the broker, as built:** S11 (a retired model version), S08 (a degraded stream) and S12 (a later
+pricing policy) record the fact in their outbox and send it to S14 until it is acknowledged, each with its own
+credential. S14 keeps it and refuses to publish or resume a price that depends on it. A reference price names its source
+as free text, so a degradation takes down every price of the tenant and book that rests on a reference quoted before it,
+including one adjusted by hand on one side. Times are
+the owner database's clock and, for a reference, the quote time that the caller states to S12, which only
+refuses one in the future. A one-side price stored before its origin was kept cannot be told from a typed one and stays
+until it expires.
+
 **Built today:** the S07, S10 and S14 relays with delivery and exclusion records, the S12 relay, S14's market and price consumers with their statements of each market and price, the S14 and S35 consumers with their
 inboxes and revision guards, S14's owner statement for S07 events against the withdrawal race, event-level distrust on
 a conflicting fact, consumer-held positions with their leader epoch, recovery from the owner when the log cannot
@@ -127,7 +136,7 @@ by a command that is in flight, until its next renewal; a market or price recove
 blocked market or price consumer can likewise miss a command in flight or let a fresh publication open, and markets have no
 renewal, so such an offer lasts until its `validUntil`; a lowered or reused market revision after an S10 restore is not
 reconciled; while its consumer is blocked,
-S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled; there is no invalidation command, tenant-wide block (what names no usable event blocks the whole consumer), sandbox broker service, principals, access lists, alerts or
+S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled; there is no trading suspension command from S13, tenant-wide block (what names no usable event blocks the whole consumer), sandbox broker service, principals, access lists, alerts or
 the remaining failure and recovery tests. The broker image locks its Alpine packages and jars and is scanned by the image gate, and the gate's broker
 declares its topics and bounds its heap, memory and retention; no test shows what happens when retention or memory is
 reached under load. No load measurement exists. The relay reads past all

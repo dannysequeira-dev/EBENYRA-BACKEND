@@ -516,7 +516,8 @@ public class PricingServiceImpl implements PricingService {
                 request.source(),
                 request.quotedAt(),
                 now,
-                next.validUntil());
+                next.validUntil(),
+                next.referencedAt());
     }
 
     private static PriceVersion version(PriceBatch batch) {
@@ -533,7 +534,11 @@ public class PricingServiceImpl implements PricingService {
                 batch.validUntil(),
                 batch.modelId() == null
                         ? null
-                        : new PriceVersion.Basis(batch.modelId(), batch.modelVersion(), batch.artifactHash()));
+                        : new PriceVersion.Basis(batch.modelId(), batch.modelVersion(), batch.artifactHash()),
+                // A reference stored before the origin was kept rests on its own quote.
+                batch.referencedAt() == null && Strategy.REFERENCE.name().equals(batch.strategy())
+                        ? batch.quotedAt()
+                        : batch.referencedAt());
     }
 
     private static PriceBatch.Selection selection(Quote quote, String stated, Set<String> unoriented) {

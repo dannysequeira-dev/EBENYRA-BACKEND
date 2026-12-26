@@ -16,7 +16,8 @@ import java.util.UUID;
  * One immutable price of a market in a profile. The next version is only ever made from the current one, so that the
  * version step, the move limit and the expiry of what it derives from cannot be skipped.
  */
-public record PriceVersion(long version, PricingRule rule, List<Quote> quotes, Instant validUntil, Basis basis) {
+public record PriceVersion(
+        long version, PricingRule rule, List<Quote> quotes, Instant validUntil, Basis basis, Instant referencedAt) {
 
     public PriceVersion {
         quotes = List.copyOf(quotes);
@@ -69,6 +70,8 @@ public record PriceVersion(long version, PricingRule rule, List<Quote> quotes, I
         }
         Instant until = now.plus(policy.maxAge());
         Basis basis = null;
+        // When the oldest reference quote behind this price was made, or null when none is.
+        Instant referencedAt = null;
         List<Quote> quotes;
         switch (proposal) {
             case Proposal.Modelled modelled -> {
@@ -83,6 +86,7 @@ public record PriceVersion(long version, PricingRule rule, List<Quote> quotes, I
                 }
                 quotes = Pricer.fromReference(rule, reference.stated(), policy, ladder);
                 until = earlier(until, reference.quotedAt().plus(policy.maxAge()));
+                referencedAt = reference.quotedAt();
             }
             case Proposal.Manual manual -> quotes = Pricer.manual(rule, manual.stated(), policy, ladder);
             case Proposal.OneSide change -> {
@@ -96,6 +100,7 @@ public record PriceVersion(long version, PricingRule rule, List<Quote> quotes, I
                 // The other sides derive from the current price: the change neither outlives it nor loses its basis.
                 until = earlier(until, current.validUntil);
                 basis = current.basis;
+                referencedAt = current.referencedAt;
             }
         }
         if (current != null) {
@@ -104,7 +109,7 @@ public record PriceVersion(long version, PricingRule rule, List<Quote> quotes, I
         if (!now.isBefore(until)) {
             throw Problem.conflict("INPUTS_EXPIRED", "The inputs have expired");
         }
-        return new PriceVersion(expected + 1, rule, quotes, until, basis);
+        return new PriceVersion(expected + 1, rule, quotes, until, basis, referencedAt);
     }
 
     private static void requireQuotedFor(String line, String quoted) {

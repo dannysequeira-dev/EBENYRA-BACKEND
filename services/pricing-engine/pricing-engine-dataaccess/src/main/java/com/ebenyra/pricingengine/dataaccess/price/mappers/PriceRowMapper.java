@@ -35,7 +35,8 @@ public final class PriceRowMapper {
                 batch.source(),
                 batch.quotedAt(),
                 batch.calculatedAt(),
-                batch.validUntil());
+                batch.validUntil(),
+                batch.referencedAt());
     }
 
     public static PriceBatch batch(PriceBatchRow row) {
@@ -63,7 +64,8 @@ public final class PriceRowMapper {
                 row.source(),
                 row.quotedAt(),
                 row.calculatedAt(),
-                row.validUntil());
+                row.validUntil(),
+                row.referencedAt());
     }
 
     public static PolicyRow row(PolicyView policy) {

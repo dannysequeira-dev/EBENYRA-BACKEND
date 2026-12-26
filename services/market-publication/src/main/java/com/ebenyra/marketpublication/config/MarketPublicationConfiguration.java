@@ -13,6 +13,7 @@ import com.ebenyra.marketpublication.adapter.out.http.HttpPrices;
 import com.ebenyra.marketpublication.adapter.out.outbox.OutboxBoardFacts;
 import com.ebenyra.marketpublication.application.AuthorityService;
 import com.ebenyra.marketpublication.application.BoardService;
+import com.ebenyra.marketpublication.application.InvalidationService;
 import com.ebenyra.marketpublication.application.MarketFactService;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
@@ -69,7 +70,7 @@ public class MarketPublicationConfiguration {
             UnitOfWork transaction,
             PublicationProperties properties,
             ServiceAuthProperties callers) {
-        CallerPolicy.requireExplicitScopes(callers, Set.of("board:read", "board:write"));
+        CallerPolicy.requireExplicitScopes(callers, Set.of("board:read", "board:write", "invalidations:write"));
         return new BoardService(
                 store, facts, fixtures, commands, transaction, Clock.systemUTC(), properties.maxAuthorityAge());
     }
@@ -180,5 +181,11 @@ public class MarketPublicationConfiguration {
             Prices prices,
             UnitOfWork transaction) {
         return new PriceFactService(deliveries, offers, boards, facts, prices, transaction);
+    }
+
+    @Bean
+    InvalidationService invalidationService(
+            OfferStore offers, BoardStore boards, BoardFacts facts, UnitOfWork transaction) {
+        return new InvalidationService(offers, boards, facts, transaction);
     }
 }

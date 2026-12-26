@@ -8,13 +8,16 @@ import com.ebenyra.pricingengine.domain.service.dto.response.PolicyView;
 import com.ebenyra.pricingengine.domain.service.policies.PricingPermissions;
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository;
 import com.ebenyra.pricingengine.domain.service.ports.input.service.PolicyService;
+import com.ebenyra.pricingengine.domain.service.ports.output.message.PriceFacts;
 
 public class PolicyServiceImpl implements PolicyService {
 
     private final PolicyRepository policies;
+    private final PriceFacts facts;
     private final UnitOfWork transaction;
 
-    public PolicyServiceImpl(PolicyRepository policies, UnitOfWork transaction) {
+    public PolicyServiceImpl(PolicyRepository policies, PriceFacts facts, UnitOfWork transaction) {
+        this.facts = facts;
         this.policies = policies;
         this.transaction = transaction;
     }
@@ -52,6 +55,7 @@ public class PolicyServiceImpl implements PolicyService {
             if (inForce != expectedVersion || !policies.append(scope, next, caller.name(), reason)) {
                 throw Problem.conflict("VERSION_CONFLICT", "The policy has another version in force");
             }
+            facts.policyChanged(scope, next.version());
             return next;
         });
     }

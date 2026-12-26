@@ -167,6 +167,8 @@ public class PublicationService {
             Instant asked,
             List<PricedMarket> generation) {
         Scope scope = command.scope();
+        offers.lockInvalidations(scope, false);
+        var invalidated = offers.invalidations(scope);
         // Market statements are locked first, in one order, and before any board.
         for (PricedMarket price : generation.stream()
                 .sorted(Comparator.comparing(PricedMarket::marketId))
@@ -184,6 +186,9 @@ public class PublicationService {
             }
             if (priced.contradicted()) {
                 throw Problem.conflict("PRICE_QUARANTINED", "The pricing owner stated contradicting facts");
+            }
+            if (invalidated.stream().anyMatch(stated -> stated.covers(price.lineage()))) {
+                throw Problem.conflict("PRICE_INVALIDATED", "An owner withdrew what the price depends on");
             }
         }
         Instant now = now();

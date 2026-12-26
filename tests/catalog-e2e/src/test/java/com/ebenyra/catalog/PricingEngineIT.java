@@ -98,6 +98,12 @@ class PricingEngineIT {
                 "market_publication",
                 WITHOUT_ORM,
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_PROBABILITY_MODEL_SHA256=" + sha("synthetic-model-invalidation-token"),
+                "--EBENYRA_CALLER_PROBABILITY_MODEL_SCOPES=" + stack.tenant + "/" + stack.book,
+                "--EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256=" + sha("synthetic-feed-invalidation-token"),
+                "--EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SCOPES=" + stack.tenant + "/" + stack.book,
+                "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha("synthetic-pricing-invalidation-token"),
+                "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(ExperienceView.BOARD_TOKEN),
                 "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
@@ -750,6 +756,116 @@ class PricingEngineIT {
     }
 
     @Test
+    void anOwnerTakesDownOnlyWhatDependsOnItAndIsRepeatedUntilAcknowledged() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "8.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(market, 0)))))
+                .body();
+        int board = board("ON_BOARD", view());
+        ok(publish(generation, board));
+
+        // A hand-typed price depends on no feed and no model.
+        for (var unrelated : List.of(
+                Map.entry("FeedDegraded", Map.of("providerId", "p", "streamId", "s")),
+                Map.entry("ModelVersionRetired", Map.of("modelId", model.toString(), "version", 1)))) {
+            String caller = unrelated.getKey().startsWith("Feed") ? "feed" : "model";
+            assertThat(invalidate(caller, unrelated.getKey(), unrelated.getValue())
+                            .status())
+                    .isEqualTo(204);
+        }
+        assertThat(offer(market, profile).get("available").asBoolean()).isTrue();
+        // An owner cannot state another's invalidation.
+        assertThat(invalidate("feed", "PricingPolicyChanged", Map.of("policyVersion", 9))
+                        .status())
+                .isEqualTo(400);
+
+        // S12 states its policy changes itself and repeats them until they are acknowledged.
+        String acknowledged = "SELECT count(*) FROM outbox_invalidation";
+        long before = CatalogStack.count("pricing_engine", acknowledged);
+        try (var relaying = PricingEngineApplication.builder()
+                .run(with(
+                        pricingArguments,
+                        "--ebenyra.invalidation.url=" + CatalogStack.url(publication),
+                        "--ebenyra.invalidation.token=synthetic-pricing-invalidation-token",
+                        "--ebenyra.invalidation.delay=200ms"))) {
+            assertThat(relaying.isRunning()).isTrue();
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(30))
+                    .until(() -> CatalogStack.count("pricing_engine", acknowledged) > before);
+        }
+        // Version 1 is the policy in force, so the statement of it takes nothing down; a later one does.
+        assertThat(offer(market, profile).get("available").asBoolean()).isTrue();
+        assertThat(invalidate("pricing", "PricingPolicyChanged", Map.of("policyVersion", 2))
+                        .status())
+                .isEqualTo(204);
+        assertThat(offer(market, profile).get("cause").asString()).isEqualTo("POLICY_CHANGED");
+        assertThat(publish(generation, board).code()).isEqualTo("PRICE_INVALIDATED");
+        CatalogStack.count(
+                "market_publication", "WITH gone AS (DELETE FROM invalidation RETURNING 1) SELECT count(*) FROM gone");
+        board("OFF_BOARD", null);
+    }
+
+    @Test
+    void aDegradedFeedTakesDownWhatRestsOnItsQuoteAndARefusedFactHoldsNothingBack() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "9.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        var reference = new LinkedHashMap<String, Object>(typed(market, 0));
+        reference.put("strategy", "REFERENCE");
+        reference.put("source", "provider");
+        reference.put("quotedAt", java.time.Instant.now().minusSeconds(2).toString());
+        reference.put("quotedLine", "9.5");
+        ok(calculate(calculation("profileId", profile, "markets", List.of(reference))));
+        // One side changed by hand: the other side still comes from the reference.
+        var adjusted = new LinkedHashMap<String, Object>(typed(market, 1));
+        adjusted.put("strategy", "MANUAL_ONE_SIDE");
+        adjusted.put("selections", List.of(selection("OUTCOME:OVER", "-115"), selection("OUTCOME:UNDER", null)));
+        var derived = ok(calculate(calculation("profileId", profile, "markets", List.of(adjusted))))
+                .body();
+        int board = board("ON_BOARD", view());
+        ok(publish(derived, board));
+
+        assertThat(invalidate("feed", "FeedDegraded", Map.of("providerId", "provider", "streamId", "s"))
+                        .status())
+                .isEqualTo(204);
+        assertThat(offer(market, profile).get("cause").asString()).isEqualTo("FEED_DEGRADED");
+        assertThat(publish(derived, board).code()).isEqualTo("PRICE_INVALIDATED");
+        long held = ok(control(market, profile, "SUSPEND", null))
+                .body()
+                .get("revision")
+                .asLong();
+        assertThat(control(market, profile, "RESUME", held).code()).isEqualTo("REPUBLISH_REQUIRED");
+
+        var jdbc = pricing.getBean(org.springframework.jdbc.core.simple.JdbcClient.class);
+        CatalogStack.count(
+                "pricing_engine",
+                "WITH gone AS (DELETE FROM outbox_invalidation RETURNING 1) SELECT count(*) FROM gone");
+        List<UUID> sent = new java.util.ArrayList<>();
+        var refused = new java.util.concurrent.atomic.AtomicBoolean();
+        var relay = com.ebenyra.infrastructure.outbox.OutboxRelay.invalidations(
+                jdbc,
+                CatalogStack.JSON,
+                (fact, record) -> {
+                    if (refused.compareAndSet(false, true)) {
+                        throw new IllegalStateException("refused");
+                    }
+                    sent.add(fact.eventId());
+                },
+                List.of("PriceVersionPublished"));
+        long all = relay.unacknowledged();
+        assertThatThrownBy(() -> relay.relayEach(1)).isInstanceOf(IllegalStateException.class);
+        assertThat(sent).hasSize((int) all - 1);
+        assertThat(relay.unacknowledged()).isEqualTo(1);
+        relay.relayEach(100);
+        assertThat(relay.unacknowledged()).isZero();
+
+        CatalogStack.count(
+                "market_publication", "WITH gone AS (DELETE FROM invalidation RETURNING 1) SELECT count(*) FROM gone");
+        board("OFF_BOARD", null);
+    }
+
+    @Test
     void aNewerPriceLocksOnlyTheOfferItSupersedes() {
         String broker = System.getenv("EBENYRA_TEST_BROKER");
         assertThat(broker).as("the gate runs a broker").isNotNull();
@@ -817,6 +933,17 @@ class PricingEngineIT {
             assertThat(control(kept, profile, "RESUME", held).code()).isEqualTo("PRICE_QUARANTINED");
         }
         board("OFF_BOARD", null);
+    }
+
+    private static CatalogStack.Response invalidate(String owner, String type, Object payload) {
+        Map<String, Object> statement = new LinkedHashMap<>();
+        statement.put("eventId", UUID.randomUUID());
+        statement.put("eventType", type);
+        statement.put("tenantId", stack.tenant);
+        statement.put("bookId", stack.book);
+        statement.put("recordedAt", java.time.OffsetDateTime.now().toString());
+        statement.put("payload", payload);
+        return post(publication, "synthetic-" + owner + "-invalidation-token", "/internal/v1/invalidations", statement);
     }
 
     private static String[] with(String[] base, String... extra) {

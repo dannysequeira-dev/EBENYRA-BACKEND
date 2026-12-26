@@ -238,6 +238,8 @@ services:
       catalog-postgres:
         condition: service_healthy
     environment:
+      EBENYRA_INVALIDATION_URL: http://market-publication:8080
+      EBENYRA_INVALIDATION_TOKEN: synthetic-probability-model-invalidation-token
       <<: *telemetry
       EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_probability_model
       EBENYRA_DB_APP_PASSWORD: probability_model-app-synthetic
@@ -256,6 +258,8 @@ services:
       catalog-postgres:
         condition: service_healthy
     environment:
+      EBENYRA_INVALIDATION_URL: http://market-publication:8080
+      EBENYRA_INVALIDATION_TOKEN: synthetic-pricing-engine-invalidation-token
       <<: *telemetry
       EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_pricing_engine
       EBENYRA_DB_APP_PASSWORD: pricing_engine-app-synthetic
@@ -280,6 +284,8 @@ services:
       catalog-postgres:
         condition: service_healthy
     environment:
+      EBENYRA_INVALIDATION_URL: http://market-publication:8080
+      EBENYRA_INVALIDATION_TOKEN: synthetic-sports-feed-adapter-invalidation-token
       <<: *telemetry
       EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_sports_feed_adapter
       EBENYRA_DB_APP_PASSWORD: sports_feed_adapter-app-synthetic
@@ -330,6 +336,12 @@ services:
       EBENYRA_PRICING_TOKEN: synthetic-sandbox-market-publication-token
       EBENYRA_MARKETS_URL: http://market-catalog:8080
       EBENYRA_MARKETS_TOKEN: synthetic-sandbox-market-publication-token
+      EBENYRA_CALLER_PROBABILITY_MODEL_SHA256: ab8643c30f863d9f093dc441dbcf973c326410c34e87bea9eb7db9de8b45fd7d
+      EBENYRA_CALLER_PROBABILITY_MODEL_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256: eccdea25e9465d92ffe3698ce8cf623f86f67969c315dfc43278aa9477363af7
+      EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_PRICING_ENGINE_SHA256: f2703b819ca52abae094fa2e396c8f2f0b02d095b5d5e8f3c41eb573b76b45f7
+      EBENYRA_CALLER_PRICING_ENGINE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_CALLER_EXPERIENCE_SHA256: a72d842a2100fb31306fa647491957d6f543774f511ebc5dcd1998067c57d3b1
       EBENYRA_CALLER_EXPERIENCE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
     networks: [catalog-data, catalog-api, observability]

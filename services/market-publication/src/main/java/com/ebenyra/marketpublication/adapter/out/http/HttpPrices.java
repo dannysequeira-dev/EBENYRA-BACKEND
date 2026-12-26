@@ -103,6 +103,24 @@ public final class HttpPrices implements Prices {
         return text;
     }
 
+    /** Unknown when the owner did not state what a price other than a typed or modelled one rests on. */
+    private static PricedMarket.Lineage lineage(JsonNode batch) {
+        String strategy = text(batch, "strategy");
+        boolean derived = "REFERENCE".equals(strategy) || "MANUAL_ONE_SIDE".equals(strategy);
+        // Every reference states its origin, so one without it was stored before the origin was kept.
+        if (derived && !batch.has("referencedAt")
+                || "REFERENCE".equals(strategy)
+                        && batch.path("referencedAt").asString("").isEmpty()) {
+            return null;
+        }
+        String referenced = batch.path("referencedAt").asString("");
+        return new PricedMarket.Lineage(
+                batch.path("modelId").isString() ? batch.path("modelId").asString() : null,
+                batch.path("modelVersion").isInt() ? batch.path("modelVersion").asInt() : null,
+                batch.path("policyVersion").asLong(),
+                referenced.isEmpty() ? null : Instant.parse(referenced));
+    }
+
     private static PricedMarket price(JsonNode batch) {
         if (!batch.path("version").isIntegralNumber()
                 || !batch.path("marketRevision").isInt()
@@ -123,7 +141,8 @@ public final class HttpPrices implements Prices {
                 UUID.fromString(batch.path("eventId").asString("")),
                 Instant.parse(batch.path("validUntil").asString("")),
                 selections,
-                batch.toString());
+                batch.toString(),
+                lineage(batch));
     }
 
     private <T> Optional<T> read(String path, java.util.function.Function<JsonNode, T> mapper, Object... variables) {

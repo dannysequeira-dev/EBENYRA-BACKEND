@@ -86,4 +86,17 @@ class PriceVersionTest {
                         List.of(new MarketCoverage.Condition("statistic", "STATISTIC", "CORNERS")), "GOALS"))
                 .hasMessageContaining("does not cover");
     }
+
+    @Test
+    void aOneSideChangeKeepsTheReferenceItRestsOnAndATypedPriceDropsIt() {
+        var quoted = new PriceVersion.Proposal.Reference(both("-110", "-110"), NOW.minusSeconds(5), null);
+        PriceVersion referenced = next(null, 0, quoted, NOW);
+        var change = new PriceVersion.Proposal.OneSide(new Pricer.Stated("h", Role.HOME, Odds.american("-115")), false);
+        PriceVersion derived = next(referenced, 1, change, NOW);
+
+        assertThat(derived.referencedAt()).isEqualTo(NOW.minusSeconds(5));
+        assertThat(next(derived, 2, new PriceVersion.Proposal.Manual(both("-110", "-110")), NOW)
+                        .referencedAt())
+                .isNull();
+    }
 }

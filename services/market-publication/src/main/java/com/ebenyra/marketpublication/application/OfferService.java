@@ -152,6 +152,8 @@ public class OfferService {
         Scope scope = command.scope();
         UUID profile = command.profileId();
         UUID market = command.marketId();
+        // Before any other lock of the command.
+        offers.lockInvalidations(scope, false);
         if (command.action() == Action.RESUME) {
             // The statement is locked first; a fact that arrives meanwhile waits and then sees this offer.
             if (offers.marketStated(scope.tenantId(), market, published.marketRevision())
@@ -167,6 +169,9 @@ public class OfferService {
             }
             if (priced.contradicted()) {
                 throw Problem.conflict("PRICE_QUARANTINED", "The pricing owner stated contradicting facts");
+            }
+            if (offers.invalidations(scope).stream().anyMatch(stated -> stated.covers(published.lineage()))) {
+                throw Problem.conflict("REPUBLISH_REQUIRED", "An owner withdrew what the price depends on");
             }
         }
         EventBoard board = boards.lock(scope, published.eventId());

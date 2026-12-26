@@ -9,3 +9,4 @@ Everything listed is covered again only by the final run of both gates on the fi
 | K02 (Kafka image lock, scan, bounds) | gate lint steps, focused catalog and architecture tests, image gate (before a last lint-only change of the Kafka Dockerfile; that image rebuilt and its drift check repeated) | full gate |
 | K07 (market catalog relay, offer invalidation) | gate lint steps, focused catalog and architecture tests | full gate, image gate |
 | K08 (S12 relay, offer superseded by a newer price) | gate lint steps, focused catalog and architecture tests | full gate, image gate |
+| K09 (owner invalidations: model, feed, policy) | gate lint steps, focused catalog and architecture tests | full gate, image gate |

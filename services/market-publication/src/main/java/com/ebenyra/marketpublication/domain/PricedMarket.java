@@ -19,7 +19,11 @@ public record PricedMarket(
         UUID eventId,
         Instant validUntil,
         List<Selection> selections,
-        String statement) {
+        String statement,
+        Lineage lineage) {
+
+    /** What the price was calculated with; absent for a publication stored before it was kept. */
+    public record Lineage(String modelId, Integer modelVersion, Long policyVersion, Instant referencedAt) {}
 
     public record Selection(String key, String american, String decimal) {}
 

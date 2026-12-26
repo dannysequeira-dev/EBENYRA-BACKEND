@@ -86,8 +86,8 @@ public class PricingEngineConfiguration {
     }
 
     @Bean
-    PolicyService policyService(PolicyRepository policies, UnitOfWork transaction) {
-        return new PolicyServiceImpl(policies, transaction);
+    PolicyService policyService(PolicyRepository policies, PriceFacts facts, UnitOfWork transaction) {
+        return new PolicyServiceImpl(policies, facts, transaction);
     }
 
     @Bean

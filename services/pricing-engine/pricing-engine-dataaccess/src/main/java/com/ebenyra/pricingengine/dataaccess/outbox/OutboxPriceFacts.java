@@ -57,4 +57,15 @@ public final class OutboxPriceFacts implements PriceFacts {
         }
         outbox.append(scope, "PricingRejected", "PriceRefusal", refusalId, 1, payload);
     }
+
+    @Override
+    public void policyChanged(Scope scope, long version) {
+        outbox.append(
+                scope,
+                "PricingPolicyChanged",
+                "PricingPolicy",
+                DerivedId.of("pricing-policy", scope.tenantId(), scope.bookId()),
+                version,
+                Map.of("policyVersion", version));
+    }
 }

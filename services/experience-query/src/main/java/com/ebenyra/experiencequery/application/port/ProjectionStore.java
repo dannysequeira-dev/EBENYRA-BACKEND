@@ -11,6 +11,24 @@ import java.util.UUID;
 /** The rows of the projection. Every write is guarded by the revision it carries, so that order does not matter. */
 public interface ProjectionStore {
 
+    /** The generation that facts are applied to. A rebuild waits until the transaction ends. */
+    long generationForFacts();
+
+    /** Whether the view may be read: not while it is being rebuilt. */
+    boolean readable();
+
+    /** Starts the next generation: closes the view for reading and forgets what was distrusted. */
+    long beginRebuild();
+
+    /** Removes the rows of the view. */
+    void clear();
+
+    /** Whether no later rebuild has started; the answer holds until the transaction ends. */
+    boolean rebuilding(long generation);
+
+    /** Opens the view of this generation for reading. */
+    void activate(long generation);
+
     /** Keeps the board unless a later or the same revision is held. */
     void board(Scope scope, BoardRow row);
 

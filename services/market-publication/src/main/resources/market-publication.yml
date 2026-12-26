@@ -60,6 +60,10 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
         permissions: ["board:read", "board:write"]
         scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      experience-query:
+        token-sha256: ${EBENYRA_CALLER_EXPERIENCE_SHA256}
+        permissions: ["board:read"]
+        scopes: ${EBENYRA_CALLER_EXPERIENCE_SCOPES}
   publication:
     # Synthetic sandbox bound: how long a statement of an owner counts.
     max-authority-age: ${EBENYRA_MAX_AUTHORITY_AGE:60s}

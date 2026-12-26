@@ -41,6 +41,52 @@ public class JdbcProjectionStore implements ProjectionStore {
     }
 
     @Override
+    public long generationForFacts() {
+        return jdbc.sql("SELECT generation FROM projection_state FOR SHARE")
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
+    public boolean readable() {
+        return "ACTIVE"
+                .equals(jdbc.sql("SELECT phase FROM projection_state")
+                        .query(String.class)
+                        .single());
+    }
+
+    @Override
+    public long beginRebuild() {
+        long generation = jdbc.sql("""
+                        UPDATE projection_state SET generation = generation + 1, phase = 'REBUILDING'
+                        RETURNING generation""").query(Long.class).single();
+        jdbc.sql("DELETE FROM distrusted_event").update();
+        return generation;
+    }
+
+    @Override
+    public void clear() {
+        jdbc.sql("DELETE FROM board").update();
+        jdbc.sql("DELETE FROM board_authority").update();
+        jdbc.sql("DELETE FROM offer").update();
+    }
+
+    @Override
+    public boolean rebuilding(long generation) {
+        return jdbc.sql("SELECT generation FROM projection_state FOR UPDATE")
+                        .query(Long.class)
+                        .single()
+                == generation;
+    }
+
+    @Override
+    public void activate(long generation) {
+        jdbc.sql("UPDATE projection_state SET phase = 'ACTIVE' WHERE generation = :generation")
+                .param("generation", generation)
+                .update();
+    }
+
+    @Override
     public void board(Scope scope, BoardRow row) {
         statement(scope, row.eventId(), """
                         INSERT INTO board (tenant_id, book_id, event_id, revision, intent, sporting_status,

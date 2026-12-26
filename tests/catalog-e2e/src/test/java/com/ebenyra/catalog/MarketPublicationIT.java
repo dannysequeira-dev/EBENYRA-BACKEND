@@ -43,6 +43,8 @@ class MarketPublicationIT {
                 "market_publication",
                 WITHOUT_ORM,
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(ExperienceView.BOARD_TOKEN),
+                "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                 "--EBENYRA_EVENTS_URL=" + eventsUrl,
                 "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token",
@@ -282,6 +284,48 @@ class MarketPublicationIT {
         assertThat(view(raced).get("visibility").asString()).isEqualTo("NONE");
         // A later command whose read is still older than the fact is refused as well.
         assertThat(set(publication, raced, command("ON_BOARD", 0)).code()).isEqualTo("OWNER_CHANGED");
+    }
+
+    @Test
+    void theViewIsBuiltAgainFromTheBoardSnapshotAndStaysClosedUntilItIs() {
+        String code = "S" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID shown =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        ok(set(publication, shown, command("ON_BOARD", 0)));
+        String rebuild = "/internal/v1/projection/rebuild";
+        try (var cut = ExperienceView.start(stack)) {
+            // The owner cannot be read: the rebuild fails and nothing is shown, not even what was held before.
+            assertThat(post(cut, ExperienceView.OPERATOR, rebuild, Map.of()).status())
+                    .isEqualTo(503);
+            assertThat(get(cut, ExperienceView.PLAYER, "/v1/events" + stack.scopeQuery())
+                            .code())
+                    .isEqualTo("PROJECTION_REBUILDING");
+        }
+        try (var experience = ExperienceView.start(stack, "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication))) {
+            assertThat(post(experience, ExperienceView.PLAYER, rebuild, Map.of())
+                            .status())
+                    .isEqualTo(403);
+            ok(post(experience, ExperienceView.OPERATOR, rebuild, Map.of()));
+            assertThat(ExperienceView.events(experience, stack)).contains(shown.toString());
+
+            // An operator of one book cannot close the view of another one; it stays open.
+            try (var wider = ExperienceView.start(
+                    stack,
+                    "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication),
+                    "--ebenyra.experience.scopes=" + stack.tenant + "/" + stack.book + "," + UUID.randomUUID() + "/"
+                            + UUID.randomUUID())) {
+                assertThat(post(wider, ExperienceView.OPERATOR, rebuild, Map.of())
+                                .status())
+                        .isEqualTo(403);
+                assertThat(ExperienceView.events(wider, stack)).contains(shown.toString());
+            }
+
+            // Without any fact, the next rebuild learns that the event left the board.
+            ok(set(publication, shown, command("OFF_BOARD", null)));
+            ok(post(experience, ExperienceView.OPERATOR, rebuild, Map.of()));
+            assertThat(ExperienceView.events(experience, stack)).doesNotContain(shown.toString());
+        }
     }
 
     @Test

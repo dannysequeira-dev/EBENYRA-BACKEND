@@ -11,8 +11,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class JdbcDeliveries implements Deliveries {
 
-    /** The consumer and the generation of its projection; a rebuild starts the next generation. */
-    static final String CONSUMER = "experience-query-board/1";
+    /** One record of what was received per generation of the view, so that a rebuild receives facts again. */
+    private static final String CONSUMER = "experience-query-board/";
 
     /** S14 states one board fact and one renewal per revision, and one fact per change of an offer. */
     private static final Map<String, Inbox.Slots> PRODUCERS = Map.of(
@@ -25,16 +25,17 @@ public class JdbcDeliveries implements Deliveries {
                     "MarketSuspended", "offer",
                     "MarketClosed", "offer")));
 
-    private final Inbox inbox;
+    private final JdbcClient jdbc;
     private final JsonMapper json;
 
     public JdbcDeliveries(JdbcClient jdbc, JsonMapper json) {
-        this.inbox = new Inbox(jdbc, CONSUMER, PRODUCERS);
+        this.jdbc = jdbc;
         this.json = json;
     }
 
     @Override
-    public Verdict receive(Delivery delivery) {
+    public Verdict receive(Delivery delivery, long generation) {
+        Inbox inbox = new Inbox(jdbc, CONSUMER + generation, PRODUCERS);
         return Verdict.valueOf(inbox.receive(new Inbox.Fact(
                         delivery.eventId(),
                         delivery.producer(),

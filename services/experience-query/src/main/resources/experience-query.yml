@@ -60,3 +60,12 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_PLAYER_SHA256}
         permissions: ["experience:read"]
         scopes: ${EBENYRA_CALLER_PLAYER_SCOPES}
+      operations:
+        token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
+        permissions: ["experience:rebuild"]
+        scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+  experience:
+    board:
+      url: ${EBENYRA_BOARD_URL}
+      token: ${EBENYRA_BOARD_TOKEN}
+    scopes: ${EBENYRA_PROJECTION_SCOPES}

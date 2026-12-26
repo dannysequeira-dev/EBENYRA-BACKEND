@@ -144,6 +144,8 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
   Exclusion record and cutover test done; the relay scan is still unbounded.
 - [ ] K02 Broker image lock, scan, SBOM, retention and resource bounds (2, 7).
 - [ ] K03 S35 projection generations and rebuild from the S14 snapshot (3).
+  Built and tested for a lost or restored S35 view. Open: an owner epoch in S14 facts and snapshot, or a read of the log
+  to its recorded end, so that facts from before an S14 restore cannot win (needed in K05 before enablement).
 - [ ] K04 S14 owner statements and reconciliation; withdrawal-race regression (3, 9).
 - [ ] K05 Consumer-held positions and gap detection; retention-gap, restore and offset regressions (3, 8).
 - [ ] K06 Bounded retry, quarantine and metrics (1, 8).

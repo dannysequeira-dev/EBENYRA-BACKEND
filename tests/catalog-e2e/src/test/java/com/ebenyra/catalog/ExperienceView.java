@@ -13,6 +13,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 final class ExperienceView {
 
     static final String PLAYER = "synthetic-player-token";
+    static final String OPERATOR = "synthetic-operations-token";
+    static final String BOARD_TOKEN = "synthetic-experience-token";
 
     private ExperienceView() {}
 
@@ -21,9 +23,18 @@ final class ExperienceView {
                 "experience_query",
                 MarketPublicationIT.WITHOUT_ORM,
                 "--EBENYRA_CALLER_PLAYER_SHA256=" + sha(PLAYER),
-                "--EBENYRA_CALLER_PLAYER_SCOPES=" + stack.tenant + "/" + stack.book);
+                "--EBENYRA_CALLER_PLAYER_SCOPES=" + stack.tenant + "/" + stack.book,
+                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATOR),
+                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + stack.tenant + "/" + stack.book,
+                "--EBENYRA_BOARD_TOKEN=" + BOARD_TOKEN,
+                "--EBENYRA_PROJECTION_SCOPES=" + stack.tenant + "/" + stack.book);
+        // Given twice, an argument is read as both values joined, so the unreachable owner is only a default.
+        var given = new java.util.ArrayList<>(java.util.Arrays.asList(extra));
+        if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_BOARD_URL="))) {
+            given.add("--EBENYRA_BOARD_URL=http://127.0.0.1:1");
+        }
         return ExperienceQueryApplication.builder()
-                .run(java.util.stream.Stream.concat(java.util.Arrays.stream(base), java.util.Arrays.stream(extra))
+                .run(java.util.stream.Stream.concat(java.util.Arrays.stream(base), given.stream())
                         .toArray(String[]::new));
     }
 

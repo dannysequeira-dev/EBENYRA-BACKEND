@@ -1,6 +1,7 @@
 package com.ebenyra.experiencequery.application;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
@@ -72,8 +73,11 @@ public class QueryService {
             throw Problem.invalid("INVALID_REQUEST", "A page holds 1 to " + MAX_PAGE + " events");
         }
         List<EventCard> cards = transaction
-                .readOnly(() -> store.visible(
-                        scope, view.statuses, clock.instant(), after == null ? new UUID(0, 0) : after, limit))
+                .snapshot(() -> {
+                    requireReadable();
+                    return store.visible(
+                            scope, view.statuses, clock.instant(), after == null ? new UUID(0, 0) : after, limit);
+                })
                 .stream()
                 .map(row -> new EventCard(row.eventId(), row.sportingStatus(), row.revision(), row.authorityUntil()))
                 .toList();
@@ -83,6 +87,7 @@ public class QueryService {
     public Markets markets(Scope scope, UUID eventId) {
         // One snapshot, so that the offers are judged against the board they are shown with.
         return transaction.snapshot(() -> {
+            requireReadable();
             Instant now = clock.instant();
             BoardRow board =
                     store.find(scope, eventId).filter(row -> row.visible(now)).orElseThrow(Problem::notFound);
@@ -103,5 +108,11 @@ public class QueryService {
                                     offer.selections()))
                             .toList());
         });
+    }
+
+    private void requireReadable() {
+        if (!store.readable()) {
+            throw new Problem(ErrorKind.UNAVAILABLE, "PROJECTION_REBUILDING", "The view is being rebuilt", true);
+        }
     }
 }

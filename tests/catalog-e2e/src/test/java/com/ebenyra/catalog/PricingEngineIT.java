@@ -97,6 +97,8 @@ class PricingEngineIT {
                         "market_publication",
                         WITHOUT_ORM,
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                        "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(ExperienceView.BOARD_TOKEN),
+                        "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + stack.tenant + "/" + stack.book,
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                         "--EBENYRA_EVENTS_URL=" + CatalogStack.url(stack.events),
                         "--EBENYRA_EVENTS_TOKEN=synthetic-publication-token",

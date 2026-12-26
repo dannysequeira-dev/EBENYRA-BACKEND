@@ -42,7 +42,7 @@ public class ProjectionService {
     private void apply(Delivery delivery, UUID eventId, Consumer<Scope> effect) {
         transaction.run(() -> {
             Scope scope = new Scope(delivery.tenantId(), delivery.bookId());
-            switch (deliveries.receive(delivery)) {
+            switch (deliveries.receive(delivery, store.generationForFacts())) {
                 case APPLY -> effect.accept(scope);
                 case CONFLICT -> store.distrust(scope, eventId);
                 default -> {

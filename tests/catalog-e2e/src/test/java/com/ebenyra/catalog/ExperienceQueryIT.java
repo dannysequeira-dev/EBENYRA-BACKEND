@@ -33,6 +33,13 @@ class ExperienceQueryIT {
         stack = new CatalogStack();
         experience = ExperienceView.start(stack);
         projection = experience.getBean(ProjectionService.class);
+        // Another test class may have left the shared view closed by a rebuild that failed on purpose.
+        try (var connection = CatalogStack.connect("experience_query", "app");
+                var statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE projection_state SET phase = 'ACTIVE'");
+        } catch (java.sql.SQLException failed) {
+            throw new IllegalStateException(failed);
+        }
     }
 
     @AfterAll

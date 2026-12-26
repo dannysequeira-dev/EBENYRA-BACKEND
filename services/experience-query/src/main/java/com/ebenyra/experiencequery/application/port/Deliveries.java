@@ -11,5 +11,6 @@ public interface Deliveries {
         CONFLICT
     }
 
-    Verdict receive(Delivery delivery);
+    /** Each generation of the view has its own record of what it received. */
+    Verdict receive(Delivery delivery, long generation);
 }

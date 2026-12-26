@@ -157,6 +157,7 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
   Built and tested. Open: tests of a command in flight against a market fact, market reconcile, and the S10 cutover
   with a legacy row; the bounds stated in ADR-028 "Not built".
 - [ ] K08 S12 relay; a newer accepted price locks only the offer it supersedes (9).
+  Built and tested. Open: a command in flight against a price fact and price reconcile have no test of their own. No S12 facts are in contracts/facts/catalog-facts.v1.json yet.
 - [ ] K09 Invalidation commands for provider degradation, model retirement, trading suspension and policy, repeated
   until acknowledged (9).
 - [ ] K10 Per-service authentication, access lists and network isolation (6).

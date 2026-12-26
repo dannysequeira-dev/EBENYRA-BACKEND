@@ -44,4 +44,10 @@ public interface OfferStore {
 
     /** Every open offer. */
     List<Lapsed> openEverywhere();
+
+    /** What the pricing owner stated of a market of a profile. */
+    record PriceStatement(long version, boolean contradicted) {}
+
+    /** Keeps the newest version and any contradiction, holding the row until the transaction ends. */
+    PriceStatement priceStated(Scope scope, UUID profileId, UUID marketId, long version, boolean contradicted);
 }

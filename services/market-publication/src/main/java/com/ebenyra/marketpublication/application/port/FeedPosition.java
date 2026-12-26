@@ -7,6 +7,8 @@ public interface FeedPosition {
 
     String MARKETS = "market-publication-markets-1";
 
+    String PRICES = "market-publication-prices-1";
+
     /** Makes each consumer recover: it reconciles with the owner and reads on from the end. */
     void forget();
 }

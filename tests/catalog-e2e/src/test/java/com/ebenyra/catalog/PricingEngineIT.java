@@ -64,6 +64,7 @@ class PricingEngineIT {
     private static ConfigurableApplicationContext trading;
     private static ConfigurableApplicationContext publication;
     private static String[] publicationArguments;
+    private static String[] pricingArguments;
 
     @BeforeAll
     static void start() {
@@ -77,20 +78,20 @@ class PricingEngineIT {
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(PRICING),
                         "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes));
-        pricing = PricingEngineApplication.builder()
-                .run(CatalogStack.arguments(
-                        "pricing_engine",
-                        WITHOUT_ORM,
-                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
-                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
-                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-token"),
-                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
-                        "--EBENYRA_CALLER_MARKET_PUBLICATION_SHA256=" + sha("synthetic-publication-token"),
-                        "--EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES=" + scopes,
-                        "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
-                        "--EBENYRA_MARKETS_TOKEN=" + PRICING,
-                        "--EBENYRA_MODELS_URL=" + CatalogStack.url(models),
-                        "--EBENYRA_MODELS_TOKEN=" + PRICING));
+        pricingArguments = CatalogStack.arguments(
+                "pricing_engine",
+                WITHOUT_ORM,
+                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-token"),
+                "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_MARKET_PUBLICATION_SHA256=" + sha("synthetic-publication-token"),
+                "--EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES=" + scopes,
+                "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                "--EBENYRA_MARKETS_TOKEN=" + PRICING,
+                "--EBENYRA_MODELS_URL=" + CatalogStack.url(models),
+                "--EBENYRA_MODELS_TOKEN=" + PRICING);
+        pricing = PricingEngineApplication.builder().run(pricingArguments);
         prepare();
         trading = trading(CatalogStack.url(pricing));
         publicationArguments = CatalogStack.arguments(
@@ -746,6 +747,81 @@ class PricingEngineIT {
         facts.distrustMarket(stack.tenant, unapplied, revision(unapplied) + 1L);
         assertThat(publish(other, board).code()).isEqualTo("MARKET_CHANGED");
         board("OFF_BOARD", null);
+    }
+
+    @Test
+    void aNewerPriceLocksOnlyTheOfferItSupersedes() {
+        String broker = System.getenv("EBENYRA_TEST_BROKER");
+        assertThat(broker).as("the gate runs a broker").isNotNull();
+        String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
+        var fixtures = new MarketFixtures(stack);
+        UUID repriced = market(fixtures, totalTemplate, List.of(specifier("line", "6.5")), overUnder());
+        UUID kept = market(fixtures, totalTemplate, List.of(specifier("line", "7.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        var generation = ok(calculate(
+                        calculation("profileId", profile, "markets", List.of(typed(repriced, 0), typed(kept, 0)))))
+                .body();
+        ok(publish(generation, board("ON_BOARD", view())));
+
+        var consuming = with(publicationArguments, bootstrap);
+        try (var relaying = PricingEngineApplication.builder()
+                        .run(with(pricingArguments, bootstrap, "--ebenyra.broker.relay=true"));
+                var consumer = MarketPublicationApplication.builder().run(consuming)) {
+            assertThat(consumer.isRunning()).isTrue();
+            assertThat(relaying.isRunning()).isTrue();
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(60))
+                    .until(() -> CatalogStack.count(
+                                    "market_publication",
+                                    "SELECT count(*) FROM consumer_position"
+                                            + " WHERE consumer = 'market-publication-prices-1'")
+                            > 0);
+            // A refused calculation changes nothing.
+            assertThat(calculate(calculation("profileId", profile, "markets", List.of(typed(repriced, 7))))
+                            .status())
+                    .isEqualTo(409);
+            assertThat(offer(repriced, profile).get("available").asBoolean()).isTrue();
+            ok(calculate(calculation("profileId", profile, "markets", List.of(typed(repriced, 1)))));
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(60))
+                    .until(() -> !offer(repriced, profile).get("available").asBoolean());
+            assertThat(offer(repriced, profile).get("cause").asString()).isEqualTo("PRICE_SUPERSEDED");
+            assertThat(offer(kept, profile).get("available").asBoolean()).isTrue();
+
+            // Two facts that state one version differently take the offer down, and it cannot be resumed.
+            var facts = publication.getBean(com.ebenyra.marketpublication.application.PriceFactService.class);
+            UUID price = com.ebenyra.common.domain.identity.DerivedId.of(
+                    "market-price", stack.tenant, stack.book, profile, kept);
+            for (String said : List.of("one", "another")) {
+                facts.priceStated(
+                        new com.ebenyra.marketpublication.domain.Delivery(
+                                UUID.randomUUID(),
+                                "pricing-engine",
+                                "PriceVersionPublished",
+                                1,
+                                "MarketPrice",
+                                price,
+                                1,
+                                stack.tenant,
+                                stack.book,
+                                "{\"said\":\"" + said + "\"}"),
+                        profile,
+                        kept,
+                        1);
+            }
+            assertThat(offer(kept, profile).get("cause").asString()).isEqualTo("PRICE_CONFLICT");
+            long held = ok(control(kept, profile, "SUSPEND", null))
+                    .body()
+                    .get("revision")
+                    .asLong();
+            assertThat(control(kept, profile, "RESUME", held).code()).isEqualTo("PRICE_QUARANTINED");
+        }
+        board("OFF_BOARD", null);
+    }
+
+    private static String[] with(String[] base, String... extra) {
+        return java.util.stream.Stream.concat(java.util.Arrays.stream(base), java.util.Arrays.stream(extra))
+                .toArray(String[]::new);
     }
 
     @Test

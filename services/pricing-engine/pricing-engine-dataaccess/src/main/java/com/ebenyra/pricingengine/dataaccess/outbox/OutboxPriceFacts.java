@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /**
  * The facts of S12, written in the transaction of what they state. A price is one aggregate per market and profile,
- * so that its version makes the natural key unique. Nothing relays them yet.
+ * so that its version makes the natural key unique. The relay sends them on (ADR-028).
  */
 public final class OutboxPriceFacts implements PriceFacts {
 

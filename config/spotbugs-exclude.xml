@@ -55,6 +55,7 @@
       <Field type="com.ebenyra.marketpublication.application.port.FeedPosition"/>
       <Field type="com.ebenyra.marketpublication.application.ReconciliationService"/>
       <Field type="com.ebenyra.marketpublication.application.MarketFactService"/>
+      <Field type="com.ebenyra.marketpublication.application.PriceFactService"/>
       <Field type="com.ebenyra.experiencequery.application.port.Deliveries"/>
       <Field type="com.ebenyra.experiencequery.application.port.ProjectionStore"/>
       <Field type="com.ebenyra.marketpublication.application.BoardService"/>

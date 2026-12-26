@@ -161,6 +161,13 @@ public class OfferService {
             if (boards.marketQuarantined(market)) {
                 throw Problem.conflict("MARKET_QUARANTINED", "The market owner stated contradicting facts");
             }
+            var priced = offers.priceStated(scope, published.profileId(), market, published.version(), false);
+            if (priced.version() > published.version()) {
+                throw Problem.conflict("REPUBLISH_REQUIRED", "A newer price was published meanwhile");
+            }
+            if (priced.contradicted()) {
+                throw Problem.conflict("PRICE_QUARANTINED", "The pricing owner stated contradicting facts");
+            }
         }
         EventBoard board = boards.lock(scope, published.eventId());
         Offer offer = offers.find(scope, profile, market).orElseThrow(Problem::notFound);

@@ -228,4 +228,24 @@ public class JdbcOfferStore implements OfferStore {
                         row.getObject("event_id", UUID.class)))
                 .list();
     }
+
+    @Override
+    public PriceStatement priceStated(Scope scope, UUID profileId, UUID marketId, long version, boolean contradicted) {
+        return jdbc.sql("""
+                        INSERT INTO price_statement AS held (tenant_id, book_id, profile_id, market_id, version,
+                            contradicted)
+                        VALUES (:tenant, :book, :profile, :market, :version, :contradicted)
+                        ON CONFLICT (tenant_id, book_id, profile_id, market_id)
+                        DO UPDATE SET version = greatest(held.version, :version),
+                            contradicted = held.contradicted OR :contradicted
+                        RETURNING version, contradicted""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("profile", profileId)
+                .param("market", marketId)
+                .param("version", version)
+                .param("contradicted", contradicted)
+                .query((row, n) -> new PriceStatement(row.getLong("version"), row.getBoolean("contradicted")))
+                .single();
+    }
 }

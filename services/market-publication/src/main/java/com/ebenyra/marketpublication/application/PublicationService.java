@@ -178,6 +178,13 @@ public class PublicationService {
             if (boards.marketQuarantined(price.marketId())) {
                 throw Problem.conflict("MARKET_QUARANTINED", "The market owner stated contradicting facts");
             }
+            var priced = offers.priceStated(scope, profile, price.marketId(), price.version(), false);
+            if (priced.version() > price.version()) {
+                throw Problem.conflict("PRICE_SUPERSEDED", "A price of the generation is not the current one");
+            }
+            if (priced.contradicted()) {
+                throw Problem.conflict("PRICE_QUARANTINED", "The pricing owner stated contradicting facts");
+            }
         }
         Instant now = now();
         EventBoard board = BoardObservation.record(

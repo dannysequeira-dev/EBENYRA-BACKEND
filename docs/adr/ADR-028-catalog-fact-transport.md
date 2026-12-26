@@ -38,8 +38,8 @@ here as evidence that the code does it.
 
 - **Scope.** A single-node KRaft broker in the development sandbox and the local gate. It is not a production or
   high-availability topology.
-- **Producers.** Only S07, S10, S12 and S14 may be relayed; S07 and S10 (to S14) and S14 (to S35)
-  are today, S12 follows. S14 facts
+- **Producers.** Only S07, S10, S12 and S14 may be relayed; S07, S10 and S12 (to S14) and S14
+  (to S35) are. S14 facts
 of offers stored before they stated selections are recorded as excluded, apart from delivered ones, and never sent.
 No financial outbox is enrolled. The legacy `SelectionDefined`
   rows that name a market as their aggregate are never relayed.
@@ -113,7 +113,7 @@ Set by the owner on 2026-12-26. None is met until shown by evidence.
 8. Tests for broker restart, consumer restart, duplicates, retention gap, restore and offset recovery.
 9. The required dependency invalidation paths, without enrolling a financial outbox.
 
-**Built today:** the S07, S10 and S14 relays with delivery and exclusion records, S14's market consumer with its statement of each market, the S14 and S35 consumers with their
+**Built today:** the S07, S10 and S14 relays with delivery and exclusion records, the S12 relay, S14's market and price consumers with their statements of each market and price, the S14 and S35 consumers with their
 inboxes and revision guards, S14's owner statement for S07 events against the withdrawal race, event-level distrust on
 a conflicting fact, consumer-held positions with their leader epoch, recovery from the owner when the log cannot
 continue a position (lost retention, another topic identity or partition count), the S35 rebuild from the S14
@@ -123,11 +123,11 @@ release (S35 rebuild, S14 `POST /internal/v1/board/reconcile`) and the `ebenyra.
 
 **Not built:** detection of a log that was cut and grew again relies on the client's leader-epoch check, which no test
 here exercises (broker drill, K11); S35 serves while it is behind the log end; S14's recovery can miss a board put on
-by a command that is in flight, until its next renewal; a market recovery or a
-blocked market consumer can likewise miss a command in flight or let a fresh publication open, and markets have no
+by a command that is in flight, until its next renewal; a market or price recovery or a
+blocked market or price consumer can likewise miss a command in flight or let a fresh publication open, and markets have no
 renewal, so such an offer lasts until its `validUntil`; a lowered or reused market revision after an S10 restore is not
 reconciled; while its consumer is blocked,
-S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled; there is no S12 relay, invalidation command, tenant-wide block (what names no usable event blocks the whole consumer), sandbox broker service, principals, access lists, alerts or
+S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled; there is no invalidation command, tenant-wide block (what names no usable event blocks the whole consumer), sandbox broker service, principals, access lists, alerts or
 the remaining failure and recovery tests. The broker image locks its Alpine packages and jars and is scanned by the image gate, and the gate's broker
 declares its topics and bounds its heap, memory and retention; no test shows what happens when retention or memory is
 reached under load. No load measurement exists. The relay reads past all

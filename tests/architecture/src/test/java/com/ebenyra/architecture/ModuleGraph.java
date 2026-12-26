@@ -78,7 +78,7 @@ final class ModuleGraph {
             Map.entry("event-lifecycle", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
             Map.entry("market-catalog", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
             Map.entry("probability-model", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
-            Map.entry("pricing-engine", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
+            Map.entry("pricing-engine", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
             Map.entry("sports-feed-adapter", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
             Map.entry("trading-operations", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
             Map.entry("market-publication", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),

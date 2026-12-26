@@ -32,7 +32,9 @@ public class JdbcDeliveries implements Deliveries {
                     .stream()
                     .collect(Collectors.toMap(Function.identity(), type -> "status"))),
             "market-catalog",
-            Inbox.Slots.perType(Map.of("MarketDefined", "state", "MarketArchived", "state")));
+            Inbox.Slots.perType(Map.of("MarketDefined", "state", "MarketArchived", "state")),
+            "pricing-engine",
+            Inbox.Slots.perType(Map.of("PriceVersionPublished", "price")));
 
     private final Inbox inbox;
     private final JsonMapper json;

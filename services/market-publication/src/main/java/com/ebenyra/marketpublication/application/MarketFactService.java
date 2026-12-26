@@ -7,7 +7,6 @@ import com.ebenyra.marketpublication.application.port.Deliveries;
 import com.ebenyra.marketpublication.application.port.Markets;
 import com.ebenyra.marketpublication.application.port.OfferStore;
 import com.ebenyra.marketpublication.domain.Delivery;
-import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.util.HashMap;
 import java.util.List;
@@ -25,9 +24,8 @@ public class MarketFactService {
     private static final String ACTOR = "market-owner";
 
     private final Deliveries deliveries;
+    private final OfferLowering lowering;
     private final OfferStore offers;
-    private final BoardStore boards;
-    private final BoardFacts facts;
     private final Markets markets;
     private final UnitOfWork transaction;
 
@@ -39,9 +37,8 @@ public class MarketFactService {
             Markets markets,
             UnitOfWork transaction) {
         this.deliveries = deliveries;
+        this.lowering = new OfferLowering(offers, boards, facts);
         this.offers = offers;
-        this.boards = boards;
-        this.facts = facts;
         this.markets = markets;
         this.transaction = transaction;
     }
@@ -118,16 +115,6 @@ public class MarketFactService {
     }
 
     private void suspend(OfferStore.Lapsed open, String cause, Predicate<PricedMarket> stale) {
-        boards.lock(open.scope(), open.eventId());
-        Offer offer =
-                offers.find(open.scope(), open.profileId(), open.marketId()).orElseThrow();
-        PricedMarket price = offers.published(open.scope(), open.profileId(), open.marketId())
-                .orElseThrow();
-        if (offer.state() != Offer.State.OPEN || !stale.test(price)) {
-            return;
-        }
-        Offer next = offer.suspended(cause);
-        offers.save(open.scope(), open.profileId(), open.marketId(), next, ACTOR, cause);
-        facts.offered(open.scope(), BoardFacts.Change.SUSPENDED, price, next);
+        lowering.suspend(open.scope(), open.profileId(), open.marketId(), ACTOR, cause, stale);
     }
 }

@@ -16,6 +16,7 @@ import com.ebenyra.marketpublication.application.BoardService;
 import com.ebenyra.marketpublication.application.MarketFactService;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
+import com.ebenyra.marketpublication.application.PriceFactService;
 import com.ebenyra.marketpublication.application.PublicationService;
 import com.ebenyra.marketpublication.application.ReconciliationService;
 import com.ebenyra.marketpublication.application.SnapshotService;
@@ -168,5 +169,16 @@ public class MarketPublicationConfiguration {
             Markets markets,
             UnitOfWork transaction) {
         return new MarketFactService(deliveries, offers, boards, facts, markets, transaction);
+    }
+
+    @Bean
+    PriceFactService priceFactService(
+            Deliveries deliveries,
+            OfferStore offers,
+            BoardStore boards,
+            BoardFacts facts,
+            Prices prices,
+            UnitOfWork transaction) {
+        return new PriceFactService(deliveries, offers, boards, facts, prices, transaction);
     }
 }

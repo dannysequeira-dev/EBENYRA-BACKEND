@@ -229,8 +229,11 @@ class MarketPublicationIT {
             ok(set(relaying, shown, command("ON_BOARD", 0)));
             org.awaitility.Awaitility.await()
                     .atMost(java.time.Duration.ofSeconds(60))
-                    .untilAsserted(() ->
-                            assertThat(ExperienceView.events(experience, stack)).contains(shown.toString()));
+                    .untilAsserted(() -> {
+                        var response = get(experience, ExperienceView.PLAYER, "/v1/events" + stack.scopeQuery());
+                        assertThat(response.status()).as(viewState()).isEqualTo(200);
+                        assertThat(response.body().toString()).as(viewState()).contains(shown.toString());
+                    });
             assertThat(ok(ExperienceView.markets(experience, stack, shown))
                             .body()
                             .get("data")
@@ -470,6 +473,131 @@ class MarketPublicationIT {
                     .reconcile();
         }
         assertThat(CatalogStack.count("market_publication", unread)).isOne();
+    }
+
+    @Test
+    void aRecordThatCannotBeAppliedBlocksItsEventAndOneThatCannotBeReadBlocksTheView() throws Exception {
+        String broker = System.getenv("EBENYRA_TEST_BROKER");
+        assertThat(broker).as("the gate runs a broker").isNotNull();
+        String code = "Q" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID shown =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        ok(set(publication, shown, command("ON_BOARD", 0)));
+        String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
+        String view = "/v1/events" + stack.scopeQuery();
+        try (var experience =
+                ExperienceView.start(stack, bootstrap, "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication))) {
+            // The rebuild reads the board from its owner; then the consumer takes its position.
+            rebuild(experience);
+            until(() -> {
+                var response = get(experience, ExperienceView.PLAYER, view);
+                return positionsHeld() > 0
+                        && response.status() == 200
+                        && response.body().toString().contains(shown.toString());
+            });
+            var aggregate = UUID.randomUUID();
+            var fact = new java.util.LinkedHashMap<String, Object>();
+            fact.put("eventId", UUID.randomUUID());
+            fact.put("producer", "market-publication");
+            fact.put("eventType", "EventBoardChanged");
+            fact.put("schemaVersion", 99);
+            fact.put("aggregateType", "EventBoard");
+            fact.put("aggregateId", aggregate);
+            fact.put("aggregateVersion", 1);
+            fact.put("tenantId", stack.tenant);
+            fact.put("bookId", stack.book);
+            fact.put("payload", Map.of("eventId", shown));
+            send(broker, new tools.jackson.databind.json.JsonMapper().writeValueAsString(fact));
+            // Retried a bounded number of times, then the event it names is hidden and consumption goes on.
+            until(() -> {
+                var response = get(experience, ExperienceView.PLAYER, view);
+                return response.status() == 200 && !response.body().toString().contains(shown.toString());
+            });
+            assertThat(quarantined("EVENT")).isPositive();
+
+            // An event id that is none blocks the view, and a NUL in the record does not stop its being kept.
+            fact.put("eventId", UUID.randomUUID());
+            fact.put("payload", Map.of("eventId", "x\u0000"));
+            send(broker, new tools.jackson.databind.json.JsonMapper().writeValueAsString(fact) + "\u0000");
+            until(() -> get(experience, ExperienceView.PLAYER, view).status() == 503);
+            assertThat(quarantined("CONSUMER")).isPositive();
+        }
+        // The block is stored: a restart does not end it.
+        try (var experience =
+                ExperienceView.start(stack, bootstrap, "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication))) {
+            assertThat(get(experience, ExperienceView.PLAYER, view).status()).isEqualTo(503);
+
+            // Only an operator rebuild releases it, and reading then goes on behind the bad record.
+            rebuild(experience);
+            until(() -> {
+                var response = get(experience, ExperienceView.PLAYER, view);
+                return response.status() == 200 && response.body().toString().contains(shown.toString());
+            });
+
+            // A rebuild that did not finish is finished by the listener, although it holds a position.
+            try (var connection = CatalogStack.connect("experience_query", "app");
+                    var statement = connection.createStatement()) {
+                statement.executeUpdate("UPDATE projection_state SET phase = 'REBUILDING'");
+            }
+            until(() -> get(experience, ExperienceView.PLAYER, view).status() == 200);
+        }
+
+        // Shutting down leaves the view as it was.
+        try (var experience = ExperienceView.start(stack)) {
+            assertThat(get(experience, ExperienceView.PLAYER, view).status()).isEqualTo(200);
+        }
+
+        // Releasing S14 takes a credential for every book with a board.
+        try (var other = publication(
+                CatalogStack.url(stack.events),
+                "--ebenyra.auth.callers.operations.scopes=" + UUID.randomUUID() + "/" + UUID.randomUUID())) {
+            assertThat(post(other, OPERATIONS, "/internal/v1/board/reconcile", Map.of())
+                            .status())
+                    .isEqualTo(403);
+        }
+        assertThat(post(publication, OPERATIONS, "/internal/v1/board/reconcile", Map.of())
+                        .status())
+                .isEqualTo(202);
+    }
+
+    // The listener may be recovering at the same moment; then the later of the two rebuilds finishes the work.
+    private static void rebuild(ConfigurableApplicationContext experience) {
+        assertThat(post(experience, ExperienceView.OPERATOR, "/internal/v1/projection/rebuild", Map.of())
+                        .status())
+                .isIn(200, 409);
+    }
+
+    private static String viewState() {
+        var phases = new StringBuilder("view");
+        for (String phase : java.util.List.of("ACTIVE", "REBUILDING", "BLOCKED")) {
+            phases.append(' ')
+                    .append(phase)
+                    .append('=')
+                    .append(CatalogStack.count(
+                            "experience_query", "SELECT count(*) FROM projection_state WHERE phase = '" + phase + "'"));
+        }
+        return phases
+                + " generation=" + CatalogStack.count("experience_query", "SELECT generation FROM projection_state")
+                + " positions=" + positionsHeld()
+                + " next="
+                + CatalogStack.count("experience_query", "SELECT coalesce(max(next_offset), -1) FROM consumer_position")
+                + " quarantined=" + CatalogStack.count("experience_query", "SELECT count(*) FROM fact_quarantine");
+    }
+
+    private static long quarantined(String scope) {
+        return CatalogStack.count(
+                "experience_query", "SELECT count(*) FROM fact_quarantine WHERE scope = '" + scope + "'");
+    }
+
+    private static void send(String broker, String value) throws Exception {
+        var text = org.apache.kafka.common.serialization.StringSerializer.class.getName();
+        try (var producer = new org.apache.kafka.clients.producer.KafkaProducer<String, String>(
+                Map.of("bootstrap.servers", broker, "key.serializer", text, "value.serializer", text))) {
+            producer.send(new org.apache.kafka.clients.producer.ProducerRecord<>(
+                            "ebenyra.facts.market-publication.v1", "test", value))
+                    .get();
+        }
     }
 
     @Test

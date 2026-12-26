@@ -51,6 +51,9 @@
       <Field type="com.ebenyra.experiencequery.application.RebuildService"/>
       <Field type="com.ebenyra.marketpublication.application.AuthorityService"/>
       <Field type="com.ebenyra.infrastructure.messaging.ConsumerPositions"/>
+      <Field type="com.ebenyra.infrastructure.messaging.FactQuarantine"/>
+      <Field type="com.ebenyra.marketpublication.application.port.FeedPosition"/>
+      <Field type="com.ebenyra.marketpublication.application.ReconciliationService"/>
       <Field type="com.ebenyra.experiencequery.application.port.Deliveries"/>
       <Field type="com.ebenyra.experiencequery.application.port.ProjectionStore"/>
       <Field type="com.ebenyra.marketpublication.application.BoardService"/>

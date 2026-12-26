@@ -1,6 +1,7 @@
 package com.ebenyra.marketpublication.application;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.DueAuthority;
@@ -10,6 +11,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * Asks the event owner again before the authority of a board lapses, so that an event stays offered only while its
@@ -68,8 +71,7 @@ public class AuthorityService {
      * loses its authority: nothing stays offered on a statement that a lost fact may have withdrawn.
      */
     public void reconcile() {
-        for (DueAuthority on :
-                transaction.readOnly(() -> store.due(Instant.EPOCH, clock.instant(), Integer.MAX_VALUE))) {
+        for (DueAuthority on : onBoards()) {
             try {
                 Instant asked = clock.instant().truncatedTo(ChronoUnit.MICROS);
                 EventBoard.Sporting sporting = fixtures.find(
@@ -78,18 +80,44 @@ public class AuthorityService {
                 transaction.run(() -> BoardObservation.record(
                         store, facts, on.scope(), on.eventId(), sporting, asked, ACTOR, maxAuthorityAge, false));
             } catch (RuntimeException unread) {
-                transaction.run(() -> distrust(on));
+                transaction.run(() -> distrust(on, "OWNER_UNREAD_AFTER_GAP"));
             }
         }
     }
 
-    private void distrust(DueAuthority on) {
+    /** A fact of this event could not be applied, so nothing of it stays offered in any book. */
+    public void distrustEvent(UUID tenantId, UUID eventId) {
+        transaction.run(() -> {
+            store.ownerStated(tenantId, eventId, 0);
+            store.books(tenantId, eventId)
+                    .forEach(book ->
+                            distrust(new DueAuthority(new Scope(tenantId, book), eventId), "OWNER_FACT_QUARANTINED"));
+        });
+    }
+
+    /** Facts can no longer be read at all, so no board stays on. */
+    public void distrustAll() {
+        for (DueAuthority on : onBoards()) {
+            transaction.run(() -> distrust(on, "OWNER_FACTS_BLOCKED"));
+        }
+    }
+
+    /** Every book with a board, on or not. */
+    public List<Scope> boardScopes() {
+        return transaction.readOnly(store::scopes);
+    }
+
+    private List<DueAuthority> onBoards() {
+        return transaction.readOnly(() -> store.due(Instant.EPOCH, clock.instant(), Integer.MAX_VALUE));
+    }
+
+    private void distrust(DueAuthority on, String reason) {
         store.ownerStated(on.scope().tenantId(), on.eventId(), 0);
         EventBoard before = store.lock(on.scope(), on.eventId());
         EventBoard after = before.distrusted();
         if (after.revision() != before.revision()) {
             store.save(on.scope(), on.eventId(), after);
-            store.record(on.scope(), on.eventId(), after, ACTOR, "OWNER_UNREAD_AFTER_GAP");
+            store.record(on.scope(), on.eventId(), after, ACTOR, reason);
             facts.changed(on.scope(), on.eventId(), after);
         }
     }

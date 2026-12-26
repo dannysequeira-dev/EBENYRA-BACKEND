@@ -115,14 +115,15 @@ Set by the owner on 2026-12-26. None is met until shown by evidence.
 **Built today:** the S07 and S14 relays with delivery and exclusion records, the S14 and S35 consumers with their
 inboxes and revision guards, S14's owner statement for S07 events against the withdrawal race, event-level distrust on
 a conflicting fact, consumer-held positions with their leader epoch, recovery from the owner when the log cannot
-continue a position (lost retention, another topic identity or partition count), and the S35 rebuild from the S14
-snapshot. One listener instance per consumer is assumed; two would supersede each other's recovery.
+continue a position (lost retention, another topic identity or partition count), the S35 rebuild from the S14
+snapshot, eight attempts with doubling delays, quarantine records that block the event or the whole consumer, operator
+release (S35 rebuild, S14 `POST /internal/v1/board/reconcile`) and the `ebenyra.facts.stalled` and
+`ebenyra.facts.quarantined` meters. One listener instance per consumer is assumed; two would supersede each other's recovery.
 
 **Not built:** detection of a log that was cut and grew again relies on the client's leader-epoch check, which no test
 here exercises (broker drill, K11); S35 serves while it is behind the log end; S14's recovery can miss a board put on
-by a command that is in flight, until its next renewal; an owner restore is not reconciled; an unreadable record is
-logged and passed over; a failing handler is retried every second without limit; there is no bounded retry,
-quarantine record, S10 or S12 relay, invalidation command, broker configuration, principals, access lists, alerts or
+by a command that is in flight, until its next renewal; while its consumer is blocked,
+S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled; there is no S10 or S12 relay, invalidation command, tenant-wide block (what names no usable event blocks the whole consumer), broker configuration, principals, access lists, alerts or
 the remaining failure and recovery tests. No load measurement exists. The relay reads past all
 delivered history on every pass.
 

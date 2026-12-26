@@ -4,6 +4,7 @@ import com.ebenyra.infrastructure.messaging.FactHandler;
 import com.ebenyra.infrastructure.messaging.ReceivedFact;
 import com.ebenyra.marketpublication.application.AuthorityService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
+import com.ebenyra.marketpublication.application.port.FeedPosition;
 import com.ebenyra.marketpublication.domain.Delivery;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -27,14 +28,33 @@ public class EventFactListener implements FactHandler {
     }
 
     @Override
+    public boolean blockEvent(ReceivedFact fact) {
+        if (!"Event".equals(fact.aggregateType())) {
+            return false;
+        }
+        authority.distrustEvent(fact.tenantId(), fact.aggregateId());
+        return true;
+    }
+
+    @Override
+    public void blockAll() {
+        authority.distrustAll();
+    }
+
+    @Override
+    public boolean whole() {
+        // A reconciliation that did not finish left no position behind it.
+        return true;
+    }
+
+    @Override
     public String producer() {
         return "event-lifecycle";
     }
 
-    /** Its generation changes together with that of the inbox consumer in JdbcDeliveries. */
     @Override
     public String group() {
-        return "market-publication-board-1";
+        return FeedPosition.CONSUMER;
     }
 
     @Override

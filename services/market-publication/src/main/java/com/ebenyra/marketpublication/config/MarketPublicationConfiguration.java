@@ -16,10 +16,12 @@ import com.ebenyra.marketpublication.application.BoardService;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.OwnerFactService;
 import com.ebenyra.marketpublication.application.PublicationService;
+import com.ebenyra.marketpublication.application.ReconciliationService;
 import com.ebenyra.marketpublication.application.SnapshotService;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.Deliveries;
+import com.ebenyra.marketpublication.application.port.FeedPosition;
 import com.ebenyra.marketpublication.application.port.Fixtures;
 import com.ebenyra.marketpublication.application.port.Markets;
 import com.ebenyra.marketpublication.application.port.OfferStore;
@@ -149,5 +151,10 @@ public class MarketPublicationConfiguration {
     OwnerFactService ownerFactService(
             Deliveries deliveries, BoardStore boards, BoardFacts facts, UnitOfWork transaction) {
         return new OwnerFactService(deliveries, boards, facts, transaction);
+    }
+
+    @Bean
+    ReconciliationService reconciliationService(AuthorityService authority, FeedPosition feed, UnitOfWork transaction) {
+        return new ReconciliationService(authority, feed, transaction);
     }
 }

@@ -39,6 +39,6 @@ public final class MessagingAutoConfiguration {
     @Bean
     @ConditionalOnBean(FactHandler.class)
     ListenerLoop factListener(BrokerProperties broker, JsonMapper json, FactHandler handler, JdbcClient jdbc) {
-        return new ListenerLoop(broker, json, handler, new ConsumerPositions(jdbc));
+        return new ListenerLoop(broker, json, handler, new ConsumerPositions(jdbc), new FactQuarantine(jdbc));
     }
 }

@@ -16,4 +16,19 @@ public interface FactHandler {
     void recover();
 
     void handle(ReceivedFact fact);
+
+    /**
+     * Blocks what a fact that could not be applied is about, when the fact proves which event that is. Answers false
+     * when it cannot, and then nothing is consumed until the consumer recovers.
+     */
+    boolean blockEvent(ReceivedFact fact);
+
+    /** Blocks everything this consumer states, until it recovers. */
+    void blockAll();
+
+    /**
+     * Whether the state matches what the position says was applied. A recovery that did not finish leaves it unwhole,
+     * and then the position is not continued from. A deliberate block is whole: only a recovery asked for releases it.
+     */
+    boolean whole();
 }

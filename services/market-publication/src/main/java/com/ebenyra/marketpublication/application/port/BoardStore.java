@@ -40,6 +40,9 @@ public interface BoardStore {
      */
     List<DueAuthority> due(Instant statedAfter, Instant statedNotAfter, int limit);
 
+    /** Every book that has a board, whatever its state. */
+    List<Scope> scopes();
+
     /** Counts one more renewal of the board and returns the count. */
     long renewal(Scope scope, UUID eventId);
 

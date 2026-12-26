@@ -1,5 +1,6 @@
 package com.ebenyra.experiencequery.adapter.in.messaging;
 
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.ProjectionService;
 import com.ebenyra.experiencequery.application.RebuildService;
 import com.ebenyra.experiencequery.application.port.FeedPosition;
@@ -29,6 +30,31 @@ public class BoardFactListener implements FactHandler {
     @Override
     public void recover() {
         rebuilds.rebuild();
+    }
+
+    @Override
+    public boolean blockEvent(ReceivedFact fact) {
+        UUID event;
+        try {
+            event = uuid(fact.payload(), "eventId");
+        } catch (IllegalArgumentException unusable) {
+            return false;
+        }
+        if (fact.bookId() == null) {
+            return false;
+        }
+        projection.distrust(new Scope(fact.tenantId(), fact.bookId()), event);
+        return true;
+    }
+
+    @Override
+    public boolean whole() {
+        return projection.whole();
+    }
+
+    @Override
+    public void blockAll() {
+        projection.block();
     }
 
     @Override

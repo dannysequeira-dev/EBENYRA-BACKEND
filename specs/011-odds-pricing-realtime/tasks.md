@@ -149,6 +149,8 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
 - [ ] K04 S14 owner statements and reconciliation; withdrawal-race regression (3, 9).
 - [ ] K05 Consumer-held positions and gap detection; retention-gap, restore and offset regressions (3, 8).
 - [ ] K06 Bounded retry, quarantine and metrics (1, 8).
+  Built and tested. Open: no meter for a view left blocked after its cause is gone; no tenant-wide block; no test of a
+  well-formed fact with a malformed event id.
 - [ ] K07 S10 relay and offer invalidation (9).
 - [ ] K08 S12 relay; a newer accepted price locks only the offer it supersedes (9).
 - [ ] K09 Invalidation commands for provider degradation, model retirement, trading suspension and policy, repeated

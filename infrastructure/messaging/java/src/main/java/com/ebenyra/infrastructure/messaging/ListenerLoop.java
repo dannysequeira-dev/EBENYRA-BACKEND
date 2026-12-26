@@ -1,5 +1,10 @@
 package com.ebenyra.infrastructure.messaging;
 
+import com.ebenyra.common.domain.exceptions.Problem;
+import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -7,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.ListOffsetsResult;
@@ -23,15 +29,23 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.dao.NonTransientDataAccessResourceException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Delivers one record at a time and advances its own position after the handler returned. A record that keeps failing
- * blocks its partition. A position that the log cannot continue, for lack of one, lost retention, truncation or another
- * topic, is never skipped over: the handler recovers from the owner first. A record that is no fact at all is logged
- * and passed over, which is short of ADR-028 and has to become a quarantine before the broker is enabled.
+ * Delivers one record at a time and advances its own position after the handler returned. A position that the log
+ * cannot continue, for lack of one, lost retention, truncation or another topic, is never skipped over: the handler
+ * recovers from the owner first. A record that cannot be read, or that keeps failing, is kept as evidence and blocks
+ * its event or else the whole consumer. A failure of the consumer's own database or of a remote owner moves nothing
+ * and is not counted against the record.
  */
-final class ListenerLoop implements SmartLifecycle {
+final class ListenerLoop implements SmartLifecycle, MeterBinder {
+
+    private static final int ATTEMPTS = 8;
+    private static final long FIRST_DELAY_MILLIS = 200;
 
     private static final Logger LOG = LoggerFactory.getLogger(ListenerLoop.class);
     private static final Duration METADATA_WAIT = Duration.ofSeconds(5);
@@ -40,6 +54,13 @@ final class ListenerLoop implements SmartLifecycle {
     private final JsonMapper json;
     private final FactHandler handler;
     private final ConsumerPositions positions;
+    private final FactQuarantine quarantine;
+    private final AtomicLong quarantined = new AtomicLong();
+    private volatile boolean stalled;
+    private boolean blocked;
+    private String topicId = "";
+    private String failing = "";
+    private int attempts;
     private volatile boolean running;
     private volatile KafkaConsumer<String, String> consumer;
     private boolean assigned;
@@ -48,11 +69,25 @@ final class ListenerLoop implements SmartLifecycle {
     private long nextIdentityCheck;
     private Thread thread;
 
-    ListenerLoop(BrokerProperties broker, JsonMapper json, FactHandler handler, ConsumerPositions positions) {
+    ListenerLoop(
+            BrokerProperties broker,
+            JsonMapper json,
+            FactHandler handler,
+            ConsumerPositions positions,
+            FactQuarantine quarantine) {
+        this.quarantine = quarantine;
         this.broker = broker;
         this.json = json;
         this.handler = handler;
         this.positions = positions;
+    }
+
+    @Override
+    public void bindTo(MeterRegistry registry) {
+        Gauge.builder("ebenyra.facts.stalled", this, loop -> loop.stalled ? 1 : 0)
+                .register(registry);
+        FunctionCounter.builder("ebenyra.facts.quarantined", quarantined, AtomicLong::get)
+                .register(registry);
     }
 
     @Override
@@ -88,7 +123,10 @@ final class ListenerLoop implements SmartLifecycle {
                         lost = false;
                         assigned = false;
                     }
-                    if (assigned && continuing() || assign()) {
+                    if (blocked && !positions.load(handler.group()).isEmpty()) {
+                        // Only an operator, by forgetting the position, releases a blocked consumer.
+                        pause();
+                    } else if (!blocked && assigned && continuing() || assign()) {
                         for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
                             deliver(record);
                         }
@@ -100,10 +138,12 @@ final class ListenerLoop implements SmartLifecycle {
                 } catch (InvalidOffsetException gone) {
                     LOG.error("The log of {} no longer continues the position; recovering", handler.producer(), gone);
                     // Forgotten on the next turn, where a database failure is tried again like any other.
+                    stalled = true;
                     lost = true;
                 } catch (RuntimeException failed) {
                     // The thread outlives a broker, database or recovery failure; nothing is passed over.
                     LOG.error("Consuming facts of {} failed and is tried again", handler.producer(), failed);
+                    stalled = true;
                     assigned = false;
                     pause();
                 }
@@ -123,7 +163,7 @@ final class ListenerLoop implements SmartLifecycle {
     /** A position that was forgotten, or a topic that changed underneath, ends the assignment. */
     private boolean continuing() {
         Map<Integer, ConsumerPositions.Position> held = positions.load(handler.group());
-        if (held.isEmpty()) {
+        if (held.isEmpty() || !handler.whole()) {
             return false;
         }
         if (System.nanoTime() - nextIdentityCheck < 0) {
@@ -144,7 +184,9 @@ final class ListenerLoop implements SmartLifecycle {
             return false;
         }
         TopicDescription topic = describe(name);
-        String topicId = topic.topicId().toString();
+        topicId = topic.topicId().toString();
+        // What was blocked is covered by the recovery that follows a forgotten position.
+        blocked = false;
         List<TopicPartition> partitions = topic.partitions().stream()
                 .map(info -> new TopicPartition(name, info.partition()))
                 .toList();
@@ -154,7 +196,8 @@ final class ListenerLoop implements SmartLifecycle {
                         partitions.stream().collect(Collectors.toMap(partition -> partition, p -> OffsetSpec.latest())))
                 .all());
         Map<Integer, ConsumerPositions.Position> held = positions.load(handler.group());
-        boolean continues = held.size() == partitions.size()
+        boolean continues = handler.whole()
+                && held.size() == partitions.size()
                 && partitions.stream().allMatch(partition -> {
                     ConsumerPositions.Position position = held.get(partition.partition());
                     return position != null
@@ -169,6 +212,10 @@ final class ListenerLoop implements SmartLifecycle {
                 consumer.seek(partition, new OffsetAndMetadata(position.next(), position.leaderEpoch(), ""));
             });
         } else {
+            LOG.warn(
+                    "Facts of {} cannot be continued from the held position; recovering (state whole: {})",
+                    handler.producer(),
+                    handler.whole());
             positions.forget(handler.group());
             // The end taken before recovering: what arrives later is read, what the owner already covers is not.
             handler.recover();
@@ -182,6 +229,7 @@ final class ListenerLoop implements SmartLifecycle {
             });
         }
         assigned = true;
+        stalled = false;
         nextIdentityCheck = System.nanoTime() + METADATA_WAIT.toNanos();
         return true;
     }
@@ -208,31 +256,102 @@ final class ListenerLoop implements SmartLifecycle {
     }
 
     private void deliver(ConsumerRecord<String, String> record) {
-        TopicPartition partition = new TopicPartition(record.topic(), record.partition());
-        ReceivedFact fact = null;
+        ReceivedFact fact;
         try {
             fact = FactEnvelope.read(json, record.value());
         } catch (RuntimeException unreadable) {
-            LOG.error("Record {} of {} is no fact and is passed over", record.offset(), partition, unreadable);
+            LOG.error("Record {} of partition {} is no fact", record.offset(), record.partition(), unreadable);
+            block(record, null, "UNREADABLE");
+            return;
         }
-        if (fact != null) {
-            try {
-                handler.handle(fact);
-            } catch (RuntimeException failed) {
-                LOG.error("Handling fact {} failed and is tried again", fact.eventId(), failed);
-                consumer.seek(partition, new OffsetAndMetadata(record.offset(), record.leaderEpoch(), ""));
-                pause();
-                return;
-            }
+        try {
+            handler.handle(fact);
+        } catch (RuntimeException failed) {
+            retry(record, fact, failed);
+            return;
         }
+        advance(record);
+    }
+
+    private void retry(ConsumerRecord<String, String> record, ReceivedFact fact, RuntimeException failed) {
+        stalled = true;
+        if (infrastructure(failed)) {
+            LOG.error("Fact {} waits for its database or owner", fact.eventId(), failed);
+            again(record);
+            pause();
+            return;
+        }
+        String at = topicId + "/" + record.partition() + "/" + record.offset();
+        attempts = at.equals(failing) ? attempts + 1 : 1;
+        failing = at;
+        LOG.error("Handling fact {} failed, attempt {} of {}", fact.eventId(), attempts, ATTEMPTS, failed);
+        if (attempts < ATTEMPTS) {
+            again(record);
+            pause(FIRST_DELAY_MILLIS << (attempts - 1));
+        } else {
+            block(record, fact, "HANDLING_FAILED");
+        }
+    }
+
+    /** Blocks before it moves: a failure on the way leaves the position where it was. */
+    private void block(ConsumerRecord<String, String> record, ReceivedFact fact, String reason) {
+        boolean narrow = fact != null && handler.blockEvent(fact);
+        if (!narrow) {
+            handler.blockAll();
+        }
+        quarantine.keep(
+                handler.group(),
+                topicId,
+                record.partition(),
+                record.offset(),
+                fact == null ? null : fact.eventId().toString(),
+                narrow ? "EVENT" : "CONSUMER",
+                reason,
+                record.value() == null ? "" : record.value());
+        quarantined.incrementAndGet();
+        if (narrow) {
+            advance(record);
+        } else {
+            blocked = true;
+            LOG.warn("Consumption of facts of {} is blocked until it recovers", handler.producer());
+            stalled = true;
+            again(record);
+        }
+    }
+
+    private void advance(ConsumerRecord<String, String> record) {
+        stalled = false;
         if (!positions.advance(handler.group(), record.partition(), record.offset() + 1, record.leaderEpoch())) {
             assigned = false;
         }
     }
 
+    private void again(ConsumerRecord<String, String> record) {
+        consumer.seek(
+                new TopicPartition(record.topic(), record.partition()),
+                new OffsetAndMetadata(record.offset(), record.leaderEpoch(), ""));
+    }
+
+    private static boolean infrastructure(Throwable failed) {
+        for (Throwable cause = failed; cause != null; cause = cause.getCause()) {
+            if (cause instanceof TransientDataAccessException
+                    || cause instanceof RecoverableDataAccessException
+                    || cause instanceof NonTransientDataAccessResourceException
+                    || cause instanceof TransactionException
+                    || cause instanceof Problem problem && problem.retryable()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void pause() {
+        pause(1000);
+    }
+
+    private void pause(long millis) {
         try {
-            Thread.sleep(1000);
+            Thread.sleep(millis);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             running = false;

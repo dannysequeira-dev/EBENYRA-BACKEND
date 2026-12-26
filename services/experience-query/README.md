@@ -36,7 +36,8 @@ is locked as a whole. Open: the offers of every profile of the book are returned
 profile, which must be resolved before a gateway exposes this; names, sports, competitions and navigation; ordering by start;
 the replay log and stream cursor; the view rebuilds itself
 from the S14 snapshot when the log cannot continue its position; after a restore of S14, which nothing detects, an
-operator runs `POST /internal/v1/projection/rebuild`, and the view stays closed until it is complete; A player scope outside the projection scopes is not refused at start; market groups; the sandbox has no broker yet, so this view stays empty there.
+operator runs `POST /internal/v1/projection/rebuild`, and the view stays closed until it is complete; Without a broker address no listener runs, so an unfinished rebuild is
+finished only by an operator. A block left after its cause is gone shows in no meter. A player scope outside the projection scopes is not refused at start; market groups; the sandbox has no broker yet, so this view stays empty there.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

@@ -20,6 +20,12 @@ public interface ProjectionStore {
     /** Starts the next generation: closes the view for reading and forgets what was distrusted. */
     long beginRebuild();
 
+    /** Closes the view until an asked rebuild, and supersedes a rebuild that is under way. */
+    void block();
+
+    /** Whether no rebuild was left unfinished. */
+    boolean whole();
+
     /** Removes the rows of the view. */
     void clear();
 

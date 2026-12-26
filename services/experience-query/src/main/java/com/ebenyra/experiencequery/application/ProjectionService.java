@@ -39,6 +39,20 @@ public class ProjectionService {
         apply(delivery, row.eventId(), scope -> store.offer(scope, row));
     }
 
+    /** Hides an event of which a fact could not be applied. */
+    public void distrust(Scope scope, UUID eventId) {
+        transaction.run(() -> store.distrust(scope, eventId));
+    }
+
+    /** Closes the view: facts can no longer be applied, so nothing it holds is known to be current. */
+    public void block() {
+        transaction.run(store::block);
+    }
+
+    public boolean whole() {
+        return transaction.readOnly(store::whole);
+    }
+
     private void apply(Delivery delivery, UUID eventId, Consumer<Scope> effect) {
         transaction.run(() -> {
             Scope scope = new Scope(delivery.tenantId(), delivery.bookId());

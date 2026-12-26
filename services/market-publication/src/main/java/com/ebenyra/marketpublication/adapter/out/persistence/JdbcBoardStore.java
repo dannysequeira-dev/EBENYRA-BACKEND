@@ -149,6 +149,14 @@ public class JdbcBoardStore implements BoardStore {
     }
 
     @Override
+    public List<Scope> scopes() {
+        return jdbc.sql("SELECT DISTINCT tenant_id, book_id FROM event_board")
+                .query((row, n) ->
+                        new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)))
+                .list();
+    }
+
+    @Override
     public long renewal(Scope scope, UUID eventId) {
         return statement(scope, eventId, """
                         UPDATE event_board SET renewals = renewals + 1

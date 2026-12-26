@@ -65,6 +65,20 @@ public class JdbcProjectionStore implements ProjectionStore {
     }
 
     @Override
+    public void block() {
+        jdbc.sql("UPDATE projection_state SET generation = generation + 1, phase = 'BLOCKED'")
+                .update();
+    }
+
+    @Override
+    public boolean whole() {
+        return !"REBUILDING"
+                .equals(jdbc.sql("SELECT phase FROM projection_state")
+                        .query(String.class)
+                        .single());
+    }
+
+    @Override
     public void clear() {
         jdbc.sql("DELETE FROM board").update();
         jdbc.sql("DELETE FROM board_authority").update();

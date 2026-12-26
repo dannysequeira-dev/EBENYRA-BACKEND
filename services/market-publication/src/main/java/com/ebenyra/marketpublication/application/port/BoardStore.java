@@ -20,6 +20,12 @@ public interface BoardStore {
     /** Up to {@code limit} boards of the scope after the given event, in event order. */
     Map<UUID, EventBoard> page(Scope scope, UUID afterEventId, int limit);
 
+    /**
+     * Records that the owner stated or answered this revision of the event, 0 for none, and answers the highest one stated. The
+     * record is locked until the transaction ends and is taken before any board of the event.
+     */
+    int ownerStated(UUID tenantId, UUID eventId, int revision);
+
     /** The books of a tenant that have a board for the event, in a fixed order. */
     List<UUID> books(UUID tenantId, UUID eventId);
 

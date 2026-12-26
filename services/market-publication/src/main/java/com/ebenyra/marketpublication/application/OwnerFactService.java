@@ -35,6 +35,9 @@ public class OwnerFactService {
             if (verdict == Deliveries.Verdict.DUPLICATE) {
                 return;
             }
+            // Kept for every event, so that a command whose owner read is older than this fact is refused.
+            // A contradicting fact states no revision that is believed; the quarantine refuses the event instead.
+            boards.ownerStated(delivery.tenantId(), eventId, verdict == Deliveries.Verdict.CONFLICT ? 0 : revision);
             // A book that never put the event on or off has no board, and nothing to lower.
             for (UUID book : boards.books(delivery.tenantId(), eventId)) {
                 Scope scope = new Scope(delivery.tenantId(), book);

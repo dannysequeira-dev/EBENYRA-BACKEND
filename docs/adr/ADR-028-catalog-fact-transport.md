@@ -113,12 +113,11 @@ Set by the owner on 2026-12-26. None is met until shown by evidence.
 9. The required dependency invalidation paths, without enrolling a financial outbox.
 
 **Built today:** the S07 and S14 relays with delivery and exclusion records, the S14 and S35 consumers with their
-inboxes and revision guards, and event-level distrust on a conflicting fact.
+inboxes and revision guards, S14's owner statement for S07 events against the withdrawal race, and event-level distrust on a conflicting fact.
 
 **Not built:** the consumers still rely on the broker's group offsets and start at the earliest retained record
 without noticing a gap; an unreadable record is logged and passed over; a failing handler is retried every second
-without limit; there is no consumer-held position, gap detection, bounded retry, quarantine record, owner statement
-against the withdrawal race, S35 rebuild, S10 or S12 relay, invalidation command, broker configuration, principals,
+without limit; there is no consumer-held position, gap detection, bounded retry, quarantine record, S35 rebuild, S10 or S12 relay, invalidation command, broker configuration, principals,
 access lists, alerts or the failure and recovery tests. No load measurement exists. The relay reads past all
 delivered history on every pass.
 

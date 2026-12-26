@@ -69,6 +69,8 @@ public class AuthorityService {
                         due.scope().tenantId(), due.scope().bookId(), due.eventId())
                 .orElseThrow(() -> new IllegalStateException("The event owner no longer knows the event"));
         transaction.run(() -> {
+            // The owner statement before the board, as every writer of both does.
+            store.ownerStated(due.scope().tenantId(), due.eventId(), 0);
             EventBoard before = store.lock(due.scope(), due.eventId());
             // Judged again under the lock: it may have been taken off, lapsed or stated anew meanwhile.
             if (!before.renewable(clock.instant(), maxAuthorityAge)) {

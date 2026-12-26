@@ -251,6 +251,40 @@ class MarketPublicationIT {
     }
 
     @Test
+    void aWithdrawalThatArrivesDuringTheFirstCommandIsNotOverwritten() throws Exception {
+        String code = "W" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID raced =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        var facts = publication.getBean(com.ebenyra.marketpublication.application.OwnerFactService.class);
+        var transaction = publication.getBean(com.ebenyra.common.application.ports.UnitOfWork.class);
+        var applied = new java.util.concurrent.CountDownLatch(1);
+        var commit = new java.util.concurrent.CountDownLatch(1);
+        try (var threads = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            // The cancellation is applied while the event has no board, and commits only after the command waits on it.
+            var fact = threads.submit(() -> transaction.run(() -> {
+                facts.eventStated(statement(raced, "{\"n\":1}"), raced, "CANCELLED", 9);
+                applied.countDown();
+                try {
+                    commit.await();
+                } catch (InterruptedException interrupted) {
+                    throw new IllegalStateException(interrupted);
+                }
+            }));
+            applied.await();
+            var command = threads.submit(() -> set(publication, raced, command("ON_BOARD", 0)));
+            Thread.sleep(1_000);
+            assertThat(command.isDone()).isFalse();
+            commit.countDown();
+            fact.get();
+            assertThat(command.get().code()).isEqualTo("OWNER_CHANGED");
+        }
+        assertThat(view(raced).get("visibility").asString()).isEqualTo("NONE");
+        // A later command whose read is still older than the fact is refused as well.
+        assertThat(set(publication, raced, command("ON_BOARD", 0)).code()).isEqualTo("OWNER_CHANGED");
+    }
+
+    @Test
     void anUnknownEventAndAnotherBookAreRefused() {
         // Evidence of an earlier projection generation does not keep a rebuilt one closed.
         String code = "G" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);

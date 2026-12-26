@@ -65,6 +65,21 @@ public class JdbcBoardStore implements BoardStore {
     }
 
     @Override
+    public int ownerStated(UUID tenantId, UUID eventId, int revision) {
+        return jdbc.sql("""
+                        INSERT INTO owner_statement AS held (tenant_id, event_id, revision)
+                        VALUES (:tenant, :event, :revision)
+                        ON CONFLICT (tenant_id, event_id)
+                        DO UPDATE SET revision = greatest(held.revision, :revision)
+                        RETURNING revision""")
+                .param("tenant", tenantId)
+                .param("event", eventId)
+                .param("revision", revision)
+                .query(Integer.class)
+                .single();
+    }
+
+    @Override
     public List<UUID> books(UUID tenantId, UUID eventId) {
         return jdbc.sql("""
                         SELECT book_id FROM event_board

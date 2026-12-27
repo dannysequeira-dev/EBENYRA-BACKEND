@@ -97,7 +97,9 @@ public class TradingOperationsConfiguration {
                 && (client.expiresAt() == null || client.expiresAt().isAfter(Instant.now()))
                 && (client.allScopes()
                         || scopes.stream()
-                                .allMatch(scope -> client.scopes().contains(scope.tenantId() + "/" + scope.bookId())));
+                                .allMatch(scope -> client.scopes().stream()
+                                        .anyMatch(granted ->
+                                                granted.equalsIgnoreCase(scope.tenantId() + "/" + scope.bookId()))));
     }
 
     @Bean

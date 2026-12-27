@@ -1,7 +1,11 @@
 # Derivative families (DF-01 to DF-08)
 
-Status: proposed design, not implemented and not yet mathematically reviewed. The golden values were derived by hand
-and have not been executed.
+Status: the calibration (slice 1) is implemented, its golden values are executed tests and an independent review found
+it sound for building on; everything else here is design. Conditions for the service slice: a versioned policy bound
+`maxCalibrationShift` well below 1, one calibration per family outside the database transaction, replay data kept with
+each derived price (`n`, `q(1)`, `q*`, overround, main line and version, model version and hash) and marked as rounded
+where it is, and no older derivative kept beside a new main line. The owner has not yet confirmed the calibration
+method itself.
 
 ## Calibration
 

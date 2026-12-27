@@ -120,7 +120,7 @@ class CalibrationTest {
     }
 
     @Test
-    void theLargestDistributionAModelMayStateIsCalibrated() {
+    void aLargeDistributionIsCalibrated() {
         List<Score> scores = new ArrayList<>();
         for (int home = 0; home <= 200; home += 4) {
             for (int away = 0; away < 49; away++) {
@@ -135,6 +135,87 @@ class CalibrationTest {
                 new Pricer.Side("u", Role.UNDER, calibration.share(Role.UNDER, Rational.of(125, 1))));
         assertThat(Pricer.derived(PricingRule.TOTAL, sides, Rational.of(21, 20), POLICY, down))
                 .hasSize(2);
+    }
+
+    @Test
+    void pushQuarterAndIrrationalMainLinesAreFoundToTheStep() {
+        assertThat(exponent(Rational.ZERO, Rational.of(45, 53))).isEqualTo(3L << 31);
+        assertThat(exponent(Rational.of(-1, 4), Rational.of(45, 59))).isEqualTo(3L << 31);
+        // x is the square root of two, and its reciprocal.
+        assertThat(exponent(MAIN_SPREAD, Rational.of(2, 3))).isEqualTo(6_074_000_999L);
+        assertThat(exponent(MAIN_SPREAD, Rational.of(1, 3))).isEqualTo(3_037_000_499L);
+    }
+
+    @Test
+    void aLineThatOnlyDiffersByPushesStaysAtTheMainShare() {
+        // No margin of zero: the line 0 settles like -0.5, and what the search leaves over may not show.
+        List<Score> scores = List.of(new Score(0, 1, 1), new Score(1, 0, 1));
+        var calibration = Calibration.of(PricingRule.SPREAD, MAIN_SPREAD, Rational.of(2, 3), Rational.ONE, scores);
+
+        assertThat(calibration.share(Role.HOME, Rational.ZERO)).isEqualTo(Rational.of(2, 3));
+    }
+
+    @Test
+    void theWidestRangeIsCalibratedAtTheEndOfTheSearchAndAWiderOneRefused() {
+        List<Score> ends = List.of(new Score(200, 0, 500_000_000_000_000L), new Score(0, 200, 500_000_000_000_000L));
+        var power = java.math.BigInteger.valueOf(4).pow(400);
+        var atFour = new Rational(power, power.add(java.math.BigInteger.ONE));
+
+        assertThat(Calibration.of(PricingRule.SPREAD, Rational.ZERO, atFour, Rational.ONE, ends)
+                        .exponent())
+                .isEqualTo(1L << 34);
+        assertThatThrownBy(() -> Calibration.of(
+                        PricingRule.SPREAD,
+                        Rational.ZERO,
+                        Rational.of(1, 2),
+                        Rational.ONE,
+                        List.of(new Score(10_000, 0, 1), new Score(0, 1, 1))))
+                .hasFieldOrPropertyWithValue("code", "UNSUPPORTED_RULE");
+        assertThatThrownBy(() -> Calibration.of(
+                        PricingRule.SPREAD, Rational.of(1, 10), Rational.of(1, 2), Rational.ONE, MARGINS))
+                .hasFieldOrPropertyWithValue("code", "UNSUPPORTED_RULE");
+    }
+
+    @Test
+    void roundedPricesKeepTheOrderOfTheLinesUnderBothRoundings() {
+        Random random = new Random(7L);
+        for (var ladder : List.of(down, Ladder.synthetic(Ladder.Rounding.NEAREST))) {
+            for (int round = 0; round < 50; round++) {
+                List<Score> scores = new ArrayList<>();
+                for (int home = 0; home < 6; home += 2) {
+                    for (int away = 0; away < 6; away++) {
+                        scores.add(new Score(home, away, 1 + random.nextInt(50)));
+                    }
+                }
+                var calibration =
+                        Calibration.of(PricingRule.SPREAD, MAIN_SPREAD, Rational.of(1, 2), Rational.ONE, scores);
+                Rational home = null;
+                Rational away = null;
+                for (int step = -4; step <= 4; step++) {
+                    Rational line = MAIN_SPREAD.plus(Rational.of(step, 4));
+                    var quotes = Pricer.derived(
+                            PricingRule.SPREAD,
+                            List.of(
+                                    new Pricer.Side("h", Role.HOME, calibration.share(Role.HOME, line)),
+                                    new Pricer.Side("a", Role.AWAY, calibration.share(Role.AWAY, line))),
+                            Rational.of(21, 20),
+                            POLICY,
+                            ladder);
+                    // A better home handicap pays home no more, and away no less.
+                    if (home != null) {
+                        assertThat(quotes.get(0).price().net()).isLessThanOrEqualTo(home);
+                        assertThat(quotes.get(1).price().net()).isGreaterThanOrEqualTo(away);
+                    }
+                    home = quotes.get(0).price().net();
+                    away = quotes.get(1).price().net();
+                }
+            }
+        }
+    }
+
+    private static long exponent(Rational line, Rational target) {
+        return Calibration.of(PricingRule.SPREAD, line, target, Rational.ONE, MARGINS)
+                .exponent();
     }
 
     /** The seven lines from +0.25 down to -1.25, each as home and away. */

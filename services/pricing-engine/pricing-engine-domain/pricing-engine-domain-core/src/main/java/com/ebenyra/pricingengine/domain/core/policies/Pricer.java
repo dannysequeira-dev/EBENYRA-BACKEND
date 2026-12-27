@@ -51,6 +51,9 @@ public final class Pricer {
                 rule,
                 sides.stream().map(Side::role).toList(),
                 sides.stream().map(Side::key).toList());
+        if (overround.compareTo(Rational.ONE) < 0) {
+            throw Problem.conflict("REFERENCE_REFUSED", "A main line without overround prices no family");
+        }
         return fromShares(rule, sides, overround, policy, ladder);
     }
 

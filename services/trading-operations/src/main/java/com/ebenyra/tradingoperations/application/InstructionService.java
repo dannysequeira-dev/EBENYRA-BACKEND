@@ -358,15 +358,15 @@ public class InstructionService {
         }
         if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
             // A lock or a newer decision since the instruction was recorded keeps it from being priced at all.
-            Optional<String> overtaken = transaction.call(() -> {
+            Optional<String> refusal = transaction.call(() -> {
                 store.control(
                         scope,
                         instruction.profileId(),
                         instruction.publication().eventId());
                 return guard.overtaken(scope, instruction.id(), marketIds(instruction), now());
             });
-            if (overtaken.isPresent()) {
-                return decide(scope, instruction.rejected(overtaken.get(), now()), actor);
+            if (refusal.isPresent()) {
+                return decide(scope, instruction.rejected(refusal.get(), now()), actor, true);
             }
         }
         return calculate(scope, instruction, actor);
@@ -411,12 +411,17 @@ public class InstructionService {
     }
 
     private Instruction decide(Scope scope, Instruction decided, String actor) {
+        return decide(scope, decided, actor, false);
+    }
+
+    /** @param overtaken whether the decision is this service's own refusal, which pricing knows nothing of */
+    private Instruction decide(Scope scope, Instruction decided, String actor, boolean overtaken) {
         return transaction.call(() -> {
             if (!store.decide(scope, decided, actor)) {
                 Instruction first = store.byId(scope, decided.id()).orElseThrow(Problem::notFound);
                 // It may have been settled since; what counts is whether pricing refused it. A price that arrives
                 // after the instruction expired is left unused, and an expiry that comes too late changes nothing.
-                if (decided.type() != Instruction.Type.FOLLOW_SOURCE
+                if (!overtaken
                         && (first.state() == Instruction.State.REJECTED)
                                 != (decided.state() == Instruction.State.REJECTED)
                         && !EXPIRED.equals(first.refusalCode())

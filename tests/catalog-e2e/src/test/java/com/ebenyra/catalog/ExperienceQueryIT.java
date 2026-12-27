@@ -102,7 +102,7 @@ class ExperienceQueryIT {
     @Test
     void aViewBetweenTwoCalculationsShowsNeitherAsOpenAndLateFactsChangeNothing() {
         UUID event = UUID.randomUUID();
-        UUID profile = UUID.randomUUID();
+        UUID profile = ExperienceView.MAIN;
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         UUID home = UUID.randomUUID();
@@ -123,6 +123,18 @@ class ExperienceQueryIT {
         assertThat(locks(event)).containsEntry(home.toString(), false);
         board(event, 2, "ON_BOARD", soon);
         assertThat(locks(event)).containsEntry(home.toString(), true);
+    }
+
+    @Test
+    void aPlayerSeesOnlyTheBooksMainProfile() {
+        UUID event = UUID.randomUUID();
+        UUID generation = UUID.randomUUID();
+        UUID main = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+        offer(event, ExperienceView.MAIN, main, 1, "OPEN", generation);
+        offer(event, UUID.randomUUID(), other, 1, "OPEN", generation);
+        assertThat(locks(event)).containsOnlyKeys(main.toString());
     }
 
     @Test

@@ -140,6 +140,9 @@ a snapshot and relays; S35 projects board and offer facts and serves event and m
 navigation and ordering (T502), profile entitlement and cursors (T503), gateways (T504-T505), replay log, stream and
 rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508).
 
+T503, first part: the player view shows offers of the book's configured MAIN profile only, and none where no MAIN
+profile is configured. Open in T503: cursors, bounds of the market list, query plans.
+
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.

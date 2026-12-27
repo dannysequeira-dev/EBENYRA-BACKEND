@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param scopes the books of the view, each as {@code tenant/book}
  */
 @ConfigurationProperties("ebenyra.experience")
-public record ExperienceProperties(Owner board, List<String> scopes) {
+public record ExperienceProperties(Owner board, List<String> scopes, List<String> mainProfiles) {
 
     public record Owner(URI url, String token) {}
 
@@ -18,5 +18,6 @@ public record ExperienceProperties(Owner board, List<String> scopes) {
             throw new IllegalStateException("The board owner and the scopes of the view are required");
         }
         scopes = List.copyOf(scopes);
+        mainProfiles = mainProfiles == null ? List.of() : List.copyOf(mainProfiles);
     }
 }

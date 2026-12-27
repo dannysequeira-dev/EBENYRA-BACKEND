@@ -15,8 +15,10 @@ import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -58,8 +60,17 @@ public class ExperienceQueryConfiguration {
     }
 
     @Bean
-    QueryService queryService(ProjectionStore store, UnitOfWork transaction, ServiceAuthProperties callers) {
+    QueryService queryService(
+            ProjectionStore store,
+            UnitOfWork transaction,
+            ServiceAuthProperties callers,
+            ExperienceProperties properties) {
         CallerPolicy.requireExplicitScopes(callers, Set.of("experience:read", "experience:rebuild"));
-        return new QueryService(store, transaction, Clock.systemUTC());
+        Map<Scope, UUID> mainProfiles = properties.mainProfiles().stream()
+                .map(entry -> entry.split("/", 3))
+                .collect(Collectors.toMap(
+                        parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])),
+                        parts -> UUID.fromString(parts[2])));
+        return new QueryService(store, transaction, Clock.systemUTC(), mainProfiles);
     }
 }

@@ -10,6 +10,7 @@ import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** What a player of a book may see now. An event that may not be shown is answered like an unknown one. */
@@ -20,8 +21,10 @@ public class QueryService {
     private final ProjectionStore store;
     private final UnitOfWork transaction;
     private final Clock clock;
+    private final Map<Scope, UUID> mainProfiles;
 
-    public QueryService(ProjectionStore store, UnitOfWork transaction, Clock clock) {
+    public QueryService(ProjectionStore store, UnitOfWork transaction, Clock clock, Map<Scope, UUID> mainProfiles) {
+        this.mainProfiles = Map.copyOf(mainProfiles);
         this.store = store;
         this.transaction = transaction;
         this.clock = clock;
@@ -93,10 +96,13 @@ public class QueryService {
                     store.find(scope, eventId).filter(row -> row.visible(now)).orElseThrow(Problem::notFound);
             List<OfferRow> offers = store.offers(scope, eventId);
             var mixed = OfferRow.mixedProfiles(offers, board.revision(), now);
+            // A player is offered the book's MAIN profile and chooses no other; a book without one offers no price.
+            UUID main = mainProfiles.get(scope);
             return new Markets(
                     eventId,
                     board.revision(),
                     offers.stream()
+                            .filter(offer -> offer.profileId().equals(main))
                             .map(offer -> new Market(
                                     offer.marketId(),
                                     offer.profileId(),

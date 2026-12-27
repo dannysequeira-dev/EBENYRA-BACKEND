@@ -69,3 +69,5 @@ ebenyra:
       url: ${EBENYRA_BOARD_URL}
       token: ${EBENYRA_BOARD_TOKEN}
     scopes: ${EBENYRA_PROJECTION_SCOPES}
+    # tenant/book/profile of each book's MAIN pricing profile; a book without one shows no price to players.
+    main-profiles: ${EBENYRA_PROJECTION_MAIN_PROFILES:}

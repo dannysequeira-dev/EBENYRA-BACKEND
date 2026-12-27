@@ -21,3 +21,4 @@ Image gate passed at `0b895e5` (2026-12-26), with the broker access check and th
 | K11 (view opens only after catch-up) | focused catalog and architecture tests, facts drill (before the operator-rebuild fix) | full gate, image gate |
 
 Image gate passed at `4ba5f23` (2026-12-26), with the broker access check and the facts drill: covers the rows above for the image gate only.
+| T503 (main profile only in the player view) | focused catalog and architecture tests; independent review with the rest of C5 | full gate, image gate |

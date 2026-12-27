@@ -18,6 +18,9 @@ final class ExperienceView {
 
     private ExperienceView() {}
 
+    /** The MAIN pricing profile of the tests' book. */
+    static final UUID MAIN = UUID.fromString("00000000-0000-4000-8000-00000000000a");
+
     static ConfigurableApplicationContext start(CatalogStack stack, String... extra) {
         String[] base = CatalogStack.arguments(
                 "experience_query",
@@ -27,7 +30,8 @@ final class ExperienceView {
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATOR),
                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_BOARD_TOKEN=" + BOARD_TOKEN,
-                "--EBENYRA_PROJECTION_SCOPES=" + stack.tenant + "/" + stack.book);
+                "--EBENYRA_PROJECTION_SCOPES=" + stack.tenant + "/" + stack.book,
+                "--EBENYRA_PROJECTION_MAIN_PROFILES=" + stack.tenant + "/" + stack.book + "/" + MAIN);
         // Given twice, an argument is read as both values joined, so the unreachable owner is only a default.
         var given = new java.util.ArrayList<>(java.util.Arrays.asList(extra));
         if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_BOARD_URL="))) {

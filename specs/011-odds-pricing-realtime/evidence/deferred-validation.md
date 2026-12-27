@@ -37,3 +37,8 @@ Image gate passed at `4ba5f23` (2026-12-26), with the broker access check and th
 | T504 API gateway, stateless parent | focused catalog and architecture tests, gateway tests, single image built and run | full gate, image gate, sandbox drill |
 | T504 gateway limits (review B1, B2); T505 S35 sessions | focused catalog, architecture and gateway tests | full gate, image gate, sandbox drill |
 | T505 WebSocket gateway; session review follow-ups | focused checks, gateway tests, single image built and probed | full gate, image gate, sandbox drill |
+
+Checkpoint 2026-12-27, commit `fd11874`: `scripts/check-local.sh` passed (financial kernel, recovery drills, catalog
+and architecture tests) and `scripts/check-images.sh` passed (images, sandbox smoke including both gateways, Kafka
+drills, restores, scan with no fixable HIGH or CRITICAL finding, SBOMs). The rows above are covered up to that commit.
+It is not the final evidence of Spec 011: both gates run again on the final HEAD.

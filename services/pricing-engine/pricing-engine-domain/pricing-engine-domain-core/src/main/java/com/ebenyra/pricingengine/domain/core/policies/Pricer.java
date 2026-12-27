@@ -7,6 +7,7 @@ import com.ebenyra.pricingengine.domain.core.valueobjects.PricingRule;
 import com.ebenyra.pricingengine.domain.core.valueobjects.Quote;
 import com.ebenyra.pricingengine.domain.core.valueobjects.Rational;
 import com.ebenyra.pricingengine.domain.core.valueobjects.Role;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,7 +37,25 @@ public final class Pricer {
                 rule,
                 sides.stream().map(Side::role).toList(),
                 sides.stream().map(Side::key).toList());
-        Rational target = Rational.ONE.plus(policy.margin());
+        return fromShares(rule, sides, Rational.ONE.plus(policy.margin()), policy, ladder);
+    }
+
+    /**
+     * Prices a line of a calibrated family.
+     *
+     * @param overround what the implied shares of the family's main line add up to
+     */
+    public static List<Quote> derived(
+            PricingRule rule, List<Side> sides, Rational overround, PricingPolicy policy, Ladder ladder) {
+        requireComplete(
+                rule,
+                sides.stream().map(Side::role).toList(),
+                sides.stream().map(Side::key).toList());
+        return fromShares(rule, sides, overround, policy, ladder);
+    }
+
+    private static List<Quote> fromShares(
+            PricingRule rule, List<Side> sides, Rational target, PricingPolicy policy, Ladder ladder) {
         List<Quote> quotes = new ArrayList<>();
         for (Side side : sides) {
             Rational offered = side.share().times(target);
@@ -44,7 +63,7 @@ public final class Pricer {
                 throw Problem.conflict("NO_PRICE", "With the margin, a selection has no price above the stake");
             }
             Odds exact = new Odds(Rational.ONE.dividedBy(offered).minus(Rational.ONE));
-            quotes.add(new Quote(side.key(), side.role(), ladder.snap(exact), side.share()));
+            quotes.add(new Quote(side.key(), side.role(), ladder.snap(exact), evidence(side.share())));
         }
         return validated(rule, quotes, policy);
     }
@@ -76,6 +95,11 @@ public final class Pricer {
                         .toList(),
                 policy,
                 ladder);
+    }
+
+    /** A calibrated share can have thousands of digits; what is kept beside a price is rounded, never the price. */
+    private static Rational evidence(Rational share) {
+        return share.denominator().bitLength() > 128 ? Rational.of(share.decimal(18, RoundingMode.DOWN)) : share;
     }
 
     /** A complete batch stated by a person: every price is a ladder step and the batch satisfies the policy. */

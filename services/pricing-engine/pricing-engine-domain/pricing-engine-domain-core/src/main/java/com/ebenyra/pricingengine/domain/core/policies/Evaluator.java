@@ -6,7 +6,9 @@ import com.ebenyra.pricingengine.domain.core.valueobjects.Rational;
 import com.ebenyra.pricingengine.domain.core.valueobjects.Role;
 import com.ebenyra.pricingengine.domain.core.valueobjects.Score;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * The effective share of a selection over a finite distribution: a / (a + b), where a is the mass of full wins plus
@@ -26,7 +28,7 @@ public final class Evaluator {
             throw invalid("A line is a number in quarter steps");
         }
         Rational line = Rational.of(new BigDecimal(text));
-        if (!line.dividedBy(QUARTER).denominator().equals(java.math.BigInteger.ONE)
+        if (!line.dividedBy(QUARTER).denominator().equals(BigInteger.ONE)
                 || line.abs().compareTo(MAX_LINE) > 0) {
             throw invalid("A line is a number in quarter steps");
         }
@@ -34,6 +36,12 @@ public final class Evaluator {
     }
 
     public static Rational share(PricingRule rule, Role role, Rational line, List<Score> scores) {
+        return share(rule, role, line, scores, score -> BigInteger.valueOf(score.weight()));
+    }
+
+    /** The same with other weights than the scores carry. */
+    static Rational share(
+            PricingRule rule, Role role, Rational line, List<Score> scores, Function<Score, BigInteger> weights) {
         if (rule == PricingRule.MANUAL_PARTITION || !rule.accepts(rolesOf(rule, role))) {
             throw invalid("No registered evaluator covers this selection");
         }
@@ -45,23 +53,24 @@ public final class Evaluator {
         List<Rational> lines = !rule.lined()
                 ? java.util.Arrays.asList((Rational) null, null)
                 : quarter ? List.of(line.minus(QUARTER), line.plus(QUARTER)) : List.of(line, line);
-        Rational wins = Rational.ZERO;
-        Rational losses = Rational.ZERO;
+        // Added as whole numbers and reduced once: calibrated weights are large.
+        BigInteger wins = BigInteger.ZERO;
+        BigInteger losses = BigInteger.ZERO;
         for (Score score : scores) {
-            Rational weight = Rational.of(score.weight(), 1);
+            BigInteger weight = weights.apply(score);
             for (Rational half : lines) {
                 int result = result(rule, role, half, score);
                 if (result > 0) {
-                    wins = wins.plus(weight);
+                    wins = wins.add(weight);
                 } else if (result < 0) {
-                    losses = losses.plus(weight);
+                    losses = losses.add(weight);
                 }
             }
         }
         if (wins.signum() == 0 || losses.signum() == 0) {
             throw Problem.conflict("DEGENERATE_SELECTION", "A selection that cannot win or cannot lose has no price");
         }
-        return wins.dividedBy(wins.plus(losses));
+        return new Rational(wins, wins.add(losses));
     }
 
     /** 1 for a win, -1 for a loss, 0 for a push. */

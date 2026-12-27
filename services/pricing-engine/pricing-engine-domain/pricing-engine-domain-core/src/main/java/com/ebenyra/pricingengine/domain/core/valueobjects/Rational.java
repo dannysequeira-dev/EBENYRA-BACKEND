@@ -8,8 +8,8 @@ import java.math.RoundingMode;
 /** An exact reduced fraction of bounded size. No value of it is ever an approximation. */
 public record Rational(BigInteger numerator, BigInteger denominator) implements Comparable<Rational> {
 
-    /** Far above what bounded inputs produce; a larger value is refused, never truncated. */
-    private static final int MAX_BITS = 4_096;
+    /** Above what bounded inputs produce, calibrated distributions included; a larger value is refused, never truncated. */
+    private static final int MAX_BITS = 16_384;
 
     public static final Rational ZERO = of(0, 1);
     public static final Rational ONE = of(1, 1);

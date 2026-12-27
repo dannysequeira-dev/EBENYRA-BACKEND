@@ -115,7 +115,7 @@ public class ExperienceQueryConfiguration {
             UnitOfWork transaction,
             ServiceAuthProperties callers,
             ExperienceProperties properties) {
-        CallerPolicy.requireExplicitScopes(callers, Set.of("experience:read", "experience:rebuild"));
+        CallerPolicy.requireExplicitScopes(callers, Set.of("experience:read", "experience:rebuild", "stream:read"));
         Map<Scope, UUID> mainProfiles = properties.mainProfiles().stream()
                 .map(entry -> entry.split("/", 3))
                 .collect(Collectors.toMap(

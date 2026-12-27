@@ -442,6 +442,10 @@ class ExperienceQueryIT {
         assertThat(CatalogStack.get(experience, ExperienceView.REALTIME, path + "damaged")
                         .status())
                 .isEqualTo(400);
+        String otherBook = "/internal/v1/stream?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID();
+        assertThat(CatalogStack.get(experience, ExperienceView.REALTIME, otherBook + "&cursor=" + cursor)
+                        .status())
+                .isEqualTo(403);
     }
 
     private void pinned(UUID event, UUID sport, UUID competition, UUID season, int revision) {

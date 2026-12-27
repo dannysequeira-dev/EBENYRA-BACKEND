@@ -33,7 +33,7 @@ public class QueryController {
         }
     }
 
-    /** @param streamCursor from where changes to this view are followed */
+    /** @param streamCursor from where changes are followed; of several pages, follow from the first one's */
     public record MarketsPage(
             UUID eventId, long boardRevision, List<QueryService.Market> data, UUID nextCursor, String streamCursor) {
         public MarketsPage {

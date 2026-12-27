@@ -48,7 +48,9 @@ only by an operator. A block left after its cause is gone shows in no meter. A p
 scopes is not refused at start. The default sandbox has no broker, so this view stays empty there.
 
 Live changes: list and market reads hand out a stream position, and `GET /internal/v1/stream` (permission
-`stream:read`, for the realtime gateway) returns what changed since it, or says to read the view again. The log is
+`stream:read`, for the realtime gateway) returns what changed since it, or says to read the view again. Each page of
+a list carries its own position: follow from the first page's, or a change between two pages is missed. A change may be
+told twice. The log is
 per book, keeps the last 10,000 entries, and starts a new epoch on every start, rebuild or block; with more than one
 replica this and clock differences must be settled first.
 

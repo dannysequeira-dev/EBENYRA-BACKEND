@@ -109,7 +109,11 @@ public final class HttpPublications implements Publications {
         if (status == 404) {
             return "NOT_FOUND".equals(code);
         }
-        return (status == 400 || status == 409) && !code.isBlank() && !"IDEMPOTENCY_CONFLICT".equals(code);
+        return (status == 400 || status == 409)
+                && !code.isBlank()
+                && !"IDEMPOTENCY_CONFLICT".equals(code)
+                // The owner stored nothing under the key: an earlier attempt may still succeed.
+                && !"DUPLICATE_EFFECT".equals(code);
     }
 
     private static Problem unavailable() {

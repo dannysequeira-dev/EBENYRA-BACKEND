@@ -118,7 +118,9 @@ public class InstructionService {
         var publication = instruction.publication();
         EventControl control = store.control(scope, instruction.profileId(), publication.eventId());
         if (control.activeInstructionId() != null) {
-            throw Problem.conflict("INSTRUCTION_IN_PROGRESS", "Another instruction is in flight for the event");
+            throw Problem.conflict(
+                    "INSTRUCTION_IN_PROGRESS",
+                    "Instruction " + control.activeInstructionId() + " is in flight for the event");
         }
         Set<UUID> covered = new HashSet<>(publication.withdrawnMarketIds());
         instruction.markets().forEach(change -> covered.add(change.marketId()));

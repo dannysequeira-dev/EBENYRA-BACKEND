@@ -108,6 +108,10 @@ public class TradingController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody InstructionRequest request) {
         caller.require("trading:instruct");
         Scope scope = caller.scope(request.tenantId(), request.bookId());
+        // Putting prices on offer is granted apart from calculating them.
+        if (publication(request) != null) {
+            caller.require("trading:publish");
+        }
         return instructions.instruct(new InstructionService.Command(
                 scope,
                 caller.name(),

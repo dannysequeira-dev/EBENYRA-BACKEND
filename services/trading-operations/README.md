@@ -52,3 +52,8 @@ published as `PUBLICATION_PENDING`, and settled as `APPLIED` or `FAILED` with th
 instruction is in flight per profile and event, and a market published before must be priced again or named in
 `withdrawnMarketIds`. While an owner gives no answer the instruction stays open and holds the event; repeating it with
 the same key resumes it. Not yet: a worker that resumes it without the caller, the main line and line profiles.
+
+Publishing needs `trading:publish` besides `trading:instruct`. Limits: prices that were written for an instruction that
+is then refused as `EVENT_MISMATCH` or fails stay the current ones in pricing. After a restore of this database, or a
+publication made directly in S14, the remembered markets can be out of date, so a market can be taken down without
+`INCOMPLETE_FAMILY`; this removes offers and never opens one. There is no operator release of a held event yet.

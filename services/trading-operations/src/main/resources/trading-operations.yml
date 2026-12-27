@@ -61,7 +61,7 @@ ebenyra:
     callers:
       operations:
         token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
-        permissions: ["trading:instruct", "trading:read"]
+        permissions: ["trading:instruct", "trading:publish", "trading:read"]
         scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
   # The pricing owner is asked with this service's own credential.
   pricing:

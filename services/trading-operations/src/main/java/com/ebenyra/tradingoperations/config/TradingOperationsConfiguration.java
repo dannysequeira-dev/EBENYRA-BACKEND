@@ -46,7 +46,7 @@ public class TradingOperationsConfiguration {
             Publications publications,
             UnitOfWork transaction,
             ServiceAuthProperties callers) {
-        CallerPolicy.requireExplicitScopes(callers, Set.of("trading:instruct", "trading:read"));
+        CallerPolicy.requireExplicitScopes(callers, Set.of("trading:instruct", "trading:publish", "trading:read"));
         return new InstructionService(store, facts, pricing, publications, transaction, Clock.systemUTC());
     }
 

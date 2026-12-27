@@ -14,9 +14,12 @@ Subscribing. The client reads its view over HTTP and sends `SUBSCRIBE` with `req
 optional `filter` (`view`, `sportId`, `competitionId`, `seasonId`; `eventId` for markets) and `afterCursor`, the
 `streamCursor` of that read. Tenant and book must be those of the session.
 
+The messages are published in `specs/011-odds-pricing-realtime/contracts/realtime.v1.schema.json`.
+
 Server frames: `SUBSCRIBED`, `DELTA` (applies on `previousCursor`; a change with a null event means the event is not in
 the view: drop it or read again), `RESNAPSHOT_REQUIRED`, `UNSUBSCRIBED`, `ERROR`, `STALE` (lock prices until a delta),
-`HEARTBEAT`. After `STALE` each subscription stays locked until its own `DELTA`. Close codes: 4401 the session ended (expired, revoked or its credential changed), 4400 protocol violation,
+`HEARTBEAT`. After `STALE` each subscription stays locked until its own `DELTA`, and a client that hears nothing for 30 seconds
+locks all of them. Close codes: 4401 the session ended (expired, revoked or its credential changed), 4400 protocol violation,
 4429 too many connections, 4408 no subscription for 15 seconds.
 
 Bounds: 500 connections, 200 of one book, 8 subscriptions, 4 KiB frames, 10 messages a second, a 512 KiB send buffer;

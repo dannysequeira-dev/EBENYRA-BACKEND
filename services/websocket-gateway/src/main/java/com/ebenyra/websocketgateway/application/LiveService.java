@@ -17,6 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -34,6 +35,8 @@ public final class LiveService {
     private static final int REDEMPTIONS_PER_SECOND = 20;
     // Below the connection pool of S35, so that live delivery cannot take all of it from the reads.
     private static final int READS_AT_ONCE = 8;
+    // A view that hangs holds its readers for the whole deadline; the rest hear soon that they are stale.
+    private static final Duration READ_WAIT = Duration.ofSeconds(1);
 
     private final LiveViews views;
     private final Clock clock;
@@ -249,7 +252,16 @@ public final class LiveService {
     }
 
     private Optional<Changes> read(UUID session, String cursor) {
-        reads.acquireUninterruptibly();
+        boolean turn;
+        try {
+            turn = reads.tryAcquire(READ_WAIT.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            turn = false;
+        }
+        if (!turn) {
+            throw new Problem(ErrorKind.UNAVAILABLE, "BUSY", "No turn to read; try again", true);
+        }
         try {
             return views.changes(session, cursor);
         } finally {

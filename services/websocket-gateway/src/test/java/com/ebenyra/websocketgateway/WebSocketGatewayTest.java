@@ -117,6 +117,7 @@ class WebSocketGatewayTest {
         String next() throws InterruptedException {
             String frame = received.poll(5, TimeUnit.SECONDS);
             assertThat(frame).as("a frame within five seconds").isNotNull();
+            PublishedProtocol.check(frame);
             return frame;
         }
     }
@@ -190,6 +191,10 @@ class WebSocketGatewayTest {
         var frames = new Frames();
         WebSocket socket = connect(frames, ORIGIN, "c".repeat(43));
 
+        for (String damaged : new String[] {"{\"sportId\":7}", "{\"sportID\":\"x\"}", "7"}) {
+            socket.sendText(subscribe(BOOK, "events.board", damaged), true).join();
+            assertThat(frames.next()).contains("INVALID_REQUEST");
+        }
         socket.sendText(subscribe(BOOK, "events.board", "{\"sportId\":7}"), true)
                 .join();
         assertThat(frames.next()).contains("\"ERROR\"", "INVALID_REQUEST");

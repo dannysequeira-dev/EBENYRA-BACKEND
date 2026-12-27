@@ -179,8 +179,9 @@ ended with the credential that opened it) and reads the stream only on behalf of
 
 T505: the WebSocket gateway is built (ticket and origin handshake, subscriptions locked to the session's book,
 polling delivery, quotas, heartbeat, stale and resnapshot notices). Its one path exempt from bearer authentication is
-held to it by an architecture rule. Open: the staff ticker channel, a published message schema, the end-to-end
-scenarios of T507 and review.
+held to it by an architecture rule. Reviewed GO for the sandbox. The message schema is published
+(contracts/realtime.v1.schema.json) and one end-to-end scenario runs against the real S35. Open: the staff ticker
+channel, the other scenarios of T507, and a load test with slow readers before any limit is raised.
 
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).

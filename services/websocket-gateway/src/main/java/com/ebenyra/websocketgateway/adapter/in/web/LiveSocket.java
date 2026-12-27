@@ -9,6 +9,7 @@ import com.ebenyra.websocketgateway.domain.LiveSession;
 import com.ebenyra.websocketgateway.domain.Message;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
 public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapable {
 
     private static final Logger LOG = LoggerFactory.getLogger(LiveSocket.class);
+    private static final Set<String> FILTERS = Set.of("view", "sportId", "competitionId", "seasonId", "eventId");
     private static final int MAX_FRAME = 4096;
     private static final int SEND_MILLIS = 5_000;
     private static final int BUFFER_BYTES = 524_288;
@@ -68,6 +70,11 @@ public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapab
             if ("SUBSCRIBE".equals(type)) {
                 JsonNode scope = frame.path("scope");
                 JsonNode filter = frame.path("filter");
+                if (!filter.isMissingNode()
+                        && !filter.isNull()
+                        && (!filter.isObject() || !FILTERS.containsAll(filter.propertyNames()))) {
+                    throw Problem.invalid("INVALID_REQUEST", "Unknown filter");
+                }
                 live.subscribe(
                         socket.getId(),
                         requestId,

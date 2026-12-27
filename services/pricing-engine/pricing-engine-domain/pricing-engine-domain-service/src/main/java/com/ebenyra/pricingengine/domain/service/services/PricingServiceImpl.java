@@ -214,6 +214,11 @@ public class PricingServiceImpl implements PricingService {
                     Policies.ladder(view),
                     now()));
             ModelSnapshot model = family.getValue().getFirst().model();
+            String unfit = unfit(scope, command.profileId(), main, family.getValue());
+            if (unfit != null) {
+                family.getValue().forEach(line -> refused.put(line.request().marketId(), unfit));
+                continue;
+            }
             Calibration calibration;
             try {
                 calibration = FamilyLines.calibrate(main, preview, model, policy);
@@ -230,7 +235,7 @@ public class PricingServiceImpl implements PricingService {
                     calibration.exponent(),
                     calibration.modelShare().toString(),
                     calibration.target().toString(),
-                    FamilyLines.overround(preview, policy).toString());
+                    FamilyLines.overround(main, preview, policy).toString());
             // Kept beside the main line so that the rounded family can be checked.
             ready.put(
                     family.getKey(), main.derived(main.proposal(), null, mainLine, FamilyLines.higherKey(main, model)));
@@ -250,6 +255,62 @@ public class PricingServiceImpl implements PricingService {
             }
         }
         return List.copyOf(ready.values());
+    }
+
+    /**
+     * Why a carried price cannot shape these lines, or null. A derived price is no main line, and the model behind a
+     * carried price is the one that its lines name, so that retiring it reaches them all.
+     */
+    private String unfit(Scope scope, UUID profileId, Inputs main, List<Inputs> lines) {
+        if (main.request().strategy() != Strategy.CARRIED) {
+            return null;
+        }
+        PriceBatch current = transaction.readOnly(() ->
+                prices.current(scope, profileId, main.request().marketId()).orElseThrow(Problem::notFound));
+        if (current.calibration() != null) {
+            return "DERIVED_MAIN";
+        }
+        boolean otherModel = current.modelId() != null
+                && lines.stream()
+                        .anyMatch(line -> !current.modelId()
+                                        .equals(line.request().modelId())
+                                || !current.modelVersion().equals(line.request().modelVersion()));
+        return otherModel ? "MIXED_MODELS" : null;
+    }
+
+    /**
+     * A derived price is carried only with the main line that shaped it, at the version that did, and never beside
+     * lines priced anew. Its values then stay in the order in which they were calculated together.
+     *
+     * @return what the carried batch was made from, naming the version that its main line is about to get
+     */
+    private PriceBatch.Calibrated carriedCalibration(
+            Scope scope, UUID profileId, PriceBatch current, List<Inputs> all) {
+        PriceBatch.Calibrated from = current.calibration();
+        if (from == null) {
+            return null;
+        }
+        Inputs main = all.stream()
+                .filter(input -> input.request().marketId().equals(from.mainMarketId()))
+                .findFirst()
+                .orElse(null);
+        boolean together = main != null
+                && main.request().strategy() == Strategy.CARRIED
+                && main.request().expectedVersion() == from.mainVersion()
+                && all.stream()
+                        .noneMatch(input -> input.request().strategy() == Strategy.DERIVED
+                                && input.request().mainMarketId().equals(from.mainMarketId()));
+        if (!together) {
+            throw Problem.conflict("STALE_PRICE", "A derived price is carried only with its main line");
+        }
+        return new PriceBatch.Calibrated(
+                from.mainMarketId(),
+                from.mainVersion() + 1,
+                from.mainLine(),
+                from.exponent(),
+                from.modelShare(),
+                from.targetShare(),
+                from.overround());
     }
 
     private Instant now() {
@@ -364,6 +425,9 @@ public class PricingServiceImpl implements PricingService {
         for (MarketRequest market : command.markets()) {
             boolean derived = market.strategy() == Strategy.DERIVED;
             Strategy main = market.mainMarketId() == null ? null : strategies.get(market.mainMarketId());
+            if (derived) {
+                requireNoOdds(market);
+            }
             if (derived != (market.mainMarketId() != null)
                     || derived && (main == null || main == Strategy.DERIVED)
                     || derived && (market.modelId() == null || market.modelVersion() == null)) {
@@ -630,15 +694,21 @@ public class PricingServiceImpl implements PricingService {
             current[0] = market;
             try {
                 policy.requireAllowed(input.request().strategy().name(), input.line());
-                batches.put(market, price(scope, command.profileId(), generation, now, view, policy, ladder, input));
+                batches.put(
+                        market,
+                        price(scope, command.profileId(), generation, now, view, policy, ladder, input, inputs));
             } catch (Problem problem) {
-                if (input.request().strategy() != Strategy.DERIVED || "STRATEGY_NOT_ALLOWED".equals(problem.code())) {
+                if (!isLine(scope, command.profileId(), input) || "STRATEGY_NOT_ALLOWED".equals(problem.code())) {
                     throw problem;
                 }
                 refused.put(market, lineCode(problem));
             }
         }
         refuseDisorderedFamilies(inputs, batches, refused);
+        if (batches.isEmpty()) {
+            // Only carried lines can all be refused: a derived line always comes with its main line.
+            throw Problem.conflict(refused.values().iterator().next(), "No price of the calculation can be written");
+        }
         List<UUID> members = List.copyOf(batches.keySet());
         // One lock order for every calculation, whatever order the caller listed the markets in.
         for (PriceBatch batch : batches.values()) {
@@ -663,6 +733,16 @@ public class PricingServiceImpl implements PricingService {
                 refused.entrySet().stream()
                         .map(entry -> new Generation.Refused(entry.getKey(), entry.getValue()))
                         .toList());
+    }
+
+    /** A line of a family, which can be refused by itself: derived now, or derived before and carried. */
+    private boolean isLine(Scope scope, UUID profileId, Inputs input) {
+        Strategy strategy = input.request().strategy();
+        return strategy == Strategy.DERIVED
+                || strategy == Strategy.CARRIED
+                        && prices.current(scope, profileId, input.request().marketId())
+                                .map(current -> current.calibration() != null)
+                                .orElse(false);
     }
 
     private static void refuseDisorderedFamilies(
@@ -705,13 +785,18 @@ public class PricingServiceImpl implements PricingService {
             PolicyView view,
             PricingPolicy policy,
             Ladder ladder,
-            Inputs input) {
+            Inputs input,
+            List<Inputs> all) {
         MarketRequest request = input.request();
         PinnedMarket market = input.market();
         PriceBatch current =
                 prices.current(scope, profileId, request.marketId()).orElse(null);
-        PriceVersion next = next(current, input, policy, ladder, now);
         boolean carried = request.strategy() == Strategy.CARRIED;
+        // A price keeps the policy it was made under, so that a change of policy still reaches it.
+        if (carried && current != null && current.policyVersion() != view.version()) {
+            throw Problem.conflict("POLICY_CHANGED", "The price was made under an earlier policy");
+        }
+        PriceVersion next = next(current, input, policy, ladder, now);
         PriceVersion.Basis basis = next.basis();
         Map<String, String> stated = new HashMap<>();
         request.selections().stream()
@@ -749,7 +834,7 @@ public class PricingServiceImpl implements PricingService {
                 now,
                 next.validUntil(),
                 next.referencedAt(),
-                carried ? current.calibration() : input.calibrated());
+                carried ? carriedCalibration(scope, profileId, current, all) : input.calibrated());
     }
 
     private static PriceVersion version(PriceBatch batch) {

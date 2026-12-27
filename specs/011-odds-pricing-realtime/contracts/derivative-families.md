@@ -23,6 +23,9 @@ where it is, and no older derivative kept beside a new main line. The owner conf
 - Derived price: `snap(q_L * overround)` on the policy ladder, then price range, margin band, line and move limits. A
   line more favorable to home than the main uses `max(q_L, q*)`, a less favorable one `min(q_L, q*)`, and the rounded
   family is checked, so a better handicap never pays more. A derivative is valid no longer than its main.
+- A derived price is carried only with its main line, carried at the version that shaped it, under the same policy and
+  with no line priced anew beside it; it is never a main line itself. A line whose price lapsed is derived again without
+  a move limit, since it has no live price to move from.
 - Limit: each family has its own tilt; prices are not certified against arbitrage across families.
 
 Golden example: home margin -1, 0, 1, 2 with equal weights, main -0.50, three lines each side, step 0.25, rounding
@@ -73,6 +76,33 @@ The second column has `q* = 9/13`, overround `13/12`, `x = 3/2` and a shift of `
 5. Following and locks with families; book following of carried and derived prices.
 6. S14 and S35 family fields.
 7. End to end, runbook, metrics.
+
+## Design of DF-10 (scheduled to live)
+
+Markets and prices keep the revision they were created at as provenance. A price also states `pricedEventRevision`, the
+fixture revision it was made for.
+
+- S12: the request states the current event revision; the model must cover that revision, not the market's pin. CARRIED
+  and one-side changes are refused when the current price was made for another revision or states none. A derived line
+  made for an earlier revision has no move limit; a main line keeps it.
+- S14: refuses a whole generation when any price states no revision or another one than the fixture's current revision,
+  or rests on a quote older than the status change. Offers already open stop counting through the board revision, within
+  the time S14 takes to learn of the change (at most its authority age).
+- S11 gains a read of the approved model version that covers a given event revision, for automatic recalculation.
+- Every fixture revision, not only going live, therefore needs its own model version; without one the lines are refused.
+  A manual pre-match price is not reused; a trader states it again.
+
+## Design of DF-09 (a main line that moves)
+
+- S08 proposal schema version 2 adds `mainLine`; version 1 and its hash are unchanged. A mapping that follows the line
+  names an anchor market, which supplies everything but the line. Readers of the anchor's own line never receive these
+  receipts; a separate read serves them. S08 creates no market.
+- S13 resolves the canonical S10 market (list, else create), expands the family and records one instruction with the
+  new main, its lines and the withdrawn ones. Ordering is keyed by the anchor. Locks are judged over old and new members.
+
+## Order of work
+
+DF-10 pricing and publication checks, then family expansion (slice 4), then DF-09.
 
 ## Owner decisions of 2026-12-27
 

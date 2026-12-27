@@ -1,0 +1,398 @@
+package com.ebenyra.pricingengine.domain.service.services;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ebenyra.common.application.ports.Actor;
+import com.ebenyra.common.application.ports.AdmissionMode;
+import com.ebenyra.common.application.ports.AdmittedContext;
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.pricingengine.domain.core.valueobjects.Rational;
+import com.ebenyra.pricingengine.domain.service.dto.command.CalculatePrices;
+import com.ebenyra.pricingengine.domain.service.dto.command.CalculatePrices.MarketRequest;
+import com.ebenyra.pricingengine.domain.service.dto.command.CalculatePrices.SelectionInput;
+import com.ebenyra.pricingengine.domain.service.dto.command.CalculatePrices.Strategy;
+import com.ebenyra.pricingengine.domain.service.dto.message.ModelSnapshot;
+import com.ebenyra.pricingengine.domain.service.dto.message.PinnedMarket;
+import com.ebenyra.pricingengine.domain.service.dto.response.Generation;
+import com.ebenyra.pricingengine.domain.service.dto.response.PolicyView;
+import com.ebenyra.pricingengine.domain.service.dto.response.PriceBatch;
+import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository;
+import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository;
+import com.ebenyra.pricingengine.domain.service.ports.output.message.PriceFacts;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.Test;
+
+/** Families of lines through the service, with its owners held in memory. */
+class FamilyPricingTest {
+
+    private static final UUID EVENT = UUID.randomUUID();
+    private static final UUID HOME = UUID.randomUUID();
+    private static final UUID AWAY = UUID.randomUUID();
+    private static final UUID TOTALS = UUID.randomUUID();
+    private static final UUID SPREADS = UUID.randomUUID();
+    private static final UUID MODEL = UUID.randomUUID();
+    private static final UUID PROFILE = UUID.randomUUID();
+    private static final Scope SCOPE = new Scope(UUID.randomUUID(), UUID.randomUUID());
+
+    private final Map<UUID, PinnedMarket> markets = new HashMap<>();
+    private final Memory prices = new Memory();
+    private Instant now = Instant.parse("2026-12-27T12:00:00Z");
+    private PolicyView policy = policy(1);
+
+    private final PricingServiceImpl service = new PricingServiceImpl(
+            prices,
+            new PolicyRepository() {
+                @Override
+                public Optional<PolicyView> current(Scope scope) {
+                    return Optional.of(policy);
+                }
+
+                @Override
+                public boolean append(Scope scope, PolicyView next, String actor, String reason) {
+                    throw new UnsupportedOperationException();
+                }
+            },
+            (tenant, book, id) -> Optional.ofNullable(markets.get(id)),
+            (tenant, book, id, version, revision) -> model(),
+            new PriceFacts() {
+                @Override
+                public void calculated(Scope scope, PriceBatch batch, List<UUID> generationMarkets) {}
+
+                @Override
+                public void rejected(Scope scope, UUID id, UUID profile, String key, UUID market, String code) {}
+
+                @Override
+                public void policyChanged(Scope scope, long version) {}
+            },
+            new Direct(),
+            new Clock() {
+                @Override
+                public ZoneId getZone() {
+                    return ZoneOffset.UTC;
+                }
+
+                @Override
+                public Clock withZone(ZoneId zone) {
+                    return this;
+                }
+
+                @Override
+                public Instant instant() {
+                    return now;
+                }
+            });
+
+    private final UUID main = total("2.5");
+    private final UUID higher = total("2.75");
+
+    @Test
+    void aCarriedMainIsReadFromItsPriceSoThatBothSidesStayInOrder() {
+        calculate(modelled(main, 0));
+
+        var generation = calculate(carried(main, 1), derived(higher, 0, main));
+
+        assertThat(generation.refused()).isEmpty();
+        // Under is easier to win at 2.75 and pays no more; over is harder and pays no less.
+        assertThat(net(generation, higher, "UNDER")).isLessThanOrEqualTo(net(generation, main, "UNDER"));
+        assertThat(net(generation, higher, "OVER")).isGreaterThanOrEqualTo(net(generation, main, "OVER"));
+    }
+
+    @Test
+    void aDerivedPriceIsCarriedOnlyWithTheMainLineThatShapedIt() {
+        calculate(manual(main, 0, "-110", "-110"), derived(higher, 0, main));
+
+        var changed = calculate(manual(main, 1, "-130", "+100"), carried(higher, 1));
+        assertThat(changed.refused()).containsExactly(new Generation.Refused(higher, "STALE_PRICE"));
+        assertThatThrownBy(() -> calculate(carried(higher, 1))).hasFieldOrPropertyWithValue("code", "STALE_PRICE");
+    }
+
+    @Test
+    void aFamilyIsCarriedAgainAndAgainAndADerivedPriceIsNoMainLine() {
+        calculate(manual(main, 0, "-110", "-110"), derived(higher, 0, main));
+
+        calculate(carried(main, 1), carried(higher, 1));
+        var again = calculate(carried(main, 2), carried(higher, 2));
+
+        assertThat(again.refused()).isEmpty();
+        assertThat(batch(again, higher).calibration().mainVersion()).isEqualTo(3);
+
+        UUID third = total("3.5");
+        var fromDerived = calculate(carried(main, 3), carried(higher, 3), derived(third, 0, higher));
+        assertThat(fromDerived.refused()).containsExactly(new Generation.Refused(third, "DERIVED_MAIN"));
+        // Without its own main line nothing of it can be written.
+        assertThatThrownBy(() -> calculate(carried(higher, 4), derived(third, 0, higher)))
+                .isInstanceOf(Problem.class);
+    }
+
+    @Test
+    void aCarriedPriceNeverCrossesAPolicyChangeOrItsOwnExpiry() {
+        calculate(manual(main, 0, "-110", "-110"), derived(higher, 0, main));
+        policy = policy(2);
+
+        assertThatThrownBy(() -> calculate(carried(main, 1), carried(higher, 1)))
+                .hasFieldOrPropertyWithValue("code", "POLICY_CHANGED");
+
+        policy = policy(1);
+        now = now.plusSeconds(301);
+        assertThatThrownBy(() -> calculate(carried(main, 1))).hasFieldOrPropertyWithValue("code", "STALE_PRICE");
+        assertThatThrownBy(() -> calculate(carried(total("4.5"), 0)))
+                .hasFieldOrPropertyWithValue("code", "NO_CURRENT_PRICE");
+    }
+
+    @Test
+    void aSpreadThatNamesTheAwaySideIsTurnedToTheHomeSide() {
+        UUID near = spread("0.5");
+        UUID far = spread("1.5");
+
+        var generation = calculate(spreadAt(near, 0), spreadLine(far, 0, near));
+
+        assertThat(generation.refused()).isEmpty();
+        // Away gets one and a half goals instead of a half: easier for away, so it pays less.
+        assertThat(net(generation, far, "AWAY")).isLessThan(net(generation, near, "AWAY"));
+        assertThat(net(generation, far, "HOME")).isGreaterThan(net(generation, near, "HOME"));
+    }
+
+    private int keys;
+
+    private Generation calculate(MarketRequest... requests) {
+        Actor caller = new Actor() {
+            @Override
+            public String name() {
+                return "test";
+            }
+
+            @Override
+            public boolean has(String permission) {
+                return true;
+            }
+        };
+        return service.calculate(
+                caller,
+                SCOPE,
+                new CalculatePrices(PROFILE, "key-" + ++keys, "test", policy.version(), List.of(requests)));
+    }
+
+    private static PriceBatch batch(Generation generation, UUID market) {
+        return generation.batches().stream()
+                .filter(batch -> batch.marketId().equals(market))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static Rational net(Generation generation, UUID market, String role) {
+        return batch(generation, market).selections().stream()
+                .filter(selection -> selection.key().equals(role))
+                .map(selection -> Rational.parse(selection.net()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static MarketRequest request(
+            UUID market, Strategy strategy, int expected, String first, String second, UUID mainLine) {
+        boolean spread = first.startsWith("SPREAD:");
+        String one = spread ? "HOME" : "OVER";
+        String two = spread ? "AWAY" : "UNDER";
+        boolean modelled = strategy == Strategy.MODEL || strategy == Strategy.DERIVED;
+        boolean stated = strategy == Strategy.MANUAL;
+        return new MarketRequest(
+                market,
+                1,
+                strategy,
+                List.of(
+                        new SelectionInput(one, stated ? first.replace("SPREAD:", "") : null),
+                        new SelectionInput(two, stated ? second : null)),
+                (long) expected,
+                modelled ? MODEL : null,
+                modelled ? 1 : null,
+                stated ? "trader" : null,
+                null,
+                null,
+                null,
+                mainLine);
+    }
+
+    private static MarketRequest modelled(UUID market, int expected) {
+        return request(market, Strategy.MODEL, expected, "", "", null);
+    }
+
+    private static MarketRequest manual(UUID market, int expected, String over, String under) {
+        return request(market, Strategy.MANUAL, expected, over, under, null);
+    }
+
+    private static MarketRequest derived(UUID market, int expected, UUID mainLine) {
+        return request(market, Strategy.DERIVED, expected, "", "", mainLine);
+    }
+
+    private static MarketRequest carried(UUID market, int expected) {
+        return request(market, Strategy.CARRIED, expected, "", "", null);
+    }
+
+    private static MarketRequest spreadAt(UUID market, int expected) {
+        return request(market, Strategy.MANUAL, expected, "SPREAD:-110", "-110", null);
+    }
+
+    private static MarketRequest spreadLine(UUID market, int expected, UUID mainLine) {
+        return request(market, Strategy.DERIVED, expected, "SPREAD:", "", mainLine);
+    }
+
+    private UUID total(String line) {
+        return market(
+                TOTALS,
+                List.of(new PinnedMarket.Specifier("line", "DECIMAL", line)),
+                List.of(
+                        new PinnedMarket.Selection("OVER", "OVER", null),
+                        new PinnedMarket.Selection("UNDER", "UNDER", null)));
+    }
+
+    private UUID spread(String line) {
+        return market(
+                SPREADS,
+                List.of(
+                        new PinnedMarket.Specifier("line", "DECIMAL", line),
+                        new PinnedMarket.Specifier("team", "SIDE", AWAY.toString())),
+                List.of(
+                        new PinnedMarket.Selection("HOME", null, HOME),
+                        new PinnedMarket.Selection("AWAY", null, AWAY)));
+    }
+
+    private UUID market(
+            UUID template, List<PinnedMarket.Specifier> specifiers, List<PinnedMarket.Selection> selections) {
+        UUID id = UUID.randomUUID();
+        markets.put(
+                id, new PinnedMarket(id, "DEFINED", 1, EVENT, 1, "REGULATION", template, 1, specifiers, selections));
+        return id;
+    }
+
+    /** Fifty in a hundred with two goals, two with three and forty-eight with four. */
+    private ModelSnapshot model() {
+        return new ModelSnapshot(
+                EVENT,
+                1,
+                "REGULATION",
+                "GOALS",
+                HOME,
+                AWAY,
+                now.plusSeconds(3_600),
+                "a".repeat(64),
+                List.of(
+                        new ModelSnapshot.Score(1, 1, 50),
+                        new ModelSnapshot.Score(2, 1, 2),
+                        new ModelSnapshot.Score(3, 1, 24),
+                        new ModelSnapshot.Score(1, 3, 24)));
+    }
+
+    private static PolicyView policy(long version) {
+        return new PolicyView(
+                version,
+                "1/20",
+                "0/1",
+                "1/10",
+                "101/100",
+                "101/1",
+                "1/2",
+                "3/20",
+                300L,
+                "synthetic-american/1",
+                "DOWN",
+                "100/1",
+                List.of("MODEL", "MANUAL", "DERIVED", "CARRIED"),
+                List.of(
+                        new PolicyView.Mapping(TOTALS, 1, "TOTAL", "GOALS"),
+                        new PolicyView.Mapping(SPREADS, 1, "SPREAD", "GOALS")),
+                "1/4");
+    }
+
+    private static final class Memory implements PriceRepository {
+
+        private final Map<String, Recorded> commands = new HashMap<>();
+        private final Map<UUID, PriceBatch> current = new HashMap<>();
+
+        @Override
+        public boolean refuseKey(Scope scope, String key, String hash, String actor, String reason, Refusal refusal) {
+            return commands.putIfAbsent(key, new Recorded(hash, null, refusal)) == null;
+        }
+
+        @Override
+        public Optional<Recorded> recorded(Scope scope, String key) {
+            return Optional.ofNullable(commands.get(key));
+        }
+
+        @Override
+        public Optional<Generation> generation(Scope scope, UUID generationId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean record(Scope scope, String key, String hash, UUID generation, String actor, String reason) {
+            return true;
+        }
+
+        @Override
+        public Optional<PriceBatch> current(Scope scope, UUID profileId, UUID marketId) {
+            return Optional.ofNullable(current.get(marketId));
+        }
+
+        @Override
+        public boolean append(Scope scope, PriceBatch batch, long expectedVersion) {
+            current.put(batch.marketId(), batch);
+            return true;
+        }
+
+        @Override
+        public Optional<PriceBatch> version(Scope scope, UUID profileId, UUID marketId, long version) {
+            return Optional.empty();
+        }
+
+        @Override
+        public List<PriceBatch> history(Scope scope, UUID profileId, UUID marketId, long after, int limit) {
+            return List.of();
+        }
+
+        @Override
+        public boolean refused(Scope scope, UUID id, String key, UUID market, String actor, String code) {
+            return true;
+        }
+    }
+
+    /** No database, so no transaction: what a refused calculation wrote stays, and no test here depends on it. */
+    private static final class Direct implements UnitOfWork {
+
+        @Override
+        public <T> T required(Function<Transaction, T> work) {
+            return work.apply(() -> {});
+        }
+
+        @Override
+        public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
+            return required(work);
+        }
+
+        @Override
+        public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <T> T readOnly(Supplier<T> work) {
+            return work.get();
+        }
+
+        @Override
+        public <T> T snapshot(Supplier<T> work) {
+            return work.get();
+        }
+    }
+}

@@ -6,6 +6,7 @@ import com.ebenyra.pricingengine.dataaccess.price.mappers.PriceRowMapper;
 import com.ebenyra.pricingengine.domain.service.dto.response.Generation;
 import com.ebenyra.pricingengine.domain.service.dto.response.PriceBatch;
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -73,14 +74,14 @@ public final class JdbcPriceRepository implements PriceRepository {
     @Override
     public Optional<Generation> generation(Scope scope, UUID generationId) {
         return jdbc.sql("""
-                        SELECT generation_id FROM price_command
+                        SELECT command_key FROM price_command
                         WHERE tenant_id = :tenant AND book_id = :book AND generation_id = :generation""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("generation", generationId)
-                .query((row, n) -> row.getObject("generation_id", UUID.class))
+                .query((row, n) -> row.getString("command_key"))
                 .optional()
-                .map(found -> new Generation(found, batches(found), List.of()));
+                .map(key -> new Generation(generationId, batches(generationId), refusedLines(scope, key)));
     }
 
     private List<PriceBatch> batches(UUID generationId) {
@@ -203,17 +204,21 @@ public final class JdbcPriceRepository implements PriceRepository {
 
     /** The lines that a calculation left out; a command that wrote a generation has no other refusals. */
     private List<Generation.Refused> refusedLines(Scope scope, String commandKey) {
-        return jdbc.sql("""
+        return jdbc
+                .sql("""
                         SELECT market_id, code FROM price_refusal
                         WHERE tenant_id = :tenant AND book_id = :book AND command_key = :key
-                            AND market_id IS NOT NULL
-                        ORDER BY market_id""")
+                            AND market_id IS NOT NULL""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("key", commandKey)
                 .query((row, n) ->
                         new Generation.Refused(row.getObject("market_id", UUID.class), row.getString("code")))
-                .list();
+                .list()
+                .stream()
+                // The order of the first answer, which is not the byte order of the database.
+                .sorted(Comparator.comparing(Generation.Refused::marketId))
+                .toList();
     }
 
     private PriceBatch read(String content) {

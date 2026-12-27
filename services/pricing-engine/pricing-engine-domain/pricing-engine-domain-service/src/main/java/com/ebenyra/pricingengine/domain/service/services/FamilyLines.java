@@ -12,6 +12,7 @@ import com.ebenyra.pricingengine.domain.core.valueobjects.Quote;
 import com.ebenyra.pricingengine.domain.core.valueobjects.Rational;
 import com.ebenyra.pricingengine.domain.core.valueobjects.Role;
 import com.ebenyra.pricingengine.domain.core.valueobjects.Score;
+import com.ebenyra.pricingengine.domain.service.dto.command.CalculatePrices.Strategy;
 import com.ebenyra.pricingengine.domain.service.dto.message.ModelSnapshot;
 import com.ebenyra.pricingengine.domain.service.dto.message.PinnedMarket;
 import com.ebenyra.pricingengine.domain.service.dto.response.PriceBatch;
@@ -35,7 +36,6 @@ final class FamilyLines {
     /**
      * @param main the main line as read
      * @param preview the price that the main line is about to get
-     * @param mainVersion the version that price will have
      */
     static Calibration calibrate(
             PricingServiceImpl.Inputs main, PriceVersion preview, ModelSnapshot model, PricingPolicy policy) {
@@ -56,8 +56,9 @@ final class FamilyLines {
                 .filter(candidate -> !candidate.key().equals(quote.key()))
                 .findFirst()
                 .orElseThrow();
-        // A stated price has no fair share: it is read from the price, without the overround that it carries.
-        Rational target = quote.fairShare() != null && other.fairShare() != null
+        // Only a price calculated here from shares has the current margin as its overround. Any other, a carried one
+        // included, is read from the price itself, so that the main line is reproduced exactly.
+        Rational target = fromShares(main)
                 ? quote.fairShare()
                 : quote.price()
                         .implied()
@@ -73,13 +74,17 @@ final class FamilyLines {
                 scores);
     }
 
-    static Rational overround(PriceVersion preview, PricingPolicy policy) {
-        boolean shares = preview.quotes().stream().allMatch(quote -> quote.fairShare() != null);
-        return shares
+    static Rational overround(PricingServiceImpl.Inputs main, PriceVersion preview, PricingPolicy policy) {
+        return fromShares(main)
                 ? Rational.ONE.plus(policy.margin())
                 : preview.quotes().stream()
                         .map(quote -> quote.price().implied())
                         .reduce(Rational.ZERO, Rational::plus);
+    }
+
+    private static boolean fromShares(PricingServiceImpl.Inputs main) {
+        Strategy strategy = main.request().strategy();
+        return strategy == Strategy.MODEL || strategy == Strategy.REFERENCE;
     }
 
     /** The proposal of one derived line. */
@@ -101,7 +106,7 @@ final class FamilyLines {
                 preview.validUntil().isBefore(model.validUntil()) ? preview.validUntil() : model.validUntil();
         return new PriceVersion.Proposal.Derived(
                 priced,
-                overround(preview, policy),
+                overround(main, preview, policy),
                 notAfter,
                 preview.referencedAt(),
                 new PriceVersion.Basis(line.request().modelId(), line.request().modelVersion(), model.artifactHash()));
@@ -115,20 +120,22 @@ final class FamilyLines {
             PricingRule rule, List<Map.Entry<Rational, PriceBatch>> family, Map<UUID, String> higherKey) {
         List<Map.Entry<Rational, PriceBatch>> lines = new ArrayList<>(family);
         lines.sort(Comparator.comparing(Map.Entry<Rational, PriceBatch>::getKey));
-        Rational before = null;
+        Rational[] before = null;
         for (var line : lines) {
             String key = higherKey.get(line.getValue().marketId());
-            Rational net = line.getValue().selections().stream()
-                    .filter(selection -> selection.key().equals(key))
-                    .map(selection -> Rational.parse(selection.net()))
-                    .findFirst()
-                    .orElseThrow();
-            // Up the lines, a home handicap gets easier and pays less; an over gets harder and pays more.
-            if (before != null
-                    && (rule == PricingRule.SPREAD ? net.compareTo(before) > 0 : net.compareTo(before) < 0)) {
-                return false;
+            Rational[] nets = new Rational[2];
+            for (var selection : line.getValue().selections()) {
+                nets[selection.key().equals(key) ? 0 : 1] = Rational.parse(selection.net());
             }
-            before = net;
+            // Up the lines, a home handicap gets easier and pays less; an over gets harder and pays more.
+            if (before != null) {
+                int higher = nets[0].compareTo(before[0]);
+                int lower = nets[1].compareTo(before[1]);
+                if (rule == PricingRule.SPREAD ? higher > 0 || lower < 0 : higher < 0 || lower > 0) {
+                    return false;
+                }
+            }
+            before = nets;
         }
         return true;
     }

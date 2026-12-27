@@ -375,7 +375,7 @@ class PricingEngineIT {
     @Test
     void linesAroundAMainLineArePricedFromItAndMoveWithIt() {
         UUID profile = UUID.randomUUID();
-        // No scenario has five goals, so no price exists for this line.
+        // No scenario has that many goals, so no price exists for this line.
         UUID total55 =
                 market(new MarketFixtures(stack), totalTemplate, List.of(specifier("line", "42.5")), overUnder());
         var command = calculation(
@@ -417,21 +417,23 @@ class PricingEngineIT {
         assertThat(overReturn(of(moved, total15))).isLessThan(overReturn(of(batches, total15)));
         assertThat(overReturn(of(moved, total35))).isLessThan(overReturn(of(batches, total35)));
 
-        // Carried over, a price keeps what it was made from and its expiry.
+        // Carried with its main line, a price keeps what it was made from and its expiry.
+        var carriedMain = new LinkedHashMap<>(derived(total25, 2, total25));
         var carried = new LinkedHashMap<>(derived(total35, 2, total25));
-        carried.put("strategy", "CARRIED");
-        carried.remove("mainMarketId");
-        carried.remove("modelId");
-        carried.remove("modelVersion");
-        var again = of(
-                ok(calculate(calculation("profileId", profile, "markets", List.of(carried))))
-                        .body()
-                        .get("batches"),
-                total35);
+        for (var entry : List.of(carriedMain, carried)) {
+            entry.put("strategy", "CARRIED");
+            entry.remove("mainMarketId");
+            entry.remove("modelId");
+            entry.remove("modelVersion");
+        }
+        var alone = ok(calculate(calculation("profileId", profile, "markets", List.of(carriedMain, carried))))
+                .body()
+                .get("batches");
+        var again = of(alone, total35);
         assertThat(again.get("version").asLong()).isEqualTo(3);
         assertThat(again.get("selections")).isEqualTo(of(moved, total35).get("selections"));
         assertThat(again.get("validUntil")).isEqualTo(of(moved, total35).get("validUntil"));
-        assertThat(again.get("calibration")).isEqualTo(of(moved, total35).get("calibration"));
+        assertThat(again.get("calibration").get("mainVersion").asLong()).isEqualTo(3);
 
         // A line cannot be derived without its main line in the same calculation.
         assertThat(calculate(calculation("profileId", profile, "markets", List.of(derived(total15, 2, total25))))

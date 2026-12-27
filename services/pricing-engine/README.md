@@ -32,8 +32,13 @@ Internal API under `/internal/v1`: `POST`/`GET /pricing-policies`, `POST /price-
 with `/versions/{version}` and `/history`. Permissions `prices:read`, `prices:calculate`, `prices:policy`.
 
 - A calculation prices 1 to 50 defined markets of one profile. All are written under one generation with their
-  `PriceVersionPublished` facts, or none is. A refusal keeps one record and a `PricingRejected` fact per command payload, market and code.
-- Strategies `MODEL`, `REFERENCE`, `MANUAL` and `MANUAL_ONE_SIDE`; rules `TOTAL`, `SPREAD`, `THREE_WAY`,
+  `PriceVersionPublished` facts, or none is, except that a line of a family may be left out. A refusal keeps one record and a `PricingRejected` fact per command payload, market and code.
+- `DERIVED` prices a line of a total or spread family from the model calibrated to a main line of the same
+  calculation, within the policy's `maxCalibrationShift`. A line that cannot be supported is left out, recorded and
+  listed as refused; the main line still prices.
+- `CARRIED` writes a current price again without renewing it, under the same policy only. A derived price is carried only
+  together with its main line, and is never a main line itself.
+- Strategies `MODEL`, `REFERENCE`, `MANUAL`, `MANUAL_ONE_SIDE`, `DERIVED` and `CARRIED`; rules `TOTAL`, `SPREAD`, `THREE_WAY`,
   `DRAW_NO_BET`, `DOUBLE_CHANCE` and `MANUAL_PARTITION`, over the joint count distribution of one S11 version.
 - A template revision is priced only when the policy registers its rule and counted statistic. Roles are derived
   from the market definition; the request states neither. A request pins the policy version and market revision.

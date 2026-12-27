@@ -6,7 +6,7 @@ import java.util.UUID;
 
 /**
  * One calculation of one or more markets of a profile, under the policy version that the caller saw. All succeed
- * together under one generation, or none is written. What a market and its selections mean is never stated here.
+ * together under one generation, or none is written, except that a line of a family may be left out by itself. What a market and its selections mean is never stated here.
  */
 public record CalculatePrices(
         UUID profileId, String idempotencyKey, String reason, Long policyVersion, List<MarketRequest> markets) {

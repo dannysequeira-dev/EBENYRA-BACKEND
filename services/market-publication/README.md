@@ -75,3 +75,5 @@ configure one yet.
 Publishing needs `publications:write`, apart from `board:write`. A publication key is answered once: a refusal
 (invalid, conflicting or unknown input) is kept under it and replayed, so a caller that lost an answer can rely on
 what the key says later; only an unavailable owner records nothing. A new attempt after a refusal needs a new key.
+This does not hold across a restore of this database: keys answered after the backup are forgotten, and a publication
+that had succeeded can then be refused under its old key.

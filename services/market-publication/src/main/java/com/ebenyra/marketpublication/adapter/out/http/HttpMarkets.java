@@ -53,7 +53,9 @@ public final class HttpMarkets implements Markets {
                 "/internal/v1/markets/{id}?tenantId={tenant}&bookId={book}",
                 answer -> {
                     if (!marketId.toString().equals(answer.path("id").asString(""))
-                            || !answer.path("revision").isInt()) {
+                            || !answer.path("revision").isInt()
+                            // An answer without a state is damaged, and no refusal may be built on it.
+                            || answer.path("state").asString("").isEmpty()) {
                         throw unavailable();
                     }
                     return new Definition(

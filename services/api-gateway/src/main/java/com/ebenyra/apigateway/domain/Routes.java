@@ -17,6 +17,13 @@ public final class Routes {
     public static final String FEED = "feed";
 
     private static final List<Route> TABLE = List.of(
+            new Route("POST", "/player/v1/realtime/sessions", PLAYER, EXPERIENCE, "/v1/realtime/sessions"),
+            new Route(
+                    "POST",
+                    "/player/v1/realtime/sessions/{id}/revocation",
+                    PLAYER,
+                    EXPERIENCE,
+                    "/v1/realtime/sessions/{id}/revocation"),
             new Route("GET", "/player/v1/events", PLAYER, EXPERIENCE, "/v1/events"),
             new Route("GET", "/player/v1/events/{id}", PLAYER, EXPERIENCE, "/v1/events/{id}"),
             new Route("GET", "/player/v1/events/{id}/markets", PLAYER, EXPERIENCE, "/v1/events/{id}/markets"),

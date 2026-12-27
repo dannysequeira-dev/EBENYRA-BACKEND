@@ -26,6 +26,13 @@ public class GatewayConfiguration {
     @Bean
     GatewayService gatewayService(Upstreams upstreams, GatewayProperties properties, ServiceAuthProperties callers) {
         CallerPolicy.requireExplicitScopes(callers, Set.of(Routes.PLAYER, Routes.STAFF, Routes.PARTNER));
-        return new GatewayService(upstreams, Clock.systemUTC(), properties.perSecond(), properties.inFlight());
+        return new GatewayService(
+                upstreams,
+                Clock.systemUTC(),
+                new GatewayService.Limits(
+                        properties.perSecond(),
+                        properties.inFlight(),
+                        properties.perCaller(),
+                        properties.perUpstream()));
     }
 }

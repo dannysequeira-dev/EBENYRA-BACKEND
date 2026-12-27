@@ -2,6 +2,7 @@ package com.ebenyra.experiencequery.config;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.experiencequery.adapter.out.auth.ConfiguredIssuers;
 import com.ebenyra.experiencequery.adapter.out.http.HttpBoardSnapshots;
 import com.ebenyra.experiencequery.adapter.out.http.HttpCatalogNames;
 import com.ebenyra.experiencequery.adapter.out.http.HttpEventCards;
@@ -10,6 +11,7 @@ import com.ebenyra.experiencequery.application.NavigationService;
 import com.ebenyra.experiencequery.application.ProjectionService;
 import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.RebuildService;
+import com.ebenyra.experiencequery.application.SessionService;
 import com.ebenyra.experiencequery.application.StreamService;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
 import com.ebenyra.experiencequery.application.port.CardStore;
@@ -18,6 +20,7 @@ import com.ebenyra.experiencequery.application.port.Deliveries;
 import com.ebenyra.experiencequery.application.port.EventCards;
 import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
+import com.ebenyra.experiencequery.application.port.SessionStore;
 import com.ebenyra.experiencequery.application.port.StreamStore;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
@@ -82,6 +85,11 @@ public class ExperienceQueryConfiguration {
     StreamService streamService(
             StreamStore stream, ProjectionStore store, UnitOfWork transaction, ExperienceProperties properties) {
         return new StreamService(stream, store, transaction, Clock.systemUTC(), scopes(properties));
+    }
+
+    @Bean
+    SessionService sessionService(SessionStore sessions, ServiceAuthProperties callers, UnitOfWork transaction) {
+        return new SessionService(sessions, new ConfiguredIssuers(callers), transaction, Clock.systemUTC());
     }
 
     @Bean

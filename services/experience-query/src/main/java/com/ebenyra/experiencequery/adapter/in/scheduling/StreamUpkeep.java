@@ -1,5 +1,6 @@
 package com.ebenyra.experiencequery.adapter.in.scheduling;
 
+import com.ebenyra.experiencequery.application.SessionService;
 import com.ebenyra.experiencequery.application.StreamService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,8 +17,11 @@ public class StreamUpkeep {
 
     private final StreamService stream;
 
-    public StreamUpkeep(StreamService stream) {
+    private final SessionService sessions;
+
+    public StreamUpkeep(StreamService stream, SessionService sessions) {
         this.stream = stream;
+        this.sessions = sessions;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -29,6 +33,7 @@ public class StreamUpkeep {
     public void sweep() {
         try {
             stream.sweep();
+            sessions.removeEnded();
         } catch (RuntimeException failed) {
             LOG.warn("Recording what lapsed failed and is tried again", failed);
         }

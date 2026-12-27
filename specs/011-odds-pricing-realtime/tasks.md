@@ -174,6 +174,9 @@ T504: the API gateway forwards a fixed table of player, staff and partner routes
 (owner decision 2026-12-27). Built with a stateless service parent. Open: integration and partner config routes,
 review, and the full image gate.
 
+T505/T506, sessions: S35 opens temporary sandbox sessions for a book (single-use ticket, 5 min life, revocable,
+ended with the credential that opened it) and reads the stream only on behalf of one. Open: the WebSocket gateway.
+
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.

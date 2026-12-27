@@ -13,11 +13,13 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,7 +46,15 @@ class ApiGatewayTest {
     @BeforeAll
     static void start() throws IOException {
         stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        stub.setExecutor(Executors.newCachedThreadPool());
         stub.createContext("/", exchange -> {
+            // Sends the headers and part of the answer, and then nothing.
+            if (exchange.getRequestURI().getPath().endsWith("main-lines")) {
+                exchange.sendResponseHeaders(200, 100);
+                exchange.getResponseBody().write('{');
+                exchange.getResponseBody().flush();
+                return;
+            }
             synchronized (RECEIVED) {
                 RECEIVED.add(new Received(
                         exchange.getRequestMethod(),
@@ -77,6 +87,7 @@ class ApiGatewayTest {
                         "--EBENYRA_EXPERIENCE_URL=" + address,
                         "--EBENYRA_TRADING_URL=" + address,
                         "--EBENYRA_PUBLICATION_URL=" + address,
+                        "--EBENYRA_GATEWAY_DEADLINE=2s",
                         // Nothing listens here.
                         "--EBENYRA_FEED_URL=http://127.0.0.1:1");
         base = URI.create("http://127.0.0.1:" + gateway.getEnvironment().getProperty("local.server.port"));
@@ -212,5 +223,17 @@ class ApiGatewayTest {
                         .statusCode())
                 .isEqualTo(503);
         assertThat(RECEIVED).isEmpty();
+    }
+
+    @Test
+    void anAnswerThatStallsAfterItsHeadersEndsAtTheDeadline() {
+        long start = System.nanoTime();
+
+        assertThat(send("GET", "/staff/v1/trading/main-lines", STAFF, null).statusCode())
+                .isEqualTo(503);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(8));
+        assertThat(send("GET", "/staff/v1/trading/suspensions", STAFF, null).statusCode())
+                .isEqualTo(200);
     }
 }

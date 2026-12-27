@@ -423,7 +423,12 @@ class ExperienceQueryIT {
 
     @Test
     void onlyTheStreamServiceReadsChangesFromAPositionThatAReadHandedOut() {
-        String path = "/internal/v1/stream" + stack.scopeQuery() + "&cursor=";
+        var opened = openSession();
+        String ticket = opened.get("ticket").asString();
+        var redeemed = redeem(ExperienceView.REALTIME, ticket);
+        assertThat(redeemed.status()).isEqualTo(200);
+        assertThat(redeemed.body().get("bookId").asString()).isEqualTo(stack.book.toString());
+        String path = "/internal/v1/stream?session=" + opened.get("sessionId").asString() + "&cursor=";
         String cursor = streamCursor();
         UUID event = UUID.randomUUID();
         board(event, 1, "ON_BOARD", soon);
@@ -442,10 +447,49 @@ class ExperienceQueryIT {
         assertThat(CatalogStack.get(experience, ExperienceView.REALTIME, path + "damaged")
                         .status())
                 .isEqualTo(400);
-        String otherBook = "/internal/v1/stream?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID();
-        assertThat(CatalogStack.get(experience, ExperienceView.REALTIME, otherBook + "&cursor=" + cursor)
+    }
+
+    @Test
+    void aTicketIsUsedOnceAndARevokedOrUnknownSessionReadsNothing() {
+        var opened = openSession();
+        String ticket = opened.get("ticket").asString();
+        String id = opened.get("sessionId").asString();
+        String path = "/internal/v1/stream?session=" + id + "&cursor=" + streamCursor();
+        // Before the ticket is used there is no session to read with.
+        assertThat(CatalogStack.get(experience, ExperienceView.REALTIME, path).status())
+                .isEqualTo(404);
+        assertThat(redeem(ExperienceView.PLAYER, ticket).status()).isEqualTo(403);
+        assertThat(redeem(ExperienceView.REALTIME, ticket).status()).isEqualTo(200);
+        assertThat(redeem(ExperienceView.REALTIME, ticket).status()).isEqualTo(404);
+        assertThat(redeem(ExperienceView.REALTIME, "unknown").status()).isEqualTo(404);
+        assertThat(CatalogStack.get(experience, ExperienceView.REALTIME, path).status())
+                .isEqualTo(200);
+
+        String revocation = "/v1/realtime/sessions/" + id + "/revocation";
+        String otherBook = "{\"tenantId\":\"" + stack.tenant + "\",\"bookId\":\"" + UUID.randomUUID() + "\"}";
+        assertThat(CatalogStack.post(experience, ExperienceView.PLAYER, revocation, otherBook)
                         .status())
                 .isEqualTo(403);
+        assertThat(CatalogStack.post(experience, ExperienceView.PLAYER, revocation, book())
+                        .status())
+                .isEqualTo(204);
+        assertThat(CatalogStack.get(experience, ExperienceView.REALTIME, path).status())
+                .isEqualTo(404);
+    }
+
+    private String book() {
+        return "{\"tenantId\":\"" + stack.tenant + "\",\"bookId\":\"" + stack.book + "\"}";
+    }
+
+    private tools.jackson.databind.JsonNode openSession() {
+        var response = CatalogStack.post(experience, ExperienceView.PLAYER, "/v1/realtime/sessions", book());
+        assertThat(response.status()).isEqualTo(201);
+        return response.body();
+    }
+
+    private CatalogStack.Response redeem(String token, String ticket) {
+        return CatalogStack.post(
+                experience, token, "/internal/v1/realtime/redemptions", "{\"ticket\":\"" + ticket + "\"}");
     }
 
     private void pinned(UUID event, UUID sport, UUID competition, UUID season, int revision) {

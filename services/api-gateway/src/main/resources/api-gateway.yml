@@ -10,6 +10,11 @@ spring:
 server:
   shutdown: graceful
   port: ${EBENYRA_PORT:8080}
+  tomcat:
+    max-connections: 512
+    accept-count: 100
+    # Also how long one read of a request or one write of an answer may stall.
+    connection-timeout: 10s
 
 management:
   server:
@@ -62,7 +67,10 @@ ebenyra:
       trading: ${EBENYRA_TRADING_URL}
       publication: ${EBENYRA_PUBLICATION_URL}
       feed: ${EBENYRA_FEED_URL}
-    # Longer than the longest a service behind waits for its own owners.
-    deadline: ${EBENYRA_GATEWAY_DEADLINE:30s}
+    # The whole exchange with a service. A move of a main line can take 40 s there, with four owner calls in turn.
+    deadline: ${EBENYRA_GATEWAY_DEADLINE:45s}
     per-second: ${EBENYRA_GATEWAY_PER_SECOND:50}
-    in-flight: ${EBENYRA_GATEWAY_IN_FLIGHT:64}
+    # Each request in flight holds up to 256 KiB of body and 2 MiB of answer, copied a few times: 32 fit the heap.
+    in-flight: ${EBENYRA_GATEWAY_IN_FLIGHT:32}
+    per-caller: ${EBENYRA_GATEWAY_PER_CALLER:16}
+    per-upstream: ${EBENYRA_GATEWAY_PER_UPSTREAM:16}

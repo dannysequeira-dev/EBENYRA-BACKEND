@@ -6,14 +6,15 @@ import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
-import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -68,21 +69,23 @@ public final class HttpUpstreams implements Upstreams {
         if (correlationId != null) {
             request.header(CorrelationFilter.HEADER, correlationId);
         }
+        // One deadline for the whole exchange: the request timeout alone ends once the headers have arrived.
+        var exchange = client.sendAsync(
+                request.build(),
+                HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), MAX_REPLY));
         try {
-            var response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream answer = response.body()) {
-                byte[] body = answer.readNBytes(MAX_REPLY + 1);
-                if (body.length > MAX_REPLY) {
-                    throw unanswered(forward, "an answer beyond the bound");
-                }
-                return new Reply(
-                        response.statusCode(),
-                        response.headers().firstValue("Content-Type").orElse(null),
-                        body);
-            }
-        } catch (IOException failed) {
-            throw unanswered(forward, failed.getClass().getSimpleName());
+            var response = exchange.get(deadline.toNanos(), TimeUnit.NANOSECONDS);
+            return new Reply(
+                    response.statusCode(),
+                    response.headers().firstValue("Content-Type").orElse(null),
+                    response.body());
+        } catch (TimeoutException late) {
+            exchange.cancel(true);
+            throw unanswered(forward, "the deadline passed");
+        } catch (ExecutionException failed) {
+            throw unanswered(forward, failed.getCause().getClass().getSimpleName());
         } catch (InterruptedException interrupted) {
+            exchange.cancel(true);
             Thread.currentThread().interrupt();
             throw unanswered(forward, "interrupted");
         }

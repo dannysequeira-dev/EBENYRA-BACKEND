@@ -61,3 +61,13 @@ Open: typed market groups, a published schema of the stream, sessions and revoca
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+## Realtime sessions (sandbox only, owner decision 2026-12-27)
+
+A reader opens a session for one of its books (`POST /v1/realtime/sessions`) and gets a ticket that the live gateway
+redeems once within 30 seconds. The session lasts 5 minutes at most, can be revoked by the caller that opened it, and
+ends when that credential is rotated, expires or loses the book. `GET /internal/v1/stream` reads only on behalf of a
+session: the book is the session's. At most 200 live sessions of a caller in a book (approximate under concurrency).
+
+This is not an identity provider or an authorization authority. A session stands for a workload credential, not for a
+person, and the future Identity service replaces it.

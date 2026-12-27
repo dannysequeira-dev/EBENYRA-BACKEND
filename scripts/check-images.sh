@@ -154,7 +154,7 @@ out=$(call "http://ledger:8080/internal/v1/journals/00000000-0000-4000-8000-0000
 echo "$out" | grep -q ' 401' || fail "unauthenticated ledger call was not refused: $out"
 pass "unauthenticated calls are refused"
 
-# The API gateway is the one published port: it admits listed routes of the caller's audience and nothing else.
+# The API gateway is the one service with a published port: it admits listed routes of the caller's audience and nothing else.
 edge() { curl -s -o /dev/null -w '%{http_code}' --max-time 40 "$@" || :; }
 player="Authorization: Bearer synthetic-sandbox-player-token"
 events="http://127.0.0.1:8085/player/v1/events?tenantId=00000000-0000-4000-8000-000000000001&bookId=00000000-0000-4000-8000-000000000002"

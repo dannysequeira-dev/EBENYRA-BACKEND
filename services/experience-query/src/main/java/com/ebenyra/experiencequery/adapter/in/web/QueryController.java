@@ -74,8 +74,10 @@ public class QueryController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID eventId,
             @RequestParam UUID tenantId,
-            @RequestParam UUID bookId) {
+            @RequestParam UUID bookId,
+            @RequestParam(required = false) UUID cursor,
+            @RequestParam(defaultValue = "50") int limit) {
         caller.require("experience:read");
-        return queries.markets(caller.scope(tenantId, bookId), eventId);
+        return queries.markets(caller.scope(tenantId, bookId), eventId, cursor, limit);
     }
 }

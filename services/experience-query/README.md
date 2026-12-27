@@ -32,12 +32,22 @@ Consumes the S14 board and offer facts (ADR-028) with its own inbox and serves `
 LIVE) and `GET /v1/events/{eventId}/markets` to a caller of one book. An event that is off, lapsed, finished,
 distrusted or of another book is not listed and is answered as unknown. An offer is locked unless it is open, belongs
 to the shown board revision and has not expired. A profile whose unlocked offers name more than one calculation
-is locked as a whole. Open: the offers of every profile of the book are returned, with no player entitlement to a
-profile, which must be resolved before a gateway exposes this; names, sports, competitions and navigation; ordering by start;
-the replay log and stream cursor; the view rebuilds itself
-from the S14 snapshot when the log cannot continue its position; after a restore of S14, which nothing detects, an
-operator runs `POST /internal/v1/projection/rebuild`, and the view stays closed until it is complete; Without a broker address no listener runs, so an unfinished rebuild is
-finished only by an operator. A block left after its cause is gone shows in no meter. A player scope outside the projection scopes is not refused at start; market groups; the sandbox has no broker yet, so this view stays empty there.
+is locked as a whole. A player is offered the book's configured `MAIN` profile only; a book without one offers no
+price.
+
+Player reads: the event list (filters for view, sport, competition, season and start; ordered by start; cursor), event
+detail, an event's markets (paged), sports navigation with live counts, and the competitions and seasons on offer. Names,
+classification and starts are cached from event lifecycle (S07) and the sports catalogue (S06) with read-only
+credentials, in the background; an event is shown only with the card of its board revision. A page is not a stable
+snapshot across requests.
+
+The view rebuilds itself from the S14 snapshot when the log cannot continue its position. After a restore of S14, S07
+or S06, which nothing detects, an operator runs `POST /internal/v1/projection/rebuild`; see
+`docs/operations/facts-transport.md`. Without a broker address no listener runs, so an unfinished rebuild is finished
+only by an operator. A block left after its cause is gone shows in no meter. A player scope outside the projection
+scopes is not refused at start. The default sandbox has no broker, so this view stays empty there.
+
+Open: typed market groups, the replay log and stream cursor, and the gateways.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

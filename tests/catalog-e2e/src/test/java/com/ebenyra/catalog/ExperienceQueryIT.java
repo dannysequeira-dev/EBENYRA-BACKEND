@@ -356,6 +356,17 @@ class ExperienceQueryIT {
         offer(event, ExperienceView.MAIN, main, 1, "OPEN", generation);
         offer(event, UUID.randomUUID(), other, 1, "OPEN", generation);
         assertThat(locks(event)).containsOnlyKeys(main.toString());
+
+        UUID second = UUID.randomUUID();
+        offer(event, ExperienceView.MAIN, second, 1, "OPEN", generation);
+        String path = "/v1/events/" + event + "/markets" + stack.scopeQuery() + "&limit=1";
+        var first = view(path).body();
+        var rest = view(path + "&cursor=" + first.get("nextCursor").asString()).body();
+        assertThat(java.util.List.of(
+                        first.get("data").get(0).get("marketId").asString(),
+                        rest.get("data").get(0).get("marketId").asString()))
+                .containsExactlyInAnyOrder(main.toString(), second.toString());
+        assertThat(rest.get("nextCursor").isNull()).isTrue();
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.ebenyra.experiencequery.domain.ListedEvent;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -19,6 +20,7 @@ import java.util.UUID;
 public class QueryService {
 
     private static final int MAX_PAGE = 50;
+    private static final int MAX_MARKETS = 100;
 
     private final ProjectionStore store;
     private final UnitOfWork transaction;
@@ -98,7 +100,8 @@ public class QueryService {
         }
     }
 
-    public record Markets(UUID eventId, long boardRevision, List<Market> data) {
+    /** @param nextCursor the market to continue after, null on the last page */
+    public record Markets(UUID eventId, long boardRevision, List<Market> data, UUID nextCursor) {
         public Markets {
             data = List.copyOf(data);
         }
@@ -163,7 +166,10 @@ public class QueryService {
         return ref == null ? null : new Named(ref.id(), listed.names().get(ref));
     }
 
-    public Markets markets(Scope scope, UUID eventId) {
+    public Markets markets(Scope scope, UUID eventId, UUID after, int limit) {
+        if (limit < 1 || limit > MAX_MARKETS) {
+            throw Problem.invalid("INVALID_REQUEST", "A page holds 1 to " + MAX_MARKETS + " markets");
+        }
         // One snapshot, so that the offers are judged against the board they are shown with.
         return transaction.snapshot(() -> {
             requireReadable();
@@ -176,11 +182,19 @@ public class QueryService {
             var mixed = OfferRow.mixedProfiles(offers, board.revision(), now);
             // A player is offered the book's MAIN profile and chooses no other; a book without one offers no price.
             UUID main = mainProfiles.get(scope);
+            // By market identifier, as their text sorts, so that a page can say where the next one starts.
+            List<OfferRow> page = offers.stream()
+                    .filter(offer -> offer.profileId().equals(main))
+                    .filter(offer ->
+                            after == null || offer.marketId().toString().compareTo(after.toString()) > 0)
+                    .sorted(Comparator.comparing(offer -> offer.marketId().toString()))
+                    .limit(limit + 1L)
+                    .toList();
+            List<OfferRow> shown = page.size() > limit ? page.subList(0, limit) : page;
             return new Markets(
                     eventId,
                     board.revision(),
-                    offers.stream()
-                            .filter(offer -> offer.profileId().equals(main))
+                    shown.stream()
                             .map(offer -> new Market(
                                     offer.marketId(),
                                     offer.profileId(),
@@ -190,7 +204,8 @@ public class QueryService {
                                     offer.revision(),
                                     offer.validUntil(),
                                     offer.selections()))
-                            .toList());
+                            .toList(),
+                    page.size() > limit ? shown.getLast().marketId() : null);
         });
     }
 

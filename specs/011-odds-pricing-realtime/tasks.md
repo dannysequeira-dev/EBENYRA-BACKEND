@@ -158,6 +158,9 @@ nothing without a visible event is named. Sports with something live come first,
 identifier; competitions and seasons by identifier. Tournament listing is the seasons read. Open: metadata beyond names,
 query plans, the staff ticker history read, review.
 
+T503: the market list of an event is paged (100 at most). Open: typed market groups (main, derivatives, props),
+query plans.
+
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.

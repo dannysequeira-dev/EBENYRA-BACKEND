@@ -12,6 +12,7 @@ import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -20,6 +21,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Records a trader's instruction, asks the pricing owner outside any transaction and records the decision. While the
@@ -27,6 +30,10 @@ import java.util.UUID;
  * pricing key.
  */
 public class InstructionService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(InstructionService.class);
+    private static final int MAX_RESUMED = 200;
+    private static final Duration RESUMABLE_UNPRICED = Duration.ofMinutes(5);
 
     private final InstructionStore store;
     private final InstructionFacts facts;
@@ -169,6 +176,38 @@ public class InstructionService {
             facts.settled(scope, settled);
             return settled;
         });
+    }
+
+    /** @param open how many are still unsettled, and how long the oldest of them has waited */
+    public record Unsettled(int open, Duration oldest) {}
+
+    /**
+     * Takes up publications that no caller is waiting for. A priced instruction is published as often as needed: the
+     * owner judges the board revision and the price's expiry. One that was never priced is only taken up while it is
+     * young, so that a trader's old odds are not priced long after they were stated.
+     */
+    public Unsettled resume() {
+        for (var open : transaction.readOnly(() -> store.unsettled(MAX_RESUMED))) {
+            Instruction instruction = open.instruction();
+            try {
+                if (instruction.state() == Instruction.State.RECEIVED
+                        && instruction.receivedAt().isAfter(now().minus(RESUMABLE_UNPRICED))) {
+                    instruction = calculate(open.scope(), instruction, instruction.actor());
+                }
+                if (instruction.state() == Instruction.State.PUBLICATION_PENDING) {
+                    publish(open.scope(), instruction, instruction.actor());
+                }
+            } catch (RuntimeException failed) {
+                // One instruction must not keep the others waiting; it stays open and is taken up again.
+                LOG.warn("Instruction {} could not be taken up", instruction.id(), failed);
+            }
+        }
+        List<InstructionStore.Open> left = transaction.readOnly(() -> store.unsettled(MAX_RESUMED));
+        return new Unsettled(
+                left.size(),
+                left.isEmpty()
+                        ? Duration.ZERO
+                        : Duration.between(left.getFirst().instruction().receivedAt(), now()));
     }
 
     public Instruction get(Scope scope, UUID id) {

@@ -25,6 +25,11 @@ public interface InstructionStore {
     /** Writes the outcome of an instruction that waits for its publication; false when another one was first. */
     boolean settle(Scope scope, Instruction instruction, String actor);
 
+    record Open(Scope scope, Instruction instruction) {}
+
+    /** Instructions that are to be published and are not settled, of every scope, oldest first. */
+    List<Open> unsettled(int limit);
+
     /** The control row of the profile and event, locked until the transaction ends. */
     EventControl control(Scope scope, UUID profileId, UUID eventId);
 

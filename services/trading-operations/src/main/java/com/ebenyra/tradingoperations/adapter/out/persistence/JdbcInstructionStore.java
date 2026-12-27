@@ -121,6 +121,19 @@ public class JdbcInstructionStore implements InstructionStore {
     }
 
     @Override
+    public List<Open> unsettled(int limit) {
+        return jdbc.sql("SELECT tenant_id, book_id, " + COLUMNS + """
+                         FROM trading_instruction
+                        WHERE state IN ('RECEIVED', 'PUBLICATION_PENDING') AND content ->> 'publication' IS NOT NULL
+                        ORDER BY sequence LIMIT :limit""")
+                .param("limit", limit)
+                .query((row, n) -> new Open(
+                        new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
+                        instruction(row)))
+                .list();
+    }
+
+    @Override
     public EventControl control(Scope scope, UUID profileId, UUID eventId) {
         statement(scope, """
                         INSERT INTO trading_event_control (tenant_id, book_id, profile_id, event_id, members)

@@ -120,6 +120,11 @@ class PricingEngineIT {
 
     private static ConfigurableApplicationContext trading(String pricingUrl, String... extra) {
         String scopes = stack.tenant + "/" + stack.book;
+        var given = new java.util.ArrayList<>(java.util.Arrays.asList(extra));
+        // Given twice, an argument is read as both values joined, so the publication owner is only a default.
+        if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_PUBLICATION_URL="))) {
+            given.add("--EBENYRA_PUBLICATION_URL=" + CatalogStack.url(publication));
+        }
         return TradingOperationsApplication.builder()
                 .run(with(
                         CatalogStack.arguments(
@@ -129,9 +134,10 @@ class PricingEngineIT {
                                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                                 "--EBENYRA_PRICING_URL=" + pricingUrl,
                                 "--EBENYRA_PRICING_TOKEN=synthetic-trading-token",
-                                "--EBENYRA_PUBLICATION_URL=" + CatalogStack.url(publication),
-                                "--EBENYRA_PUBLICATION_TOKEN=synthetic-trading-invalidation-token"),
-                        extra));
+                                "--EBENYRA_PUBLICATION_TOKEN=synthetic-trading-invalidation-token",
+                                // The tests take up open instructions themselves.
+                                "--ebenyra.trading.resume-delay=1h"),
+                        given.toArray(String[]::new)));
     }
 
     @AfterAll
@@ -572,6 +578,28 @@ class PricingEngineIT {
         again.put("withdrawnMarketIds", List.of(second));
         assertThat(ok(instruct(trading, again)).body().get("state").asString()).isEqualTo("APPLIED");
         assertThat(offer(second, profile).get("available").asBoolean()).isFalse();
+        board("OFF_BOARD", null);
+    }
+
+    @Test
+    void anInstructionWhosePublicationGotNoAnswerIsFinishedByTheWorker() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "14.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        var command = published(instruction(profile, "SET_MARKET_PRICES", typed(market, 0)), board("ON_BOARD", view()));
+        try (var cut = trading(CatalogStack.url(pricing), "--EBENYRA_PUBLICATION_URL=http://127.0.0.1:1")) {
+            var open = ok(instruct(cut, command)).body();
+            assertThat(open.get("state").asString()).isEqualTo("PUBLICATION_PENDING");
+            assertThat(instruct(cut, published(instruction(profile, "SET_MARKET_PRICES", typed(market, 1)), 1))
+                            .code())
+                    .isEqualTo("INSTRUCTION_IN_PROGRESS");
+        }
+        var left = trading.getBean(com.ebenyra.tradingoperations.application.InstructionService.class)
+                .resume();
+        assertThat(left.open()).isZero();
+        assertThat(ok(instruct(trading, command)).body().get("state").asString())
+                .isEqualTo("APPLIED");
+        assertThat(offer(market, profile).get("available").asBoolean()).isTrue();
         board("OFF_BOARD", null);
     }
 

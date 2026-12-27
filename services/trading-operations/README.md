@@ -51,7 +51,9 @@ Publication (T305, first part): an instruction that names `eventId` and `expecte
 published as `PUBLICATION_PENDING`, and settled as `APPLIED` or `FAILED` with the publication owner's code. One
 instruction is in flight per profile and event, and a market published before must be priced again or named in
 `withdrawnMarketIds`. While an owner gives no answer the instruction stays open and holds the event; repeating it with
-the same key resumes it. Not yet: a worker that resumes it without the caller, the main line and line profiles.
+the same key resumes it, and so does a worker: a priced instruction is published however long it takes, one not yet
+priced only within five minutes of being received. The alert `TradingPublicationStuck` watches the oldest. Not yet: the
+main line and line profiles.
 
 Publishing needs `trading:publish` besides `trading:instruct`. Limits: prices that were written for an instruction that
 is then refused as `EVENT_MISMATCH` or fails stay the current ones in pricing. After a restore of this database, or a

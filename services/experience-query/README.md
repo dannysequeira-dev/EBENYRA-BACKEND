@@ -47,7 +47,12 @@ or S06, which nothing detects, an operator runs `POST /internal/v1/projection/re
 only by an operator. A block left after its cause is gone shows in no meter. A player scope outside the projection
 scopes is not refused at start. The default sandbox has no broker, so this view stays empty there.
 
-Open: typed market groups, the replay log and stream cursor, and the gateways.
+Live changes: list and market reads hand out a stream position, and `GET /internal/v1/stream` (permission
+`stream:read`, for the realtime gateway) returns what changed since it, or says to read the view again. The log is
+per book, keeps the last 10,000 entries, and starts a new epoch on every start, rebuild or block; with more than one
+replica this and clock differences must be settled first.
+
+Open: typed market groups, a published schema of the stream, sessions and revocation, and the gateways.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

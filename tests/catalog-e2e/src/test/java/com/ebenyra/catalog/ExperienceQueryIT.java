@@ -321,7 +321,7 @@ class ExperienceQueryIT {
     void theLogTellsWhatChangedSinceAPositionAndNothingAboutWhatWasNeverShown() {
         var stream = experience.getBean(com.ebenyra.experiencequery.application.StreamService.class);
         var scope = new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book);
-        var from = stream.position(scope);
+        var from = position();
         UUID shown = UUID.randomUUID();
         UUID never = UUID.randomUUID();
         board(shown, 1, "ON_BOARD", soon);
@@ -369,7 +369,7 @@ class ExperienceQueryIT {
         var scope = new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book);
         UUID event = UUID.randomUUID();
         board(event, 1, "ON_BOARD", Instant.now().plusSeconds(3));
-        var from = stream.position(scope);
+        var from = position();
         org.awaitility.Awaitility.await()
                 .atMost(java.time.Duration.ofSeconds(30))
                 .until(() -> {
@@ -388,7 +388,7 @@ class ExperienceQueryIT {
         UUID nameless = UUID.randomUUID();
         Instant soonGone = Instant.now().plusSeconds(3);
         board(shown, 1, "ON_BOARD", soonGone);
-        var from = stream.position(scope);
+        var from = position();
         // On the board without a card: never shown, so neither its lapse nor its removal is mentioned.
         projection.boardChanged(
                 delivery("EventBoardChanged", nameless, 1, "nameless"),
@@ -402,6 +402,46 @@ class ExperienceQueryIT {
                 .singleElement()
                 .satisfies(change -> assertThat(change.event()).isNull());
         assertThat(changes).noneMatch(change -> change.eventId().equals(nameless));
+    }
+
+    /** The position that a player read hands out, as the service behind the stream reads it. */
+    private com.ebenyra.experiencequery.application.StreamService.Position position() {
+        var parts = new String(
+                        java.util.Base64.getUrlDecoder().decode(streamCursor()),
+                        java.nio.charset.StandardCharsets.UTF_8)
+                .split("\\|");
+        return new com.ebenyra.experiencequery.application.StreamService.Position(
+                UUID.fromString(parts[1]), Long.parseLong(parts[2]));
+    }
+
+    private String streamCursor() {
+        return view("/v1/events" + stack.scopeQuery())
+                .body()
+                .get("streamCursor")
+                .asString();
+    }
+
+    @Test
+    void onlyTheStreamServiceReadsChangesFromAPositionThatAReadHandedOut() {
+        String path = "/internal/v1/stream" + stack.scopeQuery() + "&cursor=";
+        String cursor = streamCursor();
+        UUID event = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+
+        var changes = CatalogStack.ok(CatalogStack.get(experience, ExperienceView.REALTIME, path + cursor))
+                .body();
+        assertThat(changes.get("resnapshot").asBoolean()).isFalse();
+        assertThat(changes.get("changes")
+                        .valueStream()
+                        .map(change -> change.get("eventId").asString()))
+                .contains(event.toString());
+        assertThat(changes.get("cursor").asString()).isNotEqualTo(cursor);
+        assertThat(CatalogStack.get(experience, ExperienceView.PLAYER, path + cursor)
+                        .status())
+                .isEqualTo(403);
+        assertThat(CatalogStack.get(experience, ExperienceView.REALTIME, path + "damaged")
+                        .status())
+                .isEqualTo(400);
     }
 
     private void pinned(UUID event, UUID sport, UUID competition, UUID season, int revision) {

@@ -111,6 +111,7 @@ public class ExperienceQueryConfiguration {
     @Bean
     QueryService queryService(
             ProjectionStore store,
+            StreamStore stream,
             UnitOfWork transaction,
             ServiceAuthProperties callers,
             ExperienceProperties properties) {
@@ -120,7 +121,7 @@ public class ExperienceQueryConfiguration {
                 .collect(Collectors.toMap(
                         parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])),
                         parts -> UUID.fromString(parts[2])));
-        return new QueryService(store, transaction, Clock.systemUTC(), mainProfiles);
+        return new QueryService(store, stream, transaction, Clock.systemUTC(), mainProfiles);
     }
 
     private static List<Scope> scopes(ExperienceProperties properties) {

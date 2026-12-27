@@ -22,8 +22,21 @@ public class QueryController {
     private final QueryService queries;
 
     /** @param nextCursor where the next page starts, null on the last page */
-    public record Page(List<QueryService.Event> data, String nextCursor, long projectionGeneration, Instant asOf) {
+    public record Page(
+            List<QueryService.Event> data,
+            String nextCursor,
+            long projectionGeneration,
+            String streamCursor,
+            Instant asOf) {
         public Page {
+            data = List.copyOf(data);
+        }
+    }
+
+    /** @param streamCursor from where changes to this view are followed */
+    public record MarketsPage(
+            UUID eventId, long boardRevision, List<QueryService.Market> data, UUID nextCursor, String streamCursor) {
+        public MarketsPage {
             data = List.copyOf(data);
         }
     }
@@ -56,7 +69,11 @@ public class QueryController {
         String query = scope.tenantId() + "/" + scope.bookId() + "/" + view + "/" + narrowing;
         var events = queries.events(scope, view, narrowing, Cursor.read(cursor, query), limit);
         return new Page(
-                events.data(), Cursor.write(query, events.next()), events.projectionGeneration(), events.asOf());
+                events.data(),
+                Cursor.write(query, events.next()),
+                events.projectionGeneration(),
+                StreamCursor.write(scope, events.position()),
+                events.asOf());
     }
 
     @GetMapping("/{eventId}")
@@ -70,7 +87,7 @@ public class QueryController {
     }
 
     @GetMapping("/{eventId}/markets")
-    public QueryService.Markets markets(
+    public MarketsPage markets(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID eventId,
             @RequestParam UUID tenantId,
@@ -78,6 +95,13 @@ public class QueryController {
             @RequestParam(required = false) UUID cursor,
             @RequestParam(defaultValue = "50") int limit) {
         caller.require("experience:read");
-        return queries.markets(caller.scope(tenantId, bookId), eventId, cursor, limit);
+        Scope scope = caller.scope(tenantId, bookId);
+        var page = queries.markets(scope, eventId, cursor, limit);
+        return new MarketsPage(
+                page.eventId(),
+                page.boardRevision(),
+                page.data(),
+                page.nextCursor(),
+                StreamCursor.write(scope, page.position()));
     }
 }

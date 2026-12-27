@@ -78,13 +78,6 @@ public class StreamService {
         }));
     }
 
-    /** The position of the view now, to be taken in the same snapshot as what it shows. */
-    public Position position(Scope scope) {
-        return stream.head(scope)
-                .map(head -> new Position(head.epoch(), head.lastSequence()))
-                .orElseThrow(Problem::notFound);
-    }
-
     public Changes since(Scope scope, Position from) {
         return transaction.snapshot(() -> {
             if (!store.readable()) {

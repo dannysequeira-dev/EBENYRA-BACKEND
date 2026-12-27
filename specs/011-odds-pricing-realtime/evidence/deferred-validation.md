@@ -29,3 +29,4 @@ Image gate passed at `4ba5f23` (2026-12-26), with the broker access check and th
 | T502 (start bounds, navigation cut-off warning) | focused catalog and architecture tests | full gate, image gate |
 | T503 (market list paging) | focused catalog and architecture tests | full gate, image gate |
 | T506 (replay log) | focused catalog and architecture tests; independent review requested | full gate, image gate |
+| T506 (stream cursor and endpoint) | focused catalog and architecture tests; independent review requested | full gate, image gate |

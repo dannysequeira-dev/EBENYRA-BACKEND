@@ -15,6 +15,7 @@ final class ExperienceView {
     static final String PLAYER = "synthetic-player-token";
     static final String OPERATOR = "synthetic-operations-token";
     static final String BOARD_TOKEN = "synthetic-experience-token";
+    static final String REALTIME = "synthetic-realtime-token";
 
     private ExperienceView() {}
 
@@ -29,6 +30,8 @@ final class ExperienceView {
                 "--EBENYRA_CALLER_PLAYER_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATOR),
                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + stack.tenant + "/" + stack.book,
+                "--EBENYRA_CALLER_REALTIME_SHA256=" + sha(REALTIME),
+                "--EBENYRA_CALLER_REALTIME_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_BOARD_TOKEN=" + BOARD_TOKEN,
                 "--EBENYRA_EVENTS_TOKEN=" + CatalogStack.CARDS,
                 "--EBENYRA_CATALOG_TOKEN=" + CatalogStack.CARDS,

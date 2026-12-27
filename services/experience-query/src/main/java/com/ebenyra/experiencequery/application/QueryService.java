@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
+import com.ebenyra.experiencequery.application.port.StreamStore;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.ListedEvent;
@@ -23,13 +24,20 @@ public class QueryService {
     private static final int MAX_MARKETS = 100;
 
     private final ProjectionStore store;
+    private final StreamStore stream;
     private final UnitOfWork transaction;
     private final Clock clock;
     private final Map<Scope, UUID> mainProfiles;
 
-    public QueryService(ProjectionStore store, UnitOfWork transaction, Clock clock, Map<Scope, UUID> mainProfiles) {
+    public QueryService(
+            ProjectionStore store,
+            StreamStore stream,
+            UnitOfWork transaction,
+            Clock clock,
+            Map<Scope, UUID> mainProfiles) {
         this.mainProfiles = Map.copyOf(mainProfiles);
         this.store = store;
+        this.stream = stream;
         this.transaction = transaction;
         this.clock = clock;
     }
@@ -80,7 +88,8 @@ public class QueryService {
      *
      * @param next where the next page starts, null on the last page
      */
-    public record Events(List<Event> data, After next, long projectionGeneration, Instant asOf) {
+    public record Events(
+            List<Event> data, After next, long projectionGeneration, StreamService.Position position, Instant asOf) {
         public Events {
             data = List.copyOf(data);
         }
@@ -101,7 +110,8 @@ public class QueryService {
     }
 
     /** @param nextCursor the market to continue after, null on the last page */
-    public record Markets(UUID eventId, long boardRevision, List<Market> data, UUID nextCursor) {
+    public record Markets(
+            UUID eventId, long boardRevision, List<Market> data, UUID nextCursor, StreamService.Position position) {
         public Markets {
             data = List.copyOf(data);
         }
@@ -132,7 +142,7 @@ public class QueryService {
                             generation,
                             found.getLast().card().scheduledStart(),
                             found.getLast().card().eventId());
-            return new Events(found.stream().map(QueryService::event).toList(), next, generation, now);
+            return new Events(found.stream().map(QueryService::event).toList(), next, generation, position(scope), now);
         });
     }
 
@@ -160,6 +170,13 @@ public class QueryService {
                         .map(one -> new Competitor(
                                 one.participant().id(), listed.names().get(one.participant()), one.role()))
                         .toList());
+    }
+
+    /** Read in the snapshot of what is shown; null for a book whose changes are not followed. */
+    private StreamService.Position position(Scope scope) {
+        return stream.head(scope)
+                .map(head -> new StreamService.Position(head.epoch(), head.lastSequence()))
+                .orElse(null);
     }
 
     private static Named named(ListedEvent listed, EventCard.Ref ref) {
@@ -205,7 +222,8 @@ public class QueryService {
                                     offer.validUntil(),
                                     offer.selections()))
                             .toList(),
-                    page.size() > limit ? shown.getLast().marketId() : null);
+                    page.size() > limit ? shown.getLast().marketId() : null,
+                    position(scope));
         });
     }
 

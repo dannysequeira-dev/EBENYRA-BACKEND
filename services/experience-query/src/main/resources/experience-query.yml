@@ -64,6 +64,10 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
         permissions: ["experience:rebuild"]
         scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      realtime:
+        token-sha256: ${EBENYRA_CALLER_REALTIME_SHA256}
+        permissions: ["stream:read"]
+        scopes: ${EBENYRA_CALLER_REALTIME_SCOPES}
   experience:
     board:
       url: ${EBENYRA_BOARD_URL}

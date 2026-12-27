@@ -163,8 +163,8 @@ query plans.
 
 T506, first part: S35 keeps an ordered log of visible changes per book, appended in the transaction of each change,
 with an epoch that ends old positions after a rebuild, a block or a restart, bounded retention, and entries for what
-runs out of time. It is read by a use case only. Open: the cursor in snapshot reads, the endpoint the WebSocket gateway
-reads, sessions and revocation, review.
+runs out of time. It is read by a use case only. Snapshot reads hand out the position and an internal endpoint returns
+changes since it. Open: a published schema, sessions and revocation, the gateways.
 
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).

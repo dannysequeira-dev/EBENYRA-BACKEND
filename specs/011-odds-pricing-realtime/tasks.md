@@ -113,7 +113,8 @@ are built. T401-T405 stay open: owner facts through a broker, race/rollback/expi
 
 Transport (partial): the S07 relay, the broker transport module and the S14 consumer of S07 facts are built and were
 reviewed to GO for a local commit with the transport off by default. ADR-028 was accepted by the owner on 2026-12-26 with nine enabling conditions. The sandbox
-composition, principals and access lists, alerts, restore and fault tests are open, as are the S10 and S12 relays.
+composition, principals and access lists, alerts, restore and fault tests were open then; the K items below record
+what has been built since, the S10 and S12 relays among it.
 
 ## C5 — materialized experience and gateways
 - [ ] T501 Register S35, independent projection DB, replay log/inbox,

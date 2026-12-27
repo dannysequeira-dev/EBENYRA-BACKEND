@@ -40,10 +40,10 @@ with `/versions/{version}` and `/history`. Permissions `prices:read`, `prices:ca
 - One calculation uses one model version. Coherence between separate calculations is not checked, and the family is
   the list the caller sends.
 - The move limit is per version: it does not bound a first price or several small steps.
-- Calculation is not publication. Nothing relays the facts.
+- Calculation is not publication. The facts are relayed only where a broker is configured, which the sandbox is not.
 
 Not implemented: receipts for policy commands (the expected version guards them), effective dates of policies, a read
-of a generation or of refusals over HTTP, player or time-window scenarios (manual partition only), and any check
+of refusals over HTTP, player or time-window scenarios (manual partition only), and any check
 that a stated reference really comes from the named source. A reference states its quote time and line, which the
 service cannot verify.
 

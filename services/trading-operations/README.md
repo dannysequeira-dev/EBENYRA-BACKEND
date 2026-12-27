@@ -38,7 +38,7 @@ keep a correlation id only when the request has one.
 
 Not tested: overlapping attempts of one key, database guards, foreign-scope reads and the input bounds.
 
-Not implemented: publication (S14 does not exist), so nothing is offered; main-line moves, follow rules, overrides,
+Not implemented: publication of an instruction (S14 receives suspensions only); main-line moves, follow rules, overrides,
 locks and line profiles (T304); background retry and orchestration (T305); history by event, profile or time.
 
 ## Implementation gates

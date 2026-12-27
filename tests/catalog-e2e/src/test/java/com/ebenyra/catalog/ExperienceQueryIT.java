@@ -251,6 +251,78 @@ class ExperienceQueryIT {
         assertThat(view(path + "&cursor=" + cursor).code()).isEqualTo("CURSOR_EXPIRED");
     }
 
+    @Test
+    void navigationNamesOnlyWhatIsOfferedAndCountsLiveEventsOnce() {
+        UUID sport = UUID.randomUUID();
+        UUID competition = UUID.randomUUID();
+        UUID season = UUID.randomUUID();
+        UUID live = UUID.randomUUID();
+        UUID upcoming = UUID.randomUUID();
+        pinned(live, sport, competition, season, 1);
+        pinned(upcoming, sport, competition, season, 2);
+        projection.boardChanged(
+                delivery("EventBoardChanged", live, 1, "live"),
+                new BoardRow(live, 1, "ON_BOARD", "IN_PROGRESS", 1, soon));
+        projection.boardChanged(
+                delivery("EventBoardChanged", upcoming, 1, "upcoming"),
+                new BoardRow(upcoming, 1, "ON_BOARD", "SCHEDULED", 1, soon));
+
+        var navigation =
+                view("/v1/sports/navigation" + stack.scopeQuery()).body().get("data");
+        // Something live comes first; among the sports of this test class only this one has it.
+        var first = navigation.get(0);
+        assertThat(first.get("id").asString()).isEqualTo(sport.toString());
+        assertThat(first.get("liveEventCount").asInt()).isOne();
+        // The newest name that a visible event pins.
+        assertThat(first.get("name").asString()).isEqualTo("Sport 2");
+        assertThat(view("/v1/sports/" + sport + "/competitions" + stack.scopeQuery())
+                        .body()
+                        .get(0)
+                        .get("id")
+                        .asString())
+                .isEqualTo(competition.toString());
+        assertThat(view("/v1/competitions/" + competition + "/seasons" + stack.scopeQuery())
+                        .body()
+                        .get(0)
+                        .get("liveEventCount")
+                        .asInt())
+                .isOne();
+        assertThat(view("/v1/sports/" + UUID.randomUUID() + "/competitions" + stack.scopeQuery())
+                        .status())
+                .isEqualTo(404);
+        assertThat(view("/v1/sports/navigation?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID())
+                        .status())
+                .isEqualTo(403);
+        assertThat(view("/v1/events/" + live + "?tenantId=" + UUID.randomUUID() + "&bookId=" + stack.book)
+                        .status())
+                .isEqualTo(403);
+        assertThat(view("/v1/events" + stack.scopeQuery() + "&startFrom=%2B300000-01-01T00:00:00Z")
+                        .code())
+                .isEqualTo("INVALID_REQUEST");
+        // Events without a start are paged by identifier, none twice and none missed.
+        String path = "/v1/events" + stack.scopeQuery() + "&sportId=" + sport + "&limit=1";
+        var page = view(path).body();
+        var seen = new java.util.ArrayList<>(ids(path));
+        seen.addAll(ids(path + "&cursor=" + page.get("nextCursor").asString()));
+        assertThat(seen).containsExactlyInAnyOrder(live, upcoming);
+    }
+
+    private void pinned(UUID event, UUID sport, UUID competition, UUID season, int revision) {
+        var store = experience.getBean(com.ebenyra.experiencequery.application.port.CardStore.class);
+        var sportRef = new EventCard.Ref(sport, revision);
+        var competitionRef = new EventCard.Ref(competition, 1);
+        var seasonRef = new EventCard.Ref(season, 1);
+        var card = new EventCard(event, 1, sportRef, competitionRef, seasonRef, null, java.util.List.of());
+        var names = java.util.Map.of(
+                new EventCard.Named(EventCard.Kind.SPORT, sportRef), "Sport " + revision,
+                new EventCard.Named(EventCard.Kind.COMPETITION, competitionRef), "Competition",
+                new EventCard.Named(EventCard.Kind.SEASON, seasonRef), "Season");
+        experience
+                .getBean(com.ebenyra.common.application.ports.UnitOfWork.class)
+                .run(() -> store.keep(
+                        new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book), card, names));
+    }
+
     private CatalogStack.Response view(String path) {
         return CatalogStack.get(experience, ExperienceView.PLAYER, path);
     }

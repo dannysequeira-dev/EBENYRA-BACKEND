@@ -6,6 +6,7 @@ import com.ebenyra.experiencequery.adapter.out.http.HttpBoardSnapshots;
 import com.ebenyra.experiencequery.adapter.out.http.HttpCatalogNames;
 import com.ebenyra.experiencequery.adapter.out.http.HttpEventCards;
 import com.ebenyra.experiencequery.application.CardService;
+import com.ebenyra.experiencequery.application.NavigationService;
 import com.ebenyra.experiencequery.application.ProjectionService;
 import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.RebuildService;
@@ -67,6 +68,12 @@ public class ExperienceQueryConfiguration {
             UnitOfWork transaction,
             ExperienceProperties properties) {
         return new CardService(store, events, catalog, transaction, scopes(properties));
+    }
+
+    @Bean
+    NavigationService navigationService(
+            ProjectionStore store, UnitOfWork transaction, ExperienceProperties properties) {
+        return new NavigationService(store, transaction, Clock.systemUTC(), properties.sportOrder());
     }
 
     @Bean

@@ -45,13 +45,20 @@ final class Cursor {
                             .equals(parts[3])) {
                 throw invalid();
             }
-            return new QueryService.After(
-                    Long.parseLong(parts[0]),
-                    parts[1].isEmpty() ? null : Instant.parse(parts[1]),
-                    UUID.fromString(parts[2]));
+            Instant start = parts[1].isEmpty() ? null : Instant.parse(parts[1]);
+            if (start != null && !storable(start)) {
+                throw invalid();
+            }
+            return new QueryService.After(Long.parseLong(parts[0]), start, UUID.fromString(parts[2]));
         } catch (IllegalArgumentException | DateTimeParseException damaged) {
             throw invalid();
         }
+    }
+
+    /** A time that the database can compare with: anything else is a caller's mistake, not a failure. */
+    static boolean storable(Instant time) {
+        return !time.isBefore(Instant.parse("2000-01-01T00:00:00Z"))
+                && time.isBefore(Instant.parse("2200-01-01T00:00:00Z"));
     }
 
     private static Problem invalid() {

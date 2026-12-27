@@ -2,6 +2,7 @@ package com.ebenyra.experiencequery.config;
 
 import java.net.URI;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -10,7 +11,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties("ebenyra.experience")
 public record ExperienceProperties(
-        Owner board, Owner events, Owner catalog, List<String> scopes, List<String> mainProfiles) {
+        Owner board,
+        Owner events,
+        Owner catalog,
+        List<String> scopes,
+        List<String> mainProfiles,
+        List<UUID> sportOrder) {
 
     public record Owner(URI url, String token) {}
 
@@ -20,5 +26,6 @@ public record ExperienceProperties(
         }
         scopes = List.copyOf(scopes);
         mainProfiles = mainProfiles == null ? List.of() : List.copyOf(mainProfiles);
+        sportOrder = sportOrder == null ? List.of() : List.copyOf(sportOrder);
     }
 }

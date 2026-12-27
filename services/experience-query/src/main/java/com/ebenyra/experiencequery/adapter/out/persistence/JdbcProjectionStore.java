@@ -6,6 +6,7 @@ import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.ListedEvent;
 import com.ebenyra.experiencequery.domain.OfferRow;
+import com.ebenyra.experiencequery.domain.Offering;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -14,9 +15,11 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
@@ -233,6 +236,7 @@ public class JdbcProjectionStore implements ProjectionStore {
                         .map(EventCard.Named::ref)
                         .distinct()
                         .toList());
+        // Every name is there: a card is only kept with all of its names, and both are cleared together.
         return found.stream()
                 .map(one -> new ListedEvent(
                         one.board(),
@@ -278,6 +282,40 @@ public class JdbcProjectionStore implements ProjectionStore {
     private static EventCard.Ref ref(ResultSet row, String kind) throws SQLException {
         UUID id = row.getObject(kind + "_id", UUID.class);
         return id == null ? null : new EventCard.Ref(id, row.getInt(kind + "_revision"));
+    }
+
+    @Override
+    public Offering offering(Scope scope, List<String> statuses, Instant now) {
+        // At most this many combinations; a book with more seasons on offer at once is beyond this view.
+        List<Offering.Group> groups = jdbc.sql("SELECT c.sport_id, c.sport_revision, c.competition_id,"
+                        + " c.competition_revision, c.season_id, c.season_revision,"
+                        + " count(*) FILTER (WHERE shown.sporting_status = 'IN_PROGRESS') AS live"
+                        + " FROM (" + BOARDS + """
+                        ) shown JOIN event_card c ON c.tenant_id = :tenant AND c.book_id = :book
+                            AND c.event_id = shown.event_id AND c.revision = shown.owner_revision
+                        WHERE shown.intent = 'ON_BOARD' AND shown.sporting_status IN (:statuses)
+                            AND shown.until > :now
+                        GROUP BY c.sport_id, c.sport_revision, c.competition_id, c.competition_revision,
+                            c.season_id, c.season_revision
+                        ORDER BY c.sport_id, c.competition_id, c.season_id, c.sport_revision,
+                            c.competition_revision, c.season_revision
+                        LIMIT 1000""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("statuses", statuses)
+                .param("now", time(now))
+                .query((row, n) -> new Offering.Group(
+                        ref(row, "sport"), ref(row, "competition"), ref(row, "season"), row.getInt("live")))
+                .list();
+        return new Offering(
+                groups,
+                names(
+                        scope,
+                        groups.stream()
+                                .flatMap(group -> Stream.of(group.sport(), group.competition(), group.season()))
+                                .filter(Objects::nonNull)
+                                .distinct()
+                                .toList()));
     }
 
     @Override

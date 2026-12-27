@@ -25,3 +25,4 @@ Image gate passed at `4ba5f23` (2026-12-26), with the broker access check and th
 | T502 (event card and name cache) | focused catalog and architecture tests, real images with the facts drill | full gate, image gate |
 | T502 (card cache review fixes) | focused catalog and architecture tests, alert rules check | full gate, image gate |
 | T502/T503 (event list, detail, filters, cursor) | focused catalog and architecture tests | full gate, image gate |
+| T502 (navigation, competitions, seasons, start bounds) | focused catalog and architecture tests | full gate, image gate |

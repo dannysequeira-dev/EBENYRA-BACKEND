@@ -153,6 +153,11 @@ order and a cursor bound to scope, filters and view generation. An event is list
 revision; markets use the same rule. A page is not a stable multi-page snapshot: a board or start that changes between
 pages can be met twice or missed. Open: navigation, competitions and seasons reads, market list bounds, query plans.
 
+T502, third part: sports navigation with distinct live counts, and competitions and seasons of what is on offer;
+nothing without a visible event is named. Sports with something live come first, then the configured order, then the
+identifier; competitions and seasons by identifier. Tournament listing is the seasons read. Open: metadata beyond names,
+query plans, the staff ticker history read, review.
+
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.

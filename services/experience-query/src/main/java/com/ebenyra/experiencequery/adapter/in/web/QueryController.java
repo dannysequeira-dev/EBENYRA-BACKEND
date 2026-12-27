@@ -1,5 +1,6 @@
 package com.ebenyra.experiencequery.adapter.in.web;
 
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.infrastructure.platform.Caller;
@@ -46,6 +47,11 @@ public class QueryController {
             @RequestParam(defaultValue = "20") int limit) {
         caller.require("experience:read");
         Scope scope = caller.scope(tenantId, bookId);
+        for (Instant bound : new Instant[] {startFrom, startTo}) {
+            if (bound != null && !Cursor.storable(bound)) {
+                throw Problem.invalid("INVALID_REQUEST", "A start bound lies between the years 2000 and 2200");
+            }
+        }
         var narrowing = new QueryService.Narrowing(sportId, competitionId, seasonId, startFrom, startTo);
         String query = scope.tenantId() + "/" + scope.bookId() + "/" + view + "/" + narrowing;
         var events = queries.events(scope, view, narrowing, Cursor.read(cursor, query), limit);

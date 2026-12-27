@@ -38,7 +38,9 @@ the broker on, the player view answers 503 from the request until its consumer h
 the publication service cannot be read.
 
 A rebuild of the player view also reads names and event cards again. Events are listed again as their cards arrive,
-which takes seconds; `ebenyra_experience_cards_unresolved` shows how many are still missing.
+which takes seconds; `ebenyra_experience_cards_unresolved` shows how many are still missing. The same holds for a live
+event after its owner changes it: it is not listed until its card of the new revision is read, and stays unlisted while
+event lifecycle cannot be read.
 
 ## After a restore of a database
 

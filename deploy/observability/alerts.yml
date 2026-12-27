@@ -96,3 +96,8 @@ groups:
         for: 1m
         labels: {severity: critical}
         annotations: {summary: "{{ $labels.service }} could not take down offers that depend on it"}
+      - alert: EventCardsMissing
+        expr: ebenyra_experience_cards_unresolved > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} cannot name events of the board; players do not see them"}

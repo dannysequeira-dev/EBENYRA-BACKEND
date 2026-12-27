@@ -17,8 +17,14 @@ public interface CardStore {
 
     boolean named(Scope scope, EventCard.Named named);
 
-    /** Keeps the card together with the names that were read for it; an older revision never replaces a newer. */
-    void keep(Scope scope, EventCard card, Map<EventCard.Named, String> names);
+    /**
+     * Keeps the card together with the names that were read for it; an older revision never replaces a newer. False,
+     * and no card, when a name of the card is not held: a clear while reading has taken it, and it is read again.
+     */
+    boolean keep(Scope scope, EventCard card, Map<EventCard.Named, String> names);
+
+    /** How many events of the board of this book are without a card. */
+    int countMissing(Scope scope);
 
     void clear();
 }

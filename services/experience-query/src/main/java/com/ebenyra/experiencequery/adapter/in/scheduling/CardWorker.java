@@ -17,6 +17,8 @@ public class CardWorker {
 
     private final CardService cards;
     private final AtomicInteger unresolved = new AtomicInteger();
+    // Read and written by the scheduler's one thread.
+    private boolean failing;
 
     public CardWorker(CardService cards, MeterRegistry meters) {
         this.cards = cards;
@@ -27,7 +29,13 @@ public class CardWorker {
     @Scheduled(fixedDelayString = "${ebenyra.experience.card-delay:1s}")
     public void fill() {
         try {
-            unresolved.set(cards.fill());
+            CardService.Pass pass = cards.fill();
+            unresolved.set(pass.missing());
+            // Once per run of failures, not once a second.
+            if (pass.failure() != null && !failing) {
+                LOG.warn("An owner gave no usable answer for an event card", pass.failure());
+            }
+            failing = pass.failure() != null;
         } catch (RuntimeException failed) {
             LOG.warn("Filling event cards failed and is tried again", failed);
         }

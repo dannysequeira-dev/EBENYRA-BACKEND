@@ -36,46 +36,52 @@ public class CardService {
         this.scopes = List.copyOf(scopes);
     }
 
-    /** @return how many of the events looked at are still without a card */
-    public int fill() {
-        int unresolved = 0;
+    /**
+     * One pass over some of the events without a card.
+     *
+     * @param missing how many events of the boards are without a card afterwards
+     * @param failure the first owner failure of the pass, null when there was none
+     */
+    public record Pass(int missing, String failure) {}
+
+    public Pass fill() {
+        String failure = null;
+        int missing = 0;
         for (Scope scope : scopes) {
             UUID after = next.getOrDefault(scope, new UUID(0, 0));
-            List<CardStore.Missing> missing = transaction.readOnly(() -> store.missing(scope, after, BATCH));
-            for (CardStore.Missing one : missing) {
-                if (!resolved(scope, one)) {
-                    unresolved++;
+            List<CardStore.Missing> batch = transaction.readOnly(() -> store.missing(scope, after, BATCH));
+            for (CardStore.Missing one : batch) {
+                try {
+                    resolve(scope, one);
+                } catch (RuntimeException failed) {
+                    // This event is tried again and the others go on.
+                    failure = failure == null ? failed.toString() : failure;
                 }
             }
             next.put(
                     scope,
-                    missing.size() < BATCH ? new UUID(0, 0) : missing.getLast().eventId());
+                    batch.size() < BATCH ? new UUID(0, 0) : batch.getLast().eventId());
+            missing += transaction.readOnly(() -> store.countMissing(scope));
         }
-        return unresolved;
+        return new Pass(missing, failure);
     }
 
-    private boolean resolved(Scope scope, CardStore.Missing missing) {
-        try {
-            var card = events.find(scope, missing.eventId(), missing.revision());
-            if (card.isEmpty()) {
-                return false;
-            }
-            Map<EventCard.Named, String> names = new LinkedHashMap<>();
-            for (EventCard.Named named : card.get().names()) {
-                if (transaction.readOnly(() -> store.named(scope, named))) {
-                    continue;
-                }
-                var name = catalog.find(scope, named);
-                if (name.isEmpty()) {
-                    return false;
-                }
-                names.put(named, name.get());
-            }
-            transaction.run(() -> store.keep(scope, card.get(), names));
-            return true;
-        } catch (RuntimeException failed) {
-            // The owner did not answer; this event is tried again and the others go on.
-            return false;
+    private void resolve(Scope scope, CardStore.Missing missing) {
+        var card = events.find(scope, missing.eventId(), missing.revision());
+        if (card.isEmpty()) {
+            return;
         }
+        Map<EventCard.Named, String> names = new LinkedHashMap<>();
+        for (EventCard.Named named : card.get().names()) {
+            if (transaction.readOnly(() -> store.named(scope, named))) {
+                continue;
+            }
+            var name = catalog.find(scope, named);
+            if (name.isEmpty()) {
+                return;
+            }
+            names.put(named, name.get());
+        }
+        transaction.run(() -> store.keep(scope, card.get(), names));
     }
 }

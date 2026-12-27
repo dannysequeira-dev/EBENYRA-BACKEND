@@ -168,6 +168,27 @@ class ExperienceQueryIT {
     }
 
     @Test
+    void aCardWithoutOneOfItsNamesIsNotKept() {
+        var store = experience.getBean(com.ebenyra.experiencequery.application.port.CardStore.class);
+        var transaction = experience.getBean(com.ebenyra.common.application.ports.UnitOfWork.class);
+        var card = new com.ebenyra.experiencequery.domain.EventCard(
+                UUID.randomUUID(),
+                1,
+                new com.ebenyra.experiencequery.domain.EventCard.Ref(UUID.randomUUID(), 1),
+                null,
+                null,
+                null,
+                java.util.List.of());
+        var scope = new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book);
+        // As after a clear between reading the names and keeping the card.
+        assertThat(transaction.call(() -> store.keep(scope, card, java.util.Map.of())))
+                .isFalse();
+        assertThat(CatalogStack.count(
+                        "experience_query", "SELECT count(*) FROM event_card WHERE event_id = ?", card.eventId()))
+                .isZero();
+    }
+
+    @Test
     void aPlayerSeesOnlyTheBooksMainProfile() {
         UUID event = UUID.randomUUID();
         UUID generation = UUID.randomUUID();

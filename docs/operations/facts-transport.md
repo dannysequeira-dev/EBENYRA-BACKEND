@@ -69,6 +69,7 @@ before the restore can win. The view can hide an event whose revision S14 now st
 |---|---|
 | Player view (S35) | Rebuild it. |
 | Event, market or price owner (S07, S10, S12) | Reconcile the board. S14 keeps the newest revision it was told and refuses an older one until the owner reaches it again. A reused number with other content is stopped only if S14 received the original as a fact. |
+| Event owner or sports catalogue (S07, S06) | After the owner is back, rebuild the player view: a reused revision number may stand for other content, and only a rebuild reads names and event cards again. |
 | Trading (S13) | Read the holds in S14 and state each one again; a suspension below a version S14 has passed takes the offer down but is not kept as a hold. |
 | Broker | Declare the topics and grants again. Consumers see another topic identity and recover from the owners. |
 

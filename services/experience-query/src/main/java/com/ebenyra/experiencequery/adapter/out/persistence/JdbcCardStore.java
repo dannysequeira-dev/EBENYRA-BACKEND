@@ -55,7 +55,11 @@ public class JdbcCardStore implements CardStore {
     }
 
     @Override
-    public void keep(Scope scope, EventCard card, Map<EventCard.Named, String> names) {
+    public boolean keep(Scope scope, EventCard card, Map<EventCard.Named, String> names) {
+        // Held until the end of the transaction, so that a rebuild cannot clear between the check and the card.
+        jdbc.sql("SELECT generation FROM projection_state FOR SHARE")
+                .query(Long.class)
+                .single();
         names.forEach((named, name) -> jdbc.sql("""
                         INSERT INTO catalog_name (tenant_id, entry_id, revision, kind, name)
                         VALUES (:tenant, :id, :revision, :kind, :name) ON CONFLICT DO NOTHING""")
@@ -65,7 +69,10 @@ public class JdbcCardStore implements CardStore {
                 .param("kind", named.kind().name())
                 .param("name", name)
                 .update());
-        jdbc.sql("""
+        if (!card.names().stream().allMatch(named -> named(scope, named))) {
+            return false;
+        }
+        return jdbc.sql("""
                         INSERT INTO event_card (tenant_id, book_id, event_id, revision, sport_id, sport_revision,
                             competition_id, competition_revision, season_id, season_revision, scheduled_start,
                             participants)
@@ -77,24 +84,39 @@ public class JdbcCardStore implements CardStore {
                             season_revision = :seasonRevision, scheduled_start = :start,
                             participants = CAST(:participants AS json)
                         WHERE event_card.revision < :revision""")
+                        .param("tenant", scope.tenantId())
+                        .param("book", scope.bookId())
+                        .param("event", card.eventId())
+                        .param("revision", card.revision())
+                        .param("sport", card.sport().id())
+                        .param("sportRevision", card.sport().revision())
+                        .param("competition", id(card.competition()), Types.OTHER)
+                        .param("competitionRevision", revision(card.competition()), Types.INTEGER)
+                        .param("season", id(card.season()), Types.OTHER)
+                        .param("seasonRevision", revision(card.season()), Types.INTEGER)
+                        .param(
+                                "start",
+                                card.scheduledStart() == null
+                                        ? null
+                                        : OffsetDateTime.ofInstant(card.scheduledStart(), ZoneOffset.UTC),
+                                Types.TIMESTAMP_WITH_TIMEZONE)
+                        .param("participants", json.writeValueAsString(card.participants()))
+                        .update()
+                > 0;
+    }
+
+    @Override
+    public int countMissing(Scope scope) {
+        return jdbc.sql("""
+                        SELECT count(*) FROM board b
+                        WHERE b.tenant_id = :tenant AND b.book_id = :book AND b.intent = 'ON_BOARD'
+                            AND NOT EXISTS (SELECT 1 FROM event_card c
+                                WHERE c.tenant_id = b.tenant_id AND c.book_id = b.book_id
+                                    AND c.event_id = b.event_id AND c.revision = b.owner_revision)""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
-                .param("event", card.eventId())
-                .param("revision", card.revision())
-                .param("sport", card.sport().id())
-                .param("sportRevision", card.sport().revision())
-                .param("competition", id(card.competition()), Types.OTHER)
-                .param("competitionRevision", revision(card.competition()), Types.INTEGER)
-                .param("season", id(card.season()), Types.OTHER)
-                .param("seasonRevision", revision(card.season()), Types.INTEGER)
-                .param(
-                        "start",
-                        card.scheduledStart() == null
-                                ? null
-                                : OffsetDateTime.ofInstant(card.scheduledStart(), ZoneOffset.UTC),
-                        Types.TIMESTAMP_WITH_TIMEZONE)
-                .param("participants", json.writeValueAsString(card.participants()))
-                .update();
+                .query(Integer.class)
+                .single();
     }
 
     @Override

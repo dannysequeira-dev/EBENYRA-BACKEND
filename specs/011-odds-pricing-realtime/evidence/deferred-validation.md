@@ -23,3 +23,4 @@ Image gate passed at `0b895e5` (2026-12-26), with the broker access check and th
 Image gate passed at `4ba5f23` (2026-12-26), with the broker access check and the facts drill: covers the rows above for the image gate only.
 | T503 (main profile only in the player view) | focused catalog and architecture tests; independent review with the rest of C5 | full gate, image gate |
 | T502 (event card and name cache) | focused catalog and architecture tests, real images with the facts drill | full gate, image gate |
+| T502 (card cache review fixes) | focused catalog and architecture tests, alert rules check | full gate, image gate |

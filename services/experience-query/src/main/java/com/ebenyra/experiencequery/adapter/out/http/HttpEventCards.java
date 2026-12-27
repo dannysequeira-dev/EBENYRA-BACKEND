@@ -72,8 +72,11 @@ public final class HttpEventCards implements EventCards {
         }
         List<EventCard.Participant> participants = new ArrayList<>();
         for (JsonNode one : body.path("participants")) {
-            participants.add(new EventCard.Participant(
-                    required(one.path("participant")), one.path("role").asString("")));
+            String role = one.path("role").asString("");
+            if (role.isEmpty()) {
+                throw unavailable();
+            }
+            participants.add(new EventCard.Participant(required(one.path("participant")), role));
         }
         JsonNode start = body.path("scheduledStart");
         return new EventCard(

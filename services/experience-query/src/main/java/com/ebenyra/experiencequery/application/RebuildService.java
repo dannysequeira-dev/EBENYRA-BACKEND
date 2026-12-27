@@ -55,16 +55,14 @@ public class RebuildService {
      */
     public Result requested() {
         // An owner that was restored can state a revision again with other content, so its cards are read again.
-        if (!consumed) {
-            transaction.run(cards::clear);
-            transaction.run(feed::forget);
-            return rebuild();
-        }
-        return transaction.call(() -> {
+        // The generation is taken first: a card being kept holds it, so none is kept across the clear.
+        long closed = transaction.call(() -> {
+            long generation = store.beginRebuild();
             cards.clear();
             feed.forget();
-            return new Result(store.beginRebuild(), 0);
+            return generation;
         });
+        return consumed ? new Result(closed, 0) : rebuild();
     }
 
     public Result rebuild() {

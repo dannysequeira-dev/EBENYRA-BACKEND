@@ -45,6 +45,9 @@ with `/versions/{version}` and `/history`. Permissions `prices:read`, `prices:ca
 - One calculation uses one model version. Coherence between separate calculations is not checked, and the family is
   the list the caller sends.
 - The move limit is per version: it does not bound a first price or several small steps.
+- Every price is made for the current revision of its fixture, read from the event owner with `events:read`
+  (`EBENYRA_EVENTS_URL`, `EBENYRA_EVENTS_TOKEN`). The model must cover that revision; a carried or one-side price stays
+  within the revision it was made for, and the publication service refuses any other.
 - Calculation is not publication. The facts are relayed only where a broker is configured, which the sandbox is not.
 
 Not implemented: receipts for policy commands (the expected version guards them), effective dates of policies, a read

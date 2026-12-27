@@ -142,7 +142,10 @@ public final class HttpPrices implements Prices {
                 Instant.parse(batch.path("validUntil").asString("")),
                 selections,
                 batch.toString(),
-                lineage(batch));
+                lineage(batch),
+                batch.path("pricedEventRevision").isInt()
+                        ? batch.path("pricedEventRevision").asInt()
+                        : null);
     }
 
     private <T> Optional<T> read(String path, java.util.function.Function<JsonNode, T> mapper, Object... variables) {

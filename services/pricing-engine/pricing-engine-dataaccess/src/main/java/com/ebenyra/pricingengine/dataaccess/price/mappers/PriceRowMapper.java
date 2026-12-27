@@ -46,7 +46,8 @@ public final class PriceRowMapper {
                                 batch.calibration().exponent(),
                                 batch.calibration().modelShare(),
                                 batch.calibration().targetShare(),
-                                batch.calibration().overround()));
+                                batch.calibration().overround()),
+                batch.pricedEventRevision());
     }
 
     public static PriceBatch batch(PriceBatchRow row) {
@@ -85,7 +86,8 @@ public final class PriceRowMapper {
                                 row.calibration().exponent(),
                                 row.calibration().modelShare(),
                                 row.calibration().targetShare(),
-                                row.calibration().overround()));
+                                row.calibration().overround()),
+                row.pricedEventRevision());
     }
 
     public static PolicyRow row(PolicyView policy) {

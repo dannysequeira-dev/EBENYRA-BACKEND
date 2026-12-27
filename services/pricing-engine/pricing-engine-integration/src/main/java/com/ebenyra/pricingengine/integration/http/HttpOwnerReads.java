@@ -6,6 +6,7 @@ import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.pricingengine.domain.service.dto.message.ModelSnapshot;
 import com.ebenyra.pricingengine.domain.service.dto.message.PinnedMarket;
+import com.ebenyra.pricingengine.domain.service.ports.output.Fixtures;
 import com.ebenyra.pricingengine.domain.service.ports.output.MarketDefinitions;
 import com.ebenyra.pricingengine.domain.service.ports.output.ModelSnapshots;
 import java.net.URI;
@@ -29,11 +30,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads market definitions and approved model versions from their owners, each with this service's read-only
+ * Reads market definitions, approved model versions and fixtures from their owners, each with this service's read-only
  * credential for it. Only the market owner's own NOT_FOUND means absence; every other failure or incomplete answer
  * is a refusal, so that nothing is priced on a guess. It refuses to run inside a database transaction.
  */
-public final class HttpOwnerReads implements MarketDefinitions, ModelSnapshots {
+public final class HttpOwnerReads implements MarketDefinitions, ModelSnapshots, Fixtures {
 
     /** Where an owner is and how long to wait for it. */
     public record Owner(URI url, String token, Duration connectTimeout, Duration readTimeout) {}
@@ -42,12 +43,19 @@ public final class HttpOwnerReads implements MarketDefinitions, ModelSnapshots {
 
     private final RestClient markets;
     private final RestClient models;
+    private final RestClient events;
     private final JsonMapper json;
 
     public HttpOwnerReads(
-            Owner markets, Owner models, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+            Owner markets,
+            Owner models,
+            Owner events,
+            RestClient.Builder builder,
+            JsonMapper json,
+            TransportPolicy transport) {
         this.markets = client(markets, builder, transport);
         this.models = client(models, builder, transport);
+        this.events = client(events, builder, transport);
         this.json = json;
     }
 
@@ -81,6 +89,29 @@ public final class HttpOwnerReads implements MarketDefinitions, ModelSnapshots {
                 marketId,
                 tenantId,
                 bookId);
+    }
+
+    @Override
+    public Optional<Fixtures.Fixture> current(UUID tenantId, UUID bookId, UUID eventId) {
+        return read(
+                events,
+                "EVENTS_UNAVAILABLE",
+                body -> fixture(eventId, body),
+                "/internal/v1/events/{id}?tenantId={tenant}&bookId={book}",
+                eventId,
+                tenantId,
+                bookId);
+    }
+
+    private Fixtures.Fixture fixture(UUID requested, JsonNode body) {
+        require(
+                requested.toString().equals(body.path("id").asString(""))
+                        && body.path("revision").isInt()
+                        && !body.path("statusChangedAt").asString("").isEmpty(),
+                "EVENTS_UNAVAILABLE");
+        return new Fixtures.Fixture(
+                body.path("revision").asInt(),
+                Instant.parse(body.path("statusChangedAt").asString("")));
     }
 
     private PinnedMarket market(UUID requested, JsonNode body) {

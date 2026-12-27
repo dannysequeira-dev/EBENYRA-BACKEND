@@ -28,7 +28,8 @@ public record PriceBatchRow(
         Instant calculatedAt,
         Instant validUntil,
         Instant referencedAt,
-        CalibratedRow calibration) {
+        CalibratedRow calibration,
+        Integer pricedEventRevision) {
 
     public PriceBatchRow {
         selections = List.copyOf(selections);

@@ -66,6 +66,7 @@ class PricingEngineIT {
     private static ConfigurableApplicationContext trading;
     private static ConfigurableApplicationContext publication;
     private static String[] publicationArguments;
+    private static UUID totalsSport;
     private static String[] pricingArguments;
 
     @BeforeAll
@@ -91,6 +92,8 @@ class PricingEngineIT {
                 "--EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES=" + scopes,
                 "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
                 "--EBENYRA_MARKETS_TOKEN=" + PRICING,
+                "--EBENYRA_EVENTS_URL=" + CatalogStack.url(stack.events),
+                "--EBENYRA_EVENTS_TOKEN=" + PRICING,
                 "--EBENYRA_MODELS_URL=" + CatalogStack.url(models),
                 "--EBENYRA_MODELS_TOKEN=" + PRICING);
         pricing = PricingEngineApplication.builder().run(pricingArguments);
@@ -162,7 +165,8 @@ class PricingEngineIT {
         var markets = new MarketFixtures(stack);
         var events = new EventFixtures(stack);
         String code = "P" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
-        UUID sport = events.sport(code);
+        totalsSport = events.sport(code);
+        UUID sport = totalsSport;
         var game = markets.game(events, sport, code);
         event = game.event();
         home = game.league().home();
@@ -351,6 +355,54 @@ class PricingEngineIT {
                 "modelId", model,
                 "modelVersion", 1,
                 "selections", sides);
+    }
+
+    @Test
+    void aPriceMadeBeforeTheFixtureWentLiveIsNeitherPublishedNorCarried() {
+        var events = new EventFixtures(stack);
+        var markets = new MarketFixtures(stack);
+        String code = "L" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        var game = markets.game(events, totalsSport, code);
+        // The same registered template, on a fixture of its own, priced by hand.
+        UUID market = UUID.fromString(ok(markets.market(markets.marketBody(
+                        game.event(),
+                        totalTemplate,
+                        "REGULATION",
+                        List.of(specifier("line", "2.5")),
+                        overUnder(),
+                        true)))
+                .body()
+                .get("id")
+                .asString());
+        UUID profile = UUID.randomUUID();
+        var before = ok(calculate(
+                        calculation("profileId", profile, "markets", List.of(mainAt(market, 0, "-110", "-110")))))
+                .body();
+
+        events.move(game.event(), "IN_PROGRESS");
+        int board = ok(post(
+                        publication,
+                        OPERATIONS,
+                        "/internal/v1/board/events/" + game.event(),
+                        stack.command("intent", "ON_BOARD", "expectedRevision", 0)))
+                .body()
+                .get("revision")
+                .asInt();
+
+        // Naming the new board revision does not make an old price current.
+        assertThat(publish(before, board).code()).isEqualTo("EVENT_REVISION_CHANGED");
+        var carried = new LinkedHashMap<>(typed(market, 1));
+        carried.put("strategy", "CARRIED");
+        carried.put("selections", List.of(selection("OUTCOME:OVER", null), selection("OUTCOME:UNDER", null)));
+        carried.remove("source");
+        assertThat(calculate(calculation("profileId", profile, "markets", List.of(carried)))
+                        .code())
+                .isEqualTo("EVENT_REVISION_CHANGED");
+
+        var live = ok(calculate(
+                        calculation("profileId", profile, "markets", List.of(mainAt(market, 1, "-120", "+100")))))
+                .body();
+        ok(publish(live, board));
     }
 
     private static Map<String, Object> derived(UUID market, int expected, UUID main) {
@@ -1044,7 +1096,7 @@ class PricingEngineIT {
         var reference = new LinkedHashMap<String, Object>(typed(market, 0));
         reference.put("strategy", "REFERENCE");
         reference.put("source", "provider");
-        reference.put("quotedAt", java.time.Instant.now().minusSeconds(2).toString());
+        reference.put("quotedAt", java.time.Instant.now().toString());
         reference.put("quotedLine", "9.5");
         ok(calculate(calculation("profileId", profile, "markets", List.of(reference))));
         // One side changed by hand: the other side still comes from the reference.

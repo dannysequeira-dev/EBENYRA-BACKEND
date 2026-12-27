@@ -21,6 +21,7 @@ import com.ebenyra.pricingengine.domain.service.dto.response.PolicyView;
 import com.ebenyra.pricingengine.domain.service.dto.response.PriceBatch;
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository;
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository;
+import com.ebenyra.pricingengine.domain.service.ports.output.Fixtures;
 import com.ebenyra.pricingengine.domain.service.ports.output.message.PriceFacts;
 import java.time.Clock;
 import java.time.Instant;
@@ -51,6 +52,8 @@ class FamilyPricingTest {
     private final Memory prices = new Memory();
     private Instant now = Instant.parse("2026-12-27T12:00:00Z");
     private PolicyView policy = policy(1);
+    private int revision = 1;
+    private int modelled = 1;
 
     private final PricingServiceImpl service = new PricingServiceImpl(
             prices,
@@ -67,6 +70,7 @@ class FamilyPricingTest {
             },
             (tenant, book, id) -> Optional.ofNullable(markets.get(id)),
             (tenant, book, id, version, revision) -> model(),
+            (tenant, book, event) -> Optional.of(new Fixtures.Fixture(revision, Instant.parse("2026-12-27T11:00:00Z"))),
             new PriceFacts() {
                 @Override
                 public void calculated(Scope scope, PriceBatch batch, List<UUID> generationMarkets) {}
@@ -163,6 +167,24 @@ class FamilyPricingTest {
         // Away gets one and a half goals instead of a half: easier for away, so it pays less.
         assertThat(net(generation, far, "AWAY")).isLessThan(net(generation, near, "AWAY"));
         assertThat(net(generation, far, "HOME")).isGreaterThan(net(generation, near, "HOME"));
+    }
+
+    @Test
+    void afterTheFixtureChangesOnlyAModelOfTheNewRevisionPricesIt() {
+        calculate(manual(main, 0, "-110", "-110"), derived(higher, 0, main));
+        revision = 2;
+
+        // The model of the earlier revision is stale, and no price of it is carried.
+        assertThatThrownBy(() -> calculate(modelled(main, 1))).hasFieldOrPropertyWithValue("code", "COVERAGE_MISMATCH");
+        assertThatThrownBy(() -> calculate(carried(main, 1)))
+                .hasFieldOrPropertyWithValue("code", "EVENT_REVISION_CHANGED");
+        var stated = calculate(manual(main, 1, "-110", "-110"), derived(higher, 1, main));
+        assertThat(stated.refused()).containsExactly(new Generation.Refused(higher, "COVERAGE_MISMATCH"));
+
+        modelled = 2;
+        var live = calculate(manual(main, 2, "-110", "-110"), derived(higher, 1, main));
+        assertThat(live.refused()).isEmpty();
+        assertThat(live.batches()).allMatch(batch -> batch.pricedEventRevision() == 2);
     }
 
     private int keys;
@@ -280,7 +302,7 @@ class FamilyPricingTest {
     private ModelSnapshot model() {
         return new ModelSnapshot(
                 EVENT,
-                1,
+                modelled,
                 "REGULATION",
                 "GOALS",
                 HOME,

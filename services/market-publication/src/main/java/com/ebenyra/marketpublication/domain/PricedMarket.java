@@ -20,7 +20,8 @@ public record PricedMarket(
         Instant validUntil,
         List<Selection> selections,
         String statement,
-        Lineage lineage) {
+        Lineage lineage,
+        Integer pricedEventRevision) {
 
     /** What the price was calculated with; absent for a publication stored before it was kept. */
     public record Lineage(String modelId, Integer modelVersion, Long policyVersion, Instant referencedAt) {}

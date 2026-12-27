@@ -77,12 +77,22 @@ The second column has `q* = 9/13`, overround `13/12`, `x = 3/2` and a shift of `
 6. S14 and S35 family fields.
 7. End to end, runbook, metrics.
 
+## Conditions carried forward from review
+
+- S13 refuses stated odds on a family's alternate lines (DF-01): S12 cannot tell that a market is one, and a stated price
+  on it leaves the family.
+- A one-side change of a derived line keeps no calibration, and `MIXED_MODELS` looks only at a carried main. S14 must
+  suspend derivatives with their main (slice 6).
+- Tests still missing: the family order check failing on each side; the main moving concurrently with a carry; reading a
+  generation with refused lines.
+
 ## Design of DF-10 (scheduled to live)
 
 Markets and prices keep the revision they were created at as provenance. A price also states `pricedEventRevision`, the
 fixture revision it was made for.
 
-- S12: the request states the current event revision; the model must cover that revision, not the market's pin. CARRIED
+- S12: it reads the current fixture revision from the event owner itself (the caller states none); the model must cover
+  that revision, not the market's pin. A reference quoted before the last status change is refused. CARRIED
   and one-side changes are refused when the current price was made for another revision or states none. A derived line
   made for an earlier revision has no move limit; a main line keeps it.
 - S14: refuses a whole generation when any price states no revision or another one than the fixture's current revision,

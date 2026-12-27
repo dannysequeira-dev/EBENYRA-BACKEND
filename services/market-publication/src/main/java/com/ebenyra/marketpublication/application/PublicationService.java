@@ -260,6 +260,11 @@ public class PublicationService {
         if (board.revision() != command.expectedBoardRevision()) {
             throw Problem.conflict("REVISION_CONFLICT", "The board has another revision");
         }
+        // A price is for one revision of its fixture; one that states none is taken as stale.
+        if (generation.stream()
+                .anyMatch(price -> !Integer.valueOf(board.ownerRevision()).equals(price.pricedEventRevision()))) {
+            throw Problem.conflict("EVENT_REVISION_CHANGED", "A price was made for another revision of the event");
+        }
         if (board.visibility(now, maxAuthorityAge) == EventBoard.Visibility.NONE) {
             throw Problem.conflict("EVENT_NOT_OFFERED", "The event is not on the board");
         }

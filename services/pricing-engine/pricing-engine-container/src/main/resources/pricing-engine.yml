@@ -82,3 +82,9 @@ ebenyra:
     token: ${EBENYRA_MODELS_TOKEN}
     connect-timeout: ${EBENYRA_MODELS_CONNECT_TIMEOUT:1s}
     read-timeout: ${EBENYRA_MODELS_READ_TIMEOUT:2s}
+  # A price is made for the current revision of its fixture, read from the event owner.
+  events:
+    url: ${EBENYRA_EVENTS_URL}
+    token: ${EBENYRA_EVENTS_TOKEN}
+    connect-timeout: ${EBENYRA_EVENTS_CONNECT_TIMEOUT:1s}
+    read-timeout: ${EBENYRA_EVENTS_READ_TIMEOUT:2s}

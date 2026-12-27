@@ -34,6 +34,7 @@ import com.ebenyra.pricingengine.domain.service.policies.PricingPermissions;
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository;
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository;
 import com.ebenyra.pricingengine.domain.service.ports.input.service.PricingService;
+import com.ebenyra.pricingengine.domain.service.ports.output.Fixtures;
 import com.ebenyra.pricingengine.domain.service.ports.output.MarketDefinitions;
 import com.ebenyra.pricingengine.domain.service.ports.output.ModelSnapshots;
 import com.ebenyra.pricingengine.domain.service.ports.output.message.PriceFacts;
@@ -73,6 +74,7 @@ public class PricingServiceImpl implements PricingService {
     private final PolicyRepository policies;
     private final MarketDefinitions markets;
     private final ModelSnapshots models;
+    private final Fixtures fixtures;
     private final PriceFacts facts;
     private final UnitOfWork transaction;
     private final Clock clock;
@@ -82,6 +84,7 @@ public class PricingServiceImpl implements PricingService {
             PolicyRepository policies,
             MarketDefinitions markets,
             ModelSnapshots models,
+            Fixtures fixtures,
             PriceFacts facts,
             UnitOfWork transaction,
             Clock clock) {
@@ -89,6 +92,7 @@ public class PricingServiceImpl implements PricingService {
         this.policies = policies;
         this.markets = markets;
         this.models = models;
+        this.fixtures = fixtures;
         this.facts = facts;
         this.transaction = transaction;
         this.clock = clock;
@@ -106,10 +110,12 @@ public class PricingServiceImpl implements PricingService {
             ModelSnapshot model,
             PriceBatch.Calibrated calibrated,
             Rational homeLine,
-            String higherKey) {
+            String higherKey,
+            int pricedEventRevision) {
 
         Inputs derived(PriceVersion.Proposal priced, PriceBatch.Calibrated from, Rational at, String key) {
-            return new Inputs(request, market, rule, line, unoriented, priced, side, model, from, at, key);
+            return new Inputs(
+                    request, market, rule, line, unoriented, priced, side, model, from, at, key, pricedEventRevision);
         }
     }
 
@@ -128,6 +134,7 @@ public class PricingServiceImpl implements PricingService {
             PolicyView view = transaction.readOnly(() -> requirePolicy(scope, command.policyVersion()));
             Instant deadline = clock.instant().plus(READ_DEADLINE);
             Map<Integer, ModelSnapshot> snapshots = new HashMap<>();
+            Map<UUID, Fixtures.Fixture> events = new HashMap<>();
             List<Inputs> inputs = new ArrayList<>();
             Map<UUID, String> refused = new TreeMap<>();
             for (MarketRequest request : command.markets()) {
@@ -137,11 +144,11 @@ public class PricingServiceImpl implements PricingService {
                 }
 
                 if (request.strategy() != Strategy.DERIVED) {
-                    inputs.add(read(scope, view, request, snapshots));
+                    inputs.add(read(scope, view, request, snapshots, events));
                     continue;
                 }
                 try {
-                    inputs.add(read(scope, view, request, snapshots));
+                    inputs.add(read(scope, view, request, snapshots, events));
                 } catch (Problem unsupported) {
                     refused.put(request.marketId(), lineCode(unsupported));
                 }
@@ -316,6 +323,35 @@ public class PricingServiceImpl implements PricingService {
     private Instant now() {
         // Microseconds, so that what is stored is what was answered.
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** The same price, taken as expired, so that it holds no new one back. */
+    private static PriceBatch lapsed(PriceBatch price, Instant at) {
+        return new PriceBatch(
+                price.marketId(),
+                price.profileId(),
+                price.version(),
+                price.generationId(),
+                price.rule(),
+                price.strategy(),
+                price.line(),
+                price.selections(),
+                price.overround(),
+                price.policyVersion(),
+                price.ladderVersion(),
+                price.marketRevision(),
+                price.eventId(),
+                price.eventRevision(),
+                price.modelId(),
+                price.modelVersion(),
+                price.artifactHash(),
+                price.source(),
+                price.quotedAt(),
+                price.calculatedAt(),
+                at,
+                price.referencedAt(),
+                price.calibration(),
+                price.pricedEventRevision());
     }
 
     /** The next price of a market from what is current and what is proposed. */
@@ -506,7 +542,12 @@ public class PricingServiceImpl implements PricingService {
         return view;
     }
 
-    private Inputs read(Scope scope, PolicyView view, MarketRequest request, Map<Integer, ModelSnapshot> snapshots) {
+    private Inputs read(
+            Scope scope,
+            PolicyView view,
+            MarketRequest request,
+            Map<Integer, ModelSnapshot> snapshots,
+            Map<UUID, Fixtures.Fixture> events) {
         PinnedMarket market = markets.find(scope.tenantId(), scope.bookId(), request.marketId())
                 .orElseThrow(Problem::notFound);
         if (!"DEFINED".equals(market.state())) {
@@ -539,10 +580,25 @@ public class PricingServiceImpl implements PricingService {
         if (quoted && request.source() == null) {
             throw Problem.invalid("INVALID_REQUEST", "A stated price names its source");
         }
+        // The revision that the fixture has now, not the one that the market was made at.
+        Fixtures.Fixture fixture = events.computeIfAbsent(
+                market.eventId(),
+                event -> fixtures.current(scope.tenantId(), scope.bookId(), event)
+                        .orElseThrow(() -> Problem.conflict("EVENT_UNKNOWN", "The event owner knows no such event")));
+        if (fixture.revision() < market.eventRevision()) {
+            throw Problem.conflict("EVENT_REVISION_CHANGED", "The event owner is behind the market");
+        }
+        // A fixture at its first revision has never changed, whatever the time of the quote.
+        if (request.strategy() == Strategy.REFERENCE
+                && fixture.revision() > 1
+                && request.quotedAt() != null
+                && request.quotedAt().isBefore(fixture.statusChangedAt())) {
+            throw Problem.conflict("REFERENCE_BEFORE_STATUS_CHANGE", "The quote was made before the status changed");
+        }
         ModelSnapshot model = null;
         if (request.strategy() == Strategy.MODEL || request.strategy() == Strategy.DERIVED) {
             MarketCoverage.requireModelled(conditions, mapping.statisticCode());
-            model = model(scope, request, market, mapping.statisticCode(), snapshots);
+            model = model(scope, request, market, fixture.revision(), mapping.statisticCode(), snapshots);
         }
         SelectionRoles.Sides sides = new SelectionRoles.Sides(
                 model == null ? null : model.homeParticipantId(),
@@ -567,25 +623,27 @@ public class PricingServiceImpl implements PricingService {
                 model,
                 null,
                 null,
-                null);
+                null,
+                fixture.revision());
     }
 
     private ModelSnapshot model(
             Scope scope,
             MarketRequest request,
             PinnedMarket market,
+            int eventRevision,
             String statistic,
             Map<Integer, ModelSnapshot> snapshots) {
         if (request.modelId() == null || request.modelVersion() == null) {
             throw Problem.invalid("INVALID_REQUEST", "A model price names its model version");
         }
-        // One model version per calculation, so the pinned event revision tells the reads apart.
+        // One model version per calculation, so the event revision tells the reads apart.
         ModelSnapshot model = snapshots.computeIfAbsent(
-                market.eventRevision(),
+                eventRevision,
                 revision -> models.require(
                         scope.tenantId(), scope.bookId(), request.modelId(), request.modelVersion(), revision));
         if (!model.eventId().equals(market.eventId())
-                || model.eventRevision() != market.eventRevision()
+                || model.eventRevision() != eventRevision
                 || !model.periodCode().equals(market.periodCode())
                 || !model.statisticCode().equals(statistic)) {
             throw Problem.conflict("COVERAGE_MISMATCH", "The model covers another event, period or statistic");
@@ -796,7 +854,18 @@ public class PricingServiceImpl implements PricingService {
         if (carried && current != null && current.policyVersion() != view.version()) {
             throw Problem.conflict("POLICY_CHANGED", "The price was made under an earlier policy");
         }
-        PriceVersion next = next(current, input, policy, ladder, now);
+        boolean otherRevision =
+                current != null && !Integer.valueOf(input.pricedEventRevision()).equals(current.pricedEventRevision());
+        if (otherRevision && (carried || request.strategy() == Strategy.MANUAL_ONE_SIDE)) {
+            throw Problem.conflict("EVENT_REVISION_CHANGED", "The price was made for another revision of the event");
+        }
+        // A line made for an earlier revision of the event has no live price to move from.
+        PriceVersion next = next(
+                otherRevision && request.strategy() == Strategy.DERIVED ? lapsed(current, now) : current,
+                input,
+                policy,
+                ladder,
+                now);
         PriceVersion.Basis basis = next.basis();
         Map<String, String> stated = new HashMap<>();
         request.selections().stream()
@@ -834,7 +903,8 @@ public class PricingServiceImpl implements PricingService {
                 now,
                 next.validUntil(),
                 next.referencedAt(),
-                carried ? carriedCalibration(scope, profileId, current, all) : input.calibrated());
+                carried ? carriedCalibration(scope, profileId, current, all) : input.calibrated(),
+                input.pricedEventRevision());
     }
 
     private static PriceVersion version(PriceBatch batch) {

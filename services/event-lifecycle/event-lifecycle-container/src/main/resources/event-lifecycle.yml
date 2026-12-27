@@ -69,6 +69,10 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_EXPERIENCE_SHA256}
         permissions: ["events:read"]
         scopes: ${EBENYRA_CALLER_EXPERIENCE_SCOPES}
+      pricing-engine:
+        token-sha256: ${EBENYRA_CALLER_PRICING_ENGINE_SHA256}
+        permissions: ["events:read"]
+        scopes: ${EBENYRA_CALLER_PRICING_ENGINE_SCOPES}
       market-publication:
         token-sha256: ${EBENYRA_CALLER_MARKET_PUBLICATION_SHA256}
         permissions: ["events:read"]

@@ -14,6 +14,7 @@ import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepositor
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository;
 import com.ebenyra.pricingengine.domain.service.ports.input.service.PolicyService;
 import com.ebenyra.pricingengine.domain.service.ports.input.service.PricingService;
+import com.ebenyra.pricingengine.domain.service.ports.output.Fixtures;
 import com.ebenyra.pricingengine.domain.service.ports.output.MarketDefinitions;
 import com.ebenyra.pricingengine.domain.service.ports.output.ModelSnapshots;
 import com.ebenyra.pricingengine.domain.service.ports.output.message.PriceFacts;
@@ -32,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The composition root of S12. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({MarketsProperties.class, ModelsProperties.class})
+@EnableConfigurationProperties({MarketsProperties.class, ModelsProperties.class, EventsProperties.class})
 public class PricingEngineConfiguration {
 
     /** A grant for prices without explicit scopes stops the service. */
@@ -57,11 +58,12 @@ public class PricingEngineConfiguration {
         return new OutboxPriceFacts(outbox);
     }
 
-    /** One adapter for both owners: it is the MarketDefinitions and the ModelSnapshots of the use cases. */
+    /** One adapter for the owners: it is the MarketDefinitions, the ModelSnapshots and the Fixtures. */
     @Bean
     HttpOwnerReads ownerReads(
             MarketsProperties markets,
             ModelsProperties models,
+            EventsProperties events,
             RestClient.Builder builder,
             JsonMapper json,
             TransportPolicy transport) {
@@ -69,6 +71,7 @@ public class PricingEngineConfiguration {
                 new HttpOwnerReads.Owner(
                         markets.url(), markets.token(), markets.connectTimeout(), markets.readTimeout()),
                 new HttpOwnerReads.Owner(models.url(), models.token(), models.connectTimeout(), models.readTimeout()),
+                new HttpOwnerReads.Owner(events.url(), events.token(), events.connectTimeout(), events.readTimeout()),
                 builder,
                 json,
                 transport);
@@ -80,9 +83,11 @@ public class PricingEngineConfiguration {
             PolicyRepository policies,
             MarketDefinitions markets,
             ModelSnapshots models,
+            Fixtures fixtures,
             PriceFacts facts,
             UnitOfWork transaction) {
-        return new PricingServiceImpl(prices, policies, markets, models, facts, transaction, Clock.systemUTC());
+        return new PricingServiceImpl(
+                prices, policies, markets, models, fixtures, facts, transaction, Clock.systemUTC());
     }
 
     @Bean

@@ -119,6 +119,8 @@ final class CatalogStack implements AutoCloseable {
                         + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration",
                 "--EBENYRA_CATALOG_URL=" + catalogUrl,
                 "--EBENYRA_CATALOG_TOKEN=" + EVENTS,
+                "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(PRICING),
+                "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes,
                 "--EBENYRA_CALLER_MARKET_PUBLICATION_SHA256=" + sha("synthetic-publication-token"),
                 "--EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES=" + scopes,
                 // A caller of this test only, to prove that reading is not writing.

@@ -10,6 +10,7 @@ import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
 import com.ebenyra.tradingoperations.domain.EventControl;
+import com.ebenyra.tradingoperations.domain.FollowOrigin;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.MarketChange;
@@ -50,6 +51,7 @@ public class InstructionService {
     private final MarketDefinitions definitions;
     private final UnitOfWork transaction;
     private final Clock clock;
+    private final FollowGuard guard;
 
     public InstructionService(
             InstructionStore store,
@@ -58,7 +60,9 @@ public class InstructionService {
             Publications publications,
             MarketDefinitions definitions,
             UnitOfWork transaction,
-            Clock clock) {
+            Clock clock,
+            FollowGuard guard) {
+        this.guard = guard;
         this.publications = publications;
         this.definitions = definitions;
         this.store = store;
@@ -104,6 +108,18 @@ public class InstructionService {
     }
 
     public Instruction instruct(Command command) {
+        if (command.type() == Instruction.Type.FOLLOW_SOURCE) {
+            throw Problem.invalid("INVALID_INSTRUCTION", "Only a follow rule makes this type");
+        }
+        return record(command, null);
+    }
+
+    /** An instruction of a rule, recorded only if nothing has overtaken what it was made from. */
+    Instruction follow(Command command, FollowOrigin origin) {
+        return record(command, origin);
+    }
+
+    private Instruction record(Command command, FollowOrigin origin) {
         Instruction wanted = Instruction.received(
                 UUID.randomUUID(),
                 command.idempotencyKey(),
@@ -120,6 +136,14 @@ public class InstructionService {
             if (store.insert(command.scope(), recorded)) {
                 if (recorded.publication() != null) {
                     claim(command.scope(), recorded);
+                }
+                if (origin != null) {
+                    // Asked while the control row of the claim is held, which a lock takes too.
+                    guard.refusal(command.scope(), origin, marketIds(recorded), now())
+                            .ifPresent(code -> {
+                                throw Problem.conflict(code, "What was followed has been overtaken");
+                            });
+                    guard.originated(command.scope(), recorded.id(), origin);
                 }
                 return recorded;
             }
@@ -221,7 +245,25 @@ public class InstructionService {
         store.control(scope, instruction.profileId(), publication.eventId(), new EventControl(null, members));
     }
 
+    private static List<UUID> marketIds(Instruction instruction) {
+        return instruction.markets().stream().map(MarketChange::marketId).toList();
+    }
+
     private Instruction publish(Scope scope, Instruction instruction, String actor) {
+        if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
+            Instruction held = transaction.call(() -> {
+                store.control(
+                        scope,
+                        instruction.profileId(),
+                        instruction.publication().eventId());
+                return guard.beforeSending(scope, instruction.id(), marketIds(instruction), now())
+                        .map(code -> settle(scope, instruction.failed(code), actor))
+                        .orElse(null);
+            });
+            if (held != null) {
+                return held;
+            }
+        }
         Publications.Outcome outcome;
         try {
             outcome = publications.publish(scope, instruction);
@@ -235,26 +277,28 @@ public class InstructionService {
             case Publications.Outcome.Published published -> instruction.applied();
             case Publications.Outcome.Refused refused -> instruction.failed(refused.code());
         };
-        return transaction.call(() -> {
-            if (!store.settle(scope, settled, actor)) {
-                return store.byId(scope, settled.id()).orElseThrow(Problem::notFound);
-            }
-            release(scope, settled);
-            facts.settled(scope, settled);
-            var move = settled.publication().move();
-            if (move != null && settled.state() == Instruction.State.APPLIED) {
-                var moved = new MainLine(
-                        settled.profileId(),
-                        settled.publication().eventId(),
-                        move.familyId(),
-                        move.expectedRevision() + 1,
-                        move.toMarketId(),
-                        settled.id());
-                store.add(scope, moved);
-                facts.mainLineMoved(scope, moved);
-            }
-            return settled;
-        });
+        return transaction.call(() -> settle(scope, settled, actor));
+    }
+
+    private Instruction settle(Scope scope, Instruction settled, String actor) {
+        if (!store.settle(scope, settled, actor)) {
+            return store.byId(scope, settled.id()).orElseThrow(Problem::notFound);
+        }
+        release(scope, settled);
+        facts.settled(scope, settled);
+        var move = settled.publication().move();
+        if (move != null && settled.state() == Instruction.State.APPLIED) {
+            var moved = new MainLine(
+                    settled.profileId(),
+                    settled.publication().eventId(),
+                    move.familyId(),
+                    move.expectedRevision() + 1,
+                    move.toMarketId(),
+                    settled.id());
+            store.add(scope, moved);
+            facts.mainLineMoved(scope, moved);
+        }
+        return settled;
     }
 
     /** @param open how many are still unsettled, and how long the oldest of them has waited */

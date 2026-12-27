@@ -91,6 +91,17 @@ C3 evidence (S13): the first slice is built (instructions that reach CALCULATED 
 T303 stays open: workflow to publication (needs S14), complete audit, and tests of overlapping attempts, database
 guards and foreign-scope reads. T304-T305 are not started.
 
+- [ ] T307 Versioned derivative family configuration (line count, increment, distribution, sport, market type, profile,
+  commercial constraints) in S13, canonical S10 identities without duplicates (DF-01, DF-02, DF-04; A16).
+- [ ] T308 Family recalculation of points and odds by S12 on a main-point or main-odds change, one generation published
+  by S14, explicit refusal or suspension of unsupported derivatives (DF-03; A17-A19). Depends on an approved method
+  by which the main quote moves the model's family.
+
+- [ ] T309 Calibration of the model distribution to the main line: method record, exact arithmetic, golden values,
+  directional-consistency and settlement-share tests, independent mathematical review (DF-07; A21).
+- [ ] T310 Family membership in publication, view and realtime; withdrawal on reconfiguration or disabling (DF-08;
+  A20, A22).
+
 ## C4 — offered market and live board
 - [ ] T401 Register S14 profile/DB and atomic scoped publication snapshot
   with expected owner revisions, dependencies and generation guards. BOARD-03.

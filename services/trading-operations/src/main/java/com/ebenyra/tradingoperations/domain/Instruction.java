@@ -60,7 +60,9 @@ public record Instruction(
         ADJUST_SELECTION_ODDS(Set.of(MarketChange.Strategy.MANUAL_ONE_SIDE)),
         SET_MODEL_STRATEGY(Set.of(MarketChange.Strategy.MODEL)),
         MOVE_MAIN_LINE(
-                Set.of(MarketChange.Strategy.MANUAL, MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL));
+                Set.of(MarketChange.Strategy.MANUAL, MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL)),
+        /** Made by a follow rule only, never asked for by a caller. */
+        FOLLOW_SOURCE(Set.of(MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL));
 
         private final Set<MarketChange.Strategy> strategies;
 

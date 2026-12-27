@@ -1,0 +1,312 @@
+package com.ebenyra.tradingoperations.application;
+
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.RequestHash;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.application.port.FollowReads;
+import com.ebenyra.tradingoperations.application.port.FollowStore;
+import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
+import com.ebenyra.tradingoperations.application.port.SuspensionStore;
+import com.ebenyra.tradingoperations.domain.FollowOrigin;
+import com.ebenyra.tradingoperations.domain.FollowRule;
+import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.MarketChange;
+import com.ebenyra.tradingoperations.domain.MarketDefinition;
+import com.ebenyra.tradingoperations.domain.Observation;
+import com.ebenyra.tradingoperations.domain.Suspension;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Turns what a source says into one instruction for all the markets of a rule, or into a recorded reason for doing
+ * nothing. The instruction then goes the way of any other: the pricing and publication owners judge it.
+ */
+public class FollowService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FollowService.class);
+    private static final String ACTOR = "trading-operations:follow";
+    private static final Duration PASS_LIMIT = Duration.ofSeconds(20);
+
+    private final InstructionService instructions;
+    private final InstructionStore store;
+    private final FollowStore follows;
+    private final FollowGuard guard;
+    private final FollowReads reads;
+    private final MarketDefinitions definitions;
+    private final SuspensionStore suspensions;
+    private final UnitOfWork transaction;
+    private final Clock clock;
+    private final int rulesPerPass;
+    private int next;
+
+    public FollowService(
+            InstructionService instructions,
+            InstructionStore store,
+            FollowStore follows,
+            FollowGuard guard,
+            FollowReads reads,
+            MarketDefinitions definitions,
+            SuspensionStore suspensions,
+            UnitOfWork transaction,
+            Clock clock,
+            int rulesPerPass) {
+        this.instructions = instructions;
+        this.store = store;
+        this.follows = follows;
+        this.guard = guard;
+        this.reads = reads;
+        this.definitions = definitions;
+        this.suspensions = suspensions;
+        this.transaction = transaction;
+        this.clock = clock;
+        this.rulesPerPass = rulesPerPass;
+    }
+
+    /** A reason for not following. */
+    private static final class Skipped extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        Skipped(String code) {
+            super(code, null, false, false);
+        }
+    }
+
+    /** One bounded pass; a later one goes on where this one stopped. */
+    public synchronized void follow() {
+        Instant end = now().plus(PASS_LIMIT);
+        int from = next;
+        List<FollowStore.Following> batch = transaction.readOnly(() -> follows.following(now(), from, rulesPerPass));
+        if (batch.isEmpty() && next > 0) {
+            next = 0;
+            return;
+        }
+        int taken = 0;
+        for (var following : batch) {
+            if (now().isAfter(end)) {
+                break;
+            }
+            taken++;
+            try {
+                follow(following.scope(), following.rule());
+            } catch (RuntimeException failed) {
+                // One rule must not keep the others waiting.
+                LOG.warn(
+                        "Following for profile {} and event {} failed",
+                        following.rule().profileId(),
+                        following.rule().eventId(),
+                        failed);
+            }
+        }
+        next = taken == batch.size() && batch.size() < rulesPerPass ? 0 : next + taken;
+    }
+
+    private void follow(Scope scope, FollowRule rule) {
+        String inputs = "";
+        try {
+            Map<UUID, Observation> observed =
+                    rule.source().kind() == FollowRule.Kind.PROVIDER ? proposed(scope, rule) : applied(scope, rule);
+            Map<UUID, FollowOrigin.Input> used = new HashMap<>();
+            observed.forEach(
+                    (market, seen) -> used.put(market, new FollowOrigin.Input(seen.reference(), seen.observedAt())));
+            var origin = new FollowOrigin(
+                    rule.profileId(),
+                    rule.eventId(),
+                    rule.version(),
+                    observed.values().stream()
+                            .map(Observation::observedAt)
+                            .min(Instant::compareTo)
+                            .orElseThrow(),
+                    used);
+            var references = observed.values().stream()
+                    .map(Observation::reference)
+                    .sorted()
+                    .toList();
+            inputs = RequestHash.of(references.toArray());
+            String key = "follow-" + RequestHash.of(rule.profileId(), rule.eventId(), rule.version(), inputs);
+            boolean old = transaction.readOnly(() -> store.byKey(scope, key).isPresent()
+                    || !origin.advances(follows.used(scope, rule.profileId(), rule.eventId())));
+            if (old) {
+                return;
+            }
+            // Asked again when the instruction is recorded; asking here spares the owners what cannot be used.
+            var refusal = transaction.readOnly(() -> guard.refusal(scope, origin, guard.controlled(rule), now()));
+            if (refusal.isPresent()) {
+                throw new Skipped(refusal.get());
+            }
+            instructions.follow(command(scope, rule, key, observed), origin);
+        } catch (Skipped skipped) {
+            skip(scope, rule, inputs, skipped.getMessage());
+        } catch (Problem problem) {
+            // An owner that cannot be reached is asked again; a refusal is recorded.
+            if (problem.kind() == ErrorKind.UNAVAILABLE || "INSTRUCTION_IN_PROGRESS".equals(problem.code())) {
+                LOG.debug("Following is tried again: {}", problem.code());
+                return;
+            }
+            skip(scope, rule, inputs, problem.code());
+        }
+    }
+
+    private void skip(Scope scope, FollowRule rule, String inputs, String code) {
+        transaction.call(() -> {
+            follows.skipped(scope, rule, inputs, code);
+            return code;
+        });
+    }
+
+    private InstructionService.Command command(
+            Scope scope, FollowRule rule, String key, Map<UUID, Observation> observed) {
+        List<MarketChange> changes = new ArrayList<>();
+        for (var market : rule.markets()) {
+            MarketDefinition definition =
+                    definitions.find(scope, market.marketId()).orElseThrow(() -> new Skipped("MARKET_CHANGED"));
+            if (definition.revision() != market.marketRevision()) {
+                throw new Skipped("MARKET_CHANGED");
+            }
+            long version = reads.priceVersion(scope, rule.profileId(), market.marketId());
+            Observation seen = observed.get(market.marketId());
+            UUID model = market.modelled() ? market.modelId() : seen.modelId();
+            Integer modelVersion = market.modelled() ? market.modelVersion() : seen.modelVersion();
+            List<MarketChange.Odds> selections = market.modelled()
+                    ? market.selectionKeys().stream()
+                            .map(selection -> new MarketChange.Odds(selection, null))
+                            .toList()
+                    : seen.selections();
+            changes.add(
+                    model != null
+                            ? new MarketChange(
+                                    market.marketId(),
+                                    market.marketRevision(),
+                                    MarketChange.Strategy.MODEL,
+                                    selections,
+                                    version,
+                                    model,
+                                    modelVersion,
+                                    null,
+                                    null,
+                                    null,
+                                    null)
+                            : new MarketChange(
+                                    market.marketId(),
+                                    market.marketRevision(),
+                                    MarketChange.Strategy.REFERENCE,
+                                    selections,
+                                    version,
+                                    null,
+                                    null,
+                                    seen.source(),
+                                    seen.quotedAt(),
+                                    definition.specifiers().get("line"),
+                                    null));
+        }
+        return new InstructionService.Command(
+                scope,
+                ACTOR,
+                key,
+                rule.reason(),
+                rule.profileId(),
+                Instruction.Type.FOLLOW_SOURCE,
+                rule.policyVersion(),
+                changes,
+                new Instruction.Publication(
+                        rule.eventId(), reads.boardRevision(scope, rule.eventId()), List.of(), null));
+    }
+
+    /** Model markets have no observation of their own: they are recalculated when the others move. */
+    private Map<UUID, Observation> proposed(Scope scope, FollowRule rule) {
+        var source = rule.source();
+        Map<UUID, Observation> observed = new LinkedHashMap<>();
+        for (var market : rule.markets()) {
+            if (market.modelled()) {
+                continue;
+            }
+            var proposals = reads.proposals(scope, market.marketId()).stream()
+                    .filter(proposal -> proposal.providerId().equals(source.providerId())
+                            && proposal.streamId().equals(source.streamId()))
+                    .toList();
+            if (proposals.size() != 1) {
+                throw new Skipped(proposals.isEmpty() ? "NO_PROPOSAL" : "AMBIGUOUS_SOURCE");
+            }
+            var proposal = proposals.getFirst();
+            if (proposal.marketRevision() != market.marketRevision()) {
+                throw new Skipped("MARKET_CHANGED");
+            }
+            if (!proposal.american()) {
+                throw new Skipped("UNSUPPORTED_FORMAT");
+            }
+            Instant known = proposal.observedAt().isBefore(proposal.receivedAt())
+                    ? proposal.observedAt()
+                    : proposal.receivedAt();
+            observed.put(
+                    market.marketId(),
+                    new Observation(
+                            market.marketId(),
+                            proposal.selections(),
+                            source.providerId() + "/" + source.streamId(),
+                            proposal.observedAt(),
+                            known,
+                            proposal.messageId(),
+                            null,
+                            null));
+        }
+        return observed;
+    }
+
+    /** What the followed profile last put on offer. */
+    private Map<UUID, Observation> applied(Scope scope, FollowRule rule) {
+        var source = rule.source();
+        Scope followed = new Scope(scope.tenantId(), source.bookId());
+        return transaction.readOnly(() -> {
+            Instruction last = store.lastApplied(followed, source.profileId(), source.eventId())
+                    .orElseThrow(() -> new Skipped("NO_SOURCE_PRICE"));
+            Map<UUID, Observation> observed = new LinkedHashMap<>();
+            for (var market : rule.markets()) {
+                if (market.modelled()) {
+                    continue;
+                }
+                MarketChange change = last.markets().stream()
+                        .filter(candidate -> candidate.marketId().equals(market.sourceMarketId()))
+                        .findFirst()
+                        .orElseThrow(() -> new Skipped("NO_SOURCE_PRICE"));
+                if (suspensions
+                        .find(followed, source.profileId(), market.sourceMarketId())
+                        .filter(Suspension::suspended)
+                        .isPresent()) {
+                    throw new Skipped("SOURCE_SUSPENDED");
+                }
+                if (change.strategy() == MarketChange.Strategy.MANUAL_ONE_SIDE) {
+                    throw new Skipped("UNSUPPORTED_SOURCE");
+                }
+                Instant quoted = change.quotedAt() == null ? last.receivedAt() : change.quotedAt();
+                observed.put(
+                        market.marketId(),
+                        new Observation(
+                                market.marketId(),
+                                change.selections(),
+                                change.source() == null ? "book:" + source.bookId() : change.source(),
+                                quoted,
+                                last.receivedAt(),
+                                last.id().toString(),
+                                change.modelId(),
+                                change.modelVersion()));
+            }
+            return observed;
+        });
+    }
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+}

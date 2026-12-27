@@ -122,6 +122,20 @@ public class JdbcInstructionStore implements InstructionStore {
     }
 
     @Override
+    public Optional<Instruction> lastApplied(Scope scope, UUID profileId, UUID eventId) {
+        return statement(scope, "SELECT " + COLUMNS + """
+                         FROM trading_instruction
+                        WHERE tenant_id = :tenant AND book_id = :book AND state = 'APPLIED'
+                            AND content ->> 'profileId' = :profile
+                            AND content -> 'publication' ->> 'eventId' = :event
+                        ORDER BY sequence DESC LIMIT 1""")
+                .param("profile", profileId.toString())
+                .param("event", eventId.toString())
+                .query((row, n) -> instruction(row))
+                .optional();
+    }
+
+    @Override
     public List<Open> unsettled(int limit) {
         return jdbc.sql("SELECT tenant_id, book_id, " + COLUMNS + """
                          FROM trading_instruction

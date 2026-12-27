@@ -18,7 +18,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.ebenyra.marketpublication.MarketPublicationApplication;
 import com.ebenyra.pricingengine.container.PricingEngineApplication;
 import com.ebenyra.probabilitymodel.ProbabilityModelApplication;
+import com.ebenyra.sportsfeedadapter.SportsFeedAdapterApplication;
 import com.ebenyra.tradingoperations.TradingOperationsApplication;
+import com.ebenyra.tradingoperations.application.FollowService;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -125,6 +127,9 @@ class PricingEngineIT {
         if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_PUBLICATION_URL="))) {
             given.add("--EBENYRA_PUBLICATION_URL=" + CatalogStack.url(publication));
         }
+        if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_FEED_URL="))) {
+            given.add("--EBENYRA_FEED_URL=http://127.0.0.1:1");
+        }
         return TradingOperationsApplication.builder()
                 .run(with(
                         CatalogStack.arguments(
@@ -138,7 +143,9 @@ class PricingEngineIT {
                                 "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
                                 "--EBENYRA_MARKETS_TOKEN=synthetic-trading-markets-token",
                                 // The tests take up open instructions themselves.
-                                "--ebenyra.trading.resume-delay=1h"),
+                                "--ebenyra.trading.resume-delay=1h",
+                                "--ebenyra.following.poll-delay=1h",
+                                "--EBENYRA_FEED_TOKEN=synthetic-trading-feed-token"),
                         given.toArray(String[]::new)));
     }
 
@@ -997,6 +1004,222 @@ class PricingEngineIT {
         CatalogStack.count(
                 "market_publication", "WITH gone AS (DELETE FROM invalidation RETURNING 1) SELECT count(*) FROM gone");
         board("OFF_BOARD", null);
+    }
+
+    @Test
+    void aRuleFollowsItsSourceUntilATraderOrALockStandsInTheWay() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "41.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        UUID follower = UUID.randomUUID();
+        String scopes = stack.tenant + "/" + stack.book;
+        int board = board("ON_BOARD", view());
+        assertThat(board).isPositive();
+
+        try (var feed = SportsFeedAdapterApplication.builder()
+                        .run(CatalogStack.arguments(
+                                "sports_feed_adapter",
+                                WITHOUT_ORM,
+                                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                                "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-feed-token"),
+                                "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
+                                "--EBENYRA_CALLER_SYNTHETIC_PROVIDER_SHA256=" + sha("synthetic-follow-provider"),
+                                "--EBENYRA_CALLER_SYNTHETIC_PROVIDER_SCOPES=" + scopes,
+                                "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                                "--EBENYRA_MARKETS_TOKEN=synthetic-feed-adapter-token"));
+                var trader = trading(CatalogStack.url(pricing), "--EBENYRA_FEED_URL=" + CatalogStack.url(feed))) {
+            var following = trader.getBean(FollowService.class);
+            mapFeed(feed, market);
+            var rule = rule(profile, 0, market, providerSource(), null);
+            ok(post(trader, OPERATIONS, "/internal/v1/trading/follow-rules", rule));
+
+            quote(feed, 1, "-110");
+            following.follow();
+            following.follow();
+            assertThat(followed(profile)).isEqualTo(1);
+            assertThat(offer(market, profile).get("available").asBoolean()).isTrue();
+
+            // A book that follows this one gets its own price; a follower cannot be followed back.
+            ok(post(
+                    trader,
+                    OPERATIONS,
+                    "/internal/v1/trading/follow-rules",
+                    rule(follower, 0, market, bookSource(profile), market)));
+            following.follow();
+            assertThat(followed(follower)).isEqualTo(1);
+            assertThat(offer(market, follower).get("available").asBoolean()).isTrue();
+            assertThat(post(
+                                    trader,
+                                    OPERATIONS,
+                                    "/internal/v1/trading/follow-rules",
+                                    rule(profile, 1, market, bookSource(follower), market))
+                            .code())
+                    .isEqualTo("FOLLOW_CYCLE");
+
+            var locked = ok(post(trader, OPERATIONS, "/internal/v1/trading/locks", lock(profile, market, true, 0)))
+                    .body();
+            assertThat(locked.get("lock").get("revision").asLong()).isEqualTo(1);
+            quote(feed, 2, "-115");
+            following.follow();
+            assertThat(followed(profile)).isEqualTo(1);
+            assertThat(skips(profile, "LOCKED")).isEqualTo(1);
+
+            // What was seen under the lock is not used after it.
+            ok(post(trader, OPERATIONS, "/internal/v1/trading/locks", lock(profile, market, false, 1)));
+            following.follow();
+            assertThat(followed(profile)).isEqualTo(1);
+            assertThat(skips(profile, "OBSERVED_BEFORE_UNLOCK")).isEqualTo(1);
+            quote(feed, 3, "-120");
+            following.follow();
+            assertThat(followed(profile)).isEqualTo(2);
+
+            // A trader's price is not overwritten by what was seen before it.
+            quote(feed, 4, "-125");
+            ok(post(
+                    trader,
+                    OPERATIONS,
+                    "/internal/v1/trading/instructions",
+                    stack.command(
+                            "profileId",
+                            profile,
+                            "type",
+                            "SET_MARKET_PRICES",
+                            "policyVersion",
+                            1,
+                            "markets",
+                            List.of(typed(market, (int) currentVersion(market, profile))),
+                            "eventId",
+                            event,
+                            "expectedBoardRevision",
+                            board)));
+            following.follow();
+            assertThat(followed(profile)).isEqualTo(2);
+            assertThat(skips(profile, "SUPERSEDED_BY_TRADER")).isEqualTo(1);
+            quote(feed, 5, "-130");
+            following.follow();
+            assertThat(followed(profile)).isEqualTo(3);
+            assertThat(CatalogStack.count(
+                            "trading_operations",
+                            "SELECT count(*) FROM trading_instruction i JOIN trading_follow_instruction f "
+                                    + "ON f.instruction_id = i.id WHERE f.profile_id = ? AND i.state <> 'APPLIED'",
+                            profile))
+                    .isZero();
+        }
+        board("OFF_BOARD", null);
+    }
+
+    private static void mapFeed(ConfigurableApplicationContext feed, UUID market) {
+        Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("providerId", "synthetic-reference-a");
+        mapping.put("streamId", "followed");
+        mapping.put("externalEventId", "fixture-follow");
+        mapping.put("externalMarketId", "total-125");
+        mapping.put("version", 1);
+        mapping.put("marketId", market);
+        mapping.put("marketRevision", revision(market));
+        mapping.put("eventId", event);
+        mapping.put("eventRevision", 0);
+        mapping.put("selections", Map.of("over", "OUTCOME:OVER", "under", "OUTCOME:UNDER"));
+        ok(post(
+                feed,
+                OPERATIONS,
+                "/internal/v1/feed/mappings",
+                Map.of("tenantId", stack.tenant, "bookId", stack.book, "reason", "synthetic", "mapping", mapping)));
+    }
+
+    private static void quote(ConfigurableApplicationContext feed, long sequence, String over) {
+        java.time.Instant now = java.time.Instant.now();
+        Map<String, Object> proposal = new LinkedHashMap<>();
+        proposal.put("schemaVersion", 1);
+        proposal.put("providerId", "synthetic-reference-a");
+        proposal.put("tenantId", stack.tenant);
+        proposal.put("bookId", stack.book);
+        proposal.put("streamId", "followed");
+        proposal.put("messageId", "follow-" + sequence);
+        proposal.put("sequence", sequence);
+        proposal.put("cursor", Long.toString(sequence));
+        proposal.put("observedAt", now.toString());
+        proposal.put("expiresAt", now.plusSeconds(45).toString());
+        proposal.put("externalEventId", "fixture-follow");
+        proposal.put("externalMarketId", "total-125");
+        proposal.put("oddsFormat", "AMERICAN");
+        proposal.put(
+                "selections",
+                List.of(
+                        Map.of("externalSelectionId", "over", "odds", over),
+                        Map.of("externalSelectionId", "under", "odds", "-105")));
+        proposal.put("reason", "synthetic");
+        ok(post(feed, "synthetic-follow-provider", "/v1/partner/odds/proposals", proposal));
+    }
+
+    private static Map<String, Object> providerSource() {
+        return Map.of("kind", "PROVIDER", "providerId", "synthetic-reference-a", "streamId", "followed");
+    }
+
+    private static Map<String, Object> bookSource(UUID profile) {
+        return Map.of("kind", "BOOK", "bookId", stack.book, "profileId", profile, "eventId", event);
+    }
+
+    private static Map<String, Object> rule(
+            UUID profile, long expected, UUID market, Map<String, Object> source, UUID sourceMarket) {
+        Map<String, Object> controlled = new LinkedHashMap<>();
+        controlled.put("marketId", market);
+        controlled.put("marketRevision", revision(market));
+        controlled.put("sourceMarketId", sourceMarket);
+        Map<String, Object> rule = stack.command(
+                "profileId",
+                profile,
+                "eventId",
+                event,
+                "expectedVersion",
+                expected,
+                "active",
+                true,
+                "source",
+                source,
+                "markets",
+                List.of(controlled),
+                "policyVersion",
+                1,
+                "durationSeconds",
+                3600);
+        rule.remove("idempotencyKey");
+        return rule;
+    }
+
+    private static Map<String, Object> lock(UUID profile, UUID market, boolean locked, long expected) {
+        Map<String, Object> command = stack.command(
+                "profileId", profile,
+                "marketId", market,
+                "locked", locked,
+                "durationSeconds", 600,
+                "expectedRevision", expected);
+        command.remove("idempotencyKey");
+        return command;
+    }
+
+    private static long followed(UUID profile) {
+        return CatalogStack.count(
+                "trading_operations", "SELECT count(*) FROM trading_follow_instruction WHERE profile_id = ?", profile);
+    }
+
+    private static long skips(UUID profile, String code) {
+        return CatalogStack.count(
+                "trading_operations",
+                "SELECT count(*) FROM trading_follow_skip WHERE profile_id = ? AND code = ?",
+                profile,
+                code);
+    }
+
+    private static long currentVersion(UUID market, UUID profile) {
+        return ok(get(
+                        pricing,
+                        OPERATIONS,
+                        "/internal/v1/prices/" + market + stack.scopeQuery() + "&profileId=" + profile))
+                .body()
+                .get("version")
+                .asLong();
     }
 
     @Test

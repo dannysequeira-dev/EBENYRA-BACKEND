@@ -63,6 +63,11 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
         permissions: ["feed:map", "feed:read"]
         scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      # S13 polls current proposals for follow rules.
+      trading-operations:
+        token-sha256: ${EBENYRA_CALLER_TRADING_OPERATIONS_SHA256}
+        permissions: ["feed:read"]
+        scopes: ${EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES}
       # A provider is the machine that pushes: its caller name is its provider identifier.
       synthetic-reference-a:
         token-sha256: ${EBENYRA_CALLER_SYNTHETIC_PROVIDER_SHA256}

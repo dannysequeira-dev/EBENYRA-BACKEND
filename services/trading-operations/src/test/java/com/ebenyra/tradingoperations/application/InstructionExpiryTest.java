@@ -11,8 +11,10 @@ import com.ebenyra.common.application.ports.AdmissionMode;
 import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
@@ -45,7 +47,8 @@ class InstructionExpiryTest {
             publications,
             mock(MarketDefinitions.class),
             new Direct(),
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC),
+            new FollowGuard(mock(LockStore.class), mock(FollowStore.class)));
 
     /** Runs the work at once; this service admits nothing under a recovery fence. */
     private static final class Direct implements UnitOfWork {

@@ -71,6 +71,12 @@ ebenyra:
   markets:
     url: ${EBENYRA_MARKETS_URL}
     token: ${EBENYRA_MARKETS_TOKEN}
+  # Following (spec 011): the feed owner is polled, a bounded number of rules per pass.
+  following:
+    feed-url: ${EBENYRA_FEED_URL}
+    feed-token: ${EBENYRA_FEED_TOKEN}
+    poll-delay: ${EBENYRA_FOLLOW_POLL_DELAY:2s}
+    rules-per-pass: ${EBENYRA_FOLLOW_RULES_PER_PASS:50}
   # The publication owner, asked with this service's own credential.
   publication:
     url: ${EBENYRA_PUBLICATION_URL}

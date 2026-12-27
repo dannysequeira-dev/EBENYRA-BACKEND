@@ -59,6 +59,13 @@
       <Field type="com.ebenyra.experiencequery.application.StreamService"/>
       <Field type="com.ebenyra.experiencequery.application.SessionService"/>
       <Field type="com.ebenyra.experiencequery.application.RebuildService"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.LockStore"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.FollowStore"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.FollowReads"/>
+      <Field type="com.ebenyra.tradingoperations.application.FollowGuard"/>
+      <Field type="com.ebenyra.tradingoperations.application.LockService"/>
+      <Field type="com.ebenyra.tradingoperations.application.FollowRuleService"/>
+      <Field type="com.ebenyra.tradingoperations.application.FollowService"/>
       <Field type="com.ebenyra.marketpublication.application.AuthorityService"/>
       <Field type="com.ebenyra.infrastructure.messaging.ConsumerPositions"/>
       <Field type="com.ebenyra.infrastructure.messaging.FactQuarantine"/>

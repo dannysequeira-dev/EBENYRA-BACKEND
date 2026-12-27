@@ -26,6 +26,9 @@ public interface InstructionStore {
     /** Writes the outcome of an instruction that waits for its publication; false when another one was first. */
     boolean settle(Scope scope, Instruction instruction, String actor);
 
+    /** The last instruction of the profile and event that was published. */
+    Optional<Instruction> lastApplied(Scope scope, UUID profileId, UUID eventId);
+
     record Open(Scope scope, Instruction instruction) {}
 
     /** Instructions that are to be published and are not settled, of every scope, oldest first. */

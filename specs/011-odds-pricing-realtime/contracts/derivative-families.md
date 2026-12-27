@@ -1,0 +1,74 @@
+# Derivative families (DF-01 to DF-08)
+
+Status: proposed design, not implemented and not yet mathematically reviewed. The golden values were derived by hand
+and have not been executed.
+
+## Calibration
+
+- Statistic: totals `T = home + away`; spreads `T = home - away` in home orientation. The S11 distribution is collapsed
+  to integer weights `c_t`.
+- One-parameter tilt `w_t(x) = c_t * x^t`, `x > 0`. At the main line solve `W(x) / (W(x) + L(x)) = q*`, the effective
+  share of `Evaluator.share` (push counts to neither side; quarter lines split over two half-step lines). `W/L` rises
+  strictly with `x`, so the root is unique. An empty side is refused.
+- Target `q*` and family overround: a main price with a fair share (REFERENCE, MODEL) uses it and `1 + margin`; a
+  stated price (MANUAL, one side) uses `i1 / (i1 + i2)` and `i1 + i2`, with `i = 1 / decimal factor`. A manual main is
+  therefore published as stated; a provider main loses the provider's margin and gets ours.
+- Exact scheme: `x = n / 2^32`, `n` in `[2^30, 2^34]`; integer weights; bisection for the largest `n` with
+  `q(x) <= q*` (at most 34 steps, no tolerance). Refused when the root is outside the bracket or when
+  `|q(1) - q*|` exceeds the policy's `maxCalibrationShift`. Store `n`, `q(1)` and `q*` for replay. Numbers reach about
+  13,700 bits.
+- Derived price: `snap(q_L * overround)` on the policy ladder, then price range, margin band, line and move limits. A
+  line more favorable to home than the main uses `max(q_L, q*)`, a less favorable one `min(q_L, q*)`, and the rounded
+  family is checked, so a better handicap never pays more. A derivative is valid no longer than its main.
+- Limit: each family has its own tilt; prices are not certified against arbitrage across families.
+
+Golden example: home margin -1, 0, 1, 2 with equal weights, main -0.50, three lines each side, step 0.25, rounding
+DOWN.
+
+| Home line | main -110/-110 | main -300/+200 |
+|---|---|---|
+| +0.25 | -300 / +230 | -1475 / +580 |
+| PK | -235 / +186 | -1150 / +510 |
+| -0.25 | -150 / +122 | -480 / +285 |
+| -0.50 | -110 / -110 | -300 / +200 |
+| -0.75 | +122 / -150 | -230 / +158 |
+| -1.00 | +186 / -235 | -165 / +116 |
+| -1.25 | +230 / -300 | -110 / -128 |
+
+The second column has `q* = 9/13`, overround `13/12`, `x = 3/2` and a shift of `5/26`.
+
+## Ownership
+
+- S12: new strategies `DERIVED` (no odds; names model version and main) and `CARRIED` (re-issues a current price with
+  its own expiry, never renewing it). A refused derivative is excluded and recorded; the main still prices.
+- S13: versioned `trading_family_config` (profile, event, family: anchor, enabled, above, below, increment, model,
+  policy version, limits), API `/internal/v1/trading/derivative-families`, expansion of each stated main line into the
+  family before the instruction is recorded, at most one stated line per family, 50 markets per instruction.
+- S10: S13 lists the event's markets, creates missing lines through the existing create endpoint under a new
+  `markets:create` permission, and copies the main's selections.
+- S14: carries line and main market, withdraws omitted members, suspends derivatives with their main.
+- S35: exposes line, family role and main market; shows a profile open only when all members of a generation arrived.
+- Realtime: unchanged; a market change already produces an event change.
+
+## Known constraints
+
+- Every fixture status change raises the event revision, which market and model pin: a line first created after such a
+  change cannot use the main line's model version.
+- A follow rule names fixed markets, so a provider moving the main points needs the candidate lines mapped beforehand.
+- Pricing policy is per tenant and book; a family can pin a version and narrow limits, not set its own margin.
+
+## Slices
+
+1. S12 math and method record, then independent mathematical review.
+2. S12 `DERIVED`, `CARRIED`, limits, refused lines.
+3. `markets:create`, S13 configuration, line planner, market resolution.
+4. Expansion, main-line pointer, withdrawal, recalculation worker.
+5. Following and locks with families; book following of carried and derived prices.
+6. S14 and S35 family fields.
+7. End to end, runbook, metrics.
+
+## Owner questions
+
+1. Policy or model change: recalculate automatically, or only when the trader adopts the new version? DF-06 reads as
+   automatic.
+2. Is a per-family policy version with narrower limits enough, without a per-family margin?

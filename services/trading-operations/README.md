@@ -38,7 +38,7 @@ keep a correlation id only when the request has one.
 
 Not tested: overlapping attempts of one key, database guards, foreign-scope reads and the input bounds.
 
-Not implemented: follow rules, overrides, locks and line profiles (T304); history by event, profile or time.
+Not implemented: line profiles and derivative families (T304, T307-T310); history by event, profile or time.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
@@ -68,3 +68,21 @@ by the same instruction, and the pointer moves only when that succeeds (`MainLin
 Limits of the pointer, to settle before anything reads it: a later instruction can withdraw the main-line market, and a
 target held by a trader is published suspended, so a reader must check the offer's state. Prices written for an
 instruction that ends as `EXPIRED_UNPRICED` after an answer was lost stay current in pricing.
+
+Locks: `POST /locks` locks or unlocks one market of a profile until a bounded expiry, with the expected revision and a
+reason; `GET /locks` reads it. A lock stops followed prices only. It bypasses no price limit, suspension or safety rule,
+and after it ends only inputs observed later are used. The answer names an instruction that was in flight; one already
+sent to the publication owner can still be applied.
+
+Following: `POST /follow-rules` versions a rule per profile and event that names every controlled market, its revision,
+its source (a provider stream, or a profile of a book in the same tenant) or a model, the policy version and an expiry.
+A worker polls bounded batches and makes one `FOLLOW_SOURCE` instruction for all markets, under a key derived from the
+rule version and its inputs; it is priced and published like any other. It acts only on inputs newer than what it used,
+than any trader instruction for those markets and than any lock. Otherwise the reason is recorded (`GET /follow-rules`).
+A book rule may not follow a profile that follows a book, so there are no cycles. A rule keeps working with the
+authority its author had until it expires or is replaced. An input set is tried once: after a refusal the next provider
+update is awaited. DECIMAL proposals and one-side source changes are not followed. A publication whose first send got
+no answer is retried even if a lock was set since; the price's own expiry bounds that.
+
+Reads for following use this service's own credential: `feed:read` (S08), `prices:read` (S12), `board:read` (S14).
+

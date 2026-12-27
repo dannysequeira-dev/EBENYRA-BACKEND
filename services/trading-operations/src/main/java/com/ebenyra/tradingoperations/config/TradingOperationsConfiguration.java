@@ -4,13 +4,21 @@ import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.tradingoperations.adapter.out.http.HttpFollowReads;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpMarketDefinitions;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPricing;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPublications;
+import com.ebenyra.tradingoperations.application.FollowGuard;
+import com.ebenyra.tradingoperations.application.FollowRuleService;
+import com.ebenyra.tradingoperations.application.FollowService;
 import com.ebenyra.tradingoperations.application.InstructionService;
+import com.ebenyra.tradingoperations.application.LockService;
 import com.ebenyra.tradingoperations.application.SuspensionService;
+import com.ebenyra.tradingoperations.application.port.FollowReads;
+import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
@@ -27,7 +35,12 @@ import tools.jackson.databind.json.JsonMapper;
 /** The composition root of S13. */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@EnableConfigurationProperties({TradingProperties.class, PublicationProperties.class, MarketProperties.class})
+@EnableConfigurationProperties({
+    TradingProperties.class,
+    PublicationProperties.class,
+    MarketProperties.class,
+    FollowingProperties.class
+})
 public class TradingOperationsConfiguration {
 
     @Bean
@@ -56,13 +69,78 @@ public class TradingOperationsConfiguration {
             Publications publications,
             MarketDefinitions definitions,
             UnitOfWork transaction,
-            ServiceAuthProperties callers) {
+            ServiceAuthProperties callers,
+            FollowGuard guard) {
         CallerPolicy.requireExplicitScopes(callers, Set.of("trading:instruct", "trading:publish", "trading:read"));
-        return new InstructionService(store, facts, pricing, publications, definitions, transaction, Clock.systemUTC());
+        return new InstructionService(
+                store, facts, pricing, publications, definitions, transaction, Clock.systemUTC(), guard);
     }
 
     @Bean
     SuspensionService suspensionService(SuspensionStore store, InstructionFacts facts, UnitOfWork transaction) {
         return new SuspensionService(store, facts, transaction);
+    }
+
+    @Bean
+    FollowGuard followGuard(LockStore locks, FollowStore follows) {
+        return new FollowGuard(locks, follows);
+    }
+
+    @Bean
+    LockService lockService(
+            LockStore locks,
+            InstructionStore instructions,
+            MarketDefinitions definitions,
+            UnitOfWork transaction,
+            FollowingProperties following) {
+        return new LockService(
+                locks, instructions, definitions, transaction, Clock.systemUTC(), following.longestLock());
+    }
+
+    @Bean
+    FollowRuleService followRuleService(
+            FollowStore follows, MarketDefinitions definitions, UnitOfWork transaction, FollowingProperties following) {
+        return new FollowRuleService(follows, definitions, transaction, Clock.systemUTC(), following.longestRule());
+    }
+
+    @Bean
+    FollowReads followReads(
+            FollowingProperties following,
+            TradingProperties pricing,
+            PublicationProperties publication,
+            RestClient.Builder builder,
+            JsonMapper json,
+            TransportPolicy transport) {
+        return new HttpFollowReads(
+                new HttpFollowReads.Owner(following.feedUrl(), following.feedToken()),
+                new HttpFollowReads.Owner(pricing.url(), pricing.token()),
+                new HttpFollowReads.Owner(publication.url(), publication.token()),
+                builder,
+                json,
+                transport);
+    }
+
+    @Bean
+    FollowService followService(
+            InstructionService instructions,
+            InstructionStore store,
+            FollowStore follows,
+            FollowGuard guard,
+            FollowReads reads,
+            MarketDefinitions definitions,
+            SuspensionStore suspensions,
+            UnitOfWork transaction,
+            FollowingProperties following) {
+        return new FollowService(
+                instructions,
+                store,
+                follows,
+                guard,
+                reads,
+                definitions,
+                suspensions,
+                transaction,
+                Clock.systemUTC(),
+                following.rulesPerPass());
     }
 }

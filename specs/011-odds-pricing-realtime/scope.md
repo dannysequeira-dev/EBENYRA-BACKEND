@@ -224,3 +224,52 @@ unchanged price on offer, keeping three things apart:
 - **Event authority**: whether the sporting and board state still permit any offer.
 
 Nothing is changed until then: expiry stays fail closed.
+
+## Owner decision 2026-12-27: feed following and manual locks
+
+Approved on these conditions.
+
+1. S13 may poll S08's existing authenticated read API: bounded, configurable, version-aware, idempotent. ADR-028 is not
+   amended and no Kafka publisher is added.
+2. A follow rule names its controlled markets, profile and source. Publication generations stay coherent; no market is
+   mixed in or withdrawn silently.
+3. A manual lock takes precedence over automatic provider and book-follow updates. Actor, reason, scope, revision and
+   expiry are persisted.
+4. Unlocking requires fresh authoritative data and pricing validation. A lock never bypasses safety invalidations,
+   sporting cancellations or pricing limits.
+5. Providers need not supply every derivative where a compatible model calculates the supported derivative family.
+   Unsupported probabilities are never invented.
+6. Stale, duplicated and out-of-order provider updates do not overwrite newer instructions or manual locks.
+7. Book-follow rules have no circular dependencies and enforce tenant and book scope.
+
+Also: intermediate commit and push workflow unchanged; both complete gates on the exact final HEAD; remaining gaps
+reported; no merge and no Kafka enablement without approval.
+
+## Owner clarification 2026-12-27: derivatives (required for Spec 011)
+
+Alternate spread and total lines are owned and calculated exclusively by EBENYRA. Providers and traders supply the main
+line, main-line odds and independently defined markets (game props, player props), not alternate lines or their odds.
+S13 orchestrates generation from a versioned configuration: number of lines including the main line, point increment,
+distribution above and below, applicable sport, market type and profile, and commercial pricing constraints. A change
+of main points or odds makes S12 recalculate points and odds of the family with a compatible model. Canonical S10
+identities, no duplicates, immutable price history, one coherent generation published by S14. No distribution is
+fabricated from a single quote; an unsupported derivative is refused or suspended explicitly. This is a functional
+acceptance requirement (DF-01 to DF-04, A16 to A19 in spec.md), not a later option.
+
+### Further clarification, 2026-12-27 (DF-05 to DF-08, A20 to A22)
+
+- Providers and traders supply main points and odds, independently defined markets and props; never derivative points or
+  odds line by line.
+- Trader configuration per event, market family and profile: enabled, lines above, lines below, increment, policy and
+  limits. Asymmetry allowed. Versioned, persisted, audited, authenticated API.
+- Recalculate on a change of main points, main odds, configuration, model or policy.
+- Exact mathematics; documented and validated calibration by which main odds move derived prices; a more favorable
+  handicap never pays more under equal policy; unsupported derivatives are refused or suspended explicitly.
+- S13 owns configuration, follow rules, locks and orchestration; S12 calculates points and odds and validates limits;
+  S10 owns identities (reused, never duplicated); S14 publishes coherently and withdraws uncovered lines; S35 exposes
+  family members; the realtime gateway propagates changes.
+- Not introduced: betslip Buy Points, wager acceptance, settlement, scores, real money, production approval.
+
+Implementation reading, to be confirmed by the owner: the required calibration is a one-parameter adjustment of the
+approved model distribution so that its fair probability at the main line equals that of the main odds without margin,
+refused beyond a configured bound.

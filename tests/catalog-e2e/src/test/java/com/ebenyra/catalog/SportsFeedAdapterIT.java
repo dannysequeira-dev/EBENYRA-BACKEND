@@ -84,6 +84,8 @@ class SportsFeedAdapterIT {
                         WITHOUT_ORM,
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-feed-token"),
+                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_SYNTHETIC_PROVIDER_SHA256=" + sha(PARTNER),
                         "--EBENYRA_CALLER_SYNTHETIC_PROVIDER_SCOPES=" + scopes,
                         "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),

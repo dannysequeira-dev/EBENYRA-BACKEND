@@ -20,6 +20,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
@@ -39,6 +41,8 @@ public class JdbcProjectionStore implements ProjectionStore {
                 AND NOT EXISTS (SELECT 1 FROM distrusted_event d
                     WHERE d.tenant_id = b.tenant_id AND d.book_id = b.book_id AND d.event_id = b.event_id)
             """;
+
+    private static final Logger LOG = LoggerFactory.getLogger(JdbcProjectionStore.class);
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -299,7 +303,7 @@ public class JdbcProjectionStore implements ProjectionStore {
                             c.season_id, c.season_revision
                         ORDER BY c.sport_id, c.competition_id, c.season_id, c.sport_revision,
                             c.competition_revision, c.season_revision
-                        LIMIT 1000""")
+                        LIMIT 1001""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("statuses", statuses)
@@ -307,11 +311,17 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .query((row, n) -> new Offering.Group(
                         ref(row, "sport"), ref(row, "competition"), ref(row, "season"), row.getInt("live")))
                 .list();
+        if (groups.size() > 1000) {
+            // Said aloud: what is cut off is missing from navigation, though the event lists still show it.
+            LOG.warn("The navigation of a book is cut off at 1000 combinations of sport, competition and season");
+            groups = groups.subList(0, 1000);
+        }
+        var offered = groups;
         return new Offering(
-                groups,
+                offered,
                 names(
                         scope,
-                        groups.stream()
+                        offered.stream()
                                 .flatMap(group -> Stream.of(group.sport(), group.competition(), group.season()))
                                 .filter(Objects::nonNull)
                                 .distinct()

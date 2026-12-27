@@ -305,6 +305,16 @@ class ExperienceQueryIT {
         var seen = new java.util.ArrayList<>(ids(path));
         seen.addAll(ids(path + "&cursor=" + page.get("nextCursor").asString()));
         assertThat(seen).containsExactlyInAnyOrder(live, upcoming);
+
+        // A start long past, as a typing mistake makes one, can still be paged past.
+        UUID mistyped = UUID.randomUUID();
+        card(mistyped, 1, sport, Instant.parse("1926-05-01T10:00:00Z"));
+        projection.boardChanged(
+                delivery("EventBoardChanged", mistyped, 1, "mistyped"),
+                new BoardRow(mistyped, 1, "ON_BOARD", "SCHEDULED", 1, soon));
+        var start = view(path).body();
+        assertThat(start.get("data").get(0).get("eventId").asString()).isEqualTo(mistyped.toString());
+        assertThat(ids(path + "&cursor=" + start.get("nextCursor").asString())).hasSize(1);
     }
 
     private void pinned(UUID event, UUID sport, UUID competition, UUID season, int revision) {

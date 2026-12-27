@@ -49,7 +49,7 @@ public class QueryController {
         Scope scope = caller.scope(tenantId, bookId);
         for (Instant bound : new Instant[] {startFrom, startTo}) {
             if (bound != null && !Cursor.storable(bound)) {
-                throw Problem.invalid("INVALID_REQUEST", "A start bound lies between the years 2000 and 2200");
+                throw Problem.invalid("INVALID_REQUEST", "A start bound lies between the years 1900 and 2200");
             }
         }
         var narrowing = new QueryService.Narrowing(sportId, competitionId, seasonId, startFrom, startTo);

@@ -57,8 +57,9 @@ final class Cursor {
 
     /** A time that the database can compare with: anything else is a caller's mistake, not a failure. */
     static boolean storable(Instant time) {
-        return !time.isBefore(Instant.parse("2000-01-01T00:00:00Z"))
-                && time.isBefore(Instant.parse("2200-01-01T00:00:00Z"));
+        // The bounds that the event owner accepts, so that every start it states can be paged past.
+        return !time.isBefore(Instant.parse("1900-01-01T00:00:00Z"))
+                && !time.isAfter(Instant.parse("2200-01-01T00:00:00Z"));
     }
 
     private static Problem invalid() {

@@ -52,8 +52,8 @@ instruction is in flight per profile and event, and a market published before mu
 `withdrawnMarketIds`. While an owner gives no answer the instruction stays open and holds the event; repeating it with
 the same key resumes it, and so does a worker: a priced instruction is published however long it takes, one not yet
 priced only within five minutes of being received and ended as
-`EXPIRED_UNPRICED` afterwards. The alert `TradingPublicationStuck` watches the oldest. Not yet: the
-main line and line profiles.
+`EXPIRED_UNPRICED` afterwards. The alert `TradingPublicationStuck` watches the oldest. Not yet: line
+profiles.
 
 Publishing needs `trading:publish` besides `trading:instruct`. Limits: prices that were written for an instruction that
 is then refused as `EVENT_MISMATCH` or fails stay the current ones in pricing. After a restore of this database, or a
@@ -64,3 +64,7 @@ Main line: a `MOVE_MAIN_LINE` instruction names the market moved from, the targe
 must be lines of one family (event, template, period and every specifier but `line`), the target is priced and published
 by the same instruction, and the pointer moves only when that succeeds (`MainLineChanged`). `GET
 /internal/v1/trading/main-lines` reads it. S14 and the player view do not yet know which line is the main one.
+
+Limits of the pointer, to settle before anything reads it: a later instruction can withdraw the main-line market, and a
+target held by a trader is published suspended, so a reader must check the offer's state. Prices written for an
+instruction that ends as `EXPIRED_UNPRICED` after an answer was lost stay current in pricing.

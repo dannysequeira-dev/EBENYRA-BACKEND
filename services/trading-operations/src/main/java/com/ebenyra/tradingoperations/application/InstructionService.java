@@ -152,7 +152,10 @@ public class InstructionService {
             return wanted;
         }
         var move = publication.move();
-        MarketDefinition target = defined(scope, move.toMarketId());
+        MarketDefinition target = definition(scope, move.toMarketId());
+        if (!"DEFINED".equals(target.state())) {
+            throw Problem.conflict("MARKET_CHANGED", "The target of the move is not defined");
+        }
         int pinned = wanted.markets().stream()
                 .filter(change -> change.marketId().equals(move.toMarketId()))
                 .findFirst()
@@ -164,18 +167,14 @@ public class InstructionService {
             throw Problem.conflict("MARKET_CHANGED", "The target is not defined for the event at that revision");
         }
         if (move.fromMarketId() != null
-                && !defined(scope, move.fromMarketId()).family().equals(Optional.of(family))) {
+                && !definition(scope, move.fromMarketId()).family().equals(Optional.of(family))) {
             throw Problem.conflict("OTHER_FAMILY", "A move stays within one family of lines");
         }
         return wanted.inFamily(family);
     }
 
-    private MarketDefinition defined(Scope scope, UUID marketId) {
-        MarketDefinition definition = definitions.find(scope, marketId).orElseThrow(Problem::notFound);
-        if (!"DEFINED".equals(definition.state())) {
-            throw Problem.conflict("MARKET_CHANGED", "A market of the move is not defined");
-        }
-        return definition;
+    private MarketDefinition definition(Scope scope, UUID marketId) {
+        return definitions.find(scope, marketId).orElseThrow(Problem::notFound);
     }
 
     /** Holds the event for the instruction, in the transaction that records it. */
@@ -347,8 +346,11 @@ public class InstructionService {
         return transaction.call(() -> {
             if (!store.decide(scope, decided, actor)) {
                 Instruction first = store.byId(scope, decided.id()).orElseThrow(Problem::notFound);
-                // It may have been settled since; what counts is whether pricing refused it.
-                if ((first.state() == Instruction.State.REJECTED) != (decided.state() == Instruction.State.REJECTED)) {
+                // It may have been settled since; what counts is whether pricing refused it. A price that arrives
+                // after the instruction expired is left unused, and an expiry that comes too late changes nothing.
+                if ((first.state() == Instruction.State.REJECTED) != (decided.state() == Instruction.State.REJECTED)
+                        && !EXPIRED.equals(first.refusalCode())
+                        && !EXPIRED.equals(decided.refusalCode())) {
                     throw new IllegalStateException("The pricing owner gave two outcomes for one instruction");
                 }
                 return first;

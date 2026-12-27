@@ -633,6 +633,12 @@ class PricingEngineIT {
         assertThat(ok(instruct(trading, moved)).body()).isEqualTo(applied);
         assertThat(mainLine(profile).get("marketId").asString()).isEqualTo(second.toString());
         assertThat(mainLine(profile).get("revision").asInt()).isEqualTo(2);
+
+        // An archived line can still be moved away from, or its family's pointer could never change again.
+        ok(fixtures.change(second, "archive", revision(second)));
+        var away = move(profile, board, second, first, 2, typed(first, 3));
+        away.put("withdrawnMarketIds", List.of(second));
+        assertThat(ok(instruct(trading, away)).body().get("state").asString()).isEqualTo("APPLIED");
         board("OFF_BOARD", null);
     }
 

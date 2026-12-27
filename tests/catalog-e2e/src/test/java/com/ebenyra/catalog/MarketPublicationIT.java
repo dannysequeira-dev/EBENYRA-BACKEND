@@ -388,6 +388,10 @@ class MarketPublicationIT {
                                         "SELECT count(*) FROM consumer_position WHERE next_offset >= 1000000000")
                                 == 0
                         && CatalogStack.count("experience_query", "SELECT count(*) FROM consumer_position") > 0);
+                // The recovered view opens once the consumer has caught up, and never shows what was taken off.
+                until(() -> get(experience, ExperienceView.PLAYER, "/v1/events" + stack.scopeQuery())
+                                .status()
+                        == 200);
                 assertThat(ExperienceView.events(experience, stack)).doesNotContain(shown.toString());
             }
         }
@@ -481,6 +485,38 @@ class MarketPublicationIT {
                     .reconcile();
         }
         assertThat(CatalogStack.count("market_publication", unread)).isOne();
+    }
+
+    @Test
+    void aRecoveredViewStaysClosedUntilItsConsumerHasCaughtUp() throws Exception {
+        String view = "/v1/events" + stack.scopeQuery();
+        try (var experience = ExperienceView.start(stack, "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication))) {
+            var listener = new com.ebenyra.experiencequery.adapter.in.messaging.BoardFactListener(
+                    experience.getBean(com.ebenyra.experiencequery.application.ProjectionService.class),
+                    experience.getBean(com.ebenyra.experiencequery.application.RebuildService.class));
+            listener.recover();
+            assertThat(get(experience, ExperienceView.PLAYER, view).status()).isEqualTo(503);
+            assertThat(listener.whole()).isFalse();
+            listener.caughtUp();
+            assertThat(get(experience, ExperienceView.PLAYER, view).status()).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void anOperatorRebuildLeavesTheViewClosedWhileNoFactCanBeRead() throws Exception {
+        String view = "/v1/events" + stack.scopeQuery();
+        try (var experience = ExperienceView.start(
+                stack,
+                "--ebenyra.broker.bootstrap=localhost:1",
+                "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication))) {
+            rebuild(experience);
+            assertThat(get(experience, ExperienceView.PLAYER, view).status()).isEqualTo(503);
+        }
+        // Left open for the other tests, by the path that has no facts to wait for.
+        try (var experience = ExperienceView.start(stack, "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication))) {
+            rebuild(experience);
+            assertThat(get(experience, ExperienceView.PLAYER, view).status()).isEqualTo(200);
+        }
     }
 
     @Test

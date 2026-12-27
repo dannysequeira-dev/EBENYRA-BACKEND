@@ -18,6 +18,12 @@ public interface FactHandler {
     void handle(ReceivedFact fact);
 
     /**
+     * Told once consumption has reached the log end taken after {@link #recover()}. Until then a consumer that serves
+     * what it recovered stays closed, and {@link #whole()} may answer false.
+     */
+    default void caughtUp() {}
+
+    /**
      * Blocks what a fact that could not be applied is about, when the fact proves which event that is. Answers false
      * when it cannot, and then nothing is consumed until the consumer recovers.
      */

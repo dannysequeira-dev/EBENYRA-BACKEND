@@ -20,6 +20,7 @@ import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -41,12 +42,14 @@ public class ExperienceQueryConfiguration {
             FeedPosition feed,
             BoardSnapshots snapshots,
             UnitOfWork transaction,
-            ExperienceProperties properties) {
+            ExperienceProperties properties,
+            Environment environment) {
         List<Scope> scopes = properties.scopes().stream()
                 .map(scope -> scope.split("/", 2))
                 .map(parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])))
                 .toList();
-        return new RebuildService(store, feed, snapshots, transaction, scopes);
+        return new RebuildService(
+                store, feed, snapshots, transaction, scopes, environment.containsProperty("ebenyra.broker.bootstrap"));
     }
 
     @Bean

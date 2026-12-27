@@ -21,6 +21,8 @@ public class BoardFactListener implements FactHandler {
 
     private final ProjectionService projection;
     private final RebuildService rebuilds;
+    // Set and read by the one thread of the listener.
+    private long recovered;
 
     public BoardFactListener(ProjectionService projection, RebuildService rebuilds) {
         this.projection = projection;
@@ -29,7 +31,12 @@ public class BoardFactListener implements FactHandler {
 
     @Override
     public void recover() {
-        rebuilds.rebuild();
+        recovered = rebuilds.read().generation();
+    }
+
+    @Override
+    public void caughtUp() {
+        rebuilds.open(recovered);
     }
 
     @Override

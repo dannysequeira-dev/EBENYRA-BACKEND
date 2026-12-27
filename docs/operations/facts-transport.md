@@ -13,6 +13,9 @@ synchronous read stay. Prices and board authority still expire. Do not run a rel
 
 Invalidation commands (S08, S11, S12, S13 to S14) do not use the broker and stay on.
 
+If the override is removed while the player view is still being rebuilt, nothing is left to finish it and it answers 503
+until an operator calls `POST /internal/v1/projection/rebuild` once.
+
 ## Alerts
 
 | Alert | Meaning | Action |
@@ -30,7 +33,9 @@ Only after the cause is corrected.
 - Publication service: `POST /internal/v1/board/reconcile` with `board:write` for every book that has a board.
 - Player view: `POST /internal/v1/projection/rebuild` with `experience:rebuild`.
 
-Both forget the positions, so the consumer records the log end, reads its owner again and continues from there.
+Both forget the positions, so the consumer records the log end, reads its owner again and continues from there. With
+the broker on, the player view answers 503 from the request until its consumer has done so, for as long as the broker or
+the publication service cannot be read.
 
 ## After a restore of a database
 

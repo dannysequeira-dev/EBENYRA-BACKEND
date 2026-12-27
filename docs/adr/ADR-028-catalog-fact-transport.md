@@ -143,10 +143,12 @@ release (S35 rebuild, S14 `POST /internal/v1/board/reconcile`) and the `ebenyra.
 **Not built or not shown:**
 
 - A log that was cut and grew again is detected by the client's leader-epoch check, which no test here exercises.
-- S35 serves while it is behind the log end.
+- In normal reading S35 can lag the log end. After a recovery it stays closed until it has read to the end recorded
+  after it; S14 does not wait and serves while it recovers.
 - S14's recovery can miss a board put on by a command in flight, until its next renewal.
 - A market or price recovery, or a blocked market or price consumer, can miss a command in flight or let a fresh
-  publication open. Markets have no renewal, so such an offer lasts until its `validUntil`.
+  publication open. Markets have no renewal; such an offer ends with its `validUntil` or with the board's authority,
+  whichever is first, five minutes at most.
 - A lowered or reused market revision after an S10 restore is not reconciled. No owner restore is reconciled by
   itself; the runbook states the operator steps. After an S13 restore, a suspension with a version S14 has already
   passed takes the offer down but is not kept as a hold.
@@ -155,6 +157,8 @@ release (S35 rebuild, S14 `POST /internal/v1/board/reconcile`) and the `ebenyra.
 - A restored S14 has lost acknowledged invalidations until an operator makes the owners state them again (runbook);
   nothing detects the restore, and a publication made before that is done is not refused.
 - An event that stays blocked by a quarantined fact has no lasting alert.
+- A restore of the publication database is not drilled with the broker on, and truncation detected by leader epoch is
+  not proven.
 - There is no tenant-wide block: a record that names no usable event blocks the whole consumer.
 - The broker image locks its Alpine packages and jars and is scanned by the image gate. No test shows what happens
   when retention or memory is reached under load. No load measurement exists.

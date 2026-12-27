@@ -122,12 +122,17 @@ read_to() { sql db_market_publication "SELECT sum(next_offset) FROM consumer_pos
 recorded=$(changes)
 reached=$(read_to)
 [ "$reached" -gt 0 ] || fail "nothing was read that could be delivered again"
+redelivery=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 compose stop market-publication >/dev/null 2>&1
 sql db_market_publication "UPDATE consumer_position SET next_offset = 0, leader_epoch = NULL
   WHERE consumer = 'market-publication-board-1'" >/dev/null
 compose up --detach --wait --wait-timeout 180 market-publication >/dev/null 2>&1 \
   || fail "the publication service did not start"
 eventually "the publication service reads the delivered facts again" "$reached" read_to
+# Read again from the log: a recovery from the owner would end at the same position without proving anything.
+if compose logs --since "$redelivery" market-publication 2>/dev/null | grep -q "cannot be continued from the held"; then
+  fail "the publication service recovered instead of reading the facts again"
+fi
 [ "$(revision)" = "$board_revision" ] && [ "$(changes)" = "$recorded" ] || fail "a repeated fact changed the board"
 [ "$(sql db_market_publication 'SELECT count(*) FROM fact_quarantine')" = 0 ] || fail "a repeated fact was quarantined"
 pass "facts delivered again change and block nothing"
@@ -148,8 +153,10 @@ sql postgres "GRANT CONNECT ON DATABASE db_experience_query
 compose exec -T catalog-postgres pg_restore -U catalog_admin --exit-on-error --dbname=db_experience_query \
   /tmp/view.dump || fail "the view could not be restored"
 [ "$(view intent)" = ON_BOARD ] || fail "the restored view is not the one that was backed up"
+restored=$(generation)
 compose up --detach --wait --wait-timeout 180 experience-query >/dev/null 2>&1 || fail "the consumer did not start"
 eventually "a restored view reads on from its restored position and catches up" OFF_BOARD view intent
+[ "$(generation)" = "$restored" ] || fail "the restored view was rebuilt instead of reading on"
 
 unsent="SELECT count(*) FROM outbox_event o WHERE NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.event_id)
      AND NOT EXISTS (SELECT 1 FROM outbox_exclusion x WHERE x.event_id = o.event_id)"

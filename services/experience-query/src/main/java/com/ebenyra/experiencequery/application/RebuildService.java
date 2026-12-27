@@ -20,13 +20,16 @@ public class RebuildService {
     private final BoardSnapshots snapshots;
     private final UnitOfWork transaction;
     private final List<Scope> scopes;
+    private final boolean consumed;
 
     public RebuildService(
             ProjectionStore store,
             FeedPosition feed,
             BoardSnapshots snapshots,
             UnitOfWork transaction,
-            List<Scope> scopes) {
+            List<Scope> scopes,
+            boolean consumed) {
+        this.consumed = consumed;
         this.store = store;
         this.feed = feed;
         this.snapshots = snapshots;
@@ -41,13 +44,35 @@ public class RebuildService {
         return List.copyOf(scopes);
     }
 
-    /** An operator's rebuild: facts older than the log end of the consumer's recovery are not read again. */
+    /**
+     * An operator's rebuild: facts older than the log end of the consumer's recovery are not read again. Where facts are
+     * consumed, this only closes the view and the consumer fills and opens it, so that it cannot open while nothing
+     * reads the facts. The answer then counts no events yet.
+     */
     public Result requested() {
-        transaction.run(feed::forget);
-        return rebuild();
+        if (!consumed) {
+            transaction.run(feed::forget);
+            return rebuild();
+        }
+        return transaction.call(() -> {
+            feed.forget();
+            return new Result(store.beginRebuild(), 0);
+        });
     }
 
     public Result rebuild() {
+        Result read = read();
+        open(read.generation());
+        return read;
+    }
+
+    /** Opens the view that {@link #read()} filled; a later rebuild or block keeps it closed. */
+    public void open(long generation) {
+        transaction.run(() -> store.activate(generation));
+    }
+
+    /** Closes the view and fills it from the owner. It stays closed until {@link #open(long)}. */
+    public Result read() {
         // Closed first and emptied after, so that a slow delete cannot leave the old view open.
         long generation = transaction.call(store::beginRebuild);
         transaction.run(() -> {
@@ -64,10 +89,7 @@ public class RebuildService {
                 after = page.next();
             } while (after != null);
         }
-        transaction.run(() -> {
-            current(generation);
-            store.activate(generation);
-        });
+        transaction.run(() -> current(generation));
         return new Result(generation, events);
     }
 

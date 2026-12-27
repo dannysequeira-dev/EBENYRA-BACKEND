@@ -56,6 +56,9 @@ final class ListenerLoop {
     private final AtomicLong quarantined = new AtomicLong();
     private volatile boolean stalled;
     private volatile boolean blocked;
+    /** The log end that consumption has to reach after a recovery; null when nothing is waited for. */
+    private Map<TopicPartition, Long> target;
+
     private String topicId = "";
     private String failing = "";
     private int attempts;
@@ -131,6 +134,7 @@ final class ListenerLoop {
                         for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
                             deliver(record);
                         }
+                        catchUp();
                     } else {
                         pause();
                     }
@@ -164,7 +168,8 @@ final class ListenerLoop {
     /** A position that was forgotten, or a topic that changed underneath, ends the assignment. */
     private boolean continuing() {
         Map<Integer, ConsumerPositions.Position> held = positions.load(handler.group());
-        if (held.isEmpty() || !handler.whole()) {
+        // While catching up after a finished recovery the consumer is not whole yet and reads on.
+        if (held.isEmpty() || target == null && !handler.whole()) {
             return false;
         }
         if (System.nanoTime() - nextIdentityCheck < 0) {
@@ -189,14 +194,13 @@ final class ListenerLoop {
         topicId = topic.topicId().toString();
         // What was blocked is covered by the recovery that follows a forgotten position.
         blocked = false;
+        target = null;
         List<TopicPartition> partitions = topic.partitions().stream()
                 .map(info -> new TopicPartition(name, info.partition()))
                 .toList();
         consumer.assign(partitions);
         Map<TopicPartition, Long> first = consumer.beginningOffsets(partitions, METADATA_WAIT);
-        Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> end = await(admin.listOffsets(
-                        partitions.stream().collect(Collectors.toMap(partition -> partition, p -> OffsetSpec.latest())))
-                .all());
+        Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> end = ends(partitions);
         Map<Integer, ConsumerPositions.Position> held = positions.load(handler.group());
         boolean continues = handler.whole()
                 && held.size() == partitions.size()
@@ -229,11 +233,31 @@ final class ListenerLoop {
                         new ConsumerPositions.Position(topicId, at.offset(), at.leaderEpoch()));
                 consumer.seek(partition, new OffsetAndMetadata(at.offset(), at.leaderEpoch(), ""));
             });
+            // What was stated while recovering has to be read before the recovered state is served.
+            target = ends(partitions).entrySet().stream()
+                    .collect(Collectors.toMap(
+                            Map.Entry::getKey, entry -> entry.getValue().offset()));
         }
         assigned = true;
         stalled = false;
         nextIdentityCheck = System.nanoTime() + METADATA_WAIT.toNanos();
         return true;
+    }
+
+    private Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> ends(List<TopicPartition> partitions) {
+        return await(admin.listOffsets(
+                        partitions.stream().collect(Collectors.toMap(partition -> partition, p -> OffsetSpec.latest())))
+                .all());
+    }
+
+    private void catchUp() {
+        if (target != null
+                && !blocked
+                && target.entrySet().stream()
+                        .allMatch(end -> consumer.position(end.getKey(), METADATA_WAIT) >= end.getValue())) {
+            handler.caughtUp();
+            target = null;
+        }
     }
 
     /** A topic that was deleted and created again starts its offsets anew under another identity. */

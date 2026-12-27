@@ -125,8 +125,11 @@ until it expires.
 **Broker access, as built:** `deploy/compose.facts.yaml` adds the broker to the sandbox only when named. SASL PLAIN
 with one synthetic login per service, deny by default, grants per topic, no published port and an internal network of
 the broker and its clients. There is no TLS. `scripts/check-facts-access.sh`, run by the image gate, compares the grants with the exact set and shows that a
-granted write and read work and that others and a wrong secret are refused. It does not yet run the services against
-this broker (K11).
+granted write and read work and that others and a wrong secret are refused. `scripts/check-facts-drill.sh`, also in the image gate, runs the five services
+against it and shows the player view following the board through a broker restart, a consumer restart and a lost log,
+and a fixture status passing through both consumers. Alerts for stalled, blocked and quarantining consumers, unsent facts and unacknowledged
+invalidations are loaded in the sandbox; none has been seen to fire. The runbook is
+`docs/operations/facts-transport.md`. The override stays opt-in.
 
 **Built today:** the S07, S10 and S14 relays with delivery and exclusion records, the S12 relay, S14's market and price consumers with their statements of each market and price, the S14 and S35 consumers with their
 inboxes and revision guards, S14's owner statement for S07 events against the withdrawal race, event-level distrust on
@@ -136,17 +139,25 @@ snapshot, eight attempts with doubling delays, quarantine records that block the
 release (S35 rebuild, S14 `POST /internal/v1/board/reconcile`) and the `ebenyra.facts.stalled` and
 `ebenyra.facts.quarantined` meters. One listener instance per consumer is assumed; two would supersede each other's recovery.
 
-**Not built:** detection of a log that was cut and grew again relies on the client's leader-epoch check, which no test
-here exercises (broker drill, K11); S35 serves while it is behind the log end; S14's recovery can miss a board put on
-by a command that is in flight, until its next renewal; a market or price recovery or a
-blocked market or price consumer can likewise miss a command in flight or let a fresh publication open, and markets have no
-renewal, so such an offer lasts until its `validUntil`; a lowered or reused market revision after an S10 restore is not
-reconciled; while its consumer is blocked,
-S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled (after an S13 restore, a suspension with a version S14 has already passed takes the offer down but is not kept as a hold);  tenant-wide block (what names no usable event blocks the whole consumer), alerts or
-the remaining failure and recovery tests. The broker image locks its Alpine packages and jars and is scanned by the image gate, and the gate's broker
-declares its topics and bounds its heap, memory and retention; no test shows what happens when retention or memory is
-reached under load. No load measurement exists. The relay reads past all
-delivered history on every pass.
+**Not built or not shown:**
+
+- A log that was cut and grew again is detected by the client's leader-epoch check, which no test here exercises.
+- S35 serves while it is behind the log end.
+- S14's recovery can miss a board put on by a command in flight, until its next renewal.
+- A market or price recovery, or a blocked market or price consumer, can miss a command in flight or let a fresh
+  publication open. Markets have no renewal, so such an offer lasts until its `validUntil`.
+- A lowered or reused market revision after an S10 restore is not reconciled. No owner restore is reconciled by
+  itself; the runbook states the operator steps. After an S13 restore, a suspension with a version S14 has already
+  passed takes the offer down but is not kept as a hold.
+- While its consumer is blocked, S14 can still put an event on from a fresh S07 read and sees a later withdrawal only
+  at renewal.
+- A restored S14 has lost acknowledged invalidations until an operator makes the owners state them again (runbook);
+  nothing detects the restore, and a publication made before that is done is not refused.
+- An event that stays blocked by a quarantined fact has no lasting alert.
+- There is no tenant-wide block: a record that names no usable event blocks the whole consumer.
+- The broker image locks its Alpine packages and jars and is scanned by the image gate. No test shows what happens
+  when retention or memory is reached under load. No load measurement exists.
+- The relay reads past all delivered history on every pass.
 
 ## Not decided here
 

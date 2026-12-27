@@ -326,6 +326,9 @@ if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-toke
 fi
 pass "logs carry no credential after the catalog workflow"
 
+# The broker drill over the same images and data (ADR-028).
+sh scripts/check-facts-drill.sh ebenyra-smoke || fail "the facts drill failed"
+
 # Check only the final shutdown, not an earlier stop during a restore drill.
 for s in $SERVICES; do
   container=$(compose ps --all --quiet "$s")

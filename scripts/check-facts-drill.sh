@@ -1,0 +1,131 @@
+#!/bin/sh
+# Drill of the sandbox broker (ADR-028) over the shipped images, in a sandbox on which catalog-smoke.sh has run.
+# It adds the broker, switches the services onto it and shows that the player view follows the board and the fixture:
+# normally, after a broker restart, after a consumer restart and after the broker lost its log. Nothing but the facts
+# moves the view. Usage: sh scripts/check-facts-drill.sh <compose project>
+set -eu
+cd "$(dirname "$0")/.."
+project=${1:?compose project name}
+export MSYS_NO_PATHCONV=1
+compose() {
+  if [ -f .artifacts/recovery/public/recovery.env ]; then
+    docker compose -p "$project" --env-file .artifacts/recovery/public/recovery.env \
+      -f deploy/compose.sandbox.yaml -f deploy/compose.facts.yaml -f deploy/compose.facts-drill.yaml "$@"
+  else
+    docker compose -p "$project" -f deploy/compose.sandbox.yaml -f deploy/compose.facts.yaml \
+      -f deploy/compose.facts-drill.yaml "$@"
+  fi
+}
+fail() { echo "FACTS DRILL FAILURE: $*" >&2; exit 1; }
+pass() { echo "ok - $*"; }
+
+CLIENTS="event-lifecycle market-catalog pricing-engine market-publication experience-query"
+TENANT=00000000-0000-4000-8000-000000000001
+BOOK=00000000-0000-4000-8000-000000000002
+TOKEN=synthetic-sandbox-catalog-operations-token
+BOARD=http://market-publication:8080/internal/v1/board/events
+EVENTS=http://event-lifecycle:8080/internal/v1/events
+
+sql() { compose exec -T catalog-postgres psql -v ON_ERROR_STOP=1 -At -U catalog_admin -d "$1" -c "$2" | tr -d '\r'; }
+call() {
+  compose exec -T sports-catalog sh -c 'wget -S -q -O - "$@" 2>&1 || :' call "$@" | tr -d '\r'
+}
+# $1 url, $2 idempotency key, $3 the other members of the body
+send() {
+  answer=$(call --header "Authorization: Bearer $TOKEN" --header "Content-Type: application/json" \
+    --post-data "{\"tenantId\":\"$TENANT\",\"bookId\":\"$BOOK\",\"idempotencyKey\":\"$2\",\"reason\":\"drill\"$3}" "$1")
+  echo "$answer" | grep -q ' 200' || fail "$1 was refused: $answer"
+}
+# $1 description, $2 expected, the rest a command that prints the actual value
+eventually() {
+  what=$1
+  expected=$2
+  shift 2
+  for _ in $(seq 1 90); do
+    actual=$("$@" 2>/dev/null || :)
+    if [ "$actual" = "$expected" ]; then
+      pass "$what"
+      return 0
+    fi
+    sleep 1
+  done
+  fail "$what: expected '$expected', the last answer was '$actual'"
+}
+view() { sql db_experience_query "SELECT $1 FROM board WHERE event_id = '$EVENT'"; }
+revision() { sql db_market_publication "SELECT revision FROM event_board WHERE event_id = '$EVENT'"; }
+# $1 ON_BOARD or OFF_BOARD, $2 a key of this drill
+board() { send "$BOARD/$EVENT" "drill-$2-$STAMP" ",\"intent\":\"$1\",\"expectedRevision\":$(revision)"; }
+broker() {
+  compose up --detach --wait --wait-timeout 120 fact-broker >/dev/null 2>&1 || fail "the broker did not start"
+}
+topics() { compose run --rm -T fact-topics >/dev/null 2>&1 || fail "the topics and grants were not declared"; }
+
+STAMP=$(date +%s)
+EVENT=$(sql db_market_publication "SELECT event_id FROM event_board WHERE intent = 'ON_BOARD' LIMIT 1")
+[ -n "$EVENT" ] || fail "no event is on the board; run catalog-smoke.sh first"
+
+broker
+topics
+# shellcheck disable=SC2086
+compose up --detach --wait --wait-timeout 180 $CLIENTS >/dev/null 2>&1 || fail "the services did not start with the broker"
+eventually "the view is built from the board's snapshot when a consumer starts" ON_BOARD view intent
+
+generation() { sql db_experience_query "SELECT generation FROM projection_state"; }
+first=$(generation)
+board OFF_BOARD off
+eventually "a board command reaches the view through the broker" OFF_BOARD view intent
+
+compose restart fact-broker >/dev/null 2>&1
+broker
+board ON_BOARD after-broker-restart
+eventually "the view follows after a broker restart" ON_BOARD view intent
+
+compose stop experience-query >/dev/null 2>&1
+board OFF_BOARD while-consumer-down
+compose up --detach --wait --wait-timeout 180 experience-query >/dev/null 2>&1 || fail "the consumer did not start"
+eventually "a consumer reads what was stated while it was down" OFF_BOARD view intent
+
+[ "$(generation)" = "$first" ] || fail "the view was rebuilt instead of reading the facts"
+pass "both restarts were bridged by reading on, without a rebuild of the view"
+
+old_topic=$(sql db_market_publication \
+  "SELECT topic_id FROM consumer_position WHERE consumer = 'market-publication-board-1' LIMIT 1")
+[ -n "$old_topic" ] || fail "the publication service holds no position for the fixture facts"
+# A new container has an empty log and no topics, as after a lost or restored broker.
+compose up --detach --force-recreate --wait --wait-timeout 120 fact-broker >/dev/null 2>&1 \
+  || fail "the broker was not recreated"
+topics
+board ON_BOARD after-lost-log
+eventually "consumers recover from the owner when the broker lost its log" ON_BOARD view intent
+[ "$(generation)" -gt "$first" ] || fail "the view did not rebuild after the log was lost"
+pass "the view rebuilt after the log was lost"
+
+# The publication service first has to have recovered and be reading the new topic of the fixture owner.
+relearned() { sql db_market_publication "SELECT bool_and(topic_id <> '$old_topic') FROM consumer_position
+  WHERE consumer = 'market-publication-board-1'"; }
+eventually "the publication service reads the new log" t relearned
+sleep 10
+status=$(sql db_event_lifecycle "SELECT revision FROM event WHERE id = '$EVENT'")
+send "$EVENTS/$EVENT/status" "drill-suspend-$STAMP" ",\"expectedRevision\":$status,\"status\":\"SUSPENDED\""
+eventually "a fixture status reaches the view through both consumers" SUSPENDED view sporting_status
+# Recorded by the consumer of the fixture owner's facts, not by a renewal that asked the owner.
+eventually "the publication service learned the status from the fact" event-lifecycle sql db_market_publication \
+  "SELECT actor FROM event_board_change WHERE event_id = '$EVENT' AND sporting_status = 'SUSPENDED'
+     ORDER BY revision LIMIT 1"
+
+unsent="SELECT count(*) FROM outbox_event o WHERE NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.event_id)
+     AND NOT EXISTS (SELECT 1 FROM outbox_exclusion x WHERE x.event_id = o.event_id)"
+for owner in event_lifecycle market_catalog pricing_engine market_publication; do
+  eventually "no fact of $owner is left unsent" 0 sql "db_$owner" "$unsent"
+done
+for owner in event_lifecycle market_catalog; do
+  [ "$(sql "db_$owner" "SELECT count(*) > 0 FROM outbox_delivery")" = t ] || fail "$owner sent nothing with its login"
+done
+pass "the fixture and market owners send with their logins"
+
+# shellcheck disable=SC2086
+if compose logs $CLIENTS fact-broker 2>/dev/null | grep -Eq 'synthetic-facts-[a-z-]+-secret|-(app|owner)-synthetic'; then
+  fail "a credential appears in the logs"
+fi
+pass "no credential in the logs of the broker or of its clients"
+echo "Facts drill passed."

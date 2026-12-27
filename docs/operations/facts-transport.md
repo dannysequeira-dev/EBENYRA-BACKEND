@@ -1,0 +1,73 @@
+# Operating the sandbox facts transport
+
+Scope: the development sandbox of ADR-028 only. Nothing here is a production procedure.
+
+## Turn it on and off
+
+On: `docker compose -f deploy/compose.sandbox.yaml -f deploy/compose.facts.yaml up`. The override adds the broker,
+declares topics and grants once and gives the five client services their logins.
+
+Off: start the services from `compose.sandbox.yaml` alone. Relays and consumers then do not exist; outbox rows and every
+synchronous read stay. Prices and board authority still expire. Do not run a relay built before the exclusion record
+(ADR-028, rollback).
+
+Invalidation commands (S08, S11, S12, S13 to S14) do not use the broker and stay on.
+
+## Alerts
+
+| Alert | Meaning | Action |
+|---|---|---|
+| FactsStalled | A consumer is not reading | Check the broker, the declared topics, the consumer's database and the owner it recovers from. It continues by itself unless FactsBlocked is also raised. |
+| FactsBlocked | A consumer stopped at a record it cannot apply and cannot narrow | Correct the cause, then release. It does not continue by itself. |
+| FactsUnsent | A relay cannot send; takedowns of that owner wait for prices to expire | Read the owner's log: broker, login, grant or a refused record. |
+| FactsQuarantined | A fact was stored as evidence and blocks an event or a whole consumer | Read `fact_quarantine` in the consumer's database, correct the cause, then release. The alert clears after 15 minutes; an event block does not. |
+| InvalidationsUnacknowledged | S14 refused or did not answer an owner | Read the owner's log. Until it clears, suspend affected offers through S14 by hand. |
+
+## Release a blocked consumer
+
+Only after the cause is corrected.
+
+- Publication service: `POST /internal/v1/board/reconcile` with `board:write` for every book that has a board.
+- Player view: `POST /internal/v1/projection/rebuild` with `experience:rebuild`.
+
+Both forget the positions, so the consumer records the log end, reads its owner again and continues from there.
+
+## After a restore of a database
+
+### Publication service (S14): state every invalidation again
+
+A restored S14 has lost the invalidations and holds recorded after its backup, and their owners will not resend what
+was acknowledged. Offers that depend on a retired model, a degraded feed, an old policy or a trading hold can be open
+again. Before S14 is started on the restored database, connect as database owner to each of `db_probability_model`,
+`db_sports_feed_adapter`, `db_pricing_engine` and `db_trading_operations` and run:
+
+    DELETE FROM outbox_invalidation;
+
+Start S14 and wait, before anyone publishes or resumes, until this answers 0 in each of the four databases, with the
+owner's type (`ModelVersionRetired`, `FeedDegraded`, `PricingPolicyChanged`, `TradingSuspensionChanged`):
+
+    SELECT count(*) FROM outbox_event o WHERE o.event_type = '<type>'
+      AND NOT EXISTS (SELECT 1 FROM outbox_invalidation a WHERE a.event_id = o.event_id);
+
+The gauge `ebenyra_invalidations_unacknowledged` is only a hint: it is set after a pass, and an owner that is down
+shows nothing.
+
+Restating everything is safe: an invalidation only takes down, and a hold is kept by its highest version. Until the
+four are done, a publication can be accepted that should not be.
+
+Then rebuild the player view and reconcile the board. Facts older than the rebuild are not read again, so none from
+before the restore can win. The view can hide an event whose revision S14 now states differently; that fails closed.
+
+### Others
+
+| Restored | Then |
+|---|---|
+| Player view (S35) | Rebuild it. |
+| Event, market or price owner (S07, S10, S12) | Reconcile the board. S14 keeps the newest revision it was told and refuses an older one until the owner reaches it again. A reused number with other content is stopped only if S14 received the original as a fact. |
+| Trading (S13) | Read the holds in S14 and state each one again; a suspension below a version S14 has passed takes the offer down but is not kept as a hold. |
+| Broker | Declare the topics and grants again. Consumers see another topic identity and recover from the owners. |
+
+## Checks
+
+- `sh scripts/check-facts-access.sh`: grants and logins.
+- `sh scripts/check-facts-drill.sh <project>`: restarts and a lost log, after `catalog-smoke.sh`.

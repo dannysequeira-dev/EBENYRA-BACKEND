@@ -905,6 +905,20 @@ class PricingEngineIT {
             assertThat(control(market, profile, "RESUME", revision).code()).isEqualTo("TRADING_SUSPENDED");
             assertThat(publish(generation, board).code()).isEqualTo("TRADING_SUSPENDED");
 
+            // A restored publication service has lost the hold; forgetting the acknowledgements states it again.
+            CatalogStack.count(
+                    "market_publication",
+                    "WITH gone AS (DELETE FROM trading_suspension RETURNING 1) SELECT count(*) FROM gone");
+            CatalogStack.count(
+                    "trading_operations",
+                    "WITH gone AS (DELETE FROM outbox_invalidation RETURNING 1) SELECT count(*) FROM gone");
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(30))
+                    .until(() -> CatalogStack.count(
+                                    "market_publication",
+                                    "SELECT count(*) FROM trading_suspension WHERE market_id = ? AND suspended",
+                                    market)
+                            > 0);
             assertThat(ok(get(
                                     trader,
                                     OPERATIONS,

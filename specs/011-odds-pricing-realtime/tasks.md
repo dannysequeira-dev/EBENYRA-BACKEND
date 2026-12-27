@@ -164,6 +164,7 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
 - [ ] K10 Per-service authentication, access lists and network isolation (6).
   Built for the sandbox override, not yet enabled; the services run against it in K11.
 - [ ] K11 Drills, alerts, evidence and sandbox enablement (5, 8).
+  Drill, alerts and runbook built; the broker stays opt-in until the conditions are reviewed.
 
 ## C6 — complete delivery
 - [ ] T601 Extend root reactor/service registry, ArchUnit controls and

@@ -55,7 +55,7 @@ final class ListenerLoop {
     private final FactQuarantine quarantine;
     private final AtomicLong quarantined = new AtomicLong();
     private volatile boolean stalled;
-    private boolean blocked;
+    private volatile boolean blocked;
     private String topicId = "";
     private String failing = "";
     private int attempts;
@@ -82,6 +82,9 @@ final class ListenerLoop {
 
     void bindTo(MeterRegistry registry) {
         Gauge.builder("ebenyra.facts.stalled", this, loop -> loop.stalled ? 1 : 0)
+                .tag("producer", handler.producer())
+                .register(registry);
+        Gauge.builder("ebenyra.facts.blocked", this, loop -> loop.blocked ? 1 : 0)
                 .tag("producer", handler.producer())
                 .register(registry);
         FunctionCounter.builder("ebenyra.facts.quarantined", quarantined, AtomicLong::get)
@@ -179,6 +182,7 @@ final class ListenerLoop {
     private boolean assign() {
         String name = BrokerProperties.topic(handler.producer());
         if (consumer.partitionsFor(name, METADATA_WAIT).isEmpty()) {
+            stalled = true;
             return false;
         }
         TopicDescription topic = describe(name);

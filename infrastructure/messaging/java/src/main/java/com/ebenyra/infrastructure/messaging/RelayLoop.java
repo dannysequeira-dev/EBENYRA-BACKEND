@@ -1,16 +1,24 @@
 package com.ebenyra.infrastructure.messaging;
 
 import com.ebenyra.infrastructure.outbox.OutboxRelay;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 
 /** Runs the relay on one thread. A failure is logged and tried again; the outbox keeps the facts. */
-final class RelayLoop implements SmartLifecycle {
+final class RelayLoop implements SmartLifecycle, MeterBinder {
+
+    private static final int BATCH = 100;
+
+    private final AtomicLong unsent = new AtomicLong();
 
     private static final Logger LOG = LoggerFactory.getLogger(RelayLoop.class);
 
@@ -33,9 +41,10 @@ final class RelayLoop implements SmartLifecycle {
 
     private void once() {
         try {
-            relay.relay(100);
+            unsent.set(relay.relay(BATCH) < BATCH ? 0 : relay.unacknowledged());
         } catch (RuntimeException failed) {
             LOG.warn("Relaying facts failed and is tried again", failed);
+            count();
         }
     }
 
@@ -56,5 +65,18 @@ final class RelayLoop implements SmartLifecycle {
     @Override
     public synchronized boolean isRunning() {
         return executor != null;
+    }
+
+    private void count() {
+        try {
+            unsent.set(relay.unacknowledged());
+        } catch (RuntimeException unread) {
+            LOG.warn("Unsent facts could not be counted", unread);
+        }
+    }
+
+    @Override
+    public void bindTo(MeterRegistry registry) {
+        Gauge.builder("ebenyra.facts.unsent", unsent, AtomicLong::get).register(registry);
     }
 }

@@ -127,6 +127,7 @@ with one synthetic login per service, deny by default, grants per topic, no publ
 the broker and its clients. There is no TLS. `scripts/check-facts-access.sh`, run by the image gate, compares the grants with the exact set and shows that a
 granted write and read work and that others and a wrong secret are refused. `scripts/check-facts-drill.sh`, also in the image gate, runs the five services
 against it and shows the player view following the board through a broker restart, a consumer restart and a lost log,
+facts delivered again changing nothing, the view catching up after a restore of its database,
 and a fixture status passing through both consumers. Alerts for stalled, blocked and quarantining consumers, unsent facts and unacknowledged
 invalidations are loaded in the sandbox; none has been seen to fire. The runbook is
 `docs/operations/facts-transport.md`. The override stays opt-in.

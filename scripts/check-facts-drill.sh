@@ -1,7 +1,8 @@
 #!/bin/sh
 # Drill of the sandbox broker (ADR-028) over the shipped images, in a sandbox on which catalog-smoke.sh has run.
 # It adds the broker, switches the services onto it and shows that the player view follows the board and the fixture:
-# normally, after a broker restart, after a consumer restart and after the broker lost its log. Nothing but the facts
+# normally, after a broker restart, after a consumer restart, after the broker lost its log, after facts are delivered
+# again and after the view is restored from a backup. Nothing but the facts
 # moves the view. Usage: sh scripts/check-facts-drill.sh <compose project>
 set -eu
 cd "$(dirname "$0")/.."
@@ -112,6 +113,43 @@ eventually "a fixture status reaches the view through both consumers" SUSPENDED 
 eventually "the publication service learned the status from the fact" event-lifecycle sql db_market_publication \
   "SELECT actor FROM event_board_change WHERE event_id = '$EVENT' AND sporting_status = 'SUSPENDED'
      ORDER BY revision LIMIT 1"
+
+# The same facts delivered again change nothing: the position of the fixture consumer is put back to the start.
+board_revision=$(revision)
+changes() { sql db_market_publication "SELECT count(*) FROM event_board_change WHERE event_id = '$EVENT'"; }
+read_to() { sql db_market_publication "SELECT sum(next_offset) FROM consumer_position
+  WHERE consumer = 'market-publication-board-1'"; }
+recorded=$(changes)
+reached=$(read_to)
+[ "$reached" -gt 0 ] || fail "nothing was read that could be delivered again"
+compose stop market-publication >/dev/null 2>&1
+sql db_market_publication "UPDATE consumer_position SET next_offset = 0, leader_epoch = NULL
+  WHERE consumer = 'market-publication-board-1'" >/dev/null
+compose up --detach --wait --wait-timeout 180 market-publication >/dev/null 2>&1 \
+  || fail "the publication service did not start"
+eventually "the publication service reads the delivered facts again" "$reached" read_to
+[ "$(revision)" = "$board_revision" ] && [ "$(changes)" = "$recorded" ] || fail "a repeated fact changed the board"
+[ "$(sql db_market_publication 'SELECT count(*) FROM fact_quarantine')" = 0 ] || fail "a repeated fact was quarantined"
+pass "facts delivered again change and block nothing"
+
+# A view restored from a backup holds older positions and reads on from them.
+compose stop experience-query >/dev/null 2>&1
+compose exec -T catalog-postgres pg_dump -U experience_query_backup --format=custom --file=/tmp/view.dump \
+  db_experience_query || fail "the view could not be backed up"
+compose up --detach --wait --wait-timeout 180 experience-query >/dev/null 2>&1 || fail "the consumer did not start"
+board OFF_BOARD after-view-backup
+eventually "the view moves on after its backup" OFF_BOARD view intent
+compose stop experience-query >/dev/null 2>&1
+sql postgres "DROP DATABASE db_experience_query WITH (FORCE)" >/dev/null
+sql postgres "CREATE DATABASE db_experience_query OWNER experience_query_owner" >/dev/null
+sql postgres "REVOKE CONNECT, TEMPORARY ON DATABASE db_experience_query FROM PUBLIC" >/dev/null
+sql postgres "GRANT CONNECT ON DATABASE db_experience_query
+  TO experience_query_app, experience_query_backup, experience_query_ro" >/dev/null
+compose exec -T catalog-postgres pg_restore -U catalog_admin --exit-on-error --dbname=db_experience_query \
+  /tmp/view.dump || fail "the view could not be restored"
+[ "$(view intent)" = ON_BOARD ] || fail "the restored view is not the one that was backed up"
+compose up --detach --wait --wait-timeout 180 experience-query >/dev/null 2>&1 || fail "the consumer did not start"
+eventually "a restored view reads on from its restored position and catches up" OFF_BOARD view intent
 
 unsent="SELECT count(*) FROM outbox_event o WHERE NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.event_id)
      AND NOT EXISTS (SELECT 1 FROM outbox_exclusion x WHERE x.event_id = o.event_id)"

@@ -15,3 +15,6 @@ Everything listed is covered again only by the final run of both gates on the fi
 Image gate passed at `c0fb7c1` (2026-12-26): covers the rows above up to that commit for the image gate only.
 | K10 (broker logins, access lists, network) | gate lint steps, focused catalog and architecture tests, facts access script | full gate, image gate |
 | K11 (facts drill, alerts, runbook) | gate lint steps, focused catalog and architecture tests, facts access script and drill | full gate, image gate |
+
+Image gate passed at `0b895e5` (2026-12-26), with the broker access check and the facts drill: covers the rows above for the image gate only.
+| K11 (S10 legacy cutover test, redelivery and view restore drills) | focused catalog and architecture tests, facts drill | full gate, image gate |

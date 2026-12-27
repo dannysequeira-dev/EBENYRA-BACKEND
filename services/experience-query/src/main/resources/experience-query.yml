@@ -68,6 +68,13 @@ ebenyra:
     board:
       url: ${EBENYRA_BOARD_URL}
       token: ${EBENYRA_BOARD_TOKEN}
+    # Read-only credentials of the owners of what a card names.
+    events:
+      url: ${EBENYRA_EVENTS_URL}
+      token: ${EBENYRA_EVENTS_TOKEN}
+    catalog:
+      url: ${EBENYRA_CATALOG_URL}
+      token: ${EBENYRA_CATALOG_TOKEN}
     scopes: ${EBENYRA_PROJECTION_SCOPES}
     # tenant/book/profile of each book's MAIN pricing profile; a book without one shows no price to players.
     main-profiles: ${EBENYRA_PROJECTION_MAIN_PROFILES:}

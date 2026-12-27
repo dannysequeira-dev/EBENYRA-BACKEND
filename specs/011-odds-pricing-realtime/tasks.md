@@ -143,6 +143,11 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
 T503, first part: the player view shows offers of the book's configured MAIN profile only, and none where no MAIN
 profile is configured. Open in T503: cursors, bounds of the market list, query plans.
 
+T502, first part: S35 keeps a card per board event (S07 at the board's revision) and the S06 names it pins, read in
+the background with read-only credentials; no broker edge is added. Two new runtime reads, both under D011-10:
+S35 to S07 (`events:read`) and S35 to S06 (`catalog:read`). Open: use of the cards in lists, detail, navigation and
+competition reads (T502-T503), plan.md edges and runbook, review.
+
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.

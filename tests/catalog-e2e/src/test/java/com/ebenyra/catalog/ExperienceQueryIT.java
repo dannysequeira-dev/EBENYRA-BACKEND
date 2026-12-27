@@ -68,6 +68,12 @@ class ExperienceQueryIT {
                 new BoardRow(event, revision, intent, "SCHEDULED", 1, until));
     }
 
+    private void board(UUID event, long revision, String intent, Instant until, int ownerRevision) {
+        projection.boardChanged(
+                delivery("EventBoardChanged", event, revision, intent + until),
+                new BoardRow(event, revision, intent, "SCHEDULED", ownerRevision, until));
+    }
+
     private void offer(UUID event, UUID profile, UUID market, long revision, String state, UUID generation) {
         projection.offered(
                 delivery("MarketOpened", market, revision, state + generation),
@@ -123,6 +129,42 @@ class ExperienceQueryIT {
         assertThat(locks(event)).containsEntry(home.toString(), false);
         board(event, 2, "ON_BOARD", soon);
         assertThat(locks(event)).containsEntry(home.toString(), true);
+    }
+
+    @Test
+    void theCardOfABoardEventIsReadFromItsOwnersAndNotInventedWhileOneIsSilent() throws Exception {
+        String code = "C" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        var events = new EventFixtures(stack);
+        UUID event =
+                new MarketFixtures(stack).game(events, events.sport(code), code).event();
+        int revision = Math.toIntExact(
+                CatalogStack.count("event_lifecycle", "SELECT revision FROM event WHERE id = ?", event));
+        board(event, 1, "ON_BOARD", soon, revision);
+        String cards = "SELECT count(*) FROM event_card WHERE event_id = ?";
+        try (var silent = ExperienceView.start(stack)) {
+            silent.getBean(com.ebenyra.experiencequery.application.CardService.class)
+                    .fill();
+            assertThat(CatalogStack.count("experience_query", cards, event)).isZero();
+        }
+        try (var filled = ExperienceView.start(
+                stack,
+                "--EBENYRA_EVENTS_URL=" + CatalogStack.url(stack.events),
+                "--EBENYRA_CATALOG_URL=" + CatalogStack.url(stack.catalog))) {
+            var service = filled.getBean(com.ebenyra.experiencequery.application.CardService.class);
+            org.awaitility.Awaitility.await()
+                    .atMost(java.time.Duration.ofSeconds(30))
+                    .until(() -> {
+                        service.fill();
+                        return CatalogStack.count("experience_query", cards, event) == 1;
+                    });
+            assertThat(CatalogStack.count(
+                            "experience_query",
+                            "SELECT count(*) FROM event_card c JOIN catalog_name n ON n.tenant_id = c.tenant_id"
+                                    + " AND n.entry_id = c.sport_id AND n.revision = c.sport_revision"
+                                    + " WHERE c.event_id = ?",
+                            event))
+                    .isOne();
+        }
     }
 
     @Test

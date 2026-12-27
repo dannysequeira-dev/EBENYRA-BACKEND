@@ -74,3 +74,7 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_MARKET_CATALOG_SHA256}
         permissions: ["catalog:read"]
         scopes: ${EBENYRA_CALLER_MARKET_CATALOG_SCOPES}
+      experience-query:
+        token-sha256: ${EBENYRA_CALLER_EXPERIENCE_SHA256}
+        permissions: ["catalog:read"]
+        scopes: ${EBENYRA_CALLER_EXPERIENCE_SCOPES}

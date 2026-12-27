@@ -39,6 +39,7 @@ final class CatalogStack implements AutoCloseable {
     static final String OPERATIONS = "synthetic-catalog-operations-token";
     static final String EVENTS = "synthetic-event-lifecycle-token";
     static final String MARKETS = "synthetic-market-catalog-token";
+    static final String CARDS = "synthetic-experience-card-token";
     static final String PRICING = "synthetic-pricing-engine-token";
     static final String MARKET_READER = "synthetic-market-reader-token";
     static final String EVENT_READER = "synthetic-event-reader-token";
@@ -69,6 +70,8 @@ final class CatalogStack implements AutoCloseable {
                         "sports_catalog",
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(CARDS),
+                        "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_EVENT_LIFECYCLE_SHA256=" + sha(EVENTS),
                         "--EBENYRA_CALLER_EVENT_LIFECYCLE_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_MARKET_CATALOG_SHA256=" + sha(MARKETS),
@@ -122,6 +125,8 @@ final class CatalogStack implements AutoCloseable {
                 "--ebenyra.auth.callers.reader.scopes=" + scopes,
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(CARDS),
+                "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + scopes,
                 "--EBENYRA_CALLER_MARKET_CATALOG_SHA256=" + sha(MARKETS),
                 "--EBENYRA_CALLER_MARKET_CATALOG_SCOPES=" + scopes);
         return EventLifecycleApplication.builder()

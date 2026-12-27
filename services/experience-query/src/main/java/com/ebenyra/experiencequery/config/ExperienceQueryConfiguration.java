@@ -3,11 +3,17 @@ package com.ebenyra.experiencequery.config;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.adapter.out.http.HttpBoardSnapshots;
+import com.ebenyra.experiencequery.adapter.out.http.HttpCatalogNames;
+import com.ebenyra.experiencequery.adapter.out.http.HttpEventCards;
+import com.ebenyra.experiencequery.application.CardService;
 import com.ebenyra.experiencequery.application.ProjectionService;
 import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.RebuildService;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
+import com.ebenyra.experiencequery.application.port.CardStore;
+import com.ebenyra.experiencequery.application.port.CatalogNames;
 import com.ebenyra.experiencequery.application.port.Deliveries;
+import com.ebenyra.experiencequery.application.port.EventCards;
 import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
@@ -23,12 +29,14 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The composition root of S35. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ExperienceProperties.class)
+@EnableScheduling
 public class ExperienceQueryConfiguration {
 
     @Bean
@@ -39,19 +47,45 @@ public class ExperienceQueryConfiguration {
     }
 
     @Bean
+    EventCards eventCards(
+            ExperienceProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        return new HttpEventCards(properties.events().url(), properties.events().token(), builder, json, transport);
+    }
+
+    @Bean
+    CatalogNames catalogNames(
+            ExperienceProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        return new HttpCatalogNames(
+                properties.catalog().url(), properties.catalog().token(), builder, json, transport);
+    }
+
+    @Bean
+    CardService cardService(
+            CardStore store,
+            EventCards events,
+            CatalogNames catalog,
+            UnitOfWork transaction,
+            ExperienceProperties properties) {
+        return new CardService(store, events, catalog, transaction, scopes(properties));
+    }
+
+    @Bean
     RebuildService rebuildService(
+            CardStore cards,
             ProjectionStore store,
             FeedPosition feed,
             BoardSnapshots snapshots,
             UnitOfWork transaction,
             ExperienceProperties properties,
             Environment environment) {
-        List<Scope> scopes = properties.scopes().stream()
-                .map(scope -> scope.split("/", 2))
-                .map(parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])))
-                .toList();
         return new RebuildService(
-                store, feed, snapshots, transaction, scopes, environment.containsProperty("ebenyra.broker.bootstrap"));
+                cards,
+                store,
+                feed,
+                snapshots,
+                transaction,
+                scopes(properties),
+                environment.containsProperty("ebenyra.broker.bootstrap"));
     }
 
     @Bean
@@ -72,5 +106,12 @@ public class ExperienceQueryConfiguration {
                         parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])),
                         parts -> UUID.fromString(parts[2])));
         return new QueryService(store, transaction, Clock.systemUTC(), mainProfiles);
+    }
+
+    private static List<Scope> scopes(ExperienceProperties properties) {
+        return properties.scopes().stream()
+                .map(scope -> scope.split("/", 2))
+                .map(parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])))
+                .toList();
     }
 }

@@ -30,12 +30,19 @@ final class ExperienceView {
                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATOR),
                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_BOARD_TOKEN=" + BOARD_TOKEN,
+                "--EBENYRA_EVENTS_TOKEN=" + CatalogStack.CARDS,
+                "--EBENYRA_CATALOG_TOKEN=" + CatalogStack.CARDS,
                 "--EBENYRA_PROJECTION_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_PROJECTION_MAIN_PROFILES=" + stack.tenant + "/" + stack.book + "/" + MAIN);
         // Given twice, an argument is read as both values joined, so the unreachable owner is only a default.
         var given = new java.util.ArrayList<>(java.util.Arrays.asList(extra));
         if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_BOARD_URL="))) {
             given.add("--EBENYRA_BOARD_URL=http://127.0.0.1:1");
+        }
+        for (String owner : List.of("EVENTS", "CATALOG")) {
+            if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_" + owner + "_URL="))) {
+                given.add("--EBENYRA_" + owner + "_URL=http://127.0.0.1:1");
+            }
         }
         return ExperienceQueryApplication.builder()
                 .run(java.util.stream.Stream.concat(java.util.Arrays.stream(base), given.stream())

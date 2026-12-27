@@ -4,6 +4,7 @@ import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
+import com.ebenyra.experiencequery.application.port.CardStore;
 import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.UUID;
  */
 public class RebuildService {
 
+    private final CardStore cards;
     private final ProjectionStore store;
     private final FeedPosition feed;
     private final BoardSnapshots snapshots;
@@ -23,6 +25,7 @@ public class RebuildService {
     private final boolean consumed;
 
     public RebuildService(
+            CardStore cards,
             ProjectionStore store,
             FeedPosition feed,
             BoardSnapshots snapshots,
@@ -30,6 +33,7 @@ public class RebuildService {
             List<Scope> scopes,
             boolean consumed) {
         this.consumed = consumed;
+        this.cards = cards;
         this.store = store;
         this.feed = feed;
         this.snapshots = snapshots;
@@ -50,11 +54,14 @@ public class RebuildService {
      * reads the facts. The answer then counts no events yet.
      */
     public Result requested() {
+        // An owner that was restored can state a revision again with other content, so its cards are read again.
         if (!consumed) {
+            transaction.run(cards::clear);
             transaction.run(feed::forget);
             return rebuild();
         }
         return transaction.call(() -> {
+            cards.clear();
             feed.forget();
             return new Result(store.beginRebuild(), 0);
         });

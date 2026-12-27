@@ -314,7 +314,9 @@
     {
       "name": "api-gateway",
       "profile": "infrastructure-oriented",
-      "persistence": "none-stateless"
+      "persistence": "none-stateless",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/api-gateway", "kind": "service"}]
     },
     {
       "name": "websocket-gateway",

@@ -198,3 +198,29 @@ and push.
 - Final delivery uses `scripts/push-checked.sh`: both complete gates pass on the exact final HEAD, including the
   financial tests, disaster recovery, Kafka recovery, database restores, image scan and SBOMs.
 - No force push, push to main, pull request, merge, tag or deployment.
+
+## Owner decision 2026-12-27: sandbox gateway sessions and token forwarding
+
+Approved for the development sandbox only, on these conditions.
+
+1. The temporary realtime session store in S35 is not an identity provider or an authorization authority. Sessions are
+   scoped, expiring, revocable and replaceable by the future Identity service.
+2. The API gateway may forward the caller's token only to explicitly authorized internal services for which that token
+   is valid. Downstream services enforce authorization and scope independently. No privileged fallback credential, no
+   spoofable identity header, no token logging.
+3. WebSocket subscriptions, replay and reconnect enforce the same tenant, book, profile and authorization boundaries
+   as HTTP requests.
+4. The sandbox-only limitations stay explicit. No production-readiness claim, and no expansion into the future Identity
+   specification.
+5. The 60-second expiry of a manual price is recorded for the final functional review (below).
+
+## For final functional review: expiry of a manual price (owner, 2026-12-27)
+
+A price expires 60 seconds after it was made, also when a trader set it by hand. The review must decide who keeps an
+unchanged price on offer, keeping three things apart:
+
+- **Price validity**: how long one calculated price may be offered.
+- **Provider freshness**: how old the source observation behind it is. Stale provider data is never renewed silently.
+- **Event authority**: whether the sporting and board state still permit any offer.
+
+Nothing is changed until then: expiry stays fail closed.

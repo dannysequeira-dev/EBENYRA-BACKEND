@@ -61,12 +61,26 @@ class ModuleGraphTest {
         assertThat(reactor.get("services/parent").dependencies())
                 .extracting(Reactor.Declared::groupId)
                 .doesNotContain(ModuleGraph.GROUP);
-        assertThat(REGISTRY.modules().stream()
-                        .filter(module -> Set.of("container", "service").contains(module.kind()))
-                        .map(Registry.RegisteredModule::path))
-                .hasSize(14)
-                .allMatch(path ->
-                        ModuleGraph.SERVICE_PARENT.equals(reactor.get(path).parentArtifactId()));
+        assertThat(reactor.get("services/stateless-parent").dependencies())
+                .extracting(Reactor.Declared::coordinates)
+                .containsExactlyInAnyOrderElementsOf(
+                        ModuleGraph.INHERITED_DEPENDENCIES.get(ModuleGraph.STATELESS_PARENT));
+        assertThat(reactor.get("services/stateless-parent").dependencies())
+                .extracting(Reactor.Declared::groupId)
+                .doesNotContain(ModuleGraph.GROUP);
+        List<String> executables = REGISTRY.modules().stream()
+                .filter(module -> Set.of("container", "service").contains(module.kind()))
+                .map(Registry.RegisteredModule::path)
+                .toList();
+        assertThat(executables).hasSize(15);
+        assertThat(executables.stream()
+                        .filter(path -> ModuleGraph.STATELESS_PARENT.equals(
+                                reactor.get(path).parentArtifactId())))
+                .containsExactly("services/api-gateway");
+        assertThat(executables.stream()
+                        .filter(path -> ModuleGraph.SERVICE_PARENT.equals(
+                                reactor.get(path).parentArtifactId())))
+                .hasSize(14);
     }
 
     @Test
@@ -299,6 +313,34 @@ class ModuleGraphTest {
                         "fake/core is pure and must have the parent ebenyra-pure-parent",
                         "fake/core names the Spring Boot plugin, which only executables use",
                         "fake/dataaccess takes ebenyra-service-parent and is not an executable");
+    }
+
+    @Test
+    void aStatelessExecutableTakesItsOwnParentAndNothingThatPersists() {
+        var gateway = service("gateway", "none-stateless");
+        Map<String, Reactor.Pom> reactor = new LinkedHashMap<>();
+        reactor.put("", new Reactor.Pom("", "root", "pom", null, List.of("x"), false, List.of()));
+        reactor.put(
+                "fake/gateway",
+                new Reactor.Pom(
+                        "fake/gateway", "gateway", "jar", ModuleGraph.SERVICE_PARENT, List.of(), false, List.of()));
+        reactor.put(
+                "fake/wallet",
+                new Reactor.Pom(
+                        "fake/wallet", "wallet", "jar", ModuleGraph.STATELESS_PARENT, List.of(), false, List.of()));
+        var module = new Registry.RegisteredModule("fake/gateway", "service", gateway, "unused");
+
+        assertThat(ModuleGraph.parentViolations(
+                        reactor,
+                        List.of(module, new Registry.RegisteredModule("fake/wallet", "service", WALLET, "unused"))))
+                .containsExactlyInAnyOrder(
+                        "fake/gateway is an executable and must have the parent ebenyra-stateless-service-parent",
+                        "fake/wallet is an executable and must have the parent ebenyra-service-parent");
+        assertThat(ModuleGraph.violations(
+                        module,
+                        List.of(new ModuleGraph.Dependency("org.postgresql", "postgresql", "jar", "", "runtime")),
+                        Map.of()))
+                .anyMatch(violation -> violation.startsWith("fake/gateway is stateless and may not use"));
     }
 
     // ---- controlled violations of the inheritance and declaration rules ----

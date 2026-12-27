@@ -170,6 +170,10 @@ with an epoch that ends old positions after a rebuild, a block or a restart, bou
 runs out of time. It is read by a use case only. Snapshot reads hand out the position and an internal endpoint returns
 changes since it. Open: a published schema, sessions and revocation, the gateways.
 
+T504: the API gateway forwards a fixed table of player, staff and partner routes with the caller's own token
+(owner decision 2026-12-27). Built with a stateless service parent. Open: integration and partner config routes,
+review, and the full image gate.
+
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.

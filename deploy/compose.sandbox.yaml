@@ -384,6 +384,29 @@ services:
       EBENYRA_CATALOG_TOKEN: synthetic-sandbox-experience-card-token
     networks: [catalog-data, catalog-api, observability]
 
+  api-gateway:
+    <<: *service
+    image: ebenyra/api-gateway:local
+    build: {context: .., dockerfile: services/api-gateway/Dockerfile}
+    # It waits for nothing: an unreachable service is answered as unavailable.
+    depends_on: {}
+    environment:
+      <<: *telemetry
+      EBENYRA_TRANSPORT_INSECURE_ALLOWED: "true"
+      EBENYRA_CALLER_PLAYER_SHA256: 2f0af0db63493a64758b21a3ea7542a363f7d1bcfbdd5d4ee1444ce097bc0f54
+      EBENYRA_CALLER_PLAYER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_SYNTHETIC_PROVIDER_SHA256: 310c5093fa72f2936ea54e186d3c3b6745e2b2fe6d96d115ded7f8be715bceaa
+      EBENYRA_CALLER_SYNTHETIC_PROVIDER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_EXPERIENCE_URL: http://experience-query:8080
+      EBENYRA_TRADING_URL: http://trading-operations:8080
+      EBENYRA_PUBLICATION_URL: http://market-publication:8080
+      EBENYRA_FEED_URL: http://sports-feed-adapter:8080
+    # The only published port of the services, on the loopback interface.
+    ports: ["127.0.0.1:8085:8080"]
+    networks: [edge, catalog-api, observability]
+
   event-lifecycle:
     <<: *service
     image: ebenyra/event-lifecycle:local

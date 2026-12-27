@@ -6,7 +6,7 @@ top=$(git rev-parse --show-toplevel) || { echo "Not inside a git work tree." >&2
 cd "$top" || { echo "Cannot enter $top." >&2; exit 1; }
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-SERVICES="wallet ledger transactions reconciliation recovery-control sports-catalog event-lifecycle market-catalog probability-model pricing-engine sports-feed-adapter trading-operations market-publication experience-query"
+SERVICES="wallet ledger transactions reconciliation recovery-control sports-catalog event-lifecycle market-catalog probability-model pricing-engine sports-feed-adapter trading-operations market-publication experience-query api-gateway"
 # The sandbox is opened with keys that are generated here, each run, and never committed. They live
 # in this directory until the run ends.
 RECOVERY=.artifacts/recovery
@@ -153,6 +153,16 @@ SCOPE='"tenantId":"00000000-0000-4000-8000-000000000001","bookId":"00000000-0000
 out=$(call "http://ledger:8080/internal/v1/journals/00000000-0000-4000-8000-000000000003")
 echo "$out" | grep -q ' 401' || fail "unauthenticated ledger call was not refused: $out"
 pass "unauthenticated calls are refused"
+
+# The API gateway is the one published port: it admits listed routes of the caller's audience and nothing else.
+edge() { curl -s -o /dev/null -w '%{http_code}' --max-time 40 "$@" || :; }
+player="Authorization: Bearer synthetic-sandbox-player-token"
+events="http://127.0.0.1:8085/player/v1/events?tenantId=00000000-0000-4000-8000-000000000001&bookId=00000000-0000-4000-8000-000000000002"
+[ "$(edge "$events")" = "401" ] || fail "the gateway answered an unauthenticated request"
+[ "$(edge -H "$player" "$events")" = "200" ] || fail "a player read did not pass the gateway"
+[ "$(edge -H "$player" http://127.0.0.1:8085/staff/v1/trading/history)" = "403" ] || fail "a player reached a staff route"
+[ "$(edge -H "$player" http://127.0.0.1:8085/internal/v1/stream)" = "404" ] || fail "an unlisted path passed the gateway"
+pass "the gateway forwards a listed player read and refuses other audiences and paths"
 
 out=$(call --header "Authorization: Bearer synthetic-sandbox-player-account-token" \
   --header "Content-Type: application/json" --header "X-Correlation-Id: smoke-correlation-1" \

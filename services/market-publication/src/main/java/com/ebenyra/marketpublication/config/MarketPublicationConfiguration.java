@@ -70,7 +70,8 @@ public class MarketPublicationConfiguration {
             UnitOfWork transaction,
             PublicationProperties properties,
             ServiceAuthProperties callers) {
-        CallerPolicy.requireExplicitScopes(callers, Set.of("board:read", "board:write", "invalidations:write"));
+        CallerPolicy.requireExplicitScopes(
+                callers, Set.of("board:read", "board:write", "publications:write", "invalidations:write"));
         return new BoardService(
                 store, facts, fixtures, commands, transaction, Clock.systemUTC(), properties.maxAuthorityAge());
     }

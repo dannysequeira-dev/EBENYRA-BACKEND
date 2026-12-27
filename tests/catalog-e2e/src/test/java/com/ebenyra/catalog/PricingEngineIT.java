@@ -1107,7 +1107,16 @@ class PricingEngineIT {
                 .body();
         int revision = view();
         assertThat(publish(first, revision).code()).isEqualTo("EVENT_NOT_OFFERED");
+        var early = stack.command(
+                "generationId", first.get("generationId").asString(), "expectedBoardRevision", revision + 1);
+        assertThat(post(publication, OPERATIONS, "/internal/v1/publications", early)
+                        .code())
+                .isEqualTo("REVISION_CONFLICT");
         revision = board("ON_BOARD", revision);
+        // A refused key keeps its answer, so that an attempt still on its way cannot succeed after it.
+        assertThat(post(publication, OPERATIONS, "/internal/v1/publications", early)
+                        .code())
+                .isEqualTo("REVISION_CONFLICT");
 
         var command =
                 stack.command("generationId", first.get("generationId").asString(), "expectedBoardRevision", revision);

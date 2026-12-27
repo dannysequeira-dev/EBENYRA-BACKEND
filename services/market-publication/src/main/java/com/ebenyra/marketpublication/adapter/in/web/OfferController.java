@@ -64,7 +64,7 @@ public class OfferController {
     @PostMapping("/publications")
     public PublicationService.Receipt publish(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody PublicationRequest request) {
-        caller.require("board:write");
+        caller.require("publications:write");
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         return publications.publish(new PublicationService.Command(
                 scope,

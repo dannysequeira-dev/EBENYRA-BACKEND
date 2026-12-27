@@ -2,6 +2,7 @@ package com.ebenyra.marketpublication.application;
 
 import com.ebenyra.common.application.ports.IdempotentCommands;
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.common.domain.valueobjects.Scope;
@@ -80,7 +81,23 @@ public class PublicationService {
     }
 
     /** @param held markets that got the new price and stay suspended by a trader */
-    public record Receipt(UUID generationId, UUID eventId, int opened, int suspended, int held) {}
+    public record Receipt(UUID generationId, UUID eventId, int opened, int suspended, int held, Refusal refusal) {
+
+        static Receipt refused(UUID generationId, Problem problem) {
+            return new Receipt(
+                    generationId, null, 0, 0, 0, new Refusal(problem.kind(), problem.code(), problem.getMessage()));
+        }
+
+        private Receipt orThrow() {
+            if (refusal != null) {
+                throw new Problem(refusal.kind(), refusal.code(), refusal.message(), false);
+            }
+            return this;
+        }
+    }
+
+    /** Why a publication was refused, kept under its key so that the answer to the key never changes. */
+    public record Refusal(ErrorKind kind, String code, String message) {}
 
     /** What a book offers for a market now. */
     public record View(
@@ -98,9 +115,32 @@ public class PublicationService {
         }
     }
 
+    /**
+     * A refusal is as final as a success: a caller that lost an answer may read either under the same key, and an
+     * earlier attempt that is still on its way cannot succeed after the key was answered with a refusal.
+     */
     public Receipt publish(Command command) {
-        Scope scope = command.scope();
         String hash = RequestHash.of(command.generationId(), command.expectedBoardRevision(), command.reason());
+        try {
+            return attempt(command, hash).orThrow();
+        } catch (Problem problem) {
+            if (problem.kind() == ErrorKind.UNAVAILABLE || "IDEMPOTENCY_CONFLICT".equals(problem.code())) {
+                throw problem;
+            }
+            // Should another attempt have been answered meanwhile, its answer stands.
+            return transaction
+                    .call(() -> commands.execute(
+                            command.scope(),
+                            command.idempotencyKey(),
+                            hash,
+                            Receipt.class,
+                            () -> Receipt.refused(command.generationId(), problem)))
+                    .orThrow();
+        }
+    }
+
+    private Receipt attempt(Command command, String hash) {
+        Scope scope = command.scope();
         if (transaction.readOnly(() -> boards.answered(scope, command.idempotencyKey()))) {
             return transaction.call(() -> commands.execute(scope, command.idempotencyKey(), hash, Receipt.class, () -> {
                 throw new IllegalStateException("A committed command does not run again");
@@ -247,7 +287,7 @@ public class PublicationService {
                 suspended++;
             }
         }
-        return new Receipt(command.generationId(), event, members.size() - held, suspended, held);
+        return new Receipt(command.generationId(), event, members.size() - held, suspended, held, null);
     }
 
     private Instant now() {

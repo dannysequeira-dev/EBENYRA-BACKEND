@@ -71,3 +71,7 @@ configure one yet.
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+Publishing needs `publications:write`, apart from `board:write`. A publication key is answered once: a refusal
+(invalid, conflicting or unknown input) is kept under it and replayed, so a caller that lost an answer can rely on
+what the key says later; only an unavailable owner records nothing. A new attempt after a refusal needs a new key.

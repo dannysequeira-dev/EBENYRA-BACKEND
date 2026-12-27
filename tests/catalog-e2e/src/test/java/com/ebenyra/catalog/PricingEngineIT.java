@@ -594,9 +594,9 @@ class PricingEngineIT {
                             .code())
                     .isEqualTo("INSTRUCTION_IN_PROGRESS");
         }
-        var left = trading.getBean(com.ebenyra.tradingoperations.application.InstructionService.class)
-                .resume();
-        assertThat(left.open()).isZero();
+        var instructions = trading.getBean(com.ebenyra.tradingoperations.application.InstructionService.class);
+        instructions.resume();
+        assertThat(instructions.unsettled().open()).isZero();
         assertThat(ok(instruct(trading, command)).body().get("state").asString())
                 .isEqualTo("APPLIED");
         assertThat(offer(market, profile).get("available").asBoolean()).isTrue();

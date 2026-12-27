@@ -33,6 +33,9 @@ public class InstructionService {
 
     private static final Logger LOG = LoggerFactory.getLogger(InstructionService.class);
     private static final int MAX_RESUMED = 200;
+    private static final Duration PASS_LIMIT = Duration.ofSeconds(30);
+    private static final String WORKER = "trading-operations:resume";
+    private static final String EXPIRED = "EXPIRED_UNPRICED";
     private static final Duration RESUMABLE_UNPRICED = Duration.ofMinutes(5);
 
     private final InstructionStore store;
@@ -113,7 +116,7 @@ public class InstructionService {
             return known;
         });
         if (current.state() == Instruction.State.RECEIVED) {
-            current = calculate(command.scope(), current, command.actor());
+            current = price(command.scope(), current, command.actor());
         }
         return current.state() == Instruction.State.PUBLICATION_PENDING
                 ? publish(command.scope(), current, command.actor())
@@ -181,33 +184,48 @@ public class InstructionService {
     /** @param open how many are still unsettled, and how long the oldest of them has waited */
     public record Unsettled(int open, Duration oldest) {}
 
-    /**
-     * Takes up publications that no caller is waiting for. A priced instruction is published as often as needed: the
-     * owner judges the board revision and the price's expiry. One that was never priced is only taken up while it is
-     * young, so that a trader's old odds are not priced long after they were stated.
-     */
-    public Unsettled resume() {
-        for (var open : transaction.readOnly(() -> store.unsettled(MAX_RESUMED))) {
-            Instruction instruction = open.instruction();
-            try {
-                if (instruction.state() == Instruction.State.RECEIVED
-                        && instruction.receivedAt().isAfter(now().minus(RESUMABLE_UNPRICED))) {
-                    instruction = calculate(open.scope(), instruction, instruction.actor());
-                }
-                if (instruction.state() == Instruction.State.PUBLICATION_PENDING) {
-                    publish(open.scope(), instruction, instruction.actor());
-                }
-            } catch (RuntimeException failed) {
-                // One instruction must not keep the others waiting; it stays open and is taken up again.
-                LOG.warn("Instruction {} could not be taken up", instruction.id(), failed);
-            }
-        }
+    public Unsettled unsettled() {
         List<InstructionStore.Open> left = transaction.readOnly(() -> store.unsettled(MAX_RESUMED));
         return new Unsettled(
                 left.size(),
                 left.isEmpty()
                         ? Duration.ZERO
                         : Duration.between(left.getFirst().instruction().receivedAt(), now()));
+    }
+
+    /**
+     * Takes up publications that no caller is waiting for. A priced instruction is published as often as needed: the
+     * owner judges the board revision and the price's expiry. One that was never priced is priced only while it is
+     * young and ended afterwards, so that a trader's old odds are not priced long after they were stated. A pass is
+     * bounded in time, and what it does not reach is taken up by the next one.
+     */
+    public void resume() {
+        Instant end = now().plus(PASS_LIMIT);
+        for (var open : transaction.readOnly(() -> store.unsettled(MAX_RESUMED))) {
+            if (now().isAfter(end)) {
+                return;
+            }
+            Instruction instruction = open.instruction();
+            try {
+                if (instruction.state() == Instruction.State.RECEIVED) {
+                    instruction = price(open.scope(), instruction, WORKER);
+                }
+                if (instruction.state() == Instruction.State.PUBLICATION_PENDING) {
+                    publish(open.scope(), instruction, WORKER);
+                }
+            } catch (RuntimeException failed) {
+                // One instruction must not keep the others waiting; it stays open and is taken up again.
+                LOG.warn("Instruction {} could not be taken up", instruction.id(), failed);
+            }
+        }
+    }
+
+    /** Prices an instruction, unless it was to be published and has waited too long for its price. */
+    private Instruction price(Scope scope, Instruction instruction, String actor) {
+        if (instruction.publication() != null && instruction.receivedAt().isBefore(now().minus(RESUMABLE_UNPRICED))) {
+            return decide(scope, instruction.rejected(EXPIRED, now()), actor);
+        }
+        return calculate(scope, instruction, actor);
     }
 
     public Instruction get(Scope scope, UUID id) {
@@ -241,6 +259,10 @@ public class InstructionService {
                 instruction.calculated(calculated.generationId(), calculated.prices(), now());
             case Pricing.Outcome.Refused refused -> instruction.rejected(refused.code(), now());
         };
+        return decide(scope, decided, actor);
+    }
+
+    private Instruction decide(Scope scope, Instruction decided, String actor) {
         return transaction.call(() -> {
             if (!store.decide(scope, decided, actor)) {
                 Instruction first = store.byId(scope, decided.id()).orElseThrow(Problem::notFound);

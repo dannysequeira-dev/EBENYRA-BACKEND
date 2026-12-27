@@ -38,8 +38,8 @@ keep a correlation id only when the request has one.
 
 Not tested: overlapping attempts of one key, database guards, foreign-scope reads and the input bounds.
 
-Not implemented: publication of an instruction (S14 receives suspensions only); main-line moves, follow rules, overrides,
-locks and line profiles (T304); background retry and orchestration (T305); history by event, profile or time.
+Not implemented: main-line moves, follow rules, overrides,
+locks and line profiles (T304); history by event, profile or time.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
@@ -52,7 +52,8 @@ published as `PUBLICATION_PENDING`, and settled as `APPLIED` or `FAILED` with th
 instruction is in flight per profile and event, and a market published before must be priced again or named in
 `withdrawnMarketIds`. While an owner gives no answer the instruction stays open and holds the event; repeating it with
 the same key resumes it, and so does a worker: a priced instruction is published however long it takes, one not yet
-priced only within five minutes of being received. The alert `TradingPublicationStuck` watches the oldest. Not yet: the
+priced only within five minutes of being received and ended as
+`EXPIRED_UNPRICED` afterwards. The alert `TradingPublicationStuck` watches the oldest. Not yet: the
 main line and line profiles.
 
 Publishing needs `trading:publish` besides `trading:instruct`. Limits: prices that were written for an instruction that

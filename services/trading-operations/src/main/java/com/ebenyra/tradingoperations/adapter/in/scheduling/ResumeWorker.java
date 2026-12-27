@@ -27,12 +27,19 @@ public class ResumeWorker {
                 .register(meters);
     }
 
+    private void measure() {
+        var left = instructions.unsettled();
+        open.set(left.open());
+        oldestSeconds.set(left.oldest().toSeconds());
+    }
+
     @Scheduled(fixedDelayString = "${ebenyra.trading.resume-delay:5s}")
     public void resume() {
         try {
-            var left = instructions.resume();
-            open.set(left.open());
-            oldestSeconds.set(left.oldest().toSeconds());
+            // Measured before the work too, so that a slow owner does not hide what is waiting.
+            measure();
+            instructions.resume();
+            measure();
         } catch (RuntimeException failed) {
             LOG.warn("Taking up open publications failed and is tried again", failed);
         }

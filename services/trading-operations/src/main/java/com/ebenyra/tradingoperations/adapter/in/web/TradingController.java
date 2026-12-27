@@ -42,14 +42,25 @@ public class TradingController {
             String reason,
             Instruction.Type type,
             Long policyVersion,
-            List<MarketChange> markets) {
+            List<MarketChange> markets,
+            UUID eventId,
+            Long expectedBoardRevision,
+            List<UUID> withdrawnMarketIds) {
         public InstructionRequest {
+            withdrawnMarketIds = withdrawnMarketIds == null
+                    ? List.of()
+                    : Collections.unmodifiableList(new ArrayList<>(withdrawnMarketIds));
             markets = markets == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(markets));
         }
 
         @Override
         public List<MarketChange> markets() {
             return Collections.unmodifiableList(markets);
+        }
+
+        @Override
+        public List<UUID> withdrawnMarketIds() {
+            return Collections.unmodifiableList(withdrawnMarketIds);
         }
     }
 
@@ -105,7 +116,24 @@ public class TradingController {
                 request.profileId(),
                 request.type(),
                 request.policyVersion(),
-                request.markets()));
+                request.markets(),
+                publication(request)));
+    }
+
+    /** Publishing is asked for by naming the event and the board revision; neither alone is meaningful. */
+    private static Instruction.Publication publication(InstructionRequest request) {
+        if (request.eventId() == null
+                && request.expectedBoardRevision() == null
+                && request.withdrawnMarketIds().isEmpty()) {
+            return null;
+        }
+        if (request.eventId() == null
+                || request.expectedBoardRevision() == null
+                || request.withdrawnMarketIds().stream().anyMatch(java.util.Objects::isNull)) {
+            throw Problem.invalid("INVALID_REQUEST", "A publication names the event and the board revision seen");
+        }
+        return new Instruction.Publication(
+                request.eventId(), request.expectedBoardRevision(), request.withdrawnMarketIds());
     }
 
     @GetMapping("/instructions/{id}")

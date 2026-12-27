@@ -3,6 +3,7 @@ package com.ebenyra.tradingoperations.adapter.out.persistence;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.Priced;
 import java.sql.ResultSet;
@@ -103,6 +104,57 @@ public class JdbcInstructionStore implements InstructionStore {
     }
 
     @Override
+    public boolean settle(Scope scope, Instruction instruction, String actor) {
+        boolean settled = statement(scope, """
+                                UPDATE trading_instruction SET state = :state, refusal_code = :code
+                                WHERE tenant_id = :tenant AND book_id = :book AND id = :id
+                                    AND state = 'PUBLICATION_PENDING'""")
+                        .param("id", instruction.id())
+                        .param("state", instruction.state().name())
+                        .param("code", instruction.refusalCode(), java.sql.Types.VARCHAR)
+                        .update()
+                == 1;
+        if (settled) {
+            record(instruction, actor);
+        }
+        return settled;
+    }
+
+    @Override
+    public EventControl control(Scope scope, UUID profileId, UUID eventId) {
+        statement(scope, """
+                        INSERT INTO trading_event_control (tenant_id, book_id, profile_id, event_id, members)
+                        VALUES (:tenant, :book, :profile, :event, CAST('[]' AS json)) ON CONFLICT DO NOTHING""")
+                .param("profile", profileId)
+                .param("event", eventId)
+                .update();
+        return statement(scope, """
+                        SELECT active_instruction_id, members FROM trading_event_control
+                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
+                            AND event_id = :event FOR UPDATE""")
+                .param("profile", profileId)
+                .param("event", eventId)
+                .query((row, n) -> new EventControl(
+                        row.getObject("active_instruction_id", UUID.class),
+                        List.of(json.readValue(row.getString("members"), UUID[].class))))
+                .single();
+    }
+
+    @Override
+    public void control(Scope scope, UUID profileId, UUID eventId, EventControl control) {
+        statement(scope, """
+                        UPDATE trading_event_control SET active_instruction_id = :active,
+                            members = CAST(:members AS json)
+                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
+                            AND event_id = :event""")
+                .param("profile", profileId)
+                .param("event", eventId)
+                .param("active", control.activeInstructionId(), java.sql.Types.OTHER)
+                .param("members", json.writeValueAsString(control.members()))
+                .update();
+    }
+
+    @Override
     public List<Instruction> history(Scope scope, UUID marketId, UUID after, int limit) {
         return statement(scope, "SELECT " + COLUMNS + """
                          FROM trading_instruction_market m
@@ -140,12 +192,17 @@ public class JdbcInstructionStore implements InstructionStore {
         return switch (Instruction.State.valueOf(row.getString("state"))) {
             case RECEIVED -> received;
             case REJECTED -> received.rejected(row.getString("refusal_code"), decidedAt(row));
-            case CALCULATED ->
-                received.calculated(
-                        row.getObject("generation_id", UUID.class),
-                        List.of(json.readValue(row.getString("prices"), Priced[].class)),
-                        decidedAt(row));
+            case CALCULATED, PUBLICATION_PENDING -> priced(row, received);
+            case APPLIED -> priced(row, received).applied();
+            case FAILED -> priced(row, received).failed(row.getString("refusal_code"));
         };
+    }
+
+    private Instruction priced(ResultSet row, Instruction received) throws SQLException {
+        return received.calculated(
+                row.getObject("generation_id", UUID.class),
+                List.of(json.readValue(row.getString("prices"), Priced[].class)),
+                decidedAt(row));
     }
 
     private static java.time.Instant decidedAt(ResultSet row) throws SQLException {

@@ -79,10 +79,10 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_PRICING_ENGINE_SHA256}
         permissions: ["invalidations:write"]
         scopes: ${EBENYRA_CALLER_PRICING_ENGINE_SCOPES}
-      # trading-operations takes down what a trader holds suspended (ADR-028).
+      # trading-operations publishes what a trader instructs, and takes down what a trader holds suspended (ADR-028).
       trading-operations:
         token-sha256: ${EBENYRA_CALLER_TRADING_OPERATIONS_SHA256}
-        permissions: ["invalidations:write"]
+        permissions: ["publications:write", "invalidations:write"]
         scopes: ${EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES}
   publication:
     # Synthetic sandbox bound: how long a statement of an owner counts.

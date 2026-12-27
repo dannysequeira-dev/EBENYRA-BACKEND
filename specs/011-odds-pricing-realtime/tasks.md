@@ -116,6 +116,9 @@ reviewed to GO for a local commit with the transport off by default. ADR-028 was
 composition, principals and access lists, alerts, restore and fault tests were open then; the K items below record
 what has been built since, the S10 and S12 relays among it.
 
+T305, first part: S13 prices and publishes an instruction with each state saved before the next owner call. Open: the
+resume worker, expiry of unresolved instructions, their meter and alert, review.
+
 ## C5 — materialized experience and gateways
 - [ ] T501 Register S35, independent projection DB, replay log/inbox,
   scope/version guards, bootstrap/rebuild and consistent generation. RT-01.

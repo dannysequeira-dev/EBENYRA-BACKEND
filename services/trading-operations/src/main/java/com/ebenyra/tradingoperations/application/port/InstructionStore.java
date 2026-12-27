@@ -1,6 +1,7 @@
 package com.ebenyra.tradingoperations.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import java.util.List;
 import java.util.Optional;
@@ -20,4 +21,13 @@ public interface InstructionStore {
 
     /** Instructions that name the market, oldest first, after the given one. */
     List<Instruction> history(Scope scope, UUID marketId, UUID after, int limit);
+
+    /** Writes the outcome of an instruction that waits for its publication; false when another one was first. */
+    boolean settle(Scope scope, Instruction instruction, String actor);
+
+    /** The control row of the profile and event, locked until the transaction ends. */
+    EventControl control(Scope scope, UUID profileId, UUID eventId);
+
+    /** Writes the control row that was locked. */
+    void control(Scope scope, UUID profileId, UUID eventId, EventControl control);
 }

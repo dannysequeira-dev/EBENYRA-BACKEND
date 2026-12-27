@@ -43,6 +43,8 @@
       <Field type="com.ebenyra.tradingoperations.application.InstructionService"/>
       <Field type="com.ebenyra.tradingoperations.application.port.InstructionStore"/>
       <Field type="com.ebenyra.tradingoperations.application.port.Pricing"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.InstructionFacts"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.Publications"/>
       <Field type="com.ebenyra.experiencequery.application.ProjectionService"/>
       <Field type="com.ebenyra.experiencequery.application.QueryService"/>
       <Field type="com.ebenyra.experiencequery.application.RebuildService"/>

@@ -41,6 +41,19 @@ public class OutboxInstructionFacts implements InstructionFacts {
     }
 
     @Override
+    public void settled(Scope scope, Instruction instruction) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("instructionId", instruction.id().toString());
+        payload.put("state", instruction.state().name());
+        payload.put("eventId", instruction.publication().eventId().toString());
+        payload.put("generationId", instruction.generationId().toString());
+        if (instruction.refusalCode() != null) {
+            payload.put("refusalCode", instruction.refusalCode());
+        }
+        outbox.append(scope, "TradingInstructionSettled", "TradingInstruction", instruction.id(), 2, payload);
+    }
+
+    @Override
     public void suspensionChanged(Scope scope, Suspension suspension, String actor, String reason) {
         outbox.append(
                 scope,

@@ -46,3 +46,9 @@ locks and line profiles (T304); background retry and orchestration (T305); histo
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+Publication (T305, first part): an instruction that names `eventId` and `expectedBoardRevision` is priced and then
+published as `PUBLICATION_PENDING`, and settled as `APPLIED` or `FAILED` with the publication owner's code. One
+instruction is in flight per profile and event, and a market published before must be priced again or named in
+`withdrawnMarketIds`. While an owner gives no answer the instruction stays open and holds the event; repeating it with
+the same key resumes it. Not yet: a worker that resumes it without the caller, the main line and line profiles.

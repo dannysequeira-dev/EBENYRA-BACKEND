@@ -7,6 +7,8 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.Pricing;
+import com.ebenyra.tradingoperations.application.port.Publications;
+import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import java.time.Clock;
@@ -14,7 +16,9 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -27,11 +31,18 @@ public class InstructionService {
     private final InstructionStore store;
     private final InstructionFacts facts;
     private final Pricing pricing;
+    private final Publications publications;
     private final UnitOfWork transaction;
     private final Clock clock;
 
     public InstructionService(
-            InstructionStore store, InstructionFacts facts, Pricing pricing, UnitOfWork transaction, Clock clock) {
+            InstructionStore store,
+            InstructionFacts facts,
+            Pricing pricing,
+            Publications publications,
+            UnitOfWork transaction,
+            Clock clock) {
+        this.publications = publications;
         this.store = store;
         this.facts = facts;
         this.pricing = pricing;
@@ -47,7 +58,8 @@ public class InstructionService {
             UUID profileId,
             Instruction.Type type,
             Long policyVersion,
-            List<MarketChange> markets) {
+            List<MarketChange> markets,
+            Instruction.Publication publication) {
         public Command {
             if (idempotencyKey == null || !idempotencyKey.matches("[A-Za-z0-9._:-]{1,100}")) {
                 throw Problem.invalid("INVALID_REQUEST", "An idempotency key is required");
@@ -77,9 +89,13 @@ public class InstructionService {
                 command.reason(),
                 command.policyVersion(),
                 command.markets(),
-                now());
+                now(),
+                command.publication());
         Instruction current = transaction.call(() -> {
             if (store.insert(command.scope(), wanted)) {
+                if (wanted.publication() != null) {
+                    claim(command.scope(), wanted);
+                }
                 return wanted;
             }
             Instruction known =
@@ -89,9 +105,68 @@ public class InstructionService {
             }
             return known;
         });
-        return current.state() == Instruction.State.RECEIVED
-                ? calculate(command.scope(), current, command.actor())
+        if (current.state() == Instruction.State.RECEIVED) {
+            current = calculate(command.scope(), current, command.actor());
+        }
+        return current.state() == Instruction.State.PUBLICATION_PENDING
+                ? publish(command.scope(), current, command.actor())
                 : current;
+    }
+
+    /** Holds the event for the instruction, in the transaction that records it. */
+    private void claim(Scope scope, Instruction instruction) {
+        var publication = instruction.publication();
+        EventControl control = store.control(scope, instruction.profileId(), publication.eventId());
+        if (control.activeInstructionId() != null) {
+            throw Problem.conflict("INSTRUCTION_IN_PROGRESS", "Another instruction is in flight for the event");
+        }
+        Set<UUID> covered = new HashSet<>(publication.withdrawnMarketIds());
+        instruction.markets().forEach(change -> covered.add(change.marketId()));
+        if (!covered.containsAll(control.members())) {
+            throw Problem.conflict("INCOMPLETE_FAMILY", "A published market is neither priced nor named as withdrawn");
+        }
+        store.control(
+                scope,
+                instruction.profileId(),
+                publication.eventId(),
+                new EventControl(instruction.id(), control.members()));
+    }
+
+    /** Frees the event; only a published calculation changes which markets it covers. */
+    private void release(Scope scope, Instruction instruction) {
+        var publication = instruction.publication();
+        if (publication == null) {
+            return;
+        }
+        EventControl control = store.control(scope, instruction.profileId(), publication.eventId());
+        List<UUID> members = instruction.state() == Instruction.State.APPLIED
+                ? instruction.markets().stream().map(MarketChange::marketId).toList()
+                : control.members();
+        store.control(scope, instruction.profileId(), publication.eventId(), new EventControl(null, members));
+    }
+
+    private Instruction publish(Scope scope, Instruction instruction, String actor) {
+        Publications.Outcome outcome;
+        try {
+            outcome = publications.publish(scope, instruction);
+        } catch (Problem unknown) {
+            if (unknown.kind() != ErrorKind.UNAVAILABLE) {
+                throw unknown;
+            }
+            return instruction;
+        }
+        Instruction settled = switch (outcome) {
+            case Publications.Outcome.Published published -> instruction.applied();
+            case Publications.Outcome.Refused refused -> instruction.failed(refused.code());
+        };
+        return transaction.call(() -> {
+            if (!store.settle(scope, settled, actor)) {
+                return store.byId(scope, settled.id()).orElseThrow(Problem::notFound);
+            }
+            release(scope, settled);
+            facts.settled(scope, settled);
+            return settled;
+        });
     }
 
     public Instruction get(Scope scope, UUID id) {
@@ -128,10 +203,14 @@ public class InstructionService {
         return transaction.call(() -> {
             if (!store.decide(scope, decided, actor)) {
                 Instruction first = store.byId(scope, decided.id()).orElseThrow(Problem::notFound);
-                if (first.state() != decided.state()) {
+                // It may have been settled since; what counts is whether pricing refused it.
+                if ((first.state() == Instruction.State.REJECTED) != (decided.state() == Instruction.State.REJECTED)) {
                     throw new IllegalStateException("The pricing owner gave two outcomes for one instruction");
                 }
                 return first;
+            }
+            if (decided.state() == Instruction.State.REJECTED) {
+                release(scope, decided);
             }
             facts.decided(scope, decided);
             return decided;

@@ -316,6 +316,8 @@ services:
       EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_PRICING_URL: http://pricing-engine:8080
       EBENYRA_PRICING_TOKEN: synthetic-sandbox-trading-operations-token
+      EBENYRA_PUBLICATION_URL: http://market-publication:8080
+      EBENYRA_PUBLICATION_TOKEN: synthetic-trading-operations-invalidation-token
       EBENYRA_INVALIDATION_URL: http://market-publication:8080
       EBENYRA_INVALIDATION_TOKEN: synthetic-trading-operations-invalidation-token
     networks: [catalog-data, catalog-api, observability]

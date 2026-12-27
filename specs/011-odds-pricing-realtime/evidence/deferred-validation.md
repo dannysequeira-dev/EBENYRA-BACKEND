@@ -31,3 +31,4 @@ Image gate passed at `4ba5f23` (2026-12-26), with the broker access check and th
 | T506 (replay log) | focused catalog and architecture tests; independent review requested | full gate, image gate |
 | T506 (stream cursor and endpoint) | focused catalog and architecture tests; independent review requested | full gate, image gate |
 | T305 slice 1 (final publication refusals, publications:write) | focused catalog and architecture tests; independent review requested | full gate, image gate |
+| T305 slice 2 (instruction publication) | focused catalog and architecture tests; independent review requested | full gate, image gate, sandbox drill |

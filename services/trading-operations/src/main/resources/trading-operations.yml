@@ -67,3 +67,7 @@ ebenyra:
   pricing:
     url: ${EBENYRA_PRICING_URL}
     token: ${EBENYRA_PRICING_TOKEN}
+  # The publication owner, asked with this service's own credential.
+  publication:
+    url: ${EBENYRA_PUBLICATION_URL}
+    token: ${EBENYRA_PUBLICATION_TOKEN}

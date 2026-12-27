@@ -145,6 +145,17 @@ public final class HttpPricing implements Pricing {
         instruction.markets().forEach(change -> asked.put(change.marketId(), change.expectedVersion() + 1));
         Map<UUID, Long> written = new java.util.HashMap<>();
         prices.forEach(priced -> written.put(priced.marketId(), priced.version()));
+        // The publication follows the event of the prices, so prices of another event must never reach it.
+        if (instruction.publication() != null
+                && answer.path("batches")
+                        .valueStream()
+                        .anyMatch(batch -> !instruction
+                                .publication()
+                                .eventId()
+                                .toString()
+                                .equals(batch.path("eventId").asString("")))) {
+            return new Outcome.Refused("EVENT_MISMATCH");
+        }
         if (!asked.equals(written) || prices.size() != asked.size()) {
             LOG.warn("No outcome for instruction {}: pricing answered other prices", instruction.id());
             throw unavailable();

@@ -37,7 +37,8 @@ class InstructionTest {
                 "synthetic",
                 1L,
                 List.of(changes),
-                NOW);
+                NOW,
+                null);
     }
 
     @Test

@@ -93,7 +93,6 @@ class PricingEngineIT {
                 "--EBENYRA_MODELS_TOKEN=" + PRICING);
         pricing = PricingEngineApplication.builder().run(pricingArguments);
         prepare();
-        trading = trading(CatalogStack.url(pricing));
         publicationArguments = CatalogStack.arguments(
                 "market_publication",
                 WITHOUT_ORM,
@@ -116,6 +115,7 @@ class PricingEngineIT {
                 "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
                 "--EBENYRA_MARKETS_TOKEN=synthetic-publication-token");
         publication = MarketPublicationApplication.builder().run(publicationArguments);
+        trading = trading(CatalogStack.url(pricing));
     }
 
     private static ConfigurableApplicationContext trading(String pricingUrl, String... extra) {
@@ -128,7 +128,9 @@ class PricingEngineIT {
                                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                                 "--EBENYRA_PRICING_URL=" + pricingUrl,
-                                "--EBENYRA_PRICING_TOKEN=synthetic-trading-token"),
+                                "--EBENYRA_PRICING_TOKEN=synthetic-trading-token",
+                                "--EBENYRA_PUBLICATION_URL=" + CatalogStack.url(publication),
+                                "--EBENYRA_PUBLICATION_TOKEN=synthetic-trading-invalidation-token"),
                         extra));
     }
 
@@ -538,6 +540,45 @@ class PricingEngineIT {
                 "trader",
                 "selections",
                 List.of(selection("OUTCOME:OVER", over), selection("OUTCOME:UNDER", under)));
+    }
+
+    @Test
+    void aTraderInstructionIsPublishedOnceAndLeavesNoPublishedMarketBehind() {
+        var fixtures = new MarketFixtures(stack);
+        UUID first = market(fixtures, totalTemplate, List.of(specifier("line", "12.5")), overUnder());
+        UUID second = market(fixtures, totalTemplate, List.of(specifier("line", "13.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        int board = board("ON_BOARD", view());
+
+        var command = published(instruction(profile, "SET_MARKET_PRICES", typed(first, 0), typed(second, 0)), board);
+        var applied = ok(instruct(trading, command)).body();
+        assertThat(applied.get("state").asString()).isEqualTo("APPLIED");
+        assertThat(offer(first, profile).get("available").asBoolean()).isTrue();
+        assertThat(offer(second, profile).get("available").asBoolean()).isTrue();
+        assertThat(ok(instruct(trading, command)).body()).isEqualTo(applied);
+
+        // Leaving a published market out would take it down, so it has to be said.
+        var narrower = published(instruction(profile, "SET_MARKET_PRICES", typed(first, 1)), board);
+        assertThat(instruct(trading, narrower).code()).isEqualTo("INCOMPLETE_FAMILY");
+        narrower.put("withdrawnMarketIds", List.of(second));
+        narrower.put("expectedBoardRevision", board + 7);
+        var failed = ok(instruct(trading, narrower)).body();
+        assertThat(failed.get("state").asString()).isEqualTo("FAILED");
+        assertThat(failed.get("refusalCode").asString()).isEqualTo("REVISION_CONFLICT");
+        assertThat(offer(second, profile).get("available").asBoolean()).isTrue();
+
+        // The failure freed the event, and the price it wrote is superseded by the next one.
+        var again = published(instruction(profile, "SET_MARKET_PRICES", typed(first, 2)), board);
+        again.put("withdrawnMarketIds", List.of(second));
+        assertThat(ok(instruct(trading, again)).body().get("state").asString()).isEqualTo("APPLIED");
+        assertThat(offer(second, profile).get("available").asBoolean()).isFalse();
+        board("OFF_BOARD", null);
+    }
+
+    private static Map<String, Object> published(Map<String, Object> command, int board) {
+        command.put("eventId", event);
+        command.put("expectedBoardRevision", board);
+        return command;
     }
 
     @Test

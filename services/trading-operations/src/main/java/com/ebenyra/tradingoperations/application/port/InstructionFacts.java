@@ -9,6 +9,9 @@ public interface InstructionFacts {
 
     void decided(Scope scope, Instruction instruction);
 
+    /** The fact of a published or failed instruction, written in the transaction of the outcome. */
+    void settled(Scope scope, Instruction instruction);
+
     /** The hold as it now is, with who changed it and why; repeated to the publication service. */
     void suspensionChanged(Scope scope, Suspension suspension, String actor, String reason);
 }

@@ -372,8 +372,12 @@ class ExperienceQueryIT {
         var from = stream.position(scope);
         org.awaitility.Awaitility.await()
                 .atMost(java.time.Duration.ofSeconds(30))
-                .until(() -> stream.since(scope, from).changes().stream()
-                        .anyMatch(change -> change.eventId().equals(event) && change.event() == null));
+                .until(() -> {
+                    // The tests sweep by hand, so that none runs behind a test's back.
+                    stream.sweep();
+                    return stream.since(scope, from).changes().stream()
+                            .anyMatch(change -> change.eventId().equals(event) && change.event() == null);
+                });
     }
 
     @Test

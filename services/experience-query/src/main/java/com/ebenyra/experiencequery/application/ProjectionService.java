@@ -41,7 +41,11 @@ public class ProjectionService {
 
     /** Hides an event of which a fact could not be applied. */
     public void distrust(Scope scope, UUID eventId) {
-        transaction.run(() -> store.distrust(scope, eventId));
+        transaction.run(() -> {
+            // The view's state is locked first, as for every fact, so that a rebuild cannot cross this.
+            store.generationForFacts();
+            store.distrust(scope, eventId);
+        });
     }
 
     /** Closes the view: facts can no longer be applied, so nothing it holds is known to be current. */

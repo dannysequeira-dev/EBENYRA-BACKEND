@@ -32,6 +32,7 @@ final class ExperienceView {
                 "--EBENYRA_BOARD_TOKEN=" + BOARD_TOKEN,
                 "--EBENYRA_EVENTS_TOKEN=" + CatalogStack.CARDS,
                 "--EBENYRA_CATALOG_TOKEN=" + CatalogStack.CARDS,
+                "--ebenyra.experience.sweep-delay=1h",
                 "--EBENYRA_PROJECTION_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_PROJECTION_MAIN_PROFILES=" + stack.tenant + "/" + stack.book + "/" + MAIN);
         // Given twice, an argument is read as both values joined, so the unreachable owner is only a default.

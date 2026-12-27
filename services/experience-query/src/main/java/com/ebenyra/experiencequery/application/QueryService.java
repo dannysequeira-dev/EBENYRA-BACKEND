@@ -145,7 +145,7 @@ public class QueryService {
         });
     }
 
-    private static Event event(ListedEvent listed) {
+    static Event event(ListedEvent listed) {
         var card = listed.card();
         return new Event(
                 card.eventId(),

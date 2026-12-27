@@ -51,6 +51,8 @@
       <Field type="com.ebenyra.experiencequery.application.port.CardStore"/>
       <Field type="com.ebenyra.experiencequery.application.port.CatalogNames"/>
       <Field type="com.ebenyra.experiencequery.application.port.EventCards"/>
+      <Field type="com.ebenyra.experiencequery.application.port.StreamStore"/>
+      <Field type="com.ebenyra.experiencequery.application.StreamService"/>
       <Field type="com.ebenyra.experiencequery.application.RebuildService"/>
       <Field type="com.ebenyra.marketpublication.application.AuthorityService"/>
       <Field type="com.ebenyra.infrastructure.messaging.ConsumerPositions"/>

@@ -18,8 +18,10 @@ public class JdbcCardStore implements CardStore {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    private final JdbcStreamStore log;
 
-    public JdbcCardStore(JdbcClient jdbc, JsonMapper json) {
+    JdbcCardStore(JdbcClient jdbc, JsonMapper json, JdbcStreamStore log) {
+        this.log = log;
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -72,7 +74,7 @@ public class JdbcCardStore implements CardStore {
         if (!card.names().stream().allMatch(named -> named(scope, named))) {
             return false;
         }
-        return jdbc.sql("""
+        int kept = jdbc.sql("""
                         INSERT INTO event_card (tenant_id, book_id, event_id, revision, sport_id, sport_revision,
                             competition_id, competition_revision, season_id, season_revision, scheduled_start,
                             participants)
@@ -84,25 +86,29 @@ public class JdbcCardStore implements CardStore {
                             season_revision = :seasonRevision, scheduled_start = :start,
                             participants = CAST(:participants AS json)
                         WHERE event_card.revision < :revision""")
-                        .param("tenant", scope.tenantId())
-                        .param("book", scope.bookId())
-                        .param("event", card.eventId())
-                        .param("revision", card.revision())
-                        .param("sport", card.sport().id())
-                        .param("sportRevision", card.sport().revision())
-                        .param("competition", id(card.competition()), Types.OTHER)
-                        .param("competitionRevision", revision(card.competition()), Types.INTEGER)
-                        .param("season", id(card.season()), Types.OTHER)
-                        .param("seasonRevision", revision(card.season()), Types.INTEGER)
-                        .param(
-                                "start",
-                                card.scheduledStart() == null
-                                        ? null
-                                        : OffsetDateTime.ofInstant(card.scheduledStart(), ZoneOffset.UTC),
-                                Types.TIMESTAMP_WITH_TIMEZONE)
-                        .param("participants", json.writeValueAsString(card.participants()))
-                        .update()
-                > 0;
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("event", card.eventId())
+                .param("revision", card.revision())
+                .param("sport", card.sport().id())
+                .param("sportRevision", card.sport().revision())
+                .param("competition", id(card.competition()), Types.OTHER)
+                .param("competitionRevision", revision(card.competition()), Types.INTEGER)
+                .param("season", id(card.season()), Types.OTHER)
+                .param("seasonRevision", revision(card.season()), Types.INTEGER)
+                .param(
+                        "start",
+                        card.scheduledStart() == null
+                                ? null
+                                : OffsetDateTime.ofInstant(card.scheduledStart(), ZoneOffset.UTC),
+                        Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("participants", json.writeValueAsString(card.participants()))
+                .update();
+        if (kept > 0) {
+            // Without the card of its revision the event was not shown.
+            log.append(scope, card.eventId(), false);
+        }
+        return kept > 0;
     }
 
     @Override

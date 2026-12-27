@@ -317,6 +317,65 @@ class ExperienceQueryIT {
         assertThat(ids(path + "&cursor=" + start.get("nextCursor").asString())).hasSize(1);
     }
 
+    @Test
+    void theLogTellsWhatChangedSinceAPositionAndNothingAboutWhatWasNeverShown() {
+        var stream = experience.getBean(com.ebenyra.experiencequery.application.StreamService.class);
+        var scope = new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book);
+        var from = stream.position(scope);
+        UUID shown = UUID.randomUUID();
+        UUID never = UUID.randomUUID();
+        board(shown, 1, "ON_BOARD", soon);
+        board(never, 1, "OFF_BOARD", null);
+        var onBoard = stream.since(scope, from);
+        assertThat(onBoard.changes())
+                .filteredOn(change -> change.eventId().equals(shown))
+                .isNotEmpty()
+                .allSatisfy(change -> assertThat(change.event()).isNotNull());
+        board(shown, 2, "OFF_BOARD", null);
+
+        var changes = stream.since(scope, from);
+        assertThat(changes.resnapshot()).isFalse();
+        assertThat(changes.changes())
+                .filteredOn(change -> change.eventId().equals(shown))
+                .singleElement()
+                .satisfies(change -> assertThat(change.event()).isNull());
+        assertThat(stream.since(scope, onBoard.next()).changes())
+                .filteredOn(change -> change.eventId().equals(shown))
+                .singleElement()
+                .satisfies(change -> assertThat(change.event()).isNull());
+        assertThat(changes.changes()).noneMatch(change -> change.eventId().equals(never));
+        assertThat(stream.since(scope, changes.next()).changes())
+                .noneMatch(change -> change.eventId().equals(shown));
+        // A position of another epoch, or beyond the log, is not continued from.
+        assertThat(stream.since(
+                                scope,
+                                new com.ebenyra.experiencequery.application.StreamService.Position(
+                                        UUID.randomUUID(), 0))
+                        .resnapshot())
+                .isTrue();
+        assertThat(stream.since(
+                                scope,
+                                new com.ebenyra.experiencequery.application.StreamService.Position(
+                                        from.epoch(), Long.MAX_VALUE))
+                        .resnapshot())
+                .isTrue();
+        stream.started();
+        assertThat(stream.since(scope, changes.next()).resnapshot()).isTrue();
+    }
+
+    @Test
+    void whatRunsOutOfTimeIsToldWithoutAnyFact() throws Exception {
+        var stream = experience.getBean(com.ebenyra.experiencequery.application.StreamService.class);
+        var scope = new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book);
+        UUID event = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", Instant.now().plusSeconds(3));
+        var from = stream.position(scope);
+        org.awaitility.Awaitility.await()
+                .atMost(java.time.Duration.ofSeconds(30))
+                .until(() -> stream.since(scope, from).changes().stream()
+                        .anyMatch(change -> change.eventId().equals(event) && change.event() == null));
+    }
+
     private void pinned(UUID event, UUID sport, UUID competition, UUID season, int revision) {
         var store = experience.getBean(com.ebenyra.experiencequery.application.port.CardStore.class);
         var sportRef = new EventCard.Ref(sport, revision);

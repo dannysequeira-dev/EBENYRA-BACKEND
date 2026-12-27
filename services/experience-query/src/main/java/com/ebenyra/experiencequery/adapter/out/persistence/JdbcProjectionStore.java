@@ -46,8 +46,10 @@ public class JdbcProjectionStore implements ProjectionStore {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    private final JdbcStreamStore log;
 
-    public JdbcProjectionStore(JdbcClient jdbc, JsonMapper json) {
+    JdbcProjectionStore(JdbcClient jdbc, JsonMapper json, JdbcStreamStore log) {
+        this.log = log;
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -73,6 +75,7 @@ public class JdbcProjectionStore implements ProjectionStore {
                         UPDATE projection_state SET generation = generation + 1, phase = 'REBUILDING'
                         RETURNING generation""").query(Long.class).single();
         jdbc.sql("DELETE FROM distrusted_event").update();
+        log.restart();
         return generation;
     }
 
@@ -80,6 +83,7 @@ public class JdbcProjectionStore implements ProjectionStore {
     public void block() {
         jdbc.sql("UPDATE projection_state SET generation = generation + 1, phase = 'BLOCKED'")
                 .update();
+        log.restart();
     }
 
     @Override
@@ -114,7 +118,8 @@ public class JdbcProjectionStore implements ProjectionStore {
 
     @Override
     public void board(Scope scope, BoardRow row) {
-        statement(scope, row.eventId(), """
+        boolean before = isShown(scope, row.eventId());
+        int changed = statement(scope, row.eventId(), """
                         INSERT INTO board (tenant_id, book_id, event_id, revision, intent, sporting_status,
                             owner_revision, authority_until)
                         VALUES (:tenant, :book, :event, :revision, :intent, :status, :owner, :until)
@@ -128,11 +133,15 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .param("owner", row.ownerRevision())
                 .param("until", time(row.authorityUntil()), Types.TIMESTAMP)
                 .update();
+        if (changed > 0) {
+            log.append(scope, row.eventId(), before);
+        }
     }
 
     @Override
     public void authority(Scope scope, UUID eventId, long boardRevision, Instant until) {
-        statement(scope, eventId, """
+        boolean before = isShown(scope, eventId);
+        int changed = statement(scope, eventId, """
                         INSERT INTO board_authority (tenant_id, book_id, event_id, board_revision, authority_until)
                         VALUES (:tenant, :book, :event, :revision, :until)
                         ON CONFLICT (tenant_id, book_id, event_id) DO UPDATE SET board_revision = :revision,
@@ -142,11 +151,15 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .param("revision", boardRevision)
                 .param("until", time(until), Types.TIMESTAMP)
                 .update();
+        if (changed > 0) {
+            log.append(scope, eventId, before);
+        }
     }
 
     @Override
     public void offer(Scope scope, OfferRow row) {
-        statement(scope, row.eventId(), """
+        boolean before = isShown(scope, row.eventId());
+        int changed = statement(scope, row.eventId(), """
                         INSERT INTO offer (tenant_id, book_id, profile_id, market_id, event_id, revision, state,
                             board_revision, generation_id, price_version, market_revision, valid_until, selections)
                         VALUES (:tenant, :book, :profile, :market, :event, :revision, :state, :boardRevision,
@@ -167,13 +180,20 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .param("until", time(row.validUntil()), Types.TIMESTAMP)
                 .param("selections", json.writeValueAsString(row.selections()))
                 .update();
+        if (changed > 0) {
+            log.append(scope, row.eventId(), before);
+        }
     }
 
     @Override
     public void distrust(Scope scope, UUID eventId) {
-        statement(scope, eventId, """
+        boolean before = isShown(scope, eventId);
+        int changed = statement(scope, eventId, """
                         INSERT INTO distrusted_event (tenant_id, book_id, event_id) VALUES (:tenant, :book, :event)
                         ON CONFLICT DO NOTHING""").update();
+        if (changed > 0) {
+            log.append(scope, eventId, before);
+        }
     }
 
     @Override
@@ -355,6 +375,11 @@ public class JdbcProjectionStore implements ProjectionStore {
                         row.getTimestamp("valid_until").toInstant(),
                         json.readValue(row.getString("selections"), new TypeReference<List<OfferRow.Selection>>() {})))
                 .list();
+    }
+
+    private boolean isShown(Scope scope, UUID eventId) {
+        return shown(scope, eventId, List.of("SCHEDULED", "IN_PROGRESS"), Instant.now())
+                .isPresent();
     }
 
     private JdbcClient.StatementSpec statement(Scope scope, UUID eventId, String sql) {

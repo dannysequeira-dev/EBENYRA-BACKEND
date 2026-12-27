@@ -10,6 +10,7 @@ import com.ebenyra.experiencequery.application.NavigationService;
 import com.ebenyra.experiencequery.application.ProjectionService;
 import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.RebuildService;
+import com.ebenyra.experiencequery.application.StreamService;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
 import com.ebenyra.experiencequery.application.port.CardStore;
 import com.ebenyra.experiencequery.application.port.CatalogNames;
@@ -17,6 +18,7 @@ import com.ebenyra.experiencequery.application.port.Deliveries;
 import com.ebenyra.experiencequery.application.port.EventCards;
 import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
+import com.ebenyra.experiencequery.application.port.StreamStore;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
@@ -74,6 +76,12 @@ public class ExperienceQueryConfiguration {
     NavigationService navigationService(
             ProjectionStore store, UnitOfWork transaction, ExperienceProperties properties) {
         return new NavigationService(store, transaction, Clock.systemUTC(), properties.sportOrder());
+    }
+
+    @Bean
+    StreamService streamService(
+            StreamStore stream, ProjectionStore store, UnitOfWork transaction, ExperienceProperties properties) {
+        return new StreamService(stream, store, transaction, Clock.systemUTC(), scopes(properties));
     }
 
     @Bean

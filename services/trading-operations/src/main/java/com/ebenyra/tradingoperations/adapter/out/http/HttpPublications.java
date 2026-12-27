@@ -60,6 +60,15 @@ public final class HttpPublications implements Publications {
 
     @Override
     public Outcome publish(Scope scope, Instruction instruction) {
+        return send("/internal/v1/publications", scope, instruction);
+    }
+
+    @Override
+    public Outcome withdraw(Scope scope, Instruction instruction) {
+        return send("/internal/v1/publications/withdrawals", scope, instruction);
+    }
+
+    private Outcome send(String path, Scope scope, Instruction instruction) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("A remote call must not run inside a database transaction");
         }
@@ -72,7 +81,7 @@ public final class HttpPublications implements Publications {
         body.put("reason", instruction.reason());
         try {
             var request = client.post()
-                    .uri("/internal/v1/publications")
+                    .uri(path)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(json.writeValueAsString(body));
             String correlationId = MDC.get(CorrelationFilter.MDC_KEY);

@@ -100,6 +100,6 @@ class FollowTest {
     }
 
     private static FollowOrigin origin(Map<UUID, FollowOrigin.Input> inputs) {
-        return new FollowOrigin(UUID.randomUUID(), UUID.randomUUID(), 1, NOW, inputs);
+        return new FollowOrigin(UUID.randomUUID(), UUID.randomUUID(), 1, NOW, null, inputs);
     }
 }

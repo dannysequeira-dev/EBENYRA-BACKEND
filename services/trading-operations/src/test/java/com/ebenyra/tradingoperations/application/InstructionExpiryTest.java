@@ -48,7 +48,7 @@ class InstructionExpiryTest {
             mock(MarketDefinitions.class),
             new Direct(),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new FollowGuard(mock(LockStore.class), mock(FollowStore.class)));
+            new FollowGuard(mock(LockStore.class), mock(FollowStore.class), (author, scopes) -> true));
 
     /** Runs the work at once; this service admits nothing under a recovery fence. */
     private static final class Direct implements UnitOfWork {

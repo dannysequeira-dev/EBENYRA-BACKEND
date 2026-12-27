@@ -75,6 +75,20 @@ public class OfferController {
                 request.reason()));
     }
 
+    @PostMapping("/publications/withdrawals")
+    public PublicationService.Receipt withdraw(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody PublicationRequest request) {
+        caller.require("publications:write");
+        Scope scope = caller.scope(request.tenantId(), request.bookId());
+        return publications.withdraw(new PublicationService.Command(
+                scope,
+                request.generationId(),
+                request.expectedBoardRevision(),
+                caller.name(),
+                request.idempotencyKey(),
+                request.reason()));
+    }
+
     @GetMapping("/offers/{marketId}")
     public PublicationService.View offer(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,

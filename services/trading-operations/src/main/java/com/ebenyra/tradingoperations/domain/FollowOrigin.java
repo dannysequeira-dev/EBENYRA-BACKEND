@@ -6,7 +6,12 @@ import java.util.UUID;
 
 /** Which version of a rule made an instruction, and from which inputs. */
 public record FollowOrigin(
-        UUID profileId, UUID eventId, long ruleVersion, Instant oldestObservedAt, Map<UUID, Input> inputs) {
+        UUID profileId,
+        UUID eventId,
+        long ruleVersion,
+        Instant oldestObservedAt,
+        Instant expiresAt,
+        Map<UUID, Input> inputs) {
 
     public record Input(String reference, Instant observedAt) {}
 

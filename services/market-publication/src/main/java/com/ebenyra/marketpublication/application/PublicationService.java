@@ -139,6 +139,23 @@ public class PublicationService {
         }
     }
 
+    /**
+     * Ends a request that its author no longer wants carried out. The key is answered once: with what a first attempt
+     * already did, or with a refusal that no attempt still on its way can undo.
+     */
+    public Receipt withdraw(Command command) {
+        String hash = RequestHash.of(command.generationId(), command.expectedBoardRevision(), command.reason());
+        Problem withdrawn = Problem.conflict("WITHDRAWN", "The publication was withdrawn by its author");
+        return transaction
+                .call(() -> commands.execute(
+                        command.scope(),
+                        command.idempotencyKey(),
+                        hash,
+                        Receipt.class,
+                        () -> Receipt.refused(command.generationId(), withdrawn)))
+                .orThrow();
+    }
+
     private Receipt attempt(Command command, String hash) {
         Scope scope = command.scope();
         if (transaction.readOnly(() -> boards.answered(scope, command.idempotencyKey()))) {

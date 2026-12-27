@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 
 /**
  * Why a followed price may not go on offer. The authoritative question is asked in a transaction that holds the control
@@ -19,18 +20,30 @@ public class FollowGuard {
 
     private final LockStore locks;
     private final FollowStore follows;
+    private final BiPredicate<String, List<Scope>> authorized;
 
-    public FollowGuard(LockStore locks, FollowStore follows) {
+    public FollowGuard(LockStore locks, FollowStore follows, BiPredicate<String, List<Scope>> authorized) {
         this.locks = locks;
         this.follows = follows;
+        this.authorized = authorized;
     }
 
     Optional<String> refusal(Scope scope, FollowOrigin origin, List<UUID> marketIds, Instant now) {
-        boolean current = follows.rule(scope, origin.profileId(), origin.eventId())
-                .filter(rule -> rule.version() == origin.ruleVersion() && rule.follows(now))
-                .isPresent();
-        if (!current) {
+        Optional<FollowRule> current = follows.rule(scope, origin.profileId(), origin.eventId())
+                .filter(rule -> rule.version() == origin.ruleVersion() && rule.follows(now));
+        if (current.isEmpty()) {
             return Optional.of("RULE_CHANGED");
+        }
+        // A rule acts with its author's authority only for as long as the author has it.
+        var source = current.get().source();
+        List<Scope> scopes = source.kind() == FollowRule.Kind.BOOK
+                ? List.of(scope, new Scope(scope.tenantId(), source.bookId()))
+                : List.of(scope);
+        if (!authorized.test(current.get().actor(), scopes)) {
+            return Optional.of("AUTHOR_NOT_AUTHORIZED");
+        }
+        if (origin.expiresAt() != null && !origin.expiresAt().isAfter(now)) {
+            return Optional.of("PROPOSAL_EXPIRED");
         }
         for (UUID market : marketIds) {
             Optional<Lock> lock = locks.latest(scope, origin.profileId(), market);
@@ -55,20 +68,27 @@ public class FollowGuard {
         follows.originated(scope, instructionId, origin);
     }
 
-    /**
-     * Before the publication owner is asked for the first time. Once it may have been asked, only it can say what became
-     * of the publication.
-     */
-    Optional<String> beforeSending(Scope scope, UUID instructionId, List<UUID> marketIds, Instant now) {
-        if (follows.sent(instructionId)) {
-            return Optional.empty();
-        }
-        Optional<String> refusal = follows.origin(instructionId)
+    /** Why the instruction, priced or not, may not go further now. */
+    Optional<String> overtaken(Scope scope, UUID instructionId, List<UUID> marketIds, Instant now) {
+        return follows.origin(instructionId)
                 .map(origin -> refusal(scope, origin, marketIds, now))
                 .orElseThrow(() -> new IllegalStateException("A followed instruction has no origin"));
-        if (refusal.isEmpty()) {
+    }
+
+    /**
+     * @param again whether the publication owner may have been asked already, so that only it can say what became of
+     *     the publication
+     * @param refusal why it may not go on offer
+     */
+    record Sending(boolean again, Optional<String> refusal) {}
+
+    /** Before the publication owner is asked, every time; the first permitted time is remembered. */
+    Sending beforeSending(Scope scope, UUID instructionId, List<UUID> marketIds, Instant now) {
+        boolean again = follows.sent(instructionId);
+        Optional<String> refusal = overtaken(scope, instructionId, marketIds, now);
+        if (!again && refusal.isEmpty()) {
             follows.markSent(instructionId);
         }
-        return refusal;
+        return new Sending(again, refusal);
     }
 }

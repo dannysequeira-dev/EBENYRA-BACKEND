@@ -17,6 +17,7 @@ public interface FollowReads {
             boolean american,
             List<MarketChange.Odds> selections,
             Instant observedAt,
+            Instant expiresAt,
             Instant receivedAt) {
         public Proposal {
             selections = List.copyOf(selections);
@@ -30,4 +31,7 @@ public interface FollowReads {
     long priceVersion(Scope scope, UUID profileId, UUID marketId);
 
     long boardRevision(Scope scope, UUID eventId);
+
+    /** Whether the publication owner offers the market of the profile now. */
+    boolean offered(Scope scope, UUID profileId, UUID marketId);
 }

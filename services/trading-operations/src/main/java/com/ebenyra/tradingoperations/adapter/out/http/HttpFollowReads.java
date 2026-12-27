@@ -103,6 +103,7 @@ public final class HttpFollowReads implements FollowReads {
                         "AMERICAN".equals(proposal.path("oddsFormat").asString("")),
                         selections,
                         Instant.parse(proposal.path("observedAt").asString("")),
+                        Instant.parse(proposal.path("expiresAt").asString("")),
                         Instant.parse(receipt.path("receivedAt").asString(""))));
             }
             return proposals;
@@ -137,6 +138,25 @@ public final class HttpFollowReads implements FollowReads {
                         scope.tenantId(),
                         scope.bookId()),
                 "revision");
+    }
+
+    @Override
+    public boolean offered(Scope scope, UUID profileId, UUID marketId) {
+        Answer answer = get(
+                publication,
+                "/internal/v1/offers/{market}?tenantId={tenant}&bookId={book}&profileId={profile}",
+                marketId,
+                scope.tenantId(),
+                scope.bookId(),
+                profileId);
+        if (answer.status() == 404
+                && "NOT_FOUND".equals(answer.body().path("code").asString(""))) {
+            return false;
+        }
+        if (answer.status() != 200 || !answer.body().path("available").isBoolean()) {
+            throw unavailable();
+        }
+        return answer.body().path("available").asBoolean();
     }
 
     private static long number(Answer answer, String field) {

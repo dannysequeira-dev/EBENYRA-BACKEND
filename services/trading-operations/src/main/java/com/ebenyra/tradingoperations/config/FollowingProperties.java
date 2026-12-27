@@ -16,4 +16,11 @@ public record FollowingProperties(
         String feedToken,
         @DefaultValue("50") int rulesPerPass,
         @DefaultValue("24h") Duration longestLock,
-        @DefaultValue("24h") Duration longestRule) {}
+        @DefaultValue("24h") Duration longestRule) {
+
+    public FollowingProperties {
+        if (rulesPerPass < 1 || !longestLock.isPositive() || !longestRule.isPositive()) {
+            throw new IllegalStateException("Following needs a positive batch size and positive bounds");
+        }
+    }
+}

@@ -118,6 +118,9 @@ public class FollowService {
         try {
             Map<UUID, Observation> observed =
                     rule.source().kind() == FollowRule.Kind.PROVIDER ? proposed(scope, rule) : applied(scope, rule);
+            if (rule.source().kind() == FollowRule.Kind.BOOK) {
+                requireOffered(scope, rule);
+            }
             Map<UUID, FollowOrigin.Input> used = new HashMap<>();
             observed.forEach(
                     (market, seen) -> used.put(market, new FollowOrigin.Input(seen.reference(), seen.observedAt())));
@@ -129,6 +132,11 @@ public class FollowService {
                             .map(Observation::observedAt)
                             .min(Instant::compareTo)
                             .orElseThrow(),
+                    observed.values().stream()
+                            .map(Observation::expiresAt)
+                            .filter(java.util.Objects::nonNull)
+                            .min(Instant::compareTo)
+                            .orElse(null),
                     used);
             var references = observed.values().stream()
                     .map(Observation::reference)
@@ -257,11 +265,23 @@ public class FollowService {
                             source.providerId() + "/" + source.streamId(),
                             proposal.observedAt(),
                             known,
-                            proposal.messageId(),
+                            proposal.expiresAt(),
+                            source.providerId() + "/" + source.streamId() + "/" + proposal.messageId(),
                             null,
                             null));
         }
         return observed;
+    }
+
+    /** A followed price that its own book no longer offers, for whatever reason, is not passed on. */
+    private void requireOffered(Scope scope, FollowRule rule) {
+        var source = rule.source();
+        Scope followed = new Scope(scope.tenantId(), source.bookId());
+        for (var market : rule.markets()) {
+            if (!market.modelled() && !reads.offered(followed, source.profileId(), market.sourceMarketId())) {
+                throw new Skipped("SOURCE_NOT_OFFERED");
+            }
+        }
     }
 
     /** What the followed profile last put on offer. */
@@ -298,6 +318,7 @@ public class FollowService {
                                 change.source() == null ? "book:" + source.bookId() : change.source(),
                                 quoted,
                                 last.receivedAt(),
+                                null,
                                 last.id().toString(),
                                 change.modelId(),
                                 change.modelVersion()));

@@ -1,6 +1,7 @@
 package com.ebenyra.tradingoperations.config;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
@@ -24,6 +25,8 @@ import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -82,8 +85,19 @@ public class TradingOperationsConfiguration {
     }
 
     @Bean
-    FollowGuard followGuard(LockStore locks, FollowStore follows) {
-        return new FollowGuard(locks, follows);
+    FollowGuard followGuard(LockStore locks, FollowStore follows, ServiceAuthProperties callers) {
+        return new FollowGuard(locks, follows, (author, scopes) -> authorized(callers, author, scopes));
+    }
+
+    /** Whether the author is still a configured caller that may put prices on offer in every scope of the rule. */
+    private static boolean authorized(ServiceAuthProperties callers, String author, List<Scope> scopes) {
+        var client = callers.callers().get(author);
+        return client != null
+                && client.permissions().containsAll(Set.of("trading:instruct", "trading:publish"))
+                && (client.expiresAt() == null || client.expiresAt().isAfter(Instant.now()))
+                && (client.allScopes()
+                        || scopes.stream()
+                                .allMatch(scope -> client.scopes().contains(scope.tenantId() + "/" + scope.bookId())));
     }
 
     @Bean

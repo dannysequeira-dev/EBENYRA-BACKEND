@@ -250,28 +250,39 @@ public class InstructionService {
     }
 
     private Instruction publish(Scope scope, Instruction instruction, String actor) {
+        Optional<String> withdrawn = Optional.empty();
         if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
-            Instruction held = transaction.call(() -> {
+            var sending = transaction.call(() -> {
                 store.control(
                         scope,
                         instruction.profileId(),
                         instruction.publication().eventId());
-                return guard.beforeSending(scope, instruction.id(), marketIds(instruction), now())
-                        .map(code -> settle(scope, instruction.failed(code), actor))
-                        .orElse(null);
+                return guard.beforeSending(scope, instruction.id(), marketIds(instruction), now());
             });
-            if (held != null) {
-                return held;
+            if (sending.refusal().isPresent()) {
+                if (!sending.again()) {
+                    Instruction refused = instruction.failed(sending.refusal().get());
+                    return transaction.call(() -> settle(scope, refused, actor));
+                }
+                withdrawn = sending.refusal();
             }
         }
         Publications.Outcome outcome;
         try {
-            outcome = publications.publish(scope, instruction);
+            outcome = withdrawn.isPresent()
+                    ? publications.withdraw(scope, instruction)
+                    : publications.publish(scope, instruction);
         } catch (Problem unknown) {
             if (unknown.kind() != ErrorKind.UNAVAILABLE) {
                 throw unknown;
             }
             return instruction;
+        }
+        // A withdrawal that was in time is recorded with its reason; one that was not leaves the publication applied.
+        if (withdrawn.isPresent()
+                && outcome instanceof Publications.Outcome.Refused refused
+                && "WITHDRAWN".equals(refused.code())) {
+            outcome = new Publications.Outcome.Refused(withdrawn.get());
         }
         Instruction settled = switch (outcome) {
             case Publications.Outcome.Published published -> instruction.applied();
@@ -345,6 +356,19 @@ public class InstructionService {
         if (instruction.publication() != null && instruction.receivedAt().isBefore(now().minus(RESUMABLE_UNPRICED))) {
             return decide(scope, instruction.rejected(EXPIRED, now()), actor);
         }
+        if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
+            // A lock or a newer decision since the instruction was recorded keeps it from being priced at all.
+            Optional<String> overtaken = transaction.call(() -> {
+                store.control(
+                        scope,
+                        instruction.profileId(),
+                        instruction.publication().eventId());
+                return guard.overtaken(scope, instruction.id(), marketIds(instruction), now());
+            });
+            if (overtaken.isPresent()) {
+                return decide(scope, instruction.rejected(overtaken.get(), now()), actor);
+            }
+        }
         return calculate(scope, instruction, actor);
     }
 
@@ -392,7 +416,9 @@ public class InstructionService {
                 Instruction first = store.byId(scope, decided.id()).orElseThrow(Problem::notFound);
                 // It may have been settled since; what counts is whether pricing refused it. A price that arrives
                 // after the instruction expired is left unused, and an expiry that comes too late changes nothing.
-                if ((first.state() == Instruction.State.REJECTED) != (decided.state() == Instruction.State.REJECTED)
+                if (decided.type() != Instruction.Type.FOLLOW_SOURCE
+                        && (first.state() == Instruction.State.REJECTED)
+                                != (decided.state() == Instruction.State.REJECTED)
                         && !EXPIRED.equals(first.refusalCode())
                         && !EXPIRED.equals(decided.refusalCode())) {
                     throw new IllegalStateException("The pricing owner gave two outcomes for one instruction");

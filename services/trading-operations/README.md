@@ -81,8 +81,11 @@ rule version and its inputs; it is priced and published like any other. It acts 
 than any trader instruction for those markets and than any lock. Otherwise the reason is recorded (`GET /follow-rules`).
 A book rule may not follow a profile that follows a book, so there are no cycles. A rule keeps working with the
 authority its author had until it expires or is replaced. An input set is tried once: after a refusal the next provider
-update is awaited. DECIMAL proposals and one-side source changes are not followed. A publication whose first send got
-no answer is retried even if a lock was set since; the price's own expiry bounds that.
+update is awaited. DECIMAL proposals and one-side source changes are not followed, and a followed price that its own
+book no longer offers, or a proposal that has expired, is not passed on. The lock, the rule and its author's grants are
+asked again before every pricing call and before every send. A publication that was already sent and is now refused is
+withdrawn at S14 under its key; if the first send had succeeded, it stays applied. A lock set while pricing is running
+can leave a newer price version in S12 that was never published.
 
 Reads for following use this service's own credential: `feed:read` (S08), `prices:read` (S12), `board:read` (S14).
 

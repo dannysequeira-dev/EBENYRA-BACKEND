@@ -109,7 +109,10 @@ public class FollowController {
     @PostMapping("/follow-rules")
     public FollowRule follow(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody RuleRequest request) {
         caller.require("trading:instruct");
-        caller.require("trading:publish");
+        // Stopping a rule needs no grant to publish.
+        if (!Boolean.FALSE.equals(request.active())) {
+            caller.require("trading:publish");
+        }
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         if (request.active() == null || request.expectedVersion() == null) {
             throw Problem.invalid("INVALID_REQUEST", "The state and the expected version are required");

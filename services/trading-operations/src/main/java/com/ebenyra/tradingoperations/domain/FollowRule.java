@@ -87,6 +87,7 @@ public record FollowRule(
                     || modelled != (market.modelVersion() != null)
                     || modelled == market.selectionKeys().isEmpty()
                     || market.selectionKeys().size() > MAX_SELECTIONS
+                    || market.selectionKeys().stream().anyMatch(key -> key.length() > 200)
                     || (market.sourceMarketId() != null) != (book && !modelled)) {
                 throw invalid("Each market appears once, with its revision and either the source or a model");
             }

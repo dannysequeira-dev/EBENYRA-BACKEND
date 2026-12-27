@@ -1109,6 +1109,19 @@ class PricingEngineIT {
         board("OFF_BOARD", null);
     }
 
+    @Test
+    void aWithdrawnPublicationKeyCanNeverPublish() {
+        Map<String, Object> request = stack.command("generationId", UUID.randomUUID(), "expectedBoardRevision", 1);
+        String token = "synthetic-trading-invalidation-token";
+        assertThat(post(publication, token, "/internal/v1/publications/withdrawals", request)
+                        .code())
+                .isEqualTo("WITHDRAWN");
+        // The attempt that was still on its way meets the refusal.
+        assertThat(post(publication, token, "/internal/v1/publications", request)
+                        .code())
+                .isEqualTo("WITHDRAWN");
+    }
+
     private static void mapFeed(ConfigurableApplicationContext feed, UUID market) {
         Map<String, Object> mapping = new LinkedHashMap<>();
         mapping.put("providerId", "synthetic-reference-a");

@@ -13,6 +13,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -20,14 +21,16 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** S35 over HTTP with the gateway's own credential, which there reads only on behalf of a session. */
 public final class HttpLiveViews implements LiveViews {
 
-    private static final int MAX_REPLY = 2_097_152;
+    private static final int MAX_REPLY = 1_048_576;
 
     private final URI base;
     private final String token;
@@ -55,8 +58,9 @@ public final class HttpLiveViews implements LiveViews {
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(
                         json.writeValueAsString(json.createObjectNode().put("ticket", ticket))));
-        return send(request.build())
-                .map(body -> new LiveSession(
+        return read(
+                send(request.build()),
+                body -> new LiveSession(
                         UUID.fromString(body.path("sessionId").asString()),
                         UUID.fromString(body.path("tenantId").asString()),
                         UUID.fromString(body.path("bookId").asString()),
@@ -68,8 +72,9 @@ public final class HttpLiveViews implements LiveViews {
         var request = request("/internal/v1/stream?session=" + session + "&cursor="
                         + URLEncoder.encode(cursor, StandardCharsets.UTF_8))
                 .GET();
-        return send(request.build())
-                .map(body -> new Changes(
+        return read(
+                send(request.build()),
+                body -> new Changes(
                         body.path("resnapshot").asBoolean(),
                         body.path("changes")
                                 .valueStream()
@@ -77,6 +82,15 @@ public final class HttpLiveViews implements LiveViews {
                                 .toList(),
                         body.path("cursor").asString(),
                         body.path("asOf").asString()));
+    }
+
+    /** An answer that cannot be read is no answer. */
+    private static <T> Optional<T> read(Optional<JsonNode> answer, Function<JsonNode, T> reading) {
+        try {
+            return answer.map(reading);
+        } catch (IllegalArgumentException | DateTimeException | JacksonException damaged) {
+            throw unavailable();
+        }
     }
 
     private static Change change(JsonNode node) {
@@ -87,9 +101,9 @@ public final class HttpLiveViews implements LiveViews {
                 node.path("eventId").asString(),
                 gone ? null : event.toString(),
                 text(event, "sportingStatus"),
-                text(event, "sportId"),
-                text(event, "competitionId"),
-                text(event, "seasonId"));
+                text(event.path("sport"), "id"),
+                text(event.path("competition"), "id"),
+                text(event.path("season"), "id"));
     }
 
     private static String text(JsonNode node, String field) {
@@ -118,7 +132,7 @@ public final class HttpLiveViews implements LiveViews {
                 case 400 -> throw Problem.invalid("INVALID_CURSOR", "The cursor cannot be continued from");
                 default -> throw unavailable();
             };
-        } catch (TimeoutException | ExecutionException failed) {
+        } catch (TimeoutException | ExecutionException | JacksonException failed) {
             exchange.cancel(true);
             throw unavailable();
         } catch (InterruptedException interrupted) {

@@ -36,7 +36,7 @@ public final class ServiceAuthFilter extends OncePerRequestFilter {
     }
 
     /** @param selfAuthenticated exact raw paths that the service authenticates itself */
-    public ServiceAuthFilter(ServiceAuthProperties properties, Set<String> selfAuthenticated) {
+    ServiceAuthFilter(ServiceAuthProperties properties, Set<String> selfAuthenticated) {
         this.selfAuthenticated = Set.copyOf(selfAuthenticated);
         if (properties.callers().isEmpty() && this.selfAuthenticated.isEmpty()) {
             throw new IllegalStateException("No service callers configured; refusing to start");

@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
@@ -22,6 +24,8 @@ public class TicketHandshake implements HandshakeInterceptor {
     public static final String PROTOCOL = "ebenyra.realtime.v1";
     static final String SESSION = "ebenyra.session";
     private static final String TICKET = "ticket.";
+
+    private static final Logger LOG = LoggerFactory.getLogger(TicketHandshake.class);
 
     private final LiveService live;
     private final Set<String> origins;
@@ -58,6 +62,7 @@ public class TicketHandshake implements HandshakeInterceptor {
             attributes.put(SESSION, live.admit(ticket));
             return true;
         } catch (Problem refused) {
+            LOG.info("A live handshake was refused: {}", refused.code());
             response.setStatusCode(
                     refused.kind() == ErrorKind.UNAVAILABLE ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.FORBIDDEN);
             return false;

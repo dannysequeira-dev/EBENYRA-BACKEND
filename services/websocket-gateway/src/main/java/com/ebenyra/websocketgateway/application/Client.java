@@ -9,7 +9,8 @@ public interface Client {
     enum Closing {
         SESSION_ENDED,
         PROTOCOL_VIOLATION,
-        TOO_MANY
+        TOO_MANY,
+        IDLE
     }
 
     void send(Message message);

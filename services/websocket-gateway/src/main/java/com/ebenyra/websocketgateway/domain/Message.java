@@ -21,7 +21,8 @@ public sealed interface Message {
 
     record Unsubscribed(String requestId, String subscriptionId) implements Message {}
 
-    record Refused(String requestId, String code) implements Message {}
+    /** {@code subscriptionId} when a running subscription ends with an error. */
+    record Refused(String requestId, String subscriptionId, String code) implements Message {}
 
     /** What is shown may be out of date: lock prices until a delta arrives. */
     record Stale() implements Message {}

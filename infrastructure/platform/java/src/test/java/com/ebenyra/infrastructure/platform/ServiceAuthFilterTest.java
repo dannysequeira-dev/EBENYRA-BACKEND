@@ -73,6 +73,20 @@ class ServiceAuthFilterTest {
     }
 
     @Test
+    void onlyTheExactSelfAuthenticatedPathIsLetThrough() throws Exception {
+        var open = new ServiceAuthFilter(new ServiceAuthProperties(Map.of()), java.util.Set.of("/v1/realtime"));
+        for (String path : new String[] {"/v1/realtime/", "/v1/%72ealtime", "/V1/realtime", "/x"}) {
+            var response = new MockHttpServletResponse();
+            open.doFilter(new MockHttpServletRequest("GET", path), response, new MockFilterChain());
+            assertThat(response.getStatus()).as(path).isEqualTo(401);
+        }
+        var response = new MockHttpServletResponse();
+        var chain = new MockFilterChain();
+        open.doFilter(new MockHttpServletRequest("GET", "/v1/realtime"), response, chain);
+        assertThat(chain.getRequest()).isNotNull();
+    }
+
+    @Test
     void presentingTheStoredDigestDoesNotAuthenticate() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/x");
         assertThat(call("Bearer " + digest("synthetic-token"), request).getStatus())

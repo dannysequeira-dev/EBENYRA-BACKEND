@@ -16,11 +16,12 @@ optional `filter` (`view`, `sportId`, `competitionId`, `seasonId`; `eventId` for
 
 Server frames: `SUBSCRIBED`, `DELTA` (applies on `previousCursor`; a change with a null event means the event is not in
 the view: drop it or read again), `RESNAPSHOT_REQUIRED`, `UNSUBSCRIBED`, `ERROR`, `STALE` (lock prices until a delta),
-`HEARTBEAT`. Close codes: 4401 the session ended (expired, revoked or its credential changed), 4400 protocol violation,
-4429 too many connections.
+`HEARTBEAT`. After `STALE` each subscription stays locked until its own `DELTA`. Close codes: 4401 the session ended (expired, revoked or its credential changed), 4400 protocol violation,
+4429 too many connections, 4408 no subscription for 15 seconds.
 
 Bounds: 500 connections, 200 of one book, 8 subscriptions, 4 KiB frames, 10 messages a second, a 512 KiB send buffer;
-all held in memory per instance. Delivery polls S35 once a second.
+all held in memory per instance. Delivery polls S35 once a second, with at most 8 reads at once. A handshake reaches S35 only within 4 at once and
+20 a second, so a flood of bad handshakes can also keep good ones waiting.
 
 Not for production: no TLS in the sandbox, sessions stand for workload credentials and not for people, polling rather
 than push, limits not shared between instances.

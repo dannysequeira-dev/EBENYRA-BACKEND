@@ -10,14 +10,15 @@ import com.ebenyra.websocketgateway.domain.Message;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
  * Keeps connected clients informed of their book. It holds nothing durable: a client that reconnects reads its view and
@@ -28,6 +29,11 @@ public final class LiveService {
     private static final int MAX_SUBSCRIPTIONS = 8;
     private static final int MESSAGES_PER_SECOND = 10;
     private static final Duration HEARTBEAT = Duration.ofSeconds(15);
+    // Handshakes are not authenticated before S35 has judged the ticket, so only so many reach it.
+    private static final int REDEMPTIONS_AT_ONCE = 4;
+    private static final int REDEMPTIONS_PER_SECOND = 20;
+    // Below the connection pool of S35, so that live delivery cannot take all of it from the reads.
+    private static final int READS_AT_ONCE = 8;
 
     private final LiveViews views;
     private final Clock clock;
@@ -35,6 +41,11 @@ public final class LiveService {
     private final int maxConnections;
     private final int maxPerBook;
     private final Map<String, Connection> connections = new ConcurrentHashMap<>();
+    private final Object admission = new Object();
+    private final Semaphore redemptions = new Semaphore(REDEMPTIONS_AT_ONCE);
+    private final Semaphore reads = new Semaphore(READS_AT_ONCE, true);
+    private long redemptionSecond;
+    private int redeemed;
 
     private record Subscription(Filter filter, String cursor) {}
 
@@ -45,6 +56,7 @@ public final class LiveService {
         private final AtomicBoolean polling = new AtomicBoolean();
         private boolean stale;
         private Instant spoke;
+        private Instant idleSince;
         private long second;
         private int received;
         private int opened;
@@ -53,6 +65,7 @@ public final class LiveService {
             this.session = session;
             this.client = client;
             this.spoke = now;
+            this.idleSince = now;
         }
     }
 
@@ -64,24 +77,38 @@ public final class LiveService {
         this.maxPerBook = maxPerBook;
     }
 
-    /** The handshake: the ticket is used up only when there is room. */
+    /** The handshake. Refused here, before S35 is asked, when there is no room or too many are trying. */
     public LiveSession admit(String ticket) {
-        if (connections.size() >= maxConnections) {
+        if (connections.size() >= maxConnections || !withinRate() || !redemptions.tryAcquire()) {
             throw new Problem(ErrorKind.UNAVAILABLE, "BUSY", "No capacity; try again shortly", true);
         }
-        return views.redeem(ticket).orElseThrow(Problem::notFound);
+        try {
+            return views.redeem(ticket).orElseThrow(Problem::notFound);
+        } finally {
+            redemptions.release();
+        }
     }
 
+    private synchronized boolean withinRate() {
+        long second = clock.instant().getEpochSecond();
+        redeemed = second == redemptionSecond ? redeemed + 1 : 1;
+        redemptionSecond = second;
+        return redeemed <= REDEMPTIONS_PER_SECOND;
+    }
+
+    /** Counted and added at once. A client refused here has spent its ticket and opens a new session. */
     public void connected(String connection, LiveSession session, Client client) {
-        long ofBook = connections.values().stream()
-                .filter(other -> other.session.bookId().equals(session.bookId())
-                        && other.session.tenantId().equals(session.tenantId()))
-                .count();
-        if (connections.size() >= maxConnections || ofBook >= maxPerBook) {
-            client.close(Client.Closing.TOO_MANY);
-            return;
+        synchronized (admission) {
+            long ofBook = connections.values().stream()
+                    .filter(other -> other.session.bookId().equals(session.bookId())
+                            && other.session.tenantId().equals(session.tenantId()))
+                    .count();
+            if (connections.size() < maxConnections && ofBook < maxPerBook) {
+                connections.put(connection, new Connection(session, client, clock.instant()));
+                return;
+            }
         }
-        connections.put(connection, new Connection(session, client, clock.instant()));
+        client.close(Client.Closing.TOO_MANY);
     }
 
     public void disconnected(String connection) {
@@ -121,11 +148,11 @@ public final class LiveService {
         if (!one.session.tenantId().equals(tenantId)
                 || !one.session.bookId().equals(bookId)
                 || profileId != null && !"MAIN".equals(profileId)) {
-            one.client.send(new Message.Refused(requestId, "FORBIDDEN"));
+            one.client.send(new Message.Refused(requestId, null, "FORBIDDEN"));
         } else if (cursor == null || cursor.isEmpty() || cursor.length() > 256) {
-            one.client.send(new Message.Refused(requestId, "INVALID_CURSOR"));
+            one.client.send(new Message.Refused(requestId, null, "INVALID_CURSOR"));
         } else if (one.subscriptions.size() >= MAX_SUBSCRIPTIONS) {
-            one.client.send(new Message.Refused(requestId, "TOO_MANY_SUBSCRIPTIONS"));
+            one.client.send(new Message.Refused(requestId, null, "TOO_MANY_SUBSCRIPTIONS"));
         } else {
             String id;
             synchronized (one) {
@@ -141,14 +168,14 @@ public final class LiveService {
         if (one != null && subscriptionId != null && one.subscriptions.remove(subscriptionId) != null) {
             one.client.send(new Message.Unsubscribed(requestId, subscriptionId));
         } else if (one != null) {
-            one.client.send(new Message.Refused(requestId, "NOT_FOUND"));
+            one.client.send(new Message.Refused(requestId, null, "NOT_FOUND"));
         }
     }
 
     public void refused(String connection, String requestId, String code) {
         Connection one = connections.get(connection);
         if (one != null) {
-            one.client.send(new Message.Refused(requestId, code));
+            one.client.send(new Message.Refused(requestId, null, code));
         }
     }
 
@@ -173,18 +200,30 @@ public final class LiveService {
             drop(id, one, Client.Closing.SESSION_ENDED);
             return;
         }
-        // Subscriptions that stand at the same position share one read.
-        Map<String, Optional<Changes>> read = new HashMap<>();
+        if (one.subscriptions.isEmpty()) {
+            // Nothing asks S35 about it, so it would outlive a revoked session: it is closed instead.
+            if (Duration.between(one.idleSince, now).compareTo(HEARTBEAT) >= 0) {
+                drop(id, one, Client.Closing.IDLE);
+                return;
+            }
+        } else {
+            one.idleSince = now;
+        }
+        // Subscriptions that stand at the same position share one read, whose answer is dropped before the next.
+        Map<String, List<Map.Entry<String, Subscription>>> positions = one.subscriptions.entrySet().stream()
+                .map(entry -> Map.entry(entry.getKey(), entry.getValue()))
+                .collect(Collectors.groupingBy(entry -> entry.getValue().cursor()));
         boolean recovered = one.stale;
-        for (var entry : List.copyOf(one.subscriptions.entrySet())) {
-            Subscription subscription = entry.getValue();
+        for (var position : positions.entrySet()) {
             Optional<Changes> answer;
             try {
-                answer = read.computeIfAbsent(subscription.cursor(), cursor -> views.changes(one.session.id(), cursor));
+                answer = read(one.session.id(), position.getKey());
             } catch (Problem problem) {
                 if (problem.kind() == ErrorKind.INVALID) {
-                    one.subscriptions.remove(entry.getKey());
-                    one.client.send(new Message.Refused(entry.getKey(), problem.code()));
+                    position.getValue().forEach(entry -> {
+                        one.subscriptions.remove(entry.getKey());
+                        one.client.send(new Message.Refused(null, entry.getKey(), problem.code()));
+                    });
                     continue;
                 }
                 if (!one.stale) {
@@ -197,12 +236,24 @@ public final class LiveService {
                 drop(id, one, Client.Closing.SESSION_ENDED);
                 return;
             }
-            tell(one, entry.getKey(), subscription, answer.get(), recovered);
+            // A later failure of this round is told again.
+            one.stale = false;
+            for (var entry : position.getValue()) {
+                tell(one, entry.getKey(), entry.getValue(), answer.get(), recovered);
+            }
         }
-        one.stale = false;
         if (Duration.between(one.spoke, now).compareTo(HEARTBEAT) >= 0) {
             one.spoke = now;
             one.client.send(new Message.Heartbeat(now));
+        }
+    }
+
+    private Optional<Changes> read(UUID session, String cursor) {
+        reads.acquireUninterruptibly();
+        try {
+            return views.changes(session, cursor);
+        } finally {
+            reads.release();
         }
     }
 

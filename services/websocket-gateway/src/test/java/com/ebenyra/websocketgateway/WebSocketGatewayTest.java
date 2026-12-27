@@ -14,6 +14,7 @@ import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -31,6 +32,8 @@ class WebSocketGatewayTest {
     private static final UUID TENANT = UUID.randomUUID();
     private static final UUID BOOK = UUID.randomUUID();
     private static final String EVENT = UUID.randomUUID().toString();
+
+    private static final String SPORT = UUID.randomUUID().toString();
 
     private static volatile boolean revoked;
     private static HttpServer stub;
@@ -58,7 +61,9 @@ class WebSocketGatewayTest {
                 answer = "{}";
             } else if (query.contains("cursor=c1")) {
                 answer = "{\"resnapshot\":false,\"cursor\":\"c2\",\"asOf\":\"now\",\"changes\":[{\"sequence\":2,"
-                        + "\"eventId\":\"" + EVENT + "\",\"event\":{\"sportingStatus\":\"IN_PROGRESS\"}}]}";
+                        + "\"eventId\":\"" + EVENT
+                        + "\",\"event\":{\"sportingStatus\":\"IN_PROGRESS\",\"sport\":{\"id\":\"" + SPORT
+                        + "\",\"name\":\"S\"}}}]}";
             } else {
                 answer = "{\"resnapshot\":false,\"cursor\":\"c2\",\"asOf\":\"now\",\"changes\":[]}";
             }
@@ -177,5 +182,24 @@ class WebSocketGatewayTest {
             socket.sendText("{\"type\":\"NOISE\"}", true).join();
         }
         assertThat(frames.closed.poll(5, TimeUnit.SECONDS)).isEqualTo(4400);
+    }
+
+    @Test
+    void aSportFilterKeepsWhatMatchesAndADamagedFilterIsRefused() throws Exception {
+        revoked = false;
+        var frames = new Frames();
+        WebSocket socket = connect(frames, ORIGIN, "c".repeat(43));
+
+        socket.sendText(subscribe(BOOK, "events.board", "{\"sportId\":7}"), true)
+                .join();
+        assertThat(frames.next()).contains("\"ERROR\"", "INVALID_REQUEST");
+
+        socket.sendText(
+                        subscribe(BOOK, "events.board", "{\"sportId\":\"" + SPORT.toUpperCase(Locale.ROOT) + "\"}"),
+                        true)
+                .join();
+        assertThat(frames.next()).contains("SUBSCRIBED");
+        assertThat(frames.next()).contains(EVENT, "\"sportingStatus\":\"IN_PROGRESS\"");
+        socket.abort();
     }
 }

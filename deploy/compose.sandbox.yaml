@@ -404,7 +404,7 @@ services:
       EBENYRA_TRADING_URL: http://trading-operations:8080
       EBENYRA_PUBLICATION_URL: http://market-publication:8080
       EBENYRA_FEED_URL: http://sports-feed-adapter:8080
-    # The only published port of a service, on the loopback interface.
+    # Published on the loopback interface, as the live gateway is.
     ports: ["127.0.0.1:8085:8080"]
     networks: [edge, catalog-api, observability]
 

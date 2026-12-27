@@ -54,7 +54,7 @@ told twice. The log is
 per book, keeps the last 10,000 entries, and starts a new epoch on every start, rebuild or block; with more than one
 replica this and clock differences must be settled first.
 
-Open: typed market groups, a published schema of the stream, sessions and revocation, and the gateways.
+Open: typed market groups and a published schema of the stream.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

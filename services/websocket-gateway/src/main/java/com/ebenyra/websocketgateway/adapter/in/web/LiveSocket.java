@@ -73,14 +73,14 @@ public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapab
                         requestId,
                         UUID.fromString(scope.path("tenantId").asString("")),
                         UUID.fromString(scope.path("bookId").asString("")),
-                        text(scope, "profileId"),
+                        optional(scope, "profileId"),
                         new Filter(
                                 text(frame, "channel"),
-                                text(filter, "view"),
-                                text(filter, "sportId"),
-                                text(filter, "competitionId"),
-                                text(filter, "seasonId"),
-                                text(filter, "eventId")),
+                                optional(filter, "view"),
+                                identifier(filter, "sportId"),
+                                identifier(filter, "competitionId"),
+                                identifier(filter, "seasonId"),
+                                identifier(filter, "eventId")),
                         text(frame, "afterCursor"));
             } else if ("UNSUBSCRIBE".equals(type)) {
                 live.unsubscribe(socket.getId(), requestId, text(frame, "subscriptionId"));
@@ -102,6 +102,24 @@ public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapab
     private static String text(JsonNode node, String field) {
         JsonNode value = node.path(field);
         return value.isString() && value.asString().length() <= 256 ? value.asString() : null;
+    }
+
+    /** Absent, or a well-formed value: a damaged filter is refused, never read as no filter. */
+    private static String optional(JsonNode node, String field) {
+        if (node.path(field).isMissingNode() || node.path(field).isNull()) {
+            return null;
+        }
+        String value = text(node, field);
+        if (value == null) {
+            throw Problem.invalid("INVALID_REQUEST", "A field is not a short text");
+        }
+        return value;
+    }
+
+    /** In the one form that the view writes. */
+    private static String identifier(JsonNode node, String field) {
+        String value = optional(node, field);
+        return value == null ? null : UUID.fromString(value).toString();
     }
 
     private final class SocketClient implements Client {
@@ -129,6 +147,7 @@ public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapab
                         case SESSION_ENDED -> 4401;
                         case PROTOCOL_VIOLATION -> 4400;
                         case TOO_MANY -> 4429;
+                        case IDLE -> 4408;
                     }));
         }
 
@@ -169,7 +188,10 @@ public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapab
                             .put("requestId", one.requestId())
                             .put("subscriptionId", one.subscriptionId());
                 case Message.Refused one ->
-                    frame.put("type", "ERROR").put("requestId", one.requestId()).put("code", one.code());
+                    frame.put("type", "ERROR")
+                            .put("requestId", one.requestId())
+                            .put("subscriptionId", one.subscriptionId())
+                            .put("code", one.code());
                 case Message.Stale one -> frame.put("type", "STALE");
                 case Message.Heartbeat one ->
                     frame.put("type", "HEARTBEAT").put("at", one.at().toString());

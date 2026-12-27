@@ -477,6 +477,119 @@ class ExperienceQueryIT {
                 .isEqualTo(404);
     }
 
+    @Test
+    void aConnectedClientSeesABoardChangeAndItsRemovalAndIsCutOffWhenRevoked() throws Exception {
+        String origin = "http://allowed.example";
+        try (var live = com.ebenyra.websocketgateway.WebSocketGatewayApplication.builder()
+                .run(
+                        // The gateway has no database; the shared test classpath would give it one.
+                        "--spring.autoconfigure.exclude="
+                                + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
+                                + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration,"
+                                + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
+                                + "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration,"
+                                + "org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration,"
+                                + "org.springframework.boot.jdbc.autoconfigure.JdbcClientAutoConfiguration,"
+                                + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration,"
+                                + "com.ebenyra.infrastructure.dataaccess.DataaccessAutoConfiguration,"
+                                + "com.ebenyra.infrastructure.messaging.MessagingAutoConfiguration,"
+                                + "com.ebenyra.infrastructure.outbox.InvalidationAutoConfiguration,"
+                                + "com.ebenyra.infrastructure.outbox.OutboxAutoConfiguration",
+                        "--server.port=0",
+                        "--management.server.port=0",
+                        "--ebenyra.transport.insecure-allowed=true",
+                        "--EBENYRA_EXPERIENCE_URL=" + CatalogStack.url(experience),
+                        "--EBENYRA_REALTIME_TOKEN=" + ExperienceView.REALTIME,
+                        "--EBENYRA_ALLOWED_ORIGINS=" + origin,
+                        "--EBENYRA_REALTIME_POLL_DELAY=100ms")) {
+            var opened = openSession();
+            var frames = new java.util.concurrent.LinkedBlockingQueue<String>();
+            var closed = new java.util.concurrent.CompletableFuture<Integer>();
+            var listener = new java.net.http.WebSocket.Listener() {
+                private final StringBuilder part = new StringBuilder();
+
+                @Override
+                public java.util.concurrent.CompletionStage<?> onText(
+                        java.net.http.WebSocket socket, CharSequence data, boolean last) {
+                    part.append(data);
+                    if (last) {
+                        frames.add(part.toString());
+                        part.setLength(0);
+                    }
+                    socket.request(1);
+                    return null;
+                }
+
+                @Override
+                public java.util.concurrent.CompletionStage<?> onClose(
+                        java.net.http.WebSocket socket, int status, String reason) {
+                    closed.complete(status);
+                    return null;
+                }
+            };
+            String cursor = streamCursor();
+            var socket = java.net.http.HttpClient.newHttpClient()
+                    .newWebSocketBuilder()
+                    .header("Origin", origin)
+                    .subprotocols(
+                            "ebenyra.realtime.v1",
+                            "ticket." + opened.get("ticket").asString())
+                    .buildAsync(
+                            java.net.URI.create(CatalogStack.url(live).replaceFirst("^http", "ws") + "/v1/realtime"),
+                            listener)
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS);
+            socket.sendText(
+                            "{\"type\":\"SUBSCRIBE\",\"requestId\":\"r1\",\"channel\":\"events.board\",\"scope\":"
+                                    + book() + ",\"filter\":{\"view\":\"ALL\",\"sportId\":\""
+                                    + UUID.nameUUIDFromBytes("sport".getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                                    + "\"},\"afterCursor\":\"" + cursor + "\"}",
+                            true)
+                    .join();
+            assertThat(next(frames)).contains("SUBSCRIBED");
+
+            UUID event = UUID.randomUUID();
+            board(event, 1, "ON_BOARD", soon);
+            assertThat(until(frames, event)).contains("\"sportingStatus\":\"SCHEDULED\"");
+
+            // Of another sport: told as not in the view.
+            UUID other = UUID.randomUUID();
+            card(other, 1, UUID.randomUUID(), null);
+            projection.boardChanged(
+                    delivery("EventBoardChanged", other, 1, "ON_BOARD"),
+                    new BoardRow(other, 1, "ON_BOARD", "SCHEDULED", 1, soon));
+            assertThat(until(frames, other)).contains("\"eventId\":\"" + other + "\",\"event\":null");
+
+            board(event, 2, "OFF_BOARD", null);
+            assertThat(until(frames, event)).contains("\"event\":null");
+
+            assertThat(CatalogStack.post(
+                                    experience,
+                                    ExperienceView.PLAYER,
+                                    "/v1/realtime/sessions/"
+                                            + opened.get("sessionId").asString() + "/revocation",
+                                    book())
+                            .status())
+                    .isEqualTo(204);
+            assertThat(closed.get(5, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(4401);
+        }
+    }
+
+    private static String next(java.util.concurrent.BlockingQueue<String> frames) throws InterruptedException {
+        String frame = frames.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(frame).as("a frame within five seconds").isNotNull();
+        return frame;
+    }
+
+    /** The next frame that is about the event; the view holds what other tests put there. */
+    private static String until(java.util.concurrent.BlockingQueue<String> frames, UUID event)
+            throws InterruptedException {
+        String frame = next(frames);
+        while (!frame.contains(event.toString())) {
+            frame = next(frames);
+        }
+        return frame;
+    }
+
     private String book() {
         return "{\"tenantId\":\"" + stack.tenant + "\",\"bookId\":\"" + stack.book + "\"}";
     }

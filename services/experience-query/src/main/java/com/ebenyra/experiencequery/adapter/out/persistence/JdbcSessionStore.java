@@ -50,8 +50,9 @@ public class JdbcSessionStore implements SessionStore {
     public int live(Scope scope, String caller, Instant now) {
         return jdbc.sql("""
                         SELECT count(*) FROM realtime_session
-                        WHERE tenant_id = ? AND book_id = ? AND caller = ? AND expires_at > ? AND revoked_at IS NULL""")
-                .params(scope.tenantId(), scope.bookId(), caller, Timestamp.from(now))
+                        WHERE tenant_id = ? AND book_id = ? AND caller = ? AND expires_at > ? AND revoked_at IS NULL
+                          AND (redeemed_at IS NOT NULL OR ticket_expires_at > ?)""")
+                .params(scope.tenantId(), scope.bookId(), caller, Timestamp.from(now), Timestamp.from(now))
                 .query(Integer.class)
                 .single();
     }

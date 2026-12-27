@@ -19,5 +19,6 @@ scrape_configs:
       - {targets: ["market-publication:9090"], labels: {service: market-publication}}
       - {targets: ["experience-query:9090"], labels: {service: experience-query}}
       - {targets: ["api-gateway:9090"], labels: {service: api-gateway}}
+      - {targets: ["websocket-gateway:9090"], labels: {service: websocket-gateway}}
       - {targets: ["event-lifecycle:9090"], labels: {service: event-lifecycle}}
       - {targets: ["market-catalog:9090"], labels: {service: market-catalog}}

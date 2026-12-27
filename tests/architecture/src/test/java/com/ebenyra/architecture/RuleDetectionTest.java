@@ -358,6 +358,12 @@ class RuleDetectionTest {
                         "brokerclient",
                         "DirectPublisher"),
                 violation(
+                        "path exempted from authentication outside the live gateway",
+                        ArchitectureRules.selfAuthenticatedPathsAreDeclaredOnlyBy(
+                                VIOLATIONS + "openpath", VIOLATIONS + "openpath.gateway.."),
+                        "openpath",
+                        "SideDoor"),
+                violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
                         "placeholder",

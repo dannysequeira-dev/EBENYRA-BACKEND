@@ -67,7 +67,9 @@ Open: typed market groups, a published schema of the stream, sessions and revoca
 A reader opens a session for one of its books (`POST /v1/realtime/sessions`) and gets a ticket that the live gateway
 redeems once within 30 seconds. The session lasts 5 minutes at most, can be revoked by the caller that opened it, and
 ends when that credential is rotated, expires or loses the book. `GET /internal/v1/stream` reads only on behalf of a
-session: the book is the session's. At most 200 live sessions of a caller in a book (approximate under concurrency).
+session: the book is the session's. Opening, redeeming and revoking are logged by session, caller and book, never
+with the ticket. After a database restore, delete the sessions: a restore can bring back a revoked one for its last
+minutes. All players of the sandbox share one credential and therefore one limit. At most 200 live sessions of a caller in a book (approximate under concurrency).
 
 This is not an identity provider or an authorization authority. A session stands for a workload credential, not for a
 person, and the future Identity service replaces it.

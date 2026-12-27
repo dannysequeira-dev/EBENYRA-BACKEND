@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: websocket-gateway
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+  tomcat:
+    max-connections: 512
+    accept-count: 100
+    # Also how long one read of a request or one write of an answer may stall.
+    connection-timeout: 10s
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  # There are no bearer callers: the only path served is the handshake, authenticated by ticket.
+  realtime:
+    experience-url: ${EBENYRA_EXPERIENCE_URL}
+    token: ${EBENYRA_REALTIME_TOKEN}
+    # Exact origins; a handshake without one of them is refused.
+    allowed-origins: ${EBENYRA_ALLOWED_ORIGINS}
+    deadline: ${EBENYRA_REALTIME_DEADLINE:3s}
+    poll-delay: ${EBENYRA_REALTIME_POLL_DELAY:1s}
+    max-connections: ${EBENYRA_REALTIME_MAX_CONNECTIONS:500}
+    max-per-book: ${EBENYRA_REALTIME_MAX_PER_BOOK:200}

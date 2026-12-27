@@ -1,5 +1,6 @@
 package com.ebenyra.infrastructure.platform;
 
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -29,9 +30,11 @@ public class PlatformAutoConfiguration {
     }
 
     @Bean
-    FilterRegistrationBean<ServiceAuthFilter> serviceAuthFilter(ServiceAuthProperties properties) {
-        FilterRegistrationBean<ServiceAuthFilter> bean =
-                new FilterRegistrationBean<>(new ServiceAuthFilter(properties));
+    FilterRegistrationBean<ServiceAuthFilter> serviceAuthFilter(
+            ServiceAuthProperties properties, ObjectProvider<SelfAuthenticatedPath> selfAuthenticated) {
+        FilterRegistrationBean<ServiceAuthFilter> bean = new FilterRegistrationBean<>(new ServiceAuthFilter(
+                properties,
+                selfAuthenticated.stream().map(SelfAuthenticatedPath::path).collect(Collectors.toUnmodifiableSet())));
         // After correlation and observation, before any handler.
         bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
         return bean;

@@ -31,7 +31,7 @@ public class ConfiguredIssuers implements Issuers {
                         || credentialSha256.equalsIgnoreCase(client.nextTokenSha256()))
                 && (client.expiresAt() == null || now.isBefore(client.expiresAt()))
                 && client.permissions().contains("experience:read")
-                && client.scopes().contains(scope.tenantId() + "/" + scope.bookId());
+                && client.scopes().stream().anyMatch((scope.tenantId() + "/" + scope.bookId())::equalsIgnoreCase);
     }
 
     private static String sha256(String secret) {

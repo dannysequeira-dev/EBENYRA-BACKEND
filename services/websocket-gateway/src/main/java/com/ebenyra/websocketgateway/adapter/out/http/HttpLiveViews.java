@@ -1,0 +1,134 @@
+package com.ebenyra.websocketgateway.adapter.out.http;
+
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.websocketgateway.application.port.LiveViews;
+import com.ebenyra.websocketgateway.domain.Change;
+import com.ebenyra.websocketgateway.domain.Changes;
+import com.ebenyra.websocketgateway.domain.LiveSession;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** S35 over HTTP with the gateway's own credential, which there reads only on behalf of a session. */
+public final class HttpLiveViews implements LiveViews {
+
+    private static final int MAX_REPLY = 2_097_152;
+
+    private final URI base;
+    private final String token;
+    private final Duration deadline;
+    private final JsonMapper json;
+    private final HttpClient client;
+
+    public HttpLiveViews(URI base, String token, Duration deadline, JsonMapper json, TransportPolicy transport) {
+        transport.requireSecureTarget(base);
+        this.base = base;
+        this.token = token;
+        this.deadline = deadline;
+        this.json = json;
+        this.client = transport
+                .configure(HttpClient.newBuilder())
+                .version(HttpClient.Version.HTTP_1_1)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofSeconds(1))
+                .build();
+    }
+
+    @Override
+    public Optional<LiveSession> redeem(String ticket) {
+        var request = request("/internal/v1/realtime/redemptions")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        json.writeValueAsString(json.createObjectNode().put("ticket", ticket))));
+        return send(request.build())
+                .map(body -> new LiveSession(
+                        UUID.fromString(body.path("sessionId").asString()),
+                        UUID.fromString(body.path("tenantId").asString()),
+                        UUID.fromString(body.path("bookId").asString()),
+                        Instant.parse(body.path("expiresAt").asString())));
+    }
+
+    @Override
+    public Optional<Changes> changes(UUID session, String cursor) {
+        var request = request("/internal/v1/stream?session=" + session + "&cursor="
+                        + URLEncoder.encode(cursor, StandardCharsets.UTF_8))
+                .GET();
+        return send(request.build())
+                .map(body -> new Changes(
+                        body.path("resnapshot").asBoolean(),
+                        body.path("changes")
+                                .valueStream()
+                                .map(HttpLiveViews::change)
+                                .toList(),
+                        body.path("cursor").asString(),
+                        body.path("asOf").asString()));
+    }
+
+    private static Change change(JsonNode node) {
+        JsonNode event = node.path("event");
+        boolean gone = !event.isObject();
+        return new Change(
+                node.path("sequence").asLong(),
+                node.path("eventId").asString(),
+                gone ? null : event.toString(),
+                text(event, "sportingStatus"),
+                text(event, "sportId"),
+                text(event, "competitionId"),
+                text(event, "seasonId"));
+    }
+
+    private static String text(JsonNode node, String field) {
+        return node.path(field).isString() ? node.path(field).asString() : null;
+    }
+
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create(base.toString().replaceAll("/$", "") + path))
+                .timeout(deadline)
+                .header("Authorization", "Bearer " + token);
+    }
+
+    /** Empty for "there is no such thing"; anything else that is not an answer is unavailable. */
+    private Optional<JsonNode> send(HttpRequest request) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("A remote call must not run inside a database transaction");
+        }
+        // One deadline for the whole exchange, the body included.
+        var exchange = client.sendAsync(
+                request, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), MAX_REPLY));
+        try {
+            var response = exchange.get(deadline.toNanos(), TimeUnit.NANOSECONDS);
+            return switch (response.statusCode()) {
+                case 200 -> Optional.of(json.readTree(response.body()));
+                case 404 -> Optional.empty();
+                case 400 -> throw Problem.invalid("INVALID_CURSOR", "The cursor cannot be continued from");
+                default -> throw unavailable();
+            };
+        } catch (TimeoutException | ExecutionException failed) {
+            exchange.cancel(true);
+            throw unavailable();
+        } catch (InterruptedException interrupted) {
+            exchange.cancel(true);
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        }
+    }
+
+    private static Problem unavailable() {
+        return new Problem(ErrorKind.UNAVAILABLE, "UPSTREAM_UNAVAILABLE", "The view gave no answer", true);
+    }
+}

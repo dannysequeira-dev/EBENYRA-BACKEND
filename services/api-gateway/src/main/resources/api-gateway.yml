@@ -5,7 +5,7 @@ spring:
     virtual:
       enabled: true
   lifecycle:
-    timeout-per-shutdown-phase: 30s
+    timeout-per-shutdown-phase: 50s
 
 server:
   shutdown: graceful
@@ -70,7 +70,7 @@ ebenyra:
     # The whole exchange with a service. A move of a main line can take 40 s there, with four owner calls in turn.
     deadline: ${EBENYRA_GATEWAY_DEADLINE:45s}
     per-second: ${EBENYRA_GATEWAY_PER_SECOND:50}
-    # Each request in flight holds up to 256 KiB of body and 2 MiB of answer, copied a few times: 32 fit the heap.
+    # Player and partner together stay below the total, so that staff always find places. Each request in flight holds up to 256 KiB of body and 2 MiB of answer, copied a few times: 32 fit the heap.
     in-flight: ${EBENYRA_GATEWAY_IN_FLIGHT:32}
-    per-caller: ${EBENYRA_GATEWAY_PER_CALLER:16}
+    per-caller: ${EBENYRA_GATEWAY_PER_CALLER:12}
     per-upstream: ${EBENYRA_GATEWAY_PER_UPSTREAM:16}

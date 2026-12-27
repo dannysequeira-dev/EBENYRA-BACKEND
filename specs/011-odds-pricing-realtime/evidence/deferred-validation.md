@@ -36,3 +36,4 @@ Image gate passed at `4ba5f23` (2026-12-26), with the broker access check and th
 | T304 main-line move | focused catalog and architecture tests; independent review requested | full gate, image gate, sandbox drill |
 | T504 API gateway, stateless parent | focused catalog and architecture tests, gateway tests, single image built and run | full gate, image gate, sandbox drill |
 | T504 gateway limits (review B1, B2); T505 S35 sessions | focused catalog, architecture and gateway tests | full gate, image gate, sandbox drill |
+| T505 WebSocket gateway; session review follow-ups | focused checks, gateway tests, single image built and probed | full gate, image gate, sandbox drill |

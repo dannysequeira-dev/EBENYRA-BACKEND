@@ -893,6 +893,19 @@ final class ArchitectureRules {
                 .as("broker client classes of " + root + " live only in " + transport);
     }
 
+    /** A path that is exempt from bearer authentication is declared by the live gateway and by nobody else. */
+    static ArchRule selfAuthenticatedPathsAreDeclaredOnlyBy(String root, String... owners) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + "..")
+                .and()
+                .resideOutsideOfPackages(owners)
+                .should()
+                .dependOnClassesThat()
+                .haveFullyQualifiedName("com.ebenyra.infrastructure.platform.SelfAuthenticatedPath")
+                .as("only the live gateway of " + root + " exempts a path from bearer authentication");
+    }
+
     static ArchRule sharedCodeOwnsNoBusinessConcept(String shared) {
         ArchCondition<JavaClass> beTechnical = new ArchCondition<>("not be named after a business concept") {
             @Override

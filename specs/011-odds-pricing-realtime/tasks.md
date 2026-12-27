@@ -177,6 +177,11 @@ review, and the full image gate.
 T505/T506, sessions: S35 opens temporary sandbox sessions for a book (single-use ticket, 5 min life, revocable,
 ended with the credential that opened it) and reads the stream only on behalf of one. Open: the WebSocket gateway.
 
+T505: the WebSocket gateway is built (ticket and origin handshake, subscriptions locked to the session's book,
+polling delivery, quotas, heartbeat, stale and resnapshot notices). Its one path exempt from bearer authentication is
+held to it by an architecture rule. Open: the staff ticker channel, a published message schema, the end-to-end
+scenarios of T507 and review.
+
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.

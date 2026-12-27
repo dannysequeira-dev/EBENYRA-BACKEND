@@ -390,6 +390,7 @@ services:
     build: {context: .., dockerfile: services/api-gateway/Dockerfile}
     # It waits for nothing: an unreachable service is answered as unavailable.
     depends_on: {}
+    stop_grace_period: 60s
     environment:
       <<: *telemetry
       EBENYRA_TRANSPORT_INSECURE_ALLOWED: "true"
@@ -405,6 +406,20 @@ services:
       EBENYRA_FEED_URL: http://sports-feed-adapter:8080
     # The only published port of a service, on the loopback interface.
     ports: ["127.0.0.1:8085:8080"]
+    networks: [edge, catalog-api, observability]
+
+  websocket-gateway:
+    <<: *service
+    image: ebenyra/websocket-gateway:local
+    build: {context: .., dockerfile: services/websocket-gateway/Dockerfile}
+    depends_on: {}
+    environment:
+      <<: *telemetry
+      EBENYRA_TRANSPORT_INSECURE_ALLOWED: "true"
+      EBENYRA_EXPERIENCE_URL: http://experience-query:8080
+      EBENYRA_REALTIME_TOKEN: synthetic-sandbox-realtime-token
+      EBENYRA_ALLOWED_ORIGINS: http://127.0.0.1:5173
+    ports: ["127.0.0.1:8086:8080"]
     networks: [edge, catalog-api, observability]
 
   event-lifecycle:

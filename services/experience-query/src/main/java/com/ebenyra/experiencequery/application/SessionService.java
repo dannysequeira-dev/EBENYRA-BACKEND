@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Temporary sandbox sessions for live connections. A caller opens one for a book it may read and gets a ticket that can
@@ -64,11 +65,14 @@ public class SessionService {
     }
 
     /** A spent, expired, revoked or unknown ticket is one answer: there is no such session. */
-    public RealtimeSession redeem(String ticket) {
+    public RealtimeSession redeem(String ticket, Consumer<Scope> redeemer) {
         Instant now = clock.instant();
         return transaction.call(() -> {
             var session = sessions.redeem(ticket, now).orElseThrow(Problem::notFound);
-            return authorized(session, now);
+            authorized(session, now);
+            // A refusal here leaves the ticket unused.
+            redeemer.accept(session.scope());
+            return session;
         });
     }
 

@@ -44,6 +44,7 @@
     <module>services/market-publication</module>
     <module>services/experience-query</module>
     <module>services/api-gateway</module>
+    <module>services/websocket-gateway</module>
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
     <module>tests/catalog-e2e</module>
@@ -314,6 +315,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-api-gateway</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-websocket-gateway</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

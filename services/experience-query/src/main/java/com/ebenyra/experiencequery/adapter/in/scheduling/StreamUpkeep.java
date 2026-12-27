@@ -33,9 +33,13 @@ public class StreamUpkeep {
     public void sweep() {
         try {
             stream.sweep();
-            sessions.removeEnded();
         } catch (RuntimeException failed) {
             LOG.warn("Recording what lapsed failed and is tried again", failed);
+        }
+        try {
+            sessions.removeEnded();
+        } catch (RuntimeException failed) {
+            LOG.warn("Removing ended sessions failed and is tried again", failed);
         }
     }
 }

@@ -72,11 +72,11 @@ class ModuleGraphTest {
                 .filter(module -> Set.of("container", "service").contains(module.kind()))
                 .map(Registry.RegisteredModule::path)
                 .toList();
-        assertThat(executables).hasSize(15);
+        assertThat(executables).hasSize(16);
         assertThat(executables.stream()
                         .filter(path -> ModuleGraph.STATELESS_PARENT.equals(
                                 reactor.get(path).parentArtifactId())))
-                .containsExactly("services/api-gateway");
+                .containsExactlyInAnyOrder("services/api-gateway", "services/websocket-gateway");
         assertThat(executables.stream()
                         .filter(path -> ModuleGraph.SERVICE_PARENT.equals(
                                 reactor.get(path).parentArtifactId())))

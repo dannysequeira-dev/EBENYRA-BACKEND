@@ -19,3 +19,5 @@ Image gate passed at `c0fb7c1` (2026-12-26): covers the rows above up to that co
 Image gate passed at `0b895e5` (2026-12-26), with the broker access check and the facts drill: covers the rows above for the image gate only.
 | K11 (S10 legacy cutover test, redelivery and view restore drills) | focused catalog and architecture tests, facts drill | full gate, image gate |
 | K11 (view opens only after catch-up) | focused catalog and architecture tests, facts drill (before the operator-rebuild fix) | full gate, image gate |
+
+Image gate passed at `4ba5f23` (2026-12-26), with the broker access check and the facts drill: covers the rows above for the image gate only.

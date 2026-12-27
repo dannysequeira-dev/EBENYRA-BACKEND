@@ -1,7 +1,10 @@
 package com.ebenyra.experiencequery.adapter.in.web;
 
+import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.infrastructure.platform.Caller;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,20 +20,47 @@ public class QueryController {
 
     private final QueryService queries;
 
+    /** @param nextCursor where the next page starts, null on the last page */
+    public record Page(List<QueryService.Event> data, String nextCursor, long projectionGeneration, Instant asOf) {
+        public Page {
+            data = List.copyOf(data);
+        }
+    }
+
     public QueryController(QueryService queries) {
         this.queries = queries;
     }
 
     @GetMapping
-    public QueryService.Events events(
+    public Page events(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
             @RequestParam(defaultValue = "ALL") QueryService.View view,
-            @RequestParam(required = false) UUID after,
+            @RequestParam(required = false) UUID sportId,
+            @RequestParam(required = false) UUID competitionId,
+            @RequestParam(required = false) UUID seasonId,
+            @RequestParam(required = false) Instant startFrom,
+            @RequestParam(required = false) Instant startTo,
+            @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "20") int limit) {
         caller.require("experience:read");
-        return queries.events(caller.scope(tenantId, bookId), view, after, limit);
+        Scope scope = caller.scope(tenantId, bookId);
+        var narrowing = new QueryService.Narrowing(sportId, competitionId, seasonId, startFrom, startTo);
+        String query = scope.tenantId() + "/" + scope.bookId() + "/" + view + "/" + narrowing;
+        var events = queries.events(scope, view, narrowing, Cursor.read(cursor, query), limit);
+        return new Page(
+                events.data(), Cursor.write(query, events.next()), events.projectionGeneration(), events.asOf());
+    }
+
+    @GetMapping("/{eventId}")
+    public QueryService.Event event(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID eventId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId) {
+        caller.require("experience:read");
+        return queries.event(caller.scope(tenantId, bookId), eventId);
     }
 
     @GetMapping("/{eventId}/markets")

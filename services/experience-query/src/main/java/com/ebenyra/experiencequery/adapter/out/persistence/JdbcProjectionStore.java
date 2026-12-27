@@ -3,15 +3,20 @@ package com.ebenyra.experiencequery.adapter.out.persistence;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.domain.BoardRow;
+import com.ebenyra.experiencequery.domain.EventCard;
+import com.ebenyra.experiencequery.domain.ListedEvent;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
@@ -172,19 +177,114 @@ public class JdbcProjectionStore implements ProjectionStore {
     }
 
     @Override
-    public List<BoardRow> visible(Scope scope, List<String> statuses, Instant now, UUID afterEventId, int limit) {
-        return jdbc.sql("SELECT * FROM (" + BOARDS + """
-                        ) shown WHERE intent = 'ON_BOARD' AND sporting_status IN (:statuses) AND until > :now
-                            AND event_id > :after
-                        ORDER BY event_id LIMIT :limit""")
+    public List<ListedEvent> visible(
+            Scope scope, List<String> statuses, Instant now, Filter filter, Position after, int limit) {
+        return listed(scope, statuses, now, filter, after, null, limit);
+    }
+
+    @Override
+    public Optional<ListedEvent> shown(Scope scope, UUID eventId, List<String> statuses, Instant now) {
+        return listed(scope, statuses, now, new Filter(null, null, null, null, null), null, eventId, 1).stream()
+                .findFirst();
+    }
+
+    private List<ListedEvent> listed(
+            Scope scope, List<String> statuses, Instant now, Filter filter, Position after, UUID only, int limit) {
+        record Found(BoardRow board, EventCard card) {}
+        List<Found> found = jdbc.sql("SELECT shown.*, c.sport_id, c.sport_revision, c.competition_id,"
+                        + " c.competition_revision, c.season_id, c.season_revision, c.scheduled_start, c.participants"
+                        + " FROM (" + BOARDS + """
+                        ) shown JOIN event_card c ON c.tenant_id = :tenant AND c.book_id = :book
+                            AND c.event_id = shown.event_id AND c.revision = shown.owner_revision
+                        WHERE shown.intent = 'ON_BOARD' AND shown.sporting_status IN (:statuses)
+                            AND shown.until > :now
+                            AND (CAST(:only AS uuid) IS NULL OR shown.event_id = :only)
+                            AND (CAST(:sport AS uuid) IS NULL OR c.sport_id = :sport)
+                            AND (CAST(:competition AS uuid) IS NULL OR c.competition_id = :competition)
+                            AND (CAST(:season AS uuid) IS NULL OR c.season_id = :season)
+                            AND (CAST(:from AS timestamptz) IS NULL OR c.scheduled_start >= :from)
+                            AND (CAST(:to AS timestamptz) IS NULL OR c.scheduled_start < :to)
+                            AND (CAST(:afterEvent AS uuid) IS NULL
+                                OR (coalesce(c.scheduled_start, 'infinity'), shown.event_id)
+                                    > (coalesce(CAST(:afterStart AS timestamptz), 'infinity'), :afterEvent))
+                        ORDER BY coalesce(c.scheduled_start, 'infinity'), shown.event_id LIMIT :limit""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("statuses", statuses)
                 .param("now", time(now))
-                .param("after", afterEventId)
+                .param("only", only, Types.OTHER)
+                .param("sport", filter.sportId(), Types.OTHER)
+                .param("competition", filter.competitionId(), Types.OTHER)
+                .param("season", filter.seasonId(), Types.OTHER)
+                .param("from", filter.startFrom() == null ? null : time(filter.startFrom()), Types.TIMESTAMP)
+                .param("to", filter.startTo() == null ? null : time(filter.startTo()), Types.TIMESTAMP)
+                .param("afterEvent", after == null ? null : after.eventId(), Types.OTHER)
+                .param(
+                        "afterStart",
+                        after == null || after.scheduledStart() == null ? null : time(after.scheduledStart()),
+                        Types.TIMESTAMP)
                 .param("limit", limit)
-                .query((row, n) -> board(row))
+                .query((row, n) -> new Found(board(row), card(row)))
                 .list();
+        Map<EventCard.Ref, String> names = names(
+                scope,
+                found.stream()
+                        .flatMap(one -> one.card().names().stream())
+                        .map(EventCard.Named::ref)
+                        .distinct()
+                        .toList());
+        return found.stream()
+                .map(one -> new ListedEvent(
+                        one.board(),
+                        one.card(),
+                        one.card().names().stream()
+                                .map(EventCard.Named::ref)
+                                .distinct()
+                                .collect(Collectors.toMap(ref -> ref, names::get))))
+                .toList();
+    }
+
+    /** One read for a whole page. */
+    private Map<EventCard.Ref, String> names(Scope scope, List<EventCard.Ref> refs) {
+        if (refs.isEmpty()) {
+            return Map.of();
+        }
+        Map<EventCard.Ref, String> names = new HashMap<>();
+        jdbc.sql("""
+                        SELECT entry_id, revision, name FROM catalog_name
+                        WHERE tenant_id = :tenant AND entry_id IN (:ids)""")
+                .param("tenant", scope.tenantId())
+                .param("ids", refs.stream().map(EventCard.Ref::id).toList())
+                .query((row, n) -> Map.entry(
+                        new EventCard.Ref(row.getObject("entry_id", UUID.class), row.getInt("revision")),
+                        row.getString("name")))
+                .list()
+                .forEach(entry -> names.put(entry.getKey(), entry.getValue()));
+        return names;
+    }
+
+    private EventCard card(ResultSet row) throws SQLException {
+        Timestamp start = row.getTimestamp("scheduled_start");
+        return new EventCard(
+                row.getObject("event_id", UUID.class),
+                row.getInt("owner_revision"),
+                ref(row, "sport"),
+                ref(row, "competition"),
+                ref(row, "season"),
+                start == null ? null : start.toInstant(),
+                json.readValue(row.getString("participants"), new TypeReference<List<EventCard.Participant>>() {}));
+    }
+
+    private static EventCard.Ref ref(ResultSet row, String kind) throws SQLException {
+        UUID id = row.getObject(kind + "_id", UUID.class);
+        return id == null ? null : new EventCard.Ref(id, row.getInt(kind + "_revision"));
+    }
+
+    @Override
+    public long generation() {
+        return jdbc.sql("SELECT generation FROM projection_state")
+                .query(Long.class)
+                .single();
     }
 
     @Override

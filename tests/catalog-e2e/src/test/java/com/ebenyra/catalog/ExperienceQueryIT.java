@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ebenyra.experiencequery.application.ProjectionService;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Delivery;
+import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -62,7 +63,19 @@ class ExperienceQueryIT {
                 "{\"content\":\"" + content + "\"}");
     }
 
+    private void card(UUID event, int ownerRevision, UUID sport, Instant start) {
+        var store = experience.getBean(com.ebenyra.experiencequery.application.port.CardStore.class);
+        var ref = new EventCard.Ref(sport, 1);
+        var card = new EventCard(event, ownerRevision, ref, null, null, start, java.util.List.of());
+        var names = java.util.Map.of(new EventCard.Named(EventCard.Kind.SPORT, ref), "Sport " + sport);
+        experience
+                .getBean(com.ebenyra.common.application.ports.UnitOfWork.class)
+                .run(() -> store.keep(
+                        new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book), card, names));
+    }
+
     private void board(UUID event, long revision, String intent, Instant until) {
+        card(event, 1, UUID.nameUUIDFromBytes("sport".getBytes(java.nio.charset.StandardCharsets.UTF_8)), null);
         projection.boardChanged(
                 delivery("EventBoardChanged", event, revision, intent + until),
                 new BoardRow(event, revision, intent, "SCHEDULED", 1, until));
@@ -141,10 +154,11 @@ class ExperienceQueryIT {
                 CatalogStack.count("event_lifecycle", "SELECT revision FROM event WHERE id = ?", event));
         board(event, 1, "ON_BOARD", soon, revision);
         String cards = "SELECT count(*) FROM event_card WHERE event_id = ?";
-        try (var silent = ExperienceView.start(stack)) {
-            silent.getBean(com.ebenyra.experiencequery.application.CardService.class)
+        try (var silent = ExperienceView.start(
+                stack, "--EBENYRA_EVENTS_URL=http://127.0.0.1:1", "--EBENYRA_CATALOG_URL=http://127.0.0.1:1")) {
+            var none = silent.getBean(com.ebenyra.experiencequery.application.CardService.class)
                     .fill();
-            assertThat(CatalogStack.count("experience_query", cards, event)).isZero();
+            assertThat(none.missing()).isPositive();
         }
         try (var filled = ExperienceView.start(
                 stack,
@@ -186,6 +200,68 @@ class ExperienceQueryIT {
         assertThat(CatalogStack.count(
                         "experience_query", "SELECT count(*) FROM event_card WHERE event_id = ?", card.eventId()))
                 .isZero();
+    }
+
+    @Test
+    void theListNarrowsOrdersByStartAndGoesOnFromItsCursor() {
+        UUID sport = UUID.randomUUID();
+        Instant early = Instant.parse("2027-01-01T10:00:00Z");
+        Instant late = Instant.parse("2027-01-02T10:00:00Z");
+        UUID second = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID unstated = UUID.randomUUID();
+        UUID nameless = UUID.randomUUID();
+        for (var one : java.util.List.of(second, first, unstated)) {
+            projection.boardChanged(
+                    delivery("EventBoardChanged", one, 1, "ON_BOARD" + soon),
+                    new BoardRow(one, 1, "ON_BOARD", "SCHEDULED", 1, soon));
+        }
+        card(second, 1, sport, late);
+        card(first, 1, sport, early);
+        card(unstated, 1, sport, null);
+        // On the board at another revision than its card: not listed, and unknown in detail.
+        projection.boardChanged(
+                delivery("EventBoardChanged", nameless, 1, "ON_BOARD" + soon),
+                new BoardRow(nameless, 1, "ON_BOARD", "SCHEDULED", 2, soon));
+        card(nameless, 1, sport, early);
+
+        String path = "/v1/events" + stack.scopeQuery() + "&sportId=" + sport;
+        assertThat(ids(path)).containsExactly(first, second, unstated);
+        assertThat(ids(path + "&startFrom=" + early + "&startTo=" + late)).containsExactly(first);
+        assertThat(ids(path + "&view=LIVE")).isEmpty();
+        assertThat(view("/v1/events/" + nameless + stack.scopeQuery()).status()).isEqualTo(404);
+        assertThat(view("/v1/events/" + first + stack.scopeQuery())
+                        .body()
+                        .get("sport")
+                        .get("name")
+                        .asString())
+                .isEqualTo("Sport " + sport);
+
+        var page = view(path + "&limit=2").body();
+        String cursor = page.get("nextCursor").asString();
+        assertThat(ids(path + "&limit=2&cursor=" + cursor)).containsExactly(unstated);
+        assertThat(view(path + "&view=UPCOMING&cursor=" + cursor).code()).isEqualTo("INVALID_CURSOR");
+        assertThat(view(path + "&cursor=" + cursor + "x").code()).isEqualTo("INVALID_CURSOR");
+        experience
+                .getBean(com.ebenyra.common.application.ports.UnitOfWork.class)
+                .run(() -> {
+                    var store = experience.getBean(com.ebenyra.experiencequery.application.port.ProjectionStore.class);
+                    store.activate(store.beginRebuild());
+                });
+        assertThat(view(path + "&cursor=" + cursor).code()).isEqualTo("CURSOR_EXPIRED");
+    }
+
+    private CatalogStack.Response view(String path) {
+        return CatalogStack.get(experience, ExperienceView.PLAYER, path);
+    }
+
+    private java.util.List<UUID> ids(String path) {
+        return view(path)
+                .body()
+                .get("data")
+                .valueStream()
+                .map(card -> UUID.fromString(card.get("eventId").asString()))
+                .toList();
     }
 
     @Test

@@ -91,7 +91,8 @@ public final class HttpCatalogNames implements CatalogNames {
                     return Optional.<JsonNode>empty();
                 }
                 if (status != 200) {
-                    throw unavailable();
+                    throw new Problem(
+                            ErrorKind.UNAVAILABLE, "OWNER_UNAVAILABLE", "The catalog answered " + status, true);
                 }
                 return Optional.of(body);
             });

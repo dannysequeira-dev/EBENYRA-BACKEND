@@ -37,6 +37,9 @@ Both forget the positions, so the consumer records the log end, reads its owner 
 the broker on, the player view answers 503 from the request until its consumer has done so, for as long as the broker or
 the publication service cannot be read.
 
+A rebuild of the player view also reads names and event cards again. Events are listed again as their cards arrive,
+which takes seconds; `ebenyra_experience_cards_unresolved` shows how many are still missing.
+
 ## After a restore of a database
 
 ### Publication service (S14): state every invalidation again

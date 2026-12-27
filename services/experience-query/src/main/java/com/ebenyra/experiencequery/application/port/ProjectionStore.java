@@ -2,6 +2,7 @@ package com.ebenyra.experiencequery.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.domain.BoardRow;
+import com.ebenyra.experiencequery.domain.ListedEvent;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Instant;
 import java.util.List;
@@ -50,8 +51,24 @@ public interface ProjectionStore {
     /** The board with the authority that counts for its revision, unless the event is distrusted. */
     Optional<BoardRow> find(Scope scope, UUID eventId);
 
-    /** Events that may be shown now and have one of the statuses, after the given one in event order. */
-    List<BoardRow> visible(Scope scope, List<String> statuses, Instant now, UUID afterEventId, int limit);
+    /** What a list is narrowed to; a null part narrows nothing. */
+    record Filter(UUID sportId, UUID competitionId, UUID seasonId, Instant startFrom, Instant startTo) {}
+
+    /** The last event of a page. A null start stands for none stated, which sorts last. */
+    record Position(Instant scheduledStart, UUID eventId) {}
+
+    /**
+     * Events that may be shown now and have the card of their revision, by scheduled start and then identifier, after
+     * the position or from the first one.
+     */
+    List<ListedEvent> visible(
+            Scope scope, List<String> statuses, Instant now, Filter filter, Position after, int limit);
+
+    /** One such event, whatever its sporting status among those given. */
+    Optional<ListedEvent> shown(Scope scope, UUID eventId, List<String> statuses, Instant now);
+
+    /** The generation of the view, without holding it. */
+    long generation();
 
     List<OfferRow> offers(Scope scope, UUID eventId);
 }

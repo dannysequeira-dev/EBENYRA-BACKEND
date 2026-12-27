@@ -319,7 +319,8 @@ class MarketPublicationIT {
                             .status())
                     .isEqualTo(403);
             ok(post(experience, ExperienceView.OPERATOR, rebuild, Map.of()));
-            assertThat(ExperienceView.events(experience, stack)).contains(shown.toString());
+            // Listed again once its card has been read again.
+            until(() -> ExperienceView.events(experience, stack).contains(shown.toString()));
 
             // An operator of one book cannot close the view of another one; it stays open.
             try (var wider = ExperienceView.start(

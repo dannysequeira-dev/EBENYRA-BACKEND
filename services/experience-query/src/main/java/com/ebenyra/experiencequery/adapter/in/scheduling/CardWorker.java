@@ -33,7 +33,7 @@ public class CardWorker {
             unresolved.set(pass.missing());
             // Once per run of failures, not once a second.
             if (pass.failure() != null && !failing) {
-                LOG.warn("An owner gave no usable answer for an event card", pass.failure());
+                LOG.warn("No event card could be read for an event of the board: {}", pass.failure());
             }
             failing = pass.failure() != null;
         } catch (RuntimeException failed) {

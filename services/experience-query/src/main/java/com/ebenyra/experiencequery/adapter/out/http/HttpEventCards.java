@@ -119,7 +119,8 @@ public final class HttpEventCards implements EventCards {
                     return Optional.<JsonNode>empty();
                 }
                 if (status != 200) {
-                    throw unavailable();
+                    throw new Problem(
+                            ErrorKind.UNAVAILABLE, "OWNER_UNAVAILABLE", "The event owner answered " + status, true);
                 }
                 return Optional.of(body);
             });

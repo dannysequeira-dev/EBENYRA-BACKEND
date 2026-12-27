@@ -41,7 +41,9 @@ final class ExperienceView {
         }
         for (String owner : List.of("EVENTS", "CATALOG")) {
             if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_" + owner + "_URL="))) {
-                given.add("--EBENYRA_" + owner + "_URL=http://127.0.0.1:1");
+                // The stack's own owners, so that real events get their cards.
+                given.add("--EBENYRA_" + owner + "_URL="
+                        + CatalogStack.url("EVENTS".equals(owner) ? stack.events : stack.catalog));
             }
         }
         return ExperienceQueryApplication.builder()

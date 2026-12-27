@@ -148,6 +148,11 @@ the background with read-only credentials; no broker edge is added. Two new runt
 S35 to S07 (`events:read`) and S35 to S06 (`catalog:read`). Open: use of the cards in lists, detail, navigation and
 competition reads (T502-T503), plan.md edges and runbook, review.
 
+T502/T503, second part: event list and detail with names, sport, competition, season and start filters, start-time
+order and a cursor bound to scope, filters and view generation. An event is listed only with the card of its board
+revision; markets use the same rule. A page is not a stable multi-page snapshot: a board or start that changes between
+pages can be met twice or missed. Open: navigation, competitions and seasons reads, market list bounds, query plans.
+
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
   Exclusion record and cutover test done; the relay scan is still unbounded.

@@ -36,7 +36,17 @@ public final class PriceRowMapper {
                 batch.quotedAt(),
                 batch.calculatedAt(),
                 batch.validUntil(),
-                batch.referencedAt());
+                batch.referencedAt(),
+                batch.calibration() == null
+                        ? null
+                        : new PriceBatchRow.CalibratedRow(
+                                batch.calibration().mainMarketId(),
+                                batch.calibration().mainVersion(),
+                                batch.calibration().mainLine(),
+                                batch.calibration().exponent(),
+                                batch.calibration().modelShare(),
+                                batch.calibration().targetShare(),
+                                batch.calibration().overround()));
     }
 
     public static PriceBatch batch(PriceBatchRow row) {
@@ -65,7 +75,17 @@ public final class PriceRowMapper {
                 row.quotedAt(),
                 row.calculatedAt(),
                 row.validUntil(),
-                row.referencedAt());
+                row.referencedAt(),
+                row.calibration() == null
+                        ? null
+                        : new PriceBatch.Calibrated(
+                                row.calibration().mainMarketId(),
+                                row.calibration().mainVersion(),
+                                row.calibration().mainLine(),
+                                row.calibration().exponent(),
+                                row.calibration().modelShare(),
+                                row.calibration().targetShare(),
+                                row.calibration().overround()));
     }
 
     public static PolicyRow row(PolicyView policy) {
@@ -86,7 +106,8 @@ public final class PriceRowMapper {
                 policy.markets().stream()
                         .map(m -> new PolicyRow.MappingRow(
                                 m.templateId(), m.templateRevision(), m.rule(), m.statisticCode()))
-                        .toList());
+                        .toList(),
+                policy.maxCalibrationShift());
     }
 
     public static PolicyView policy(PolicyRow row) {
@@ -107,6 +128,7 @@ public final class PriceRowMapper {
                 row.markets().stream()
                         .map(m -> new PolicyView.Mapping(
                                 m.templateId(), m.templateRevision(), m.rule(), m.statisticCode()))
-                        .toList());
+                        .toList(),
+                row.maxCalibrationShift());
     }
 }

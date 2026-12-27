@@ -27,7 +27,8 @@ public record PriceBatchRow(
         Instant quotedAt,
         Instant calculatedAt,
         Instant validUntil,
-        Instant referencedAt) {
+        Instant referencedAt,
+        CalibratedRow calibration) {
 
     public PriceBatchRow {
         selections = List.copyOf(selections);
@@ -35,4 +36,13 @@ public record PriceBatchRow(
 
     public record SelectionRow(
             String key, String role, String net, String american, String decimal, String fairShare, String stated) {}
+
+    public record CalibratedRow(
+            UUID mainMarketId,
+            long mainVersion,
+            String mainLine,
+            long exponent,
+            String modelShare,
+            String targetShare,
+            String overround) {}
 }

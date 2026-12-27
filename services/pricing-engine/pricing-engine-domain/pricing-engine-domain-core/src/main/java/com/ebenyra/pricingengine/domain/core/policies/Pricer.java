@@ -124,6 +124,14 @@ public final class Pricer {
                 policy);
     }
 
+    /** Refuses a current batch that the policy and ladder no longer allow. */
+    public static void requireOffered(PricingRule rule, List<Quote> quotes, PricingPolicy policy, Ladder ladder) {
+        if (quotes.stream().anyMatch(quote -> !ladder.holds(quote.price()))) {
+            throw Problem.conflict("OFF_LADDER", "A price is no step of the ladder");
+        }
+        validated(rule, quotes, policy);
+    }
+
     /**
      * Changes one side and derives the others. The remaining share of the target is split over the other selections in
      * proportion to the shares that their current prices imply, so that with two selections the other one takes all of

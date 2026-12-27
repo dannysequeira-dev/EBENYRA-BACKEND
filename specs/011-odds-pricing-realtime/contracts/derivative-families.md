@@ -4,8 +4,7 @@ Status: the calibration (slice 1) is implemented, its golden values are executed
 it sound for building on; everything else here is design. Conditions for the service slice: a versioned policy bound
 `maxCalibrationShift` well below 1, one calibration per family outside the database transaction, replay data kept with
 each derived price (`n`, `q(1)`, `q*`, overround, main line and version, model version and hash) and marked as rounded
-where it is, and no older derivative kept beside a new main line. The owner has not yet confirmed the calibration
-method itself.
+where it is, and no older derivative kept beside a new main line. The owner confirmed the calibration method for the development sandbox on 2026-12-27, subject to those conditions.
 
 ## Calibration
 
@@ -58,7 +57,11 @@ The second column has `q* = 9/13`, overround `13/12`, `x = 3/2` and a shift of `
 
 - Every fixture status change raises the event revision, which market and model pin: a line first created after such a
   change cannot use the main line's model version.
-- A follow rule names fixed markets, so a provider moving the main points needs the candidate lines mapped beforehand.
+- A follow rule names fixed markets today. DF-09 requires it to follow a main line that moves to an unmapped line.
+- DF-10 gap, found by reading the code and not yet reproduced: S12 compares a model with the revision the market
+  pinned when it was made, and neither S12 nor S14 compares a price with the current fixture revision. A market's
+  pinned revision and identity are immutable. The DF-10 slice must require model and price to cover the current fixture
+  revision, and take down offers priced for an earlier one.
 - Pricing policy is per tenant and book; a family can pin a version and narrow limits, not set its own margin.
 
 ## Slices
@@ -71,8 +74,8 @@ The second column has `q* = 9/13`, overround `13/12`, `x = 3/2` and a shift of `
 6. S14 and S35 family fields.
 7. End to end, runbook, metrics.
 
-## Owner questions
+## Owner decisions of 2026-12-27
 
-1. Policy or model change: recalculate automatically, or only when the trader adopts the new version? DF-06 reads as
-   automatic.
-2. Is a per-family policy version with narrower limits enough, without a per-family margin?
+- Activation or change of an applicable model or pricing policy recalculates families automatically; drafts do not.
+- A versioned applicable policy with narrower family limits is enough; no per-family margin overrides.
+- Dynamic main-line following (DF-09) and scheduled-to-live generation (DF-10) are required.

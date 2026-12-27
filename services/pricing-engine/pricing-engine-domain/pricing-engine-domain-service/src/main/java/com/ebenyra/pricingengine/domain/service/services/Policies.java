@@ -31,7 +31,8 @@ final class Policies {
                 Rational.parse(view.maxReferenceOverround()),
                 Duration.ofSeconds(view.maxAgeSeconds()),
                 Rational.parse(view.maxLine()),
-                Set.copyOf(view.strategies()));
+                Set.copyOf(view.strategies()),
+                view.maxCalibrationShift() == null ? null : Rational.parse(view.maxCalibrationShift()));
     }
 
     /** At least one known strategy, and a positive largest line. */

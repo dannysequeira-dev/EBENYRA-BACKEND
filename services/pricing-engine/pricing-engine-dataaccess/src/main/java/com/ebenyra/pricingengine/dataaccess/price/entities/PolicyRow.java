@@ -18,7 +18,8 @@ public record PolicyRow(
         String rounding,
         String maxLine,
         List<String> strategies,
-        List<MappingRow> markets) {
+        List<MappingRow> markets,
+        String maxCalibrationShift) {
 
     public PolicyRow {
         strategies = List.copyOf(strategies);

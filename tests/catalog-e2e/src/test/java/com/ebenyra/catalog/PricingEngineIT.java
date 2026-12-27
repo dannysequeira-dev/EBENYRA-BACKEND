@@ -224,7 +224,8 @@ class PricingEngineIT {
         policy.put("ladderVersion", "synthetic-american/1");
         policy.put("rounding", "DOWN");
         policy.put("maxLine", "100/1");
-        policy.put("strategies", List.of("MODEL", "REFERENCE", "MANUAL", "MANUAL_ONE_SIDE"));
+        policy.put("strategies", List.of("MODEL", "REFERENCE", "MANUAL", "MANUAL_ONE_SIDE", "DERIVED", "CARRIED"));
+        policy.put("maxCalibrationShift", "1/5");
         policy.put("markets", List.of(mapping(totalTemplate, "TOTAL"), mapping(resultTemplate, "THREE_WAY")));
         return policy;
     }
@@ -350,6 +351,92 @@ class PricingEngineIT {
                 "modelId", model,
                 "modelVersion", 1,
                 "selections", sides);
+    }
+
+    private static Map<String, Object> derived(UUID market, int expected, UUID main) {
+        var line = new LinkedHashMap<>(modelled(market, expected));
+        line.put("strategy", "DERIVED");
+        line.put("mainMarketId", main);
+        return line;
+    }
+
+    private static Map<String, Object> mainAt(UUID market, int expected, String over, String under) {
+        var main = new LinkedHashMap<>(typed(market, expected));
+        main.put("selections", List.of(selection("OUTCOME:OVER", over), selection("OUTCOME:UNDER", under)));
+        return main;
+    }
+
+    private static java.math.BigDecimal overReturn(JsonNode batch) {
+        String[] parts = selected(batch, "OUTCOME:OVER").get("net").asString().split("/");
+        return new java.math.BigDecimal(parts[0])
+                .divide(new java.math.BigDecimal(parts.length == 1 ? "1" : parts[1]), java.math.MathContext.DECIMAL64);
+    }
+
+    @Test
+    void linesAroundAMainLineArePricedFromItAndMoveWithIt() {
+        UUID profile = UUID.randomUUID();
+        // No scenario has five goals, so no price exists for this line.
+        UUID total55 =
+                market(new MarketFixtures(stack), totalTemplate, List.of(specifier("line", "42.5")), overUnder());
+        var command = calculation(
+                "profileId",
+                profile,
+                "markets",
+                List.of(
+                        mainAt(total25, 0, "-110", "-110"),
+                        derived(total15, 0, total25),
+                        derived(total35, 0, total25),
+                        derived(total55, 0, total25)));
+
+        var generation = ok(calculate(command)).body();
+
+        var batches = generation.get("batches");
+        assertThat(batches).hasSize(3);
+        assertThat(generation.get("refused")).hasSize(1);
+        assertThat(generation.get("refused").get(0).get("marketId").asString()).isEqualTo(total55.toString());
+        assertThat(overReturn(of(batches, total15))).isLessThan(overReturn(of(batches, total25)));
+        assertThat(overReturn(of(batches, total35))).isGreaterThan(overReturn(of(batches, total25)));
+        var calibration = of(batches, total35).get("calibration");
+        assertThat(calibration.get("mainMarketId").asString()).isEqualTo(total25.toString());
+        assertThat(calibration.get("mainVersion").asLong()).isEqualTo(1);
+        assertThat(calibration.get("targetShare").asString()).isEqualTo("1/2");
+        assertThat(ok(calculate(command)).body()).isEqualTo(generation);
+        assertThat(ok(price(total35, profile, "")).body()).isEqualTo(of(batches, total35));
+
+        // Only the odds of the main line change: the other lines are calculated again from them.
+        var moved = ok(calculate(calculation(
+                        "profileId",
+                        profile,
+                        "markets",
+                        List.of(
+                                mainAt(total25, 1, "-130", "+100"),
+                                derived(total15, 1, total25),
+                                derived(total35, 1, total25)))))
+                .body()
+                .get("batches");
+        assertThat(overReturn(of(moved, total15))).isLessThan(overReturn(of(batches, total15)));
+        assertThat(overReturn(of(moved, total35))).isLessThan(overReturn(of(batches, total35)));
+
+        // Carried over, a price keeps what it was made from and its expiry.
+        var carried = new LinkedHashMap<>(derived(total35, 2, total25));
+        carried.put("strategy", "CARRIED");
+        carried.remove("mainMarketId");
+        carried.remove("modelId");
+        carried.remove("modelVersion");
+        var again = of(
+                ok(calculate(calculation("profileId", profile, "markets", List.of(carried))))
+                        .body()
+                        .get("batches"),
+                total35);
+        assertThat(again.get("version").asLong()).isEqualTo(3);
+        assertThat(again.get("selections")).isEqualTo(of(moved, total35).get("selections"));
+        assertThat(again.get("validUntil")).isEqualTo(of(moved, total35).get("validUntil"));
+        assertThat(again.get("calibration")).isEqualTo(of(moved, total35).get("calibration"));
+
+        // A line cannot be derived without its main line in the same calculation.
+        assertThat(calculate(calculation("profileId", profile, "markets", List.of(derived(total15, 2, total25))))
+                        .code())
+                .isEqualTo("INVALID_REQUEST");
     }
 
     private static CatalogStack.Response calculate(Map<String, Object> body) {
@@ -1427,13 +1514,13 @@ class PricingEngineIT {
         assertThat(broker).as("the gate runs a broker").isNotNull();
         String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
         var fixtures = new MarketFixtures(stack);
-        UUID total45 = market(fixtures, totalTemplate, List.of(specifier("line", "0.5")), overUnder());
+        UUID total55 = market(fixtures, totalTemplate, List.of(specifier("line", "0.5")), overUnder());
         UUID profile = UUID.randomUUID();
-        var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total45, 0)))))
+        var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total55, 0)))))
                 .body();
         int revision = view();
         ok(publish(generation, board("ON_BOARD", revision)));
-        assertThat(offer(total45, profile).get("available").asBoolean()).isTrue();
+        assertThat(offer(total55, profile).get("available").asBoolean()).isTrue();
 
         var consuming = java.util.stream.Stream.concat(
                         java.util.Arrays.stream(publicationArguments), java.util.stream.Stream.of(bootstrap))
@@ -1454,13 +1541,13 @@ class PricingEngineIT {
                                     "SELECT count(*) FROM consumer_position"
                                             + " WHERE consumer = 'market-publication-markets-1'")
                             > 0);
-            assertThat(offer(total45, profile).get("available").asBoolean()).isTrue();
+            assertThat(offer(total55, profile).get("available").asBoolean()).isTrue();
 
-            ok(fixtures.change(total45, "archive", revision(total45)));
+            ok(fixtures.change(total55, "archive", revision(total55)));
             org.awaitility.Awaitility.await()
                     .atMost(java.time.Duration.ofSeconds(60))
-                    .until(() -> !offer(total45, profile).get("available").asBoolean());
-            assertThat(offer(total45, profile).get("cause").asString()).isEqualTo("MARKET_CHANGED");
+                    .until(() -> !offer(total55, profile).get("available").asBoolean());
+            assertThat(offer(total55, profile).get("cause").asString()).isEqualTo("MARKET_CHANGED");
         }
         board("OFF_BOARD", null);
     }

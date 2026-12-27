@@ -8,6 +8,7 @@ import com.ebenyra.common.domain.identity.DerivedId;
 import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.pricingengine.domain.core.entities.PriceVersion;
+import com.ebenyra.pricingengine.domain.core.policies.Calibration;
 import com.ebenyra.pricingengine.domain.core.policies.Evaluator;
 import com.ebenyra.pricingengine.domain.core.policies.MarketCoverage;
 import com.ebenyra.pricingengine.domain.core.policies.Pricer;
@@ -45,10 +46,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -92,13 +95,23 @@ public class PricingServiceImpl implements PricingService {
     }
 
     /** What the owners stated for one market and what it proposes, read and evaluated before writing. */
-    private record Inputs(
+    record Inputs(
             MarketRequest request,
             PinnedMarket market,
             PricingRule rule,
             String line,
             Set<String> unoriented,
-            PriceVersion.Proposal proposal) {}
+            PriceVersion.Proposal proposal,
+            UUID side,
+            ModelSnapshot model,
+            PriceBatch.Calibrated calibrated,
+            Rational homeLine,
+            String higherKey) {
+
+        Inputs derived(PriceVersion.Proposal priced, PriceBatch.Calibrated from, Rational at, String key) {
+            return new Inputs(request, market, rule, line, unoriented, priced, side, model, from, at, key);
+        }
+    }
 
     @Override
     public Generation calculate(Actor caller, Scope scope, CalculatePrices command) {
@@ -116,14 +129,26 @@ public class PricingServiceImpl implements PricingService {
             Instant deadline = clock.instant().plus(READ_DEADLINE);
             Map<Integer, ModelSnapshot> snapshots = new HashMap<>();
             List<Inputs> inputs = new ArrayList<>();
+            Map<UUID, String> refused = new TreeMap<>();
             for (MarketRequest request : command.markets()) {
                 current[0] = request.marketId();
                 if (clock.instant().isAfter(deadline)) {
                     throw new Problem(ErrorKind.UNAVAILABLE, "OWNERS_TOO_SLOW", "The owners took too long", true);
                 }
-                inputs.add(read(scope, view, request, snapshots));
+
+                if (request.strategy() != Strategy.DERIVED) {
+                    inputs.add(read(scope, view, request, snapshots));
+                    continue;
+                }
+                try {
+                    inputs.add(read(scope, view, request, snapshots));
+                } catch (Problem unsupported) {
+                    refused.put(request.marketId(), lineCode(unsupported));
+                }
             }
-            return transaction.call(() -> write(caller, scope, command, hash, inputs, current));
+            inputs = derive(scope, command, view, inputs, refused, current);
+            List<Inputs> ready = inputs;
+            return transaction.call(() -> write(caller, scope, command, hash, ready, refused, current));
         } catch (Problem refused) {
             if (refused.kind() != ErrorKind.INVALID
                     && refused.kind() != ErrorKind.CONFLICT
@@ -146,6 +171,104 @@ public class PricingServiceImpl implements PricingService {
             }
             throw refused;
         }
+    }
+
+    /** A line that cannot be supported is refused by itself; anything else concerns the whole calculation. */
+    private static String lineCode(Problem problem) {
+        if (problem.kind() == ErrorKind.UNAVAILABLE || "VERSION_CONFLICT".equals(problem.code())) {
+            throw problem;
+        }
+        return problem.code();
+    }
+
+    /**
+     * Calibrates once for each main line and prices its alternate lines. The price that the main line is about to get
+     * is worked out here from the same inputs; the expected version keeps it the same until it is written.
+     */
+    private List<Inputs> derive(
+            Scope scope,
+            CalculatePrices command,
+            PolicyView view,
+            List<Inputs> inputs,
+            Map<UUID, String> refused,
+            UUID[] current) {
+        Map<UUID, List<Inputs>> families = inputs.stream()
+                .filter(input -> input.request().strategy() == Strategy.DERIVED)
+                .collect(Collectors.groupingBy(
+                        input -> input.request().mainMarketId(), TreeMap::new, Collectors.toList()));
+        if (families.isEmpty()) {
+            return inputs;
+        }
+        PricingPolicy policy = Policies.policy(view);
+        Map<UUID, Inputs> ready = new LinkedHashMap<>();
+        inputs.stream()
+                .filter(input -> input.request().strategy() != Strategy.DERIVED)
+                .forEach(input -> ready.put(input.request().marketId(), input));
+        for (var family : families.entrySet()) {
+            Inputs main = ready.get(family.getKey());
+            current[0] = family.getKey();
+            PriceVersion preview = transaction.readOnly(() -> next(
+                    prices.current(scope, command.profileId(), family.getKey()).orElse(null),
+                    main,
+                    policy,
+                    Policies.ladder(view),
+                    now()));
+            ModelSnapshot model = family.getValue().getFirst().model();
+            Calibration calibration;
+            try {
+                calibration = FamilyLines.calibrate(main, preview, model, policy);
+            } catch (Problem unsupported) {
+                String code = lineCode(unsupported);
+                family.getValue().forEach(line -> refused.put(line.request().marketId(), code));
+                continue;
+            }
+            Rational mainLine = FamilyLines.homeLine(main.market(), main.rule(), model, main.side(), main.line());
+            var from = new PriceBatch.Calibrated(
+                    family.getKey(),
+                    main.request().expectedVersion() + 1,
+                    mainLine.toString(),
+                    calibration.exponent(),
+                    calibration.modelShare().toString(),
+                    calibration.target().toString(),
+                    FamilyLines.overround(preview, policy).toString());
+            // Kept beside the main line so that the rounded family can be checked.
+            ready.put(
+                    family.getKey(), main.derived(main.proposal(), null, mainLine, FamilyLines.higherKey(main, model)));
+            for (Inputs line : family.getValue()) {
+                try {
+                    ready.put(
+                            line.request().marketId(),
+                            line.derived(
+                                    FamilyLines.proposal(main, line, calibration, preview, policy),
+                                    from,
+                                    FamilyLines.homeLine(
+                                            line.market(), line.rule(), line.model(), line.side(), line.line()),
+                                    FamilyLines.higherKey(line, line.model())));
+                } catch (Problem unsupported) {
+                    refused.put(line.request().marketId(), lineCode(unsupported));
+                }
+            }
+        }
+        return List.copyOf(ready.values());
+    }
+
+    private Instant now() {
+        // Microseconds, so that what is stored is what was answered.
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** The next price of a market from what is current and what is proposed. */
+    private static PriceVersion next(
+            PriceBatch current, Inputs input, PricingPolicy policy, Ladder ladder, Instant now) {
+        return PriceVersion.next(
+                current == null ? null : version(current),
+                input.request().expectedVersion(),
+                input.rule(),
+                input.line(),
+                input.proposal(),
+                policy,
+                ladder,
+                now);
     }
 
     /**
@@ -236,8 +359,20 @@ public class PricingServiceImpl implements PricingService {
                 throw Problem.invalid("INVALID_REQUEST", "A source has 1 to 200 printable characters");
             }
         }
+        Map<UUID, Strategy> strategies =
+                command.markets().stream().collect(Collectors.toMap(MarketRequest::marketId, MarketRequest::strategy));
+        for (MarketRequest market : command.markets()) {
+            boolean derived = market.strategy() == Strategy.DERIVED;
+            Strategy main = market.mainMarketId() == null ? null : strategies.get(market.mainMarketId());
+            if (derived != (market.mainMarketId() != null)
+                    || derived && (main == null || main == Strategy.DERIVED)
+                    || derived && (market.modelId() == null || market.modelVersion() == null)) {
+                throw Problem.invalid(
+                        "INVALID_REQUEST", "A derived market names a model and a main line of the same calculation");
+            }
+        }
         if (command.markets().stream()
-                        .filter(market -> market.strategy() == Strategy.MODEL)
+                        .filter(market -> market.strategy() == Strategy.MODEL || market.strategy() == Strategy.DERIVED)
                         .map(market -> market.modelId() + "/" + market.modelVersion())
                         .distinct()
                         .count()
@@ -267,6 +402,10 @@ public class PricingServiceImpl implements PricingService {
             fields.add(market.quotedAt());
             fields.add(market.quotedLine());
             fields.add(Boolean.TRUE.equals(market.redistribute()));
+            // Only when there is one, so that commands recorded before keep their hash.
+            if (market.mainMarketId() != null) {
+                fields.add(market.mainMarketId());
+            }
             fields.add(market.selections().size());
             market.selections().stream()
                     .sorted(Comparator.comparing(SelectionInput::key))
@@ -330,11 +469,14 @@ public class PricingServiceImpl implements PricingService {
                 .map(specifier -> new MarketCoverage.Condition(specifier.name(), specifier.kind(), specifier.value()))
                 .toList();
         MarketCoverage.Terms terms = MarketCoverage.terms(rule, conditions);
-        if (request.strategy() != Strategy.MODEL && request.source() == null) {
+        boolean quoted = request.strategy() == Strategy.REFERENCE
+                || request.strategy() == Strategy.MANUAL
+                || request.strategy() == Strategy.MANUAL_ONE_SIDE;
+        if (quoted && request.source() == null) {
             throw Problem.invalid("INVALID_REQUEST", "A stated price names its source");
         }
         ModelSnapshot model = null;
-        if (request.strategy() == Strategy.MODEL) {
+        if (request.strategy() == Strategy.MODEL || request.strategy() == Strategy.DERIVED) {
             MarketCoverage.requireModelled(conditions, mapping.statisticCode());
             model = model(scope, request, market, mapping.statisticCode(), snapshots);
         }
@@ -351,7 +493,17 @@ public class PricingServiceImpl implements PricingService {
         Set<String> unoriented =
                 request.strategy() == Strategy.MANUAL_ONE_SIDE ? Set.of() : SelectionRoles.unoriented(members, sides);
         return new Inputs(
-                request, market, rule, terms.line(), unoriented, proposal(request, rule, terms, sides, roles, model));
+                request,
+                market,
+                rule,
+                terms.line(),
+                unoriented,
+                proposal(request, rule, terms, sides, roles, model),
+                terms.side(),
+                model,
+                null,
+                null,
+                null);
     }
 
     private ModelSnapshot model(
@@ -385,6 +537,15 @@ public class PricingServiceImpl implements PricingService {
             Map<String, Role> roles,
             ModelSnapshot model) {
         return switch (request.strategy()) {
+            // Priced once its main line is known.
+            case DERIVED -> {
+                requireNoOdds(request);
+                yield null;
+            }
+            case CARRIED -> {
+                requireNoOdds(request);
+                yield new PriceVersion.Proposal.Carried();
+            }
             case MODEL -> {
                 if (request.selections().stream().anyMatch(selection -> selection.american() != null)) {
                     throw Problem.invalid("INVALID_REQUEST", "A model price takes no stated odds");
@@ -431,6 +592,12 @@ public class PricingServiceImpl implements PricingService {
         };
     }
 
+    private static void requireNoOdds(MarketRequest request) {
+        if (request.selections().stream().anyMatch(selection -> selection.american() != null)) {
+            throw Problem.invalid("INVALID_REQUEST", "A calculated or carried price takes no stated odds");
+        }
+    }
+
     private static List<Pricer.Stated> stated(List<SelectionInput> selections, Map<String, Role> roles) {
         return selections.stream()
                 .map(selection -> new Pricer.Stated(
@@ -439,35 +606,95 @@ public class PricingServiceImpl implements PricingService {
     }
 
     private Generation write(
-            Actor caller, Scope scope, CalculatePrices command, String hash, List<Inputs> inputs, UUID[] current) {
+            Actor caller,
+            Scope scope,
+            CalculatePrices command,
+            String hash,
+            List<Inputs> inputs,
+            Map<UUID, String> unsupported,
+            UUID[] current) {
         // Until a market is written, a refusal concerns the whole command.
         current[0] = null;
         PolicyView view = requirePolicy(scope, command.policyVersion());
         PricingPolicy policy = Policies.policy(view);
         Ladder ladder = Policies.ladder(view);
         UUID generation = UUID.randomUUID();
-        // Microseconds, so that what is stored is what was answered.
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant now = now();
         if (!prices.record(scope, command.idempotencyKey(), hash, generation, caller.name(), command.reason())) {
             return repeat(scope, command.idempotencyKey(), hash).orElseThrow();
         }
-        List<UUID> members =
-                inputs.stream().map(input -> input.request().marketId()).toList();
-        List<PriceBatch> batches = new ArrayList<>();
+        Map<UUID, String> refused = new TreeMap<>(unsupported);
+        Map<UUID, PriceBatch> batches = new TreeMap<>();
+        for (Inputs input : inputs) {
+            UUID market = input.request().marketId();
+            current[0] = market;
+            try {
+                policy.requireAllowed(input.request().strategy().name(), input.line());
+                batches.put(market, price(scope, command.profileId(), generation, now, view, policy, ladder, input));
+            } catch (Problem problem) {
+                if (input.request().strategy() != Strategy.DERIVED || "STRATEGY_NOT_ALLOWED".equals(problem.code())) {
+                    throw problem;
+                }
+                refused.put(market, lineCode(problem));
+            }
+        }
+        refuseDisorderedFamilies(inputs, batches, refused);
+        List<UUID> members = List.copyOf(batches.keySet());
         // One lock order for every calculation, whatever order the caller listed the markets in.
-        for (Inputs input : inputs.stream()
-                .sorted(Comparator.comparing(entry -> entry.request().marketId()))
-                .toList()) {
-            current[0] = input.request().marketId();
-            policy.requireAllowed(input.request().strategy().name(), input.line());
-            PriceBatch batch = price(scope, command.profileId(), generation, now, view, policy, ladder, input);
-            if (!prices.append(scope, batch, input.request().expectedVersion())) {
+        for (PriceBatch batch : batches.values()) {
+            current[0] = batch.marketId();
+            long expected = batch.version() - 1;
+            if (!prices.append(scope, batch, expected)) {
                 throw Problem.conflict("VERSION_CONFLICT", "The market has another price version");
             }
             facts.calculated(scope, batch, members);
-            batches.add(batch);
         }
-        return new Generation(generation, batches);
+        current[0] = null;
+        String key = command.idempotencyKey();
+        refused.forEach((market, code) -> {
+            UUID id = DerivedId.of("price-line", scope.tenantId(), scope.bookId(), key, hash, market, code);
+            if (prices.refused(scope, id, key, market, caller.name(), code)) {
+                facts.rejected(scope, id, command.profileId(), key, market, code);
+            }
+        });
+        return new Generation(
+                generation,
+                List.copyOf(batches.values()),
+                refused.entrySet().stream()
+                        .map(entry -> new Generation.Refused(entry.getKey(), entry.getValue()))
+                        .toList());
+    }
+
+    private static void refuseDisorderedFamilies(
+            List<Inputs> inputs, Map<UUID, PriceBatch> batches, Map<UUID, String> refused) {
+        Map<UUID, List<Inputs>> families = inputs.stream()
+                .filter(input -> input.calibrated() != null
+                        && batches.containsKey(input.request().marketId()))
+                .collect(Collectors.groupingBy(input -> input.calibrated().mainMarketId()));
+        families.forEach((mainMarket, lines) -> {
+            Inputs main = inputs.stream()
+                    .filter(input -> input.request().marketId().equals(mainMarket))
+                    .findFirst()
+                    .orElseThrow();
+            List<Inputs> family = new ArrayList<>(lines);
+            family.add(main);
+            Map<UUID, String> higher = family.stream()
+                    .collect(Collectors.toMap(input -> input.request().marketId(), Inputs::higherKey));
+            boolean ordered = FamilyLines.ordered(
+                    main.rule(),
+                    family.stream()
+                            .map(input -> Map.entry(
+                                    input.homeLine(),
+                                    batches.get(input.request().marketId())))
+                            .toList(),
+                    higher);
+            if (!ordered) {
+                lines.forEach(line -> {
+                    batches.remove(line.request().marketId());
+                    refused.put(line.request().marketId(), "FAMILY_ORDER");
+                });
+            }
+        });
     }
 
     private PriceBatch price(
@@ -481,16 +708,20 @@ public class PricingServiceImpl implements PricingService {
             Inputs input) {
         MarketRequest request = input.request();
         PinnedMarket market = input.market();
-        PriceVersion current = prices.current(scope, profileId, request.marketId())
-                .map(PricingServiceImpl::version)
-                .orElse(null);
-        PriceVersion next = PriceVersion.next(
-                current, request.expectedVersion(), input.rule(), input.line(), input.proposal(), policy, ladder, now);
+        PriceBatch current =
+                prices.current(scope, profileId, request.marketId()).orElse(null);
+        PriceVersion next = next(current, input, policy, ladder, now);
+        boolean carried = request.strategy() == Strategy.CARRIED;
         PriceVersion.Basis basis = next.basis();
         Map<String, String> stated = new HashMap<>();
         request.selections().stream()
                 .filter(selection -> selection.american() != null)
                 .forEach(selection -> stated.put(selection.key(), selection.american()));
+        if (carried) {
+            current.selections().stream()
+                    .filter(selection -> selection.stated() != null)
+                    .forEach(selection -> stated.put(selection.key(), selection.stated()));
+        }
         return new PriceBatch(
                 request.marketId(),
                 profileId,
@@ -513,11 +744,12 @@ public class PricingServiceImpl implements PricingService {
                 basis == null ? null : basis.modelId(),
                 basis == null ? null : basis.modelVersion(),
                 basis == null ? null : basis.artifactHash(),
-                request.source(),
-                request.quotedAt(),
+                carried ? current.source() : request.source(),
+                carried ? current.quotedAt() : request.quotedAt(),
                 now,
                 next.validUntil(),
-                next.referencedAt());
+                next.referencedAt(),
+                carried ? current.calibration() : input.calibrated());
     }
 
     private static PriceVersion version(PriceBatch batch) {
@@ -529,7 +761,7 @@ public class PricingServiceImpl implements PricingService {
                                 selection.key(),
                                 selection.role() == null ? null : Role.valueOf(selection.role()),
                                 new Odds(Rational.parse(selection.net())),
-                                null))
+                                selection.fairShare() == null ? null : Rational.parse(selection.fairShare())))
                         .toList(),
                 batch.validUntil(),
                 batch.modelId() == null

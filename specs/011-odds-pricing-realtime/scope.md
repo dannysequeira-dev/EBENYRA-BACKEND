@@ -273,3 +273,18 @@ acceptance requirement (DF-01 to DF-04, A16 to A19 in spec.md), not a later opti
 Implementation reading, to be confirmed by the owner: the required calibration is a one-parameter adjustment of the
 approved model distribution so that its fair probability at the main line equals that of the main odds without margin,
 refused beyond a configured bound.
+
+## Owner approval 2026-12-27: calibration, recalculation, limits and two requirements
+
+The owner confirms, for the development sandbox and subject to the conditions of the independent mathematical review,
+the bounded one-parameter calibration above. This settles the implementation reading.
+
+- Derivative families are recalculated automatically when an applicable model or pricing policy is activated or
+  changed. Draft versions trigger nothing.
+- A versioned applicable pricing policy with narrower family-specific limits is enough for Spec 011. There are no
+  per-family margin overrides.
+- Provider follow rules must follow a main line whose points change, without every candidate line being mapped
+  beforehand (DF-09, A23).
+- A change from scheduled to live must support fresh, valid pricing and derivative generation, without bypassing the
+  validation of event revision or model coverage. Unsupported or stale models fail closed (DF-10, A24).
+- All mathematical, concurrency, audit, publication and realtime acceptance tests remain.

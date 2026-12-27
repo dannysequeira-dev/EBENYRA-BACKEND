@@ -22,11 +22,44 @@ public record PricingPolicy(
         Rational maxReferenceOverround,
         Duration maxAge,
         Rational maxLine,
-        Set<String> strategies) {
+        Set<String> strategies,
+        Rational maxCalibrationShift) {
 
     private static final Rational HALF = Rational.of(1, 2);
+    /** A main price further from its model than this would shape the family more than the model does. */
+    private static final Rational MAX_SHIFT = Rational.of(1, 4);
+
+    /** A policy under which no family of lines is derived. */
+    public PricingPolicy(
+            Rational margin,
+            Rational minOverround,
+            Rational maxOverround,
+            Rational minFactor,
+            Rational maxFactor,
+            Rational maxMove,
+            Rational maxReferenceOverround,
+            Duration maxAge,
+            Rational maxLine,
+            Set<String> strategies) {
+        this(
+                margin,
+                minOverround,
+                maxOverround,
+                minFactor,
+                maxFactor,
+                maxMove,
+                maxReferenceOverround,
+                maxAge,
+                maxLine,
+                strategies,
+                null);
+    }
 
     public PricingPolicy {
+        if (maxCalibrationShift != null
+                && (maxCalibrationShift.signum() <= 0 || maxCalibrationShift.compareTo(MAX_SHIFT) > 0)) {
+            throw invalid("The calibration shift is above 0 and at most 1/4");
+        }
         strategies = Set.copyOf(strategies);
         if (strategies.isEmpty() || maxLine.signum() <= 0) {
             throw invalid("A policy states its strategies and its largest line");

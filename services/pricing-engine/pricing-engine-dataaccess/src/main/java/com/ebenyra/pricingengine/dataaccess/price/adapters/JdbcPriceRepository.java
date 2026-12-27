@@ -43,7 +43,10 @@ public final class JdbcPriceRepository implements PriceRepository {
                         ? new Recorded(command.hash(), null, new Refusal(command.refusalKind(), command.refusalCode()))
                         : new Recorded(
                                 command.hash(),
-                                new Generation(command.generationId(), batches(command.generationId())),
+                                new Generation(
+                                        command.generationId(),
+                                        batches(command.generationId()),
+                                        refusedLines(scope, commandKey)),
                                 null));
     }
 
@@ -77,7 +80,7 @@ public final class JdbcPriceRepository implements PriceRepository {
                 .param("generation", generationId)
                 .query((row, n) -> row.getObject("generation_id", UUID.class))
                 .optional()
-                .map(found -> new Generation(found, batches(found)));
+                .map(found -> new Generation(found, batches(found), List.of()));
     }
 
     private List<PriceBatch> batches(UUID generationId) {
@@ -196,6 +199,21 @@ public final class JdbcPriceRepository implements PriceRepository {
                         .param("code", code)
                         .update()
                 == 1;
+    }
+
+    /** The lines that a calculation left out; a command that wrote a generation has no other refusals. */
+    private List<Generation.Refused> refusedLines(Scope scope, String commandKey) {
+        return jdbc.sql("""
+                        SELECT market_id, code FROM price_refusal
+                        WHERE tenant_id = :tenant AND book_id = :book AND command_key = :key
+                            AND market_id IS NOT NULL
+                        ORDER BY market_id""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("key", commandKey)
+                .query((row, n) ->
+                        new Generation.Refused(row.getObject("market_id", UUID.class), row.getString("code")))
+                .list();
     }
 
     private PriceBatch read(String content) {

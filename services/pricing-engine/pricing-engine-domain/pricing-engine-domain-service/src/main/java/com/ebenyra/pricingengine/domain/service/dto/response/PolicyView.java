@@ -18,7 +18,8 @@ public record PolicyView(
         String rounding,
         String maxLine,
         List<String> strategies,
-        List<Mapping> markets) {
+        List<Mapping> markets,
+        String maxCalibrationShift) {
 
     public PolicyView {
         strategies = strategies == null ? List.of() : List.copyOf(strategies);

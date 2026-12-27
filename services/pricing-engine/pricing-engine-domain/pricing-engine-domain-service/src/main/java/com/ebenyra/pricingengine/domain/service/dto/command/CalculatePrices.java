@@ -19,7 +19,11 @@ public record CalculatePrices(
         MODEL,
         REFERENCE,
         MANUAL,
-        MANUAL_ONE_SIDE
+        MANUAL_ONE_SIDE,
+        /** A line of a family, priced from a model calibrated to the main line named beside it. */
+        DERIVED,
+        /** The current price again, unchanged and not renewed. */
+        CARRIED
     }
 
     /** The odds of a selection, only where the strategy states them. */
@@ -31,6 +35,7 @@ public record CalculatePrices(
      * @param source where a reference or a manual price comes from
      * @param quotedAt when a reference was quoted
      * @param quotedLine the line that a reference was quoted for
+     * @param mainMarketId the main line of a derived market, priced in the same calculation
      */
     public record MarketRequest(
             UUID marketId,
@@ -43,7 +48,8 @@ public record CalculatePrices(
             String source,
             Instant quotedAt,
             String quotedLine,
-            Boolean redistribute) {
+            Boolean redistribute,
+            UUID mainMarketId) {
 
         public MarketRequest {
             selections = selections == null ? List.of() : List.copyOf(selections);

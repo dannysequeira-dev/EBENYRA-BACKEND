@@ -49,6 +49,22 @@ public record PriceVersion(
         }
 
         record OneSide(Pricer.Stated change, boolean redistribute) implements Proposal {}
+
+        /**
+         * A line of a family, priced from shares calibrated to its main line.
+         *
+         * @param notAfter until when the main line that shaped it is valid
+         * @param referencedAt the reference behind the main line, null when none is
+         */
+        record Derived(List<Pricer.Side> sides, Rational overround, Instant notAfter, Instant referencedAt, Basis basis)
+                implements Proposal {
+            public Derived {
+                sides = List.copyOf(sides);
+            }
+        }
+
+        /** The current price again in a new calculation. It is not renewed: it keeps its own expiry and origin. */
+        record Carried() implements Proposal {}
     }
 
     /**
@@ -102,8 +118,28 @@ public record PriceVersion(
                 basis = current.basis;
                 referencedAt = current.referencedAt;
             }
+            case Proposal.Derived derived -> {
+                quotes = Pricer.derived(rule, derived.sides(), derived.overround(), policy, ladder);
+                until = earlier(until, derived.notAfter());
+                basis = derived.basis();
+                referencedAt = derived.referencedAt();
+            }
+            case Proposal.Carried carried -> {
+                if (current == null) {
+                    throw Problem.conflict("NO_CURRENT_PRICE", "There is no price to carry over");
+                }
+                if (!now.isBefore(current.validUntil) || current.rule != rule) {
+                    throw Problem.conflict("STALE_PRICE", "The current price is expired or of another rule");
+                }
+                Pricer.requireOffered(rule, current.quotes, policy, ladder);
+                quotes = current.quotes;
+                until = earlier(until, current.validUntil);
+                basis = current.basis;
+                referencedAt = current.referencedAt;
+            }
         }
-        if (current != null) {
+        // A line that comes back after its price ran out has no price to move from.
+        if (current != null && !(proposal instanceof Proposal.Derived && !now.isBefore(current.validUntil))) {
             Pricer.requireWithinMove(current.quotes, quotes, policy);
         }
         if (!now.isBefore(until)) {

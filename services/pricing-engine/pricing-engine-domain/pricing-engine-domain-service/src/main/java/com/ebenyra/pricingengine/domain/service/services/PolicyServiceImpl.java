@@ -49,7 +49,8 @@ public class PolicyServiceImpl implements PolicyService {
                 content.rounding(),
                 content.maxLine(),
                 content.strategies(),
-                content.markets());
+                content.markets(),
+                content.maxCalibrationShift());
         return transaction.call(() -> {
             long inForce = policies.current(scope).map(PolicyView::version).orElse(0L);
             if (inForce != expectedVersion || !policies.append(scope, next, caller.name(), reason)) {

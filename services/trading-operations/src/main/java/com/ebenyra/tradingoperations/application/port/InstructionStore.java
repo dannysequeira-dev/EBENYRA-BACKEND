@@ -3,6 +3,7 @@ package com.ebenyra.tradingoperations.application.port;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.MainLine;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +30,14 @@ public interface InstructionStore {
 
     /** Instructions that are to be published and are not settled, of every scope, oldest first. */
     List<Open> unsettled(int limit);
+
+    /** The current main line of a family, if it ever had one. */
+    Optional<MainLine> mainLine(Scope scope, UUID profileId, UUID eventId, String familyId);
+
+    /** The current main line of every family of the profile on the event. */
+    List<MainLine> mainLines(Scope scope, UUID profileId, UUID eventId);
+
+    void add(Scope scope, MainLine mainLine);
 
     /** The control row of the profile and event, locked until the transaction ends. */
     EventControl control(Scope scope, UUID profileId, UUID eventId);

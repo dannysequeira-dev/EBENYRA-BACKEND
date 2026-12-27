@@ -6,11 +6,14 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
 import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.MarketChange;
+import com.ebenyra.tradingoperations.domain.MarketDefinition;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,6 +22,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -42,6 +47,7 @@ public class InstructionService {
     private final InstructionFacts facts;
     private final Pricing pricing;
     private final Publications publications;
+    private final MarketDefinitions definitions;
     private final UnitOfWork transaction;
     private final Clock clock;
 
@@ -50,9 +56,11 @@ public class InstructionService {
             InstructionFacts facts,
             Pricing pricing,
             Publications publications,
+            MarketDefinitions definitions,
             UnitOfWork transaction,
             Clock clock) {
         this.publications = publications;
+        this.definitions = definitions;
         this.store = store;
         this.facts = facts;
         this.pricing = pricing;
@@ -89,6 +97,12 @@ public class InstructionService {
         }
     }
 
+    public record MainLines(List<MainLine> data) {
+        public MainLines {
+            data = List.copyOf(data);
+        }
+    }
+
     public Instruction instruct(Command command) {
         Instruction wanted = Instruction.received(
                 UUID.randomUUID(),
@@ -101,12 +115,13 @@ public class InstructionService {
                 command.markets(),
                 now(),
                 command.publication());
+        Instruction recorded = familyOfAMove(command.scope(), wanted);
         Instruction current = transaction.call(() -> {
-            if (store.insert(command.scope(), wanted)) {
-                if (wanted.publication() != null) {
-                    claim(command.scope(), wanted);
+            if (store.insert(command.scope(), recorded)) {
+                if (recorded.publication() != null) {
+                    claim(command.scope(), recorded);
                 }
-                return wanted;
+                return recorded;
             }
             Instruction known =
                     store.byKey(command.scope(), command.idempotencyKey()).orElseThrow(Problem::notFound);
@@ -123,6 +138,46 @@ public class InstructionService {
                 : current;
     }
 
+    /**
+     * Learns, before anything is recorded, that both ends of a move are lines of one family of the named event. A
+     * repeated key is answered by what was recorded and asks nothing.
+     */
+    private Instruction familyOfAMove(Scope scope, Instruction wanted) {
+        var publication = wanted.publication();
+        if (publication == null
+                || publication.move() == null
+                || transaction
+                        .readOnly(() -> store.byKey(scope, wanted.idempotencyKey()))
+                        .isPresent()) {
+            return wanted;
+        }
+        var move = publication.move();
+        MarketDefinition target = defined(scope, move.toMarketId());
+        int pinned = wanted.markets().stream()
+                .filter(change -> change.marketId().equals(move.toMarketId()))
+                .findFirst()
+                .orElseThrow()
+                .marketRevision();
+        String family = target.family()
+                .orElseThrow(() -> Problem.conflict("NOT_A_LINE_MARKET", "The target market has no line"));
+        if (!target.eventId().equals(publication.eventId()) || target.revision() != pinned) {
+            throw Problem.conflict("MARKET_CHANGED", "The target is not defined for the event at that revision");
+        }
+        if (move.fromMarketId() != null
+                && !defined(scope, move.fromMarketId()).family().equals(Optional.of(family))) {
+            throw Problem.conflict("OTHER_FAMILY", "A move stays within one family of lines");
+        }
+        return wanted.inFamily(family);
+    }
+
+    private MarketDefinition defined(Scope scope, UUID marketId) {
+        MarketDefinition definition = definitions.find(scope, marketId).orElseThrow(Problem::notFound);
+        if (!"DEFINED".equals(definition.state())) {
+            throw Problem.conflict("MARKET_CHANGED", "A market of the move is not defined");
+        }
+        return definition;
+    }
+
     /** Holds the event for the instruction, in the transaction that records it. */
     private void claim(Scope scope, Instruction instruction) {
         var publication = instruction.publication();
@@ -136,6 +191,16 @@ public class InstructionService {
         instruction.markets().forEach(change -> covered.add(change.marketId()));
         if (!covered.containsAll(control.members())) {
             throw Problem.conflict("INCOMPLETE_FAMILY", "A published market is neither priced nor named as withdrawn");
+        }
+        // One instruction is in flight for the event, so the pointer seen here is the one that will be replaced.
+        var move = publication.move();
+        if (move != null) {
+            var current = store.mainLine(scope, instruction.profileId(), publication.eventId(), move.familyId());
+            long revision = current.map(MainLine::revision).orElse(0L);
+            UUID market = current.map(MainLine::marketId).orElse(null);
+            if (revision != move.expectedRevision() || !Objects.equals(market, move.fromMarketId())) {
+                throw Problem.conflict("STALE_MAIN_LINE", "The main line is not the one that was seen");
+            }
         }
         store.control(
                 scope,
@@ -177,6 +242,18 @@ public class InstructionService {
             }
             release(scope, settled);
             facts.settled(scope, settled);
+            var move = settled.publication().move();
+            if (move != null && settled.state() == Instruction.State.APPLIED) {
+                var moved = new MainLine(
+                        settled.profileId(),
+                        settled.publication().eventId(),
+                        move.familyId(),
+                        move.expectedRevision() + 1,
+                        move.toMarketId(),
+                        settled.id());
+                store.add(scope, moved);
+                facts.mainLineMoved(scope, moved);
+            }
             return settled;
         });
     }
@@ -230,6 +307,10 @@ public class InstructionService {
 
     public Instruction get(Scope scope, UUID id) {
         return transaction.readOnly(() -> store.byId(scope, id).orElseThrow(Problem::notFound));
+    }
+
+    public MainLines mainLines(Scope scope, UUID profileId, UUID eventId) {
+        return transaction.readOnly(() -> new MainLines(store.mainLines(scope, profileId, eventId)));
     }
 
     public History history(Scope scope, UUID marketId, UUID after, int limit) {

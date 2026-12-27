@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.identity.DerivedId;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.Suspension;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -51,6 +52,29 @@ public class OutboxInstructionFacts implements InstructionFacts {
             payload.put("refusalCode", instruction.refusalCode());
         }
         outbox.append(scope, "TradingInstructionSettled", "TradingInstruction", instruction.id(), 2, payload);
+    }
+
+    @Override
+    public void mainLineMoved(Scope scope, MainLine mainLine) {
+        outbox.append(
+                scope,
+                "MainLineChanged",
+                "TradingMainLine",
+                DerivedId.of(
+                        "trading-main-line",
+                        scope.tenantId(),
+                        scope.bookId(),
+                        mainLine.profileId(),
+                        mainLine.eventId(),
+                        mainLine.familyId()),
+                mainLine.revision(),
+                Map.of(
+                        "profileId", mainLine.profileId().toString(),
+                        "eventId", mainLine.eventId().toString(),
+                        "familyId", mainLine.familyId(),
+                        "marketId", mainLine.marketId().toString(),
+                        "instructionId", mainLine.instructionId().toString(),
+                        "revision", mainLine.revision()));
     }
 
     @Override

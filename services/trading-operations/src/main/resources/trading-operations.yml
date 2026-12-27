@@ -67,6 +67,10 @@ ebenyra:
   pricing:
     url: ${EBENYRA_PRICING_URL}
     token: ${EBENYRA_PRICING_TOKEN}
+  # The market owner, read for what a main-line move connects.
+  markets:
+    url: ${EBENYRA_MARKETS_URL}
+    token: ${EBENYRA_MARKETS_TOKEN}
   # The publication owner, asked with this service's own credential.
   publication:
     url: ${EBENYRA_PUBLICATION_URL}

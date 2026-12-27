@@ -5,6 +5,7 @@ import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.Priced;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -131,6 +132,48 @@ public class JdbcInstructionStore implements InstructionStore {
                         new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
                         instruction(row)))
                 .list();
+    }
+
+    @Override
+    public Optional<MainLine> mainLine(Scope scope, UUID profileId, UUID eventId, String familyId) {
+        return mainLines(scope, profileId, eventId).stream()
+                .filter(line -> line.familyId().equals(familyId))
+                .findFirst();
+    }
+
+    @Override
+    public List<MainLine> mainLines(Scope scope, UUID profileId, UUID eventId) {
+        return statement(scope, """
+                        SELECT DISTINCT ON (family_id) family_id, revision, market_id, instruction_id
+                        FROM trading_main_line
+                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
+                            AND event_id = :event
+                        ORDER BY family_id, revision DESC""")
+                .param("profile", profileId)
+                .param("event", eventId)
+                .query((row, n) -> new MainLine(
+                        profileId,
+                        eventId,
+                        row.getString("family_id"),
+                        row.getLong("revision"),
+                        row.getObject("market_id", UUID.class),
+                        row.getObject("instruction_id", UUID.class)))
+                .list();
+    }
+
+    @Override
+    public void add(Scope scope, MainLine mainLine) {
+        statement(scope, """
+                        INSERT INTO trading_main_line (tenant_id, book_id, profile_id, event_id, family_id, revision,
+                            market_id, instruction_id)
+                        VALUES (:tenant, :book, :profile, :event, :family, :revision, :market, :instruction)""")
+                .param("profile", mainLine.profileId())
+                .param("event", mainLine.eventId())
+                .param("family", mainLine.familyId())
+                .param("revision", mainLine.revision())
+                .param("market", mainLine.marketId())
+                .param("instruction", mainLine.instructionId())
+                .update();
     }
 
     @Override

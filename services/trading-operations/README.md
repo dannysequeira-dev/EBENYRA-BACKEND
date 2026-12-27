@@ -38,8 +38,7 @@ keep a correlation id only when the request has one.
 
 Not tested: overlapping attempts of one key, database guards, foreign-scope reads and the input bounds.
 
-Not implemented: main-line moves, follow rules, overrides,
-locks and line profiles (T304); history by event, profile or time.
+Not implemented: follow rules, overrides, locks and line profiles (T304); history by event, profile or time.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
@@ -60,3 +59,8 @@ Publishing needs `trading:publish` besides `trading:instruct`. Limits: prices th
 is then refused as `EVENT_MISMATCH` or fails stay the current ones in pricing. After a restore of this database, or a
 publication made directly in S14, the remembered markets can be out of date, so a market can be taken down without
 `INCOMPLETE_FAMILY`; this removes offers and never opens one. There is no operator release of a held event yet.
+
+Main line: a `MOVE_MAIN_LINE` instruction names the market moved from, the target and the pointer revision seen. Both
+must be lines of one family (event, template, period and every specifier but `line`), the target is priced and published
+by the same instruction, and the pointer moves only when that succeeds (`MainLineChanged`). `GET
+/internal/v1/trading/main-lines` reads it. S14 and the player view do not yet know which line is the main one.

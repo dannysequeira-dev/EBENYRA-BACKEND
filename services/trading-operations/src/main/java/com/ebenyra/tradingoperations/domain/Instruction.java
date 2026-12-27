@@ -37,16 +37,30 @@ public record Instruction(
         Publication publication) {
 
     /** @param withdrawnMarketIds markets published before that this calculation leaves out on purpose */
-    public record Publication(UUID eventId, Long expectedBoardRevision, List<UUID> withdrawnMarketIds) {
+    public record Publication(UUID eventId, Long expectedBoardRevision, List<UUID> withdrawnMarketIds, Move move) {
         public Publication {
             withdrawnMarketIds = withdrawnMarketIds == null ? List.of() : List.copyOf(withdrawnMarketIds);
         }
+
+        public Publication with(Move resolved) {
+            return new Publication(eventId, expectedBoardRevision, withdrawnMarketIds, resolved);
+        }
     }
+
+    /**
+     * A move of the main line, which takes effect only when the calculation is published.
+     *
+     * @param fromMarketId the current main line, null when the family has none yet
+     * @param familyId derived from the market owner's definitions, never taken from the caller
+     */
+    public record Move(UUID fromMarketId, UUID toMarketId, Long expectedRevision, String familyId) {}
 
     public enum Type {
         SET_MARKET_PRICES(Set.of(MarketChange.Strategy.MANUAL, MarketChange.Strategy.REFERENCE)),
         ADJUST_SELECTION_ODDS(Set.of(MarketChange.Strategy.MANUAL_ONE_SIDE)),
-        SET_MODEL_STRATEGY(Set.of(MarketChange.Strategy.MODEL));
+        SET_MODEL_STRATEGY(Set.of(MarketChange.Strategy.MODEL)),
+        MOVE_MAIN_LINE(
+                Set.of(MarketChange.Strategy.MANUAL, MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL));
 
         private final Set<MarketChange.Strategy> strategies;
 
@@ -88,6 +102,19 @@ public record Instruction(
                         || publication.expectedBoardRevision() == null
                         || publication.withdrawnMarketIds().size() > MAX_MARKETS)) {
             throw invalid("A publication names the event and the board revision that was seen");
+        }
+        Move move = publication == null ? null : publication.move();
+        if ((type == Type.MOVE_MAIN_LINE) != (move != null)
+                || move != null
+                        && (move.toMarketId() == null
+                                || move.expectedRevision() == null
+                                || move.expectedRevision() < 0
+                                || move.toMarketId().equals(move.fromMarketId())
+                                || markets == null
+                                || markets.stream()
+                                        .noneMatch(change -> change != null
+                                                && move.toMarketId().equals(change.marketId())))) {
+            throw invalid("A main-line move prices and publishes its target, and names the revision it replaces");
         }
         if (reason == null || reason.isBlank() || reason.length() > 500 || reason.indexOf(0) >= 0) {
             throw Problem.invalid("REASON_REQUIRED", "A reason of at most 500 characters is required");
@@ -151,6 +178,28 @@ public record Instruction(
 
     private static boolean text(String value, int most) {
         return value != null && value.length() <= most && value.chars().noneMatch(Character::isISOControl);
+    }
+
+    /** The same instruction with the family of its move, as the market owner's definitions give it. */
+    public Instruction inFamily(String familyId) {
+        Move move = publication.move();
+        return new Instruction(
+                id,
+                idempotencyKey,
+                profileId,
+                type,
+                state,
+                actor,
+                reason,
+                policyVersion,
+                markets,
+                requestHash,
+                refusalCode,
+                generationId,
+                prices,
+                receivedAt,
+                decidedAt,
+                publication.with(new Move(move.fromMarketId(), move.toMarketId(), move.expectedRevision(), familyId)));
     }
 
     public Instruction calculated(UUID generation, List<Priced> written, Instant now) {
@@ -237,6 +286,12 @@ public record Instruction(
             fields.add(publication.expectedBoardRevision());
             fields.add(publication.withdrawnMarketIds().size());
             fields.addAll(publication.withdrawnMarketIds());
+            // The family is derived, so it is no part of what the caller asked.
+            if (publication.move() != null) {
+                fields.add(publication.move().fromMarketId());
+                fields.add(publication.move().toMarketId());
+                fields.add(publication.move().expectedRevision());
+            }
         }
         return RequestHash.of(fields.toArray());
     }

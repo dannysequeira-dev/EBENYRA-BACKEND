@@ -45,7 +45,8 @@ public class TradingController {
             List<MarketChange> markets,
             UUID eventId,
             Long expectedBoardRevision,
-            List<UUID> withdrawnMarketIds) {
+            List<UUID> withdrawnMarketIds,
+            MainLineMove mainLine) {
         public InstructionRequest {
             withdrawnMarketIds = withdrawnMarketIds == null
                     ? List.of()
@@ -63,6 +64,8 @@ public class TradingController {
             return Collections.unmodifiableList(withdrawnMarketIds);
         }
     }
+
+    public record MainLineMove(UUID fromMarketId, UUID toMarketId, Long expectedRevision) {}
 
     public record SuspensionRequest(
             UUID tenantId,
@@ -126,7 +129,8 @@ public class TradingController {
 
     /** Publishing is asked for by naming the event and the board revision; neither alone is meaningful. */
     private static Instruction.Publication publication(InstructionRequest request) {
-        if (request.eventId() == null
+        if (request.mainLine() == null
+                && request.eventId() == null
                 && request.expectedBoardRevision() == null
                 && request.withdrawnMarketIds().isEmpty()) {
             return null;
@@ -136,8 +140,14 @@ public class TradingController {
                 || request.withdrawnMarketIds().stream().anyMatch(java.util.Objects::isNull)) {
             throw Problem.invalid("INVALID_REQUEST", "A publication names the event and the board revision seen");
         }
+        var move = request.mainLine();
         return new Instruction.Publication(
-                request.eventId(), request.expectedBoardRevision(), request.withdrawnMarketIds());
+                request.eventId(),
+                request.expectedBoardRevision(),
+                request.withdrawnMarketIds(),
+                move == null
+                        ? null
+                        : new Instruction.Move(move.fromMarketId(), move.toMarketId(), move.expectedRevision(), null));
     }
 
     @GetMapping("/instructions/{id}")
@@ -148,6 +158,17 @@ public class TradingController {
             @RequestParam UUID bookId) {
         caller.require("trading:read");
         return instructions.get(caller.scope(tenantId, bookId), id);
+    }
+
+    @GetMapping("/main-lines")
+    public InstructionService.MainLines mainLines(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam UUID profileId,
+            @RequestParam UUID eventId) {
+        caller.require("trading:read");
+        return instructions.mainLines(caller.scope(tenantId, bookId), profileId, eventId);
     }
 
     @GetMapping("/history")

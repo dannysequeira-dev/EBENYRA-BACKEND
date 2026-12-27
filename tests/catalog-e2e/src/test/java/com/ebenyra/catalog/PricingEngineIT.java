@@ -135,6 +135,8 @@ class PricingEngineIT {
                                 "--EBENYRA_PRICING_URL=" + pricingUrl,
                                 "--EBENYRA_PRICING_TOKEN=synthetic-trading-token",
                                 "--EBENYRA_PUBLICATION_TOKEN=synthetic-trading-invalidation-token",
+                                "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                                "--EBENYRA_MARKETS_TOKEN=synthetic-trading-markets-token",
                                 // The tests take up open instructions themselves.
                                 "--ebenyra.trading.resume-delay=1h"),
                         given.toArray(String[]::new)));
@@ -601,6 +603,59 @@ class PricingEngineIT {
                 .isEqualTo("APPLIED");
         assertThat(offer(market, profile).get("available").asBoolean()).isTrue();
         board("OFF_BOARD", null);
+    }
+
+    @Test
+    void theMainLineMovesOnlyWhenItsTargetIsPublishedAndOnlyWithinItsFamily() {
+        var fixtures = new MarketFixtures(stack);
+        UUID first = market(fixtures, totalTemplate, List.of(specifier("line", "15.5")), overUnder());
+        UUID second = market(fixtures, totalTemplate, List.of(specifier("line", "16.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        int board = board("ON_BOARD", view());
+
+        var set = move(profile, board, null, first, 0, typed(first, 0), typed(second, 0));
+        assertThat(ok(instruct(trading, set)).body().get("state").asString()).isEqualTo("APPLIED");
+        assertThat(mainLine(profile).get("marketId").asString()).isEqualTo(first.toString());
+
+        var stale = move(profile, board, null, second, 0, typed(first, 1), typed(second, 1));
+        assertThat(instruct(trading, stale).code()).isEqualTo("STALE_MAIN_LINE");
+        var foreign = move(profile, board, threeWay, second, 1, typed(first, 1), typed(second, 1));
+        assertThat(instruct(trading, foreign).code()).isEqualTo("OTHER_FAMILY");
+
+        var refused = move(profile, board + 9, first, second, 1, typed(first, 1), typed(second, 1));
+        assertThat(ok(instruct(trading, refused)).body().get("state").asString())
+                .isEqualTo("FAILED");
+        assertThat(mainLine(profile).get("marketId").asString()).isEqualTo(first.toString());
+
+        var moved = move(profile, board, first, second, 1, typed(first, 2), typed(second, 2));
+        var applied = ok(instruct(trading, moved)).body();
+        assertThat(applied.get("state").asString()).isEqualTo("APPLIED");
+        assertThat(ok(instruct(trading, moved)).body()).isEqualTo(applied);
+        assertThat(mainLine(profile).get("marketId").asString()).isEqualTo(second.toString());
+        assertThat(mainLine(profile).get("revision").asInt()).isEqualTo(2);
+        board("OFF_BOARD", null);
+    }
+
+    private static Map<String, Object> move(
+            UUID profile, int board, UUID from, UUID to, int expected, Object... markets) {
+        var command = published(instruction(profile, "MOVE_MAIN_LINE", markets), board);
+        Map<String, Object> line = new java.util.HashMap<>();
+        line.put("fromMarketId", from);
+        line.put("toMarketId", to);
+        line.put("expectedRevision", expected);
+        command.put("mainLine", line);
+        return command;
+    }
+
+    private static tools.jackson.databind.JsonNode mainLine(UUID profile) {
+        return ok(get(
+                        trading,
+                        OPERATIONS,
+                        "/internal/v1/trading/main-lines" + stack.scopeQuery() + "&profileId=" + profile + "&eventId="
+                                + event))
+                .body()
+                .get("data")
+                .get(0);
     }
 
     private static Map<String, Object> published(Map<String, Object> command, int board) {

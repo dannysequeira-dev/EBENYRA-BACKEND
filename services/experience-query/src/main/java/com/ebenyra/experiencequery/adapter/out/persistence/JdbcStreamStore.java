@@ -26,7 +26,8 @@ public class JdbcStreamStore implements StreamStore {
      * The head row stays locked until the change commits, so that sequence order is the order of commits. Nothing is
      * appended while the view is closed: opening it again starts another epoch.
      */
-    void append(Scope scope, UUID eventId, boolean wasVisible) {
+    @Override
+    public void append(Scope scope, UUID eventId, boolean wasVisible) {
         jdbc.sql("""
                         WITH head AS (
                             INSERT INTO stream_head (tenant_id, book_id, epoch, last_sequence)
@@ -86,33 +87,28 @@ public class JdbcStreamStore implements StreamStore {
     }
 
     @Override
-    public void restart() {
-        jdbc.sql("UPDATE stream_head SET epoch = gen_random_uuid(), swept_until = now()")
+    public void restart(Instant now) {
+        jdbc.sql("UPDATE stream_head SET epoch = gen_random_uuid(), swept_until = :now")
+                .param("now", Timestamp.from(now))
                 .update();
         jdbc.sql("DELETE FROM stream_entry").update();
     }
 
     @Override
-    public void lapsed(Scope scope, Instant until) {
-        // The head is locked first, as every append does, so that nothing lapses twice.
-        Optional<Instant> since = jdbc.sql("""
+    public Instant lock(Scope scope) {
+        open(scope);
+        return jdbc.sql("""
                         SELECT swept_until FROM stream_head
                         WHERE tenant_id = :tenant AND book_id = :book FOR UPDATE""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .query((row, n) -> row.getTimestamp("swept_until").toInstant())
-                .optional();
-        if (since.isEmpty() || !since.get().isBefore(until)) {
-            return;
-        }
-        jdbc.sql("""
-                        UPDATE stream_head SET swept_until = :until
-                        WHERE tenant_id = :tenant AND book_id = :book""")
-                .param("tenant", scope.tenantId())
-                .param("book", scope.bookId())
-                .param("until", Timestamp.from(until))
-                .update();
-        jdbc.sql("""
+                .single();
+    }
+
+    @Override
+    public List<UUID> lapsing(Scope scope, Instant after, Instant until) {
+        return jdbc.sql("""
                         SELECT b.event_id FROM board b
                         LEFT JOIN board_authority a USING (tenant_id, book_id, event_id)
                         WHERE b.tenant_id = :tenant AND b.book_id = :book AND b.intent = 'ON_BOARD'
@@ -128,11 +124,20 @@ public class JdbcStreamStore implements StreamStore {
                             AND valid_until > :since AND valid_until <= :until""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
-                .param("since", Timestamp.from(since.get()))
+                .param("since", Timestamp.from(after))
                 .param("until", Timestamp.from(until))
                 .query(UUID.class)
-                .list()
-                // Told as something that was shown: what lapses had been.
-                .forEach(event -> append(scope, event, true));
+                .list();
+    }
+
+    @Override
+    public void swept(Scope scope, Instant until) {
+        jdbc.sql("""
+                        UPDATE stream_head SET swept_until = :until
+                        WHERE tenant_id = :tenant AND book_id = :book AND swept_until < :until""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("until", Timestamp.from(until))
+                .update();
     }
 }

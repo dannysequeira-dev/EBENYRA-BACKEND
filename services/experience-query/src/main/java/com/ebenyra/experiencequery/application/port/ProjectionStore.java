@@ -68,6 +68,9 @@ public interface ProjectionStore {
     /** One such event, whatever its sporting status among those given. */
     Optional<ListedEvent> shown(Scope scope, UUID eventId, List<String> statuses, Instant now);
 
+    /** Those of the events that may be shown, read at once. */
+    List<ListedEvent> shown(Scope scope, List<UUID> eventIds, List<String> statuses, Instant now);
+
     /** What the events that may be shown now, of the given sporting statuses, are offered under. */
     Offering offering(Scope scope, List<String> statuses, Instant now);
 

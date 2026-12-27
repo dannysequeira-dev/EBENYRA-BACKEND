@@ -22,8 +22,19 @@ public interface StreamStore {
     void open(Scope scope);
 
     /** Ends every position taken before. */
-    void restart();
+    void restart(Instant now);
 
-    /** Appends an entry for each event whose board authority or offer ran out since the last call. */
-    void lapsed(Scope scope, Instant until);
+    /**
+     * Locks the log of a book until the transaction ends, so that no change is recorded meanwhile, and answers up to
+     * when it was last swept. What could be seen at that time may still be held by a client.
+     */
+    Instant lock(Scope scope);
+
+    /** Events whose board authority or offer ran out after one time and by another. */
+    List<UUID> lapsing(Scope scope, Instant after, Instant until);
+
+    /** Appends an entry; to be called with the log locked. */
+    void append(Scope scope, UUID eventId, boolean wasVisible);
+
+    void swept(Scope scope, Instant until);
 }

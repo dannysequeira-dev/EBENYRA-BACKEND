@@ -75,7 +75,7 @@ public class JdbcProjectionStore implements ProjectionStore {
                         UPDATE projection_state SET generation = generation + 1, phase = 'REBUILDING'
                         RETURNING generation""").query(Long.class).single();
         jdbc.sql("DELETE FROM distrusted_event").update();
-        log.restart();
+        log.restart(Instant.now());
         return generation;
     }
 
@@ -83,7 +83,7 @@ public class JdbcProjectionStore implements ProjectionStore {
     public void block() {
         jdbc.sql("UPDATE projection_state SET generation = generation + 1, phase = 'BLOCKED'")
                 .update();
-        log.restart();
+        log.restart(Instant.now());
     }
 
     @Override
@@ -118,7 +118,7 @@ public class JdbcProjectionStore implements ProjectionStore {
 
     @Override
     public void board(Scope scope, BoardRow row) {
-        boolean before = isShown(scope, row.eventId());
+        boolean before = wasShown(scope, row.eventId());
         int changed = statement(scope, row.eventId(), """
                         INSERT INTO board (tenant_id, book_id, event_id, revision, intent, sporting_status,
                             owner_revision, authority_until)
@@ -140,7 +140,7 @@ public class JdbcProjectionStore implements ProjectionStore {
 
     @Override
     public void authority(Scope scope, UUID eventId, long boardRevision, Instant until) {
-        boolean before = isShown(scope, eventId);
+        boolean before = wasShown(scope, eventId);
         int changed = statement(scope, eventId, """
                         INSERT INTO board_authority (tenant_id, book_id, event_id, board_revision, authority_until)
                         VALUES (:tenant, :book, :event, :revision, :until)
@@ -158,7 +158,7 @@ public class JdbcProjectionStore implements ProjectionStore {
 
     @Override
     public void offer(Scope scope, OfferRow row) {
-        boolean before = isShown(scope, row.eventId());
+        boolean before = wasShown(scope, row.eventId());
         int changed = statement(scope, row.eventId(), """
                         INSERT INTO offer (tenant_id, book_id, profile_id, market_id, event_id, revision, state,
                             board_revision, generation_id, price_version, market_revision, valid_until, selections)
@@ -187,7 +187,7 @@ public class JdbcProjectionStore implements ProjectionStore {
 
     @Override
     public void distrust(Scope scope, UUID eventId) {
-        boolean before = isShown(scope, eventId);
+        boolean before = wasShown(scope, eventId);
         int changed = statement(scope, eventId, """
                         INSERT INTO distrusted_event (tenant_id, book_id, event_id) VALUES (:tenant, :book, :event)
                         ON CONFLICT DO NOTHING""").update();
@@ -211,12 +211,25 @@ public class JdbcProjectionStore implements ProjectionStore {
 
     @Override
     public Optional<ListedEvent> shown(Scope scope, UUID eventId, List<String> statuses, Instant now) {
-        return listed(scope, statuses, now, new Filter(null, null, null, null, null), null, eventId, 1).stream()
-                .findFirst();
+        return shown(scope, List.of(eventId), statuses, now).stream().findFirst();
+    }
+
+    @Override
+    public List<ListedEvent> shown(Scope scope, List<UUID> eventIds, List<String> statuses, Instant now) {
+        if (eventIds.isEmpty()) {
+            return List.of();
+        }
+        return listed(scope, statuses, now, new Filter(null, null, null, null, null), null, eventIds, eventIds.size());
     }
 
     private List<ListedEvent> listed(
-            Scope scope, List<String> statuses, Instant now, Filter filter, Position after, UUID only, int limit) {
+            Scope scope,
+            List<String> statuses,
+            Instant now,
+            Filter filter,
+            Position after,
+            List<UUID> only,
+            int limit) {
         record Found(BoardRow board, EventCard card) {}
         List<Found> found = jdbc.sql("SELECT shown.*, c.sport_id, c.sport_revision, c.competition_id,"
                         + " c.competition_revision, c.season_id, c.season_revision, c.scheduled_start, c.participants"
@@ -225,7 +238,7 @@ public class JdbcProjectionStore implements ProjectionStore {
                             AND c.event_id = shown.event_id AND c.revision = shown.owner_revision
                         WHERE shown.intent = 'ON_BOARD' AND shown.sporting_status IN (:statuses)
                             AND shown.until > :now
-                            AND (CAST(:only AS uuid) IS NULL OR shown.event_id = :only)
+                            AND (CAST(:every AS boolean) OR shown.event_id IN (:only))
                             AND (CAST(:sport AS uuid) IS NULL OR c.sport_id = :sport)
                             AND (CAST(:competition AS uuid) IS NULL OR c.competition_id = :competition)
                             AND (CAST(:season AS uuid) IS NULL OR c.season_id = :season)
@@ -239,7 +252,8 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .param("book", scope.bookId())
                 .param("statuses", statuses)
                 .param("now", time(now))
-                .param("only", only, Types.OTHER)
+                .param("every", only == null)
+                .param("only", only == null ? List.of(new UUID(0, 0)) : only)
                 .param("sport", filter.sportId(), Types.OTHER)
                 .param("competition", filter.competitionId(), Types.OTHER)
                 .param("season", filter.seasonId(), Types.OTHER)
@@ -377,8 +391,12 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .list();
     }
 
-    private boolean isShown(Scope scope, UUID eventId) {
-        return shown(scope, eventId, List.of("SCHEDULED", "IN_PROGRESS"), Instant.now())
+    /**
+     * Whether a client may hold the event from before this change: it could be seen at some time since the last sweep.
+     * The log stays locked, so nothing makes it visible unnoticed between this and the change.
+     */
+    private boolean wasShown(Scope scope, UUID eventId) {
+        return shown(scope, eventId, List.of("SCHEDULED", "IN_PROGRESS"), log.lock(scope))
                 .isPresent();
     }
 

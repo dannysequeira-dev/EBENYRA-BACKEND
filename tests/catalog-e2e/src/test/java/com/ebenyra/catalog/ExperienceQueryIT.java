@@ -376,6 +376,30 @@ class ExperienceQueryIT {
                         .anyMatch(change -> change.eventId().equals(event) && change.event() == null));
     }
 
+    @Test
+    void aRemovalAfterTheTimeRanOutIsStillToldAndAHiddenEventNeverIs() throws Exception {
+        var stream = experience.getBean(com.ebenyra.experiencequery.application.StreamService.class);
+        var scope = new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book);
+        UUID shown = UUID.randomUUID();
+        UUID nameless = UUID.randomUUID();
+        Instant soonGone = Instant.now().plusSeconds(3);
+        board(shown, 1, "ON_BOARD", soonGone);
+        var from = stream.position(scope);
+        // On the board without a card: never shown, so neither its lapse nor its removal is mentioned.
+        projection.boardChanged(
+                delivery("EventBoardChanged", nameless, 1, "nameless"),
+                new BoardRow(nameless, 1, "ON_BOARD", "SCHEDULED", 9, soonGone));
+        Thread.sleep(4_000);
+        board(shown, 2, "OFF_BOARD", null);
+        stream.sweep();
+        var changes = stream.since(scope, from).changes();
+        assertThat(changes)
+                .filteredOn(change -> change.eventId().equals(shown))
+                .singleElement()
+                .satisfies(change -> assertThat(change.event()).isNull());
+        assertThat(changes).noneMatch(change -> change.eventId().equals(nameless));
+    }
+
     private void pinned(UUID event, UUID sport, UUID competition, UUID season, int revision) {
         var store = experience.getBean(com.ebenyra.experiencequery.application.port.CardStore.class);
         var sportRef = new EventCard.Ref(sport, revision);

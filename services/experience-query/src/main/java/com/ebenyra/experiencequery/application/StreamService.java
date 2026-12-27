@@ -8,9 +8,13 @@ import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.application.port.StreamStore;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * What changed for a book since a position. A change states the event as it is when read, or that it is gone; an event
@@ -54,18 +58,23 @@ public class StreamService {
     /** At start: positions taken before may belong to a view that was since restored. */
     public void started() {
         transaction.run(() -> {
-            stream.restart();
+            stream.restart(clock.instant());
             scopes.forEach(stream::open);
         });
     }
 
     /** Records what stopped being shown because its time ran out. */
     public void sweep() {
-        Instant now = clock.instant();
         scopes.forEach(scope -> transaction.run(() -> {
-            if (store.readable()) {
-                stream.lapsed(scope, now);
+            if (!store.readable()) {
+                return;
             }
+            Instant since = stream.lock(scope);
+            Instant now = clock.instant();
+            // Only what could be seen then: a lapse of something never shown is not told.
+            store.shown(scope, stream.lapsing(scope, since, now), VISIBLE, since)
+                    .forEach(listed -> stream.append(scope, listed.card().eventId(), true));
+            stream.swept(scope, now);
         }));
     }
 
@@ -88,18 +97,25 @@ public class StreamService {
                     || from.sequence() > head.lastSequence()) {
                 return new Changes(true, List.of(), new Position(head.epoch(), head.lastSequence()), now);
             }
-            var changes = new ArrayList<Change>();
-            long read = from.sequence();
-            for (var entry : stream.after(scope, from.sequence(), MAX_ENTRIES)) {
-                read = entry.sequence();
-                var shown = store.shown(scope, entry.eventId(), VISIBLE, now);
-                if (shown.isPresent() || entry.wasVisible()) {
-                    changes.add(new Change(
-                            entry.sequence(),
-                            entry.eventId(),
-                            shown.map(QueryService::event).orElse(null)));
+            var entries = stream.after(scope, from.sequence(), MAX_ENTRIES);
+            // One change for each event, at its last entry, as it is now.
+            Map<UUID, Long> last = new LinkedHashMap<>();
+            Set<UUID> heard = new HashSet<>();
+            for (var entry : entries) {
+                last.remove(entry.eventId());
+                last.put(entry.eventId(), entry.sequence());
+                if (entry.wasVisible()) {
+                    heard.add(entry.eventId());
                 }
             }
+            Map<UUID, QueryService.Event> shown = store.shown(scope, List.copyOf(last.keySet()), VISIBLE, now).stream()
+                    .map(QueryService::event)
+                    .collect(Collectors.toMap(QueryService.Event::eventId, event -> event));
+            var changes = last.entrySet().stream()
+                    .filter(one -> shown.containsKey(one.getKey()) || heard.contains(one.getKey()))
+                    .map(one -> new Change(one.getValue(), one.getKey(), shown.get(one.getKey())))
+                    .toList();
+            long read = entries.isEmpty() ? from.sequence() : entries.getLast().sequence();
             return new Changes(false, changes, new Position(head.epoch(), read), now);
         });
     }

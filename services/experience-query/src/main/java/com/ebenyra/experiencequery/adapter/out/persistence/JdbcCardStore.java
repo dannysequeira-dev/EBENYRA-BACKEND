@@ -74,6 +74,8 @@ public class JdbcCardStore implements CardStore {
         if (!card.names().stream().allMatch(named -> named(scope, named))) {
             return false;
         }
+        // Locked before the card can make the event visible, so that no change is judged in between.
+        log.lock(scope);
         int kept = jdbc.sql("""
                         INSERT INTO event_card (tenant_id, book_id, event_id, revision, sport_id, sport_revision,
                             competition_id, competition_revision, season_id, season_revision, scheduled_start,

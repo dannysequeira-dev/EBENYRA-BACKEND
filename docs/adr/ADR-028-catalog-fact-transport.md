@@ -122,6 +122,12 @@ the owner database's clock and, for a reference, the quote time that the caller 
 refuses one in the future. A one-side price stored before its origin was kept cannot be told from a typed one and stays
 until it expires.
 
+**Broker access, as built:** `deploy/compose.facts.yaml` adds the broker to the sandbox only when named. SASL PLAIN
+with one synthetic login per service, deny by default, grants per topic, no published port and an internal network of
+the broker and its clients. There is no TLS. `scripts/check-facts-access.sh`, run by the image gate, compares the grants with the exact set and shows that a
+granted write and read work and that others and a wrong secret are refused. It does not yet run the services against
+this broker (K11).
+
 **Built today:** the S07, S10 and S14 relays with delivery and exclusion records, the S12 relay, S14's market and price consumers with their statements of each market and price, the S14 and S35 consumers with their
 inboxes and revision guards, S14's owner statement for S07 events against the withdrawal race, event-level distrust on
 a conflicting fact, consumer-held positions with their leader epoch, recovery from the owner when the log cannot
@@ -136,7 +142,7 @@ by a command that is in flight, until its next renewal; a market or price recove
 blocked market or price consumer can likewise miss a command in flight or let a fresh publication open, and markets have no
 renewal, so such an offer lasts until its `validUntil`; a lowered or reused market revision after an S10 restore is not
 reconciled; while its consumer is blocked,
-S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled (after an S13 restore, a suspension with a version S14 has already passed takes the offer down but is not kept as a hold);  tenant-wide block (what names no usable event blocks the whole consumer), sandbox broker service, principals, access lists, alerts or
+S14 can still put an event on from a fresh S07 read and sees a later withdrawal only at renewal; an owner restore is not reconciled (after an S13 restore, a suspension with a version S14 has already passed takes the offer down but is not kept as a hold);  tenant-wide block (what names no usable event blocks the whole consumer), alerts or
 the remaining failure and recovery tests. The broker image locks its Alpine packages and jars and is scanned by the image gate, and the gate's broker
 declares its topics and bounds its heap, memory and retention; no test shows what happens when retention or memory is
 reached under load. No load measurement exists. The relay reads past all

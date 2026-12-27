@@ -162,6 +162,7 @@ rebuild (T506), distributed acceptance (T507) and the reviews of the whole (T508
   until acknowledged (9).
   Model retirement, feed degradation, pricing policy and trading suspension built.
 - [ ] K10 Per-service authentication, access lists and network isolation (6).
+  Built for the sandbox override, not yet enabled; the services run against it in K11.
 - [ ] K11 Drills, alerts, evidence and sandbox enablement (5, 8).
 
 ## C6 — complete delivery

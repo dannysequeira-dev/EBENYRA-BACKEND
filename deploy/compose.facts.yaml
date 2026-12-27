@@ -1,0 +1,131 @@
+# The sandbox broker of ADR-028, added to compose.sandbox.yaml on purpose:
+#   docker compose -f deploy/compose.sandbox.yaml -f deploy/compose.facts.yaml up
+# One login per service, access lists that deny by default, and a network that only the broker and its clients join.
+# Every credential here is synthetic and only for the local sandbox. No TLS: nothing leaves the internal network.
+services:
+  fact-broker:
+    build: {context: kafka}
+    image: ebenyra/kafka:local
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:9092,CONTROLLER://127.0.0.1:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://fact-broker:9092"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:SASL_PLAINTEXT,CONTROLLER:SASL_PLAINTEXT"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+      KAFKA_SASL_ENABLED_MECHANISMS: "PLAIN"
+      KAFKA_SASL_MECHANISM_INTER_BROKER_PROTOCOL: "PLAIN"
+      KAFKA_SASL_MECHANISM_CONTROLLER_PROTOCOL: "PLAIN"
+      KAFKA_LISTENER_NAME_INTERNAL_PLAIN_SASL_JAAS_CONFIG: >-
+        org.apache.kafka.common.security.plain.PlainLoginModule required username="admin" password="synthetic-facts-admin-secret" user_admin="synthetic-facts-admin-secret" user_event-lifecycle="synthetic-facts-event-lifecycle-secret" user_market-catalog="synthetic-facts-market-catalog-secret" user_pricing-engine="synthetic-facts-pricing-engine-secret" user_market-publication="synthetic-facts-market-publication-secret" user_experience-query="synthetic-facts-experience-query-secret";
+      KAFKA_LISTENER_NAME_CONTROLLER_PLAIN_SASL_JAAS_CONFIG: >-
+        org.apache.kafka.common.security.plain.PlainLoginModule required username="admin" password="synthetic-facts-admin-secret" user_admin="synthetic-facts-admin-secret" user_event-lifecycle="synthetic-facts-event-lifecycle-secret" user_market-catalog="synthetic-facts-market-catalog-secret" user_pricing-engine="synthetic-facts-pricing-engine-secret" user_market-publication="synthetic-facts-market-publication-secret" user_experience-query="synthetic-facts-experience-query-secret";
+      KAFKA_AUTHORIZER_CLASS_NAME: "org.apache.kafka.metadata.authorizer.StandardAuthorizer"
+      KAFKA_SUPER_USERS: "User:admin"
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: "3"
+      KAFKA_LOG_RETENTION_HOURS: "24"
+      KAFKA_LOG_RETENTION_BYTES: "33554432"
+      KAFKA_LOG_SEGMENT_BYTES: "8388608"
+      KAFKA_LOG_ROLL_HOURS: "1"
+      KAFKA_MESSAGE_MAX_BYTES: "1048576"
+      KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: "1"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx256m"
+    mem_limit: 512m
+    cpus: 1.0
+    memswap_limit: 512m
+    healthcheck:
+      test: ["CMD", "nc", "-z", "fact-broker", "9092"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    networks: [facts]
+
+  # Declares the topics and the grants, once, and ends.
+  fact-topics:
+    image: ebenyra/kafka:local
+    depends_on:
+      fact-broker:
+        condition: service_healthy
+    environment:
+      KAFKA_HEAP_OPTS: "-Xmx128m"
+    mem_limit: 384m
+    memswap_limit: 384m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    networks: [facts]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        printf '%s\n' security.protocol=SASL_PLAINTEXT sasl.mechanism=PLAIN \
+          'sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="admin" password="synthetic-facts-admin-secret";' \
+          > /tmp/admin.properties
+        for producer in event-lifecycle market-catalog pricing-engine market-publication; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server fact-broker:9092 --command-config /tmp/admin.properties \
+            --create --if-not-exists --topic "ebenyra.facts.$$producer.v1" --partitions 3 --replication-factor 1
+        done
+        while read -r verb principal operation producer; do
+          /opt/kafka/bin/kafka-acls.sh --bootstrap-server fact-broker:9092 --command-config /tmp/admin.properties \
+            --add --"$$verb"-principal "User:$$principal" --operation "$$operation" --operation Describe \
+            --topic "ebenyra.facts.$$producer.v1"
+        done <<'GRANTS'
+        allow event-lifecycle Write event-lifecycle
+        allow market-catalog Write market-catalog
+        allow pricing-engine Write pricing-engine
+        allow market-publication Write market-publication
+        allow market-publication Read event-lifecycle
+        allow market-publication Read market-catalog
+        allow market-publication Read pricing-engine
+        allow experience-query Read market-publication
+        GRANTS
+
+  event-lifecycle:
+    environment:
+      EBENYRA_BROKER_BOOTSTRAP: fact-broker:9092
+      EBENYRA_BROKER_PRINCIPAL: event-lifecycle
+      EBENYRA_BROKER_SECRET: synthetic-facts-event-lifecycle-secret
+      EBENYRA_BROKER_RELAY: "true"
+    networks: [facts]
+
+  market-catalog:
+    environment:
+      EBENYRA_BROKER_BOOTSTRAP: fact-broker:9092
+      EBENYRA_BROKER_PRINCIPAL: market-catalog
+      EBENYRA_BROKER_SECRET: synthetic-facts-market-catalog-secret
+      EBENYRA_BROKER_RELAY: "true"
+    networks: [facts]
+
+  pricing-engine:
+    environment:
+      EBENYRA_BROKER_BOOTSTRAP: fact-broker:9092
+      EBENYRA_BROKER_PRINCIPAL: pricing-engine
+      EBENYRA_BROKER_SECRET: synthetic-facts-pricing-engine-secret
+      EBENYRA_BROKER_RELAY: "true"
+    networks: [facts]
+
+  market-publication:
+    environment:
+      EBENYRA_BROKER_BOOTSTRAP: fact-broker:9092
+      EBENYRA_BROKER_PRINCIPAL: market-publication
+      EBENYRA_BROKER_SECRET: synthetic-facts-market-publication-secret
+      EBENYRA_BROKER_RELAY: "true"
+    networks: [facts]
+
+  experience-query:
+    environment:
+      EBENYRA_BROKER_BOOTSTRAP: fact-broker:9092
+      EBENYRA_BROKER_PRINCIPAL: experience-query
+      EBENYRA_BROKER_SECRET: synthetic-facts-experience-query-secret
+    networks: [facts]
+
+networks:
+  facts: {internal: true}

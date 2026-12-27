@@ -11,3 +11,6 @@ Everything listed is covered again only by the final run of both gates on the fi
 | K08 (S12 relay, offer superseded by a newer price) | gate lint steps, focused catalog and architecture tests | full gate, image gate |
 | K09 (owner invalidations: model, feed, policy) | gate lint steps, focused catalog and architecture tests | full gate, image gate |
 | K09 (trading suspension) | gate lint steps, focused catalog and architecture tests | full gate, image gate |
+
+Image gate passed at `c0fb7c1` (2026-12-26): covers the rows above up to that commit for the image gate only.
+| K10 (broker logins, access lists, network) | gate lint steps, focused catalog and architecture tests, facts access script | full gate, image gate |

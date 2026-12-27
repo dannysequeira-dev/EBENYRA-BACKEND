@@ -273,7 +273,7 @@ wait_for "the recovery fence alerts are loaded" recovery_alerts_loaded
 wait_for "the recovery fence panel is provisioned" recovery_panel_provisioned
 
 compose logs wallet 2>/dev/null | grep -q '"ecs"' || fail "logs are not structured"
-if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|-(app|owner)-synthetic'; then
+if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|synthetic-[a-z-]+-(invalidation-token|secret)|-(app|owner)-synthetic'; then
   fail "a credential appears in service logs"
 fi
 pass "logs are structured and carry no credential"
@@ -321,7 +321,7 @@ pass "every database restored with identical data and isolation; services and re
 
 # Sports, events and markets: one manual workflow over the shipped images, then the restore of each database.
 sh scripts/catalog-smoke.sh ebenyra-smoke
-if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|-(app|owner)-synthetic'; then
+if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|synthetic-[a-z-]+-(invalidation-token|secret)|-(app|owner)-synthetic'; then
   fail "a credential appears in service logs after traffic"
 fi
 pass "logs carry no credential after the catalog workflow"
@@ -356,5 +356,6 @@ for s in $SERVICES kafka; do
     --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
   rm -f ".artifacts/$s.tar"
 done
+sh scripts/check-facts-access.sh || fail "the broker access lists are not as declared"
 pass "no fixable HIGH or CRITICAL finding; SBOMs written to .artifacts/sbom"
 echo "Image gate passed."

@@ -59,6 +59,9 @@ class PricingEngineIT {
     private static UUID total25;
     private static UUID totalTemplate;
     private static UUID resultTemplate;
+    private static UUID spreadTemplate;
+    private static UUID homeCovers;
+    private static UUID awayCovers;
     private static UUID total35;
     private static UUID total15;
     private static UUID threeWay;
@@ -215,6 +218,34 @@ class PricingEngineIT {
                 TEMPLATES, code + "-P", binding(propType, sport, List.of("REGULATION"), List.of(), List.of()));
         prop = market(markets, propTemplate, List.of(), List.of(outcome("YES"), outcome("NO")));
 
+        UUID spreadType = markets.active(
+                TYPES,
+                code + "-S",
+                Map.of(
+                        "type",
+                        Map.of(
+                                "specifiers",
+                                List.of(
+                                        MarketFixtures.rule("line", "DECIMAL", "scale", 2),
+                                        MarketFixtures.rule("side", "SIDE")),
+                                "participants",
+                                "NONE",
+                                "outcomes",
+                                List.of("COVER", "NOT_COVER"))));
+        spreadTemplate = markets.active(
+                TEMPLATES, code + "-S", binding(spreadType, sport, List.of("REGULATION"), List.of(), List.of()));
+        List<?> covering = List.of(outcome("COVER"), outcome("NOT_COVER"));
+        homeCovers = market(
+                markets,
+                spreadTemplate,
+                List.of(specifier("line", "-0.5"), specifier("side", home.toString())),
+                covering);
+        awayCovers = market(
+                markets,
+                spreadTemplate,
+                List.of(specifier("line", "0.5"), specifier("side", awayParticipant.toString())),
+                covering);
+
         model = approvedModel(sport, events.revision(event), game.league().away());
         ok(post(pricing, OPERATIONS, "/internal/v1/pricing-policies", policyCommand()));
     }
@@ -257,6 +288,7 @@ class PricingEngineIT {
                 "markets",
                 List.of(
                         mapping(totalTemplate, "TOTAL"),
+                        mapping(spreadTemplate, "SPREAD"),
                         mapping(resultTemplate, "THREE_WAY"),
                         mapping(propTemplate, "MANUAL_PARTITION")));
         return policy;
@@ -728,6 +760,38 @@ class PricingEngineIT {
         assertThat(first.get("version").asLong()).isEqualTo(1);
         assertThat(second.get("version").asLong()).isEqualTo(1);
         assertThat(second.get("generationId")).isEqualTo(first.get("generationId"));
+    }
+
+    @Test
+    void theTwoSidesOfOneSpreadArePricedAsEachOthersCounterpart() {
+        UUID profile = UUID.randomUUID();
+        var batch = ok(calculate(calculation(
+                        "profileId", profile, "markets", List.of(covered(homeCovers), covered(awayCovers)))))
+                .body();
+
+        assertThat(batch.get("batches")).hasSize(2);
+        var homeSide = ok(price(homeCovers, profile, "")).body();
+        var awaySide = ok(price(awayCovers, profile, "")).body();
+        assertThat(awaySide.get("generationId")).isEqualTo(homeSide.get("generationId"));
+        // Home at -0.5 covering is away at +0.5 not covering: one result, one price.
+        assertThat(shown(homeSide, "OUTCOME:COVER")).isEqualTo(shown(awaySide, "OUTCOME:NOT_COVER"));
+        assertThat(shown(homeSide, "OUTCOME:NOT_COVER")).isEqualTo(shown(awaySide, "OUTCOME:COVER"));
+        assertThat(shown(homeSide, "OUTCOME:COVER")).isNotEqualTo(shown(homeSide, "OUTCOME:NOT_COVER"));
+    }
+
+    private static Map<String, Object> covered(UUID market) {
+        Map<String, Object> entry = new LinkedHashMap<>(modelled(market, 0));
+        entry.put("selections", List.of(Map.of("key", "OUTCOME:COVER"), Map.of("key", "OUTCOME:NOT_COVER")));
+        return entry;
+    }
+
+    private static String shown(JsonNode price, String key) {
+        for (JsonNode selection : price.get("selections")) {
+            if (selection.get("key").asString().equals(key)) {
+                return selection.get("american").asString();
+            }
+        }
+        throw new AssertionError("No selection " + key + " in " + price);
     }
 
     private static CatalogStack.Response calculate(Map<String, Object> body) {

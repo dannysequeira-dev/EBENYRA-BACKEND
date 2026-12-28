@@ -2,6 +2,8 @@ package com.ebenyra.websocketgateway.application.port;
 
 import com.ebenyra.websocketgateway.domain.Changes;
 import com.ebenyra.websocketgateway.domain.LiveSession;
+import com.ebenyra.websocketgateway.domain.TickerPage;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,4 +15,7 @@ public interface LiveViews {
 
     /** Changes since a position, on behalf of a session; empty when the session is over. */
     Optional<Changes> changes(UUID session, String cursor);
+
+    /** The ticker of a book for the staff sessions asked about; nothing is read when none of them is live. */
+    TickerPage ticker(UUID tenantId, UUID bookId, List<UUID> sessions, String cursor);
 }

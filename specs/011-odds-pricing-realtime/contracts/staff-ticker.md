@@ -62,9 +62,9 @@ One S35 call per scope and cycle, `POST /internal/v1/realtime/ticker-reads`, tak
 that scope and a cursor, and requires `ticker:read`. In one snapshot it answers which sessions are live and, only if
 one is, the entries after the cursor. If it fails, clients are told STALE and given nothing. S35 decides about cursors:
 it keeps 10 000 entries per book, and only a wrong epoch or a cursor older than retention needs a new snapshot. The
-cursor is bound to scope, epoch and the ticker stream, not to the session. The gateway keeps the newest entries as a
-cache only: a cursor ahead of it waits, one behind it is read from S35 in bounded pages, shared between equal cursors
-and limited per cycle, with the same `ticker-reads` call and therefore the same session check.
+cursor is bound to scope, epoch and the ticker stream, not to the session. The gateway keeps no entries: subscribers at
+one position share one read, a book gets at most four reads a cycle, furthest behind first, and every read names the
+sessions it serves.
 
 The ticker has its own server frame in `realtime.v1.schema.json` and optional event, market and profile filters.
 Part of each book's connection limit is reserved for staff.
@@ -79,6 +79,5 @@ socket. No history search: S13 history answers that.
 A late-committing transition and an overlap above 200 rows lose nothing. Fact first and instruction first end with the
 same attribution; expiry or another trader's hold never names the original actor. Player and staff sessions cannot use
 each other's channels. Revocation, rotation and loss of `trading:ticker` stop entries within a cycle; an S35 failure
-sends nothing. Calls to S13 and S35 do not grow with the number of clients. Gateway restart, a cursor ahead of the
-cache, an expired cursor and a rebuild cause no loop, silent gap or false publication. Two S35 instances write no
+sends nothing. Calls to S13 and S35 do not grow with the number of clients. Gateway restart, an expired cursor and a rebuild cause no loop, silent gap or false publication. Two S35 instances write no
 duplicate.

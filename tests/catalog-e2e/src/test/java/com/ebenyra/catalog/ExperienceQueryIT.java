@@ -693,10 +693,8 @@ class ExperienceQueryIT {
                 .isEqualTo(404);
     }
 
-    @Test
-    void aConnectedClientSeesABoardChangeAndItsRemovalAndIsCutOffWhenRevoked() throws Exception {
-        String origin = "http://allowed.example";
-        try (var live = com.ebenyra.websocketgateway.WebSocketGatewayApplication.builder()
+    private static ConfigurableApplicationContext gateway(String origin) {
+        return com.ebenyra.websocketgateway.WebSocketGatewayApplication.builder()
                 .run(
                         // The gateway has no database; the shared test classpath would give it one.
                         "--spring.autoconfigure.exclude="
@@ -717,7 +715,79 @@ class ExperienceQueryIT {
                         "--EBENYRA_EXPERIENCE_URL=" + CatalogStack.url(experience),
                         "--EBENYRA_REALTIME_TOKEN=" + ExperienceView.REALTIME,
                         "--EBENYRA_ALLOWED_ORIGINS=" + origin,
-                        "--EBENYRA_REALTIME_POLL_DELAY=100ms")) {
+                        "--EBENYRA_REALTIME_POLL_DELAY=100ms");
+    }
+
+    @Test
+    void aStaffSocketIsToldWhatWasPublishedAndIsCutOffWhenRevoked() throws Exception {
+        String origin = "http://allowed.example";
+        try (var live = gateway(origin)) {
+            var opened = CatalogStack.post(experience, ExperienceView.OPERATOR, "/v1/staff/realtime/sessions", book())
+                    .body();
+            String cursor = CatalogStack.ok(CatalogStack.get(
+                            experience, ExperienceView.OPERATOR, "/v1/staff/trading/ticker" + stack.scopeQuery()))
+                    .body()
+                    .get("cursor")
+                    .asString();
+            var frames = new java.util.concurrent.LinkedBlockingQueue<String>();
+            var closed = new java.util.concurrent.CompletableFuture<Integer>();
+            var listener = new java.net.http.WebSocket.Listener() {
+                private final StringBuilder part = new StringBuilder();
+
+                @Override
+                public java.util.concurrent.CompletionStage<?> onText(
+                        java.net.http.WebSocket socket, CharSequence data, boolean last) {
+                    part.append(data);
+                    if (last) {
+                        frames.add(part.toString());
+                        part.setLength(0);
+                    }
+                    socket.request(1);
+                    return null;
+                }
+
+                @Override
+                public java.util.concurrent.CompletionStage<?> onClose(
+                        java.net.http.WebSocket socket, int status, String reason) {
+                    closed.complete(status);
+                    return null;
+                }
+            };
+            var socket = java.net.http.HttpClient.newHttpClient()
+                    .newWebSocketBuilder()
+                    .header("Origin", origin)
+                    .subprotocols(
+                            "ebenyra.realtime.v1",
+                            "ticket." + opened.get("ticket").asString())
+                    .buildAsync(
+                            java.net.URI.create(CatalogStack.url(live).replaceFirst("^http", "ws") + "/v1/realtime"),
+                            listener)
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS);
+            UUID market = UUID.randomUUID();
+            socket.sendText(
+                            "{\"type\":\"SUBSCRIBE\",\"requestId\":\"t1\",\"channel\":\"trading.odds-ticker\",\"scope\":"
+                                    + book() + ",\"filter\":{\"marketId\":\"" + market + "\"},\"afterCursor\":\""
+                                    + cursor + "\"}",
+                            true)
+                    .join();
+            assertThat(next(frames)).contains("SUBSCRIBED");
+
+            publish(UUID.randomUUID(), UUID.randomUUID(), market, 1, "OPEN", UUID.randomUUID(), 1, "+100");
+            assertThat(until(frames, market)).contains("\"type\":\"TICKER\"").contains("\"kind\":\"PUBLISHED\"");
+
+            CatalogStack.post(
+                    experience,
+                    ExperienceView.OPERATOR,
+                    "/v1/staff/realtime/sessions/" + opened.get("sessionId").asString() + "/revocation",
+                    book());
+            assertThat(closed.get(5, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(4401);
+        }
+    }
+
+    @Test
+    void aConnectedClientSeesABoardChangeAndItsRemovalAndIsCutOffWhenRevoked() throws Exception {
+        String origin = "http://allowed.example";
+        try (var live = gateway(origin)) {
             var opened = openSession();
             var frames = new java.util.concurrent.LinkedBlockingQueue<String>();
             var closed = new java.util.concurrent.CompletableFuture<Integer>();

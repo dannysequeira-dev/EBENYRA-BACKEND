@@ -7,6 +7,8 @@ import com.ebenyra.websocketgateway.application.port.LiveViews;
 import com.ebenyra.websocketgateway.domain.Change;
 import com.ebenyra.websocketgateway.domain.Changes;
 import com.ebenyra.websocketgateway.domain.LiveSession;
+import com.ebenyra.websocketgateway.domain.TickerEntry;
+import com.ebenyra.websocketgateway.domain.TickerPage;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -16,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -64,7 +67,8 @@ public final class HttpLiveViews implements LiveViews {
                         UUID.fromString(body.path("sessionId").asString()),
                         UUID.fromString(body.path("tenantId").asString()),
                         UUID.fromString(body.path("bookId").asString()),
-                        Instant.parse(body.path("expiresAt").asString())));
+                        Instant.parse(body.path("expiresAt").asString()),
+                        "STAFF".equals(body.path("audience").asString(""))));
     }
 
     @Override
@@ -82,6 +86,37 @@ public final class HttpLiveViews implements LiveViews {
                                 .toList(),
                         body.path("cursor").asString(),
                         body.path("asOf").asString()));
+    }
+
+    @Override
+    public TickerPage ticker(UUID tenantId, UUID bookId, List<UUID> sessions, String cursor) {
+        var body = json.createObjectNode()
+                .put("tenantId", tenantId.toString())
+                .put("bookId", bookId.toString())
+                .put("cursor", cursor);
+        var ids = body.putArray("sessionIds");
+        sessions.forEach(id -> ids.add(id.toString()));
+        var request = request("/internal/v1/realtime/ticker-reads")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+        return read(
+                        send(request.build()),
+                        answer -> new TickerPage(
+                                answer.path("resnapshot").asBoolean(),
+                                answer.path("liveSessions")
+                                        .valueStream()
+                                        .map(id -> UUID.fromString(id.asString()))
+                                        .toList(),
+                                answer.path("entries")
+                                        .valueStream()
+                                        .map(entry -> new TickerEntry(
+                                                entry.path("eventId").asString(null),
+                                                entry.path("marketId").asString(null),
+                                                entry.path("profileId").asString(null),
+                                                entry.toString()))
+                                        .toList(),
+                                answer.path("cursor").asString()))
+                .orElseThrow(HttpLiveViews::unavailable);
     }
 
     /** An answer that cannot be read is no answer. */

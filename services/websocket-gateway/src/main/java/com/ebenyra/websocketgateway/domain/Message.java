@@ -16,6 +16,14 @@ public sealed interface Message {
         }
     }
 
+    /** Ticker entries that apply on top of {@code previousCursor}, each as S35 wrote it. */
+    record Ticker(String subscriptionId, String previousCursor, String cursor, List<TickerEntry> entries)
+            implements Message {
+        public Ticker {
+            entries = List.copyOf(entries);
+        }
+    }
+
     /** The subscription is over: read the view again and subscribe from its cursor. */
     record ResnapshotRequired(String subscriptionId) implements Message {}
 

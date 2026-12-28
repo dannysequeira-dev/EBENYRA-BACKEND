@@ -28,6 +28,7 @@ final class PublishedProtocol {
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("Unpublished frame " + type));
         fields(frame, published);
+        frame.path("entries").forEach(entry -> fields(entry, DEFINITIONS.get("TickerEntry")));
         frame.path("changes").forEach(change -> fields(change, DEFINITIONS.get("Change")));
     }
 

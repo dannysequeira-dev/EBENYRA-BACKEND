@@ -28,7 +28,8 @@ import tools.jackson.databind.node.ObjectNode;
 public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapable {
 
     private static final Logger LOG = LoggerFactory.getLogger(LiveSocket.class);
-    private static final Set<String> FILTERS = Set.of("view", "sportId", "competitionId", "seasonId", "eventId");
+    private static final Set<String> FILTERS =
+            Set.of("view", "sportId", "competitionId", "seasonId", "eventId", "marketId", "profileId");
     private static final int MAX_FRAME = 4096;
     private static final int SEND_MILLIS = 5_000;
     private static final int BUFFER_BYTES = 524_288;
@@ -87,7 +88,9 @@ public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapab
                                 identifier(filter, "sportId"),
                                 identifier(filter, "competitionId"),
                                 identifier(filter, "seasonId"),
-                                identifier(filter, "eventId")),
+                                identifier(filter, "eventId"),
+                                identifier(filter, "marketId"),
+                                identifier(filter, "profileId")),
                         text(frame, "afterCursor"));
             } else if ("UNSUBSCRIBE".equals(type)) {
                 live.unsubscribe(socket.getId(), requestId, text(frame, "subscriptionId"));
@@ -187,6 +190,14 @@ public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapab
                                 .put("eventId", change.eventId());
                         node.set("event", change.event() == null ? json.nullNode() : json.readTree(change.event()));
                     }
+                }
+                case Message.Ticker one -> {
+                    frame.put("type", "TICKER")
+                            .put("subscriptionId", one.subscriptionId())
+                            .put("previousCursor", one.previousCursor())
+                            .put("cursor", one.cursor());
+                    var entries = frame.putArray("entries");
+                    one.entries().forEach(entry -> entries.add(json.readTree(entry.json())));
                 }
                 case Message.ResnapshotRequired one ->
                     frame.put("type", "RESNAPSHOT_REQUIRED").put("subscriptionId", one.subscriptionId());

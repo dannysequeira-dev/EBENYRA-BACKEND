@@ -7,18 +7,29 @@ import java.util.Set;
 /**
  * What a subscription watches in the book of its session. A null field does not narrow.
  *
- * @param channel sports.navigation, events.board or event.markets
+ * @param channel sports.navigation, events.board, event.markets or, for staff, trading.odds-ticker
  */
 public record Filter(
-        String channel, String view, String sportId, String competitionId, String seasonId, String eventId) {
+        String channel,
+        String view,
+        String sportId,
+        String competitionId,
+        String seasonId,
+        String eventId,
+        String marketId,
+        String profileId) {
 
     public static final String NAVIGATION = "sports.navigation";
     public static final String BOARD = "events.board";
     public static final String MARKETS = "event.markets";
+    public static final String TICKER = "trading.odds-ticker";
 
     public Filter {
-        if (!Set.of(NAVIGATION, BOARD, MARKETS).contains(channel == null ? "" : channel)
-                || MARKETS.equals(channel) != (eventId != null)
+        boolean ticker = TICKER.equals(channel);
+        if (!Set.of(NAVIGATION, BOARD, MARKETS, TICKER).contains(channel == null ? "" : channel)
+                || !ticker && MARKETS.equals(channel) != (eventId != null)
+                || !ticker && (marketId != null || profileId != null)
+                || ticker && (view != null || sportId != null || competitionId != null || seasonId != null)
                 || view != null && !Set.of("ALL", "UPCOMING", "LIVE").contains(view)) {
             throw Problem.invalid("INVALID_SUBSCRIPTION", "Unknown channel or filter");
         }
@@ -50,5 +61,15 @@ public record Filter(
                 && (sportId == null || sportId.equals(change.sportId()))
                 && (competitionId == null || competitionId.equals(change.competitionId()))
                 && (seasonId == null || seasonId.equals(change.seasonId()));
+    }
+
+    /** The ticker entries this subscription is told; an entry about the whole book passes every filter. */
+    public List<TickerEntry> ticks(List<TickerEntry> entries) {
+        return entries.stream()
+                .filter(entry -> entry.marketId() == null
+                        || (eventId == null || eventId.equals(entry.eventId()))
+                                && (marketId == null || marketId.equals(entry.marketId()))
+                                && (profileId == null || profileId.equals(entry.profileId())))
+                .toList();
     }
 }

@@ -7,6 +7,7 @@ import com.ebenyra.websocketgateway.domain.Changes;
 import com.ebenyra.websocketgateway.domain.Filter;
 import com.ebenyra.websocketgateway.domain.LiveSession;
 import com.ebenyra.websocketgateway.domain.Message;
+import com.ebenyra.websocketgateway.domain.TickerPage;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,6 +29,8 @@ import java.util.stream.Collectors;
 public final class LiveService {
 
     private static final int MAX_SUBSCRIPTIONS = 8;
+    // Subscribers at one position share a read; a book's others wait for a later round.
+    private static final int TICKER_READS_PER_ROUND = 4;
     private static final int MESSAGES_PER_SECOND = 10;
     private static final Duration HEARTBEAT = Duration.ofSeconds(15);
     // Handshakes are not authenticated before S35 has judged the ticket, so only so many reach it.
@@ -44,6 +47,7 @@ public final class LiveService {
     private final int maxConnections;
     private final int maxPerBook;
     private final Map<String, Connection> connections = new ConcurrentHashMap<>();
+    private final Map<Book, AtomicBoolean> tickers = new ConcurrentHashMap<>();
     private final Object admission = new Object();
     private final Semaphore redemptions = new Semaphore(REDEMPTIONS_AT_ONCE);
     private final Semaphore reads = new Semaphore(READS_AT_ONCE, true);
@@ -51,6 +55,11 @@ public final class LiveService {
     private int redeemed;
 
     private record Subscription(Filter filter, String cursor) {}
+
+    private record Book(UUID tenantId, UUID bookId) {}
+
+    /** A ticker subscription of a staff connection. */
+    private record Watcher(String connection, Connection one, String subscriptionId, Subscription subscription) {}
 
     private static final class Connection {
         private final LiveSession session;
@@ -106,7 +115,9 @@ public final class LiveService {
                     .filter(other -> other.session.bookId().equals(session.bookId())
                             && other.session.tenantId().equals(session.tenantId()))
                     .count();
-            if (connections.size() < maxConnections && ofBook < maxPerBook) {
+            // A tenth of a book's places is kept for staff.
+            int places = session.staff() ? maxPerBook : maxPerBook - maxPerBook / 10;
+            if (connections.size() < maxConnections && ofBook < places) {
                 connections.put(connection, new Connection(session, client, clock.instant()));
                 return;
             }
@@ -150,7 +161,8 @@ public final class LiveService {
         }
         if (!one.session.tenantId().equals(tenantId)
                 || !one.session.bookId().equals(bookId)
-                || profileId != null && !"MAIN".equals(profileId)) {
+                || profileId != null && !"MAIN".equals(profileId)
+                || Filter.TICKER.equals(filter.channel()) != one.session.staff()) {
             one.client.send(new Message.Refused(requestId, null, "FORBIDDEN"));
         } else if (cursor == null || cursor.isEmpty() || cursor.length() > 256) {
             one.client.send(new Message.Refused(requestId, null, "INVALID_CURSOR"));
@@ -184,6 +196,11 @@ public final class LiveService {
 
     /** One round: every connection that is not still being served is served on its own, so a slow one holds no other. */
     public void tick() {
+        connections.values().stream()
+                .filter(one -> one.session.staff())
+                .map(one -> new Book(one.session.tenantId(), one.session.bookId()))
+                .distinct()
+                .forEach(this::watch);
         connections.forEach((id, one) -> {
             if (one.polling.compareAndSet(false, true)) {
                 polling.execute(() -> {
@@ -211,6 +228,11 @@ public final class LiveService {
             }
         } else {
             one.idleSince = now;
+        }
+        // Staff are told by the shared read of their book.
+        if (one.session.staff()) {
+            heartbeat(one, now);
+            return;
         }
         // Subscriptions that stand at the same position share one read, whose answer is dropped before the next.
         Map<String, List<Map.Entry<String, Subscription>>> positions = one.subscriptions.entrySet().stream()
@@ -245,9 +267,94 @@ public final class LiveService {
                 tell(one, entry.getKey(), entry.getValue(), answer.get(), recovered);
             }
         }
+        heartbeat(one, now);
+    }
+
+    private static void heartbeat(Connection one, Instant now) {
         if (Duration.between(one.spoke, now).compareTo(HEARTBEAT) >= 0) {
             one.spoke = now;
             one.client.send(new Message.Heartbeat(now));
+        }
+    }
+
+    private void watch(Book book) {
+        AtomicBoolean reading = tickers.computeIfAbsent(book, key -> new AtomicBoolean());
+        if (reading.compareAndSet(false, true)) {
+            polling.execute(() -> {
+                try {
+                    tickerRound(book);
+                } finally {
+                    reading.set(false);
+                }
+            });
+        }
+    }
+
+    private void tickerRound(Book book) {
+        Map<String, List<Watcher>> positions = connections.entrySet().stream()
+                .filter(entry -> entry.getValue().session.staff()
+                        && entry.getValue().session.tenantId().equals(book.tenantId())
+                        && entry.getValue().session.bookId().equals(book.bookId())
+                        && clock.instant().isBefore(entry.getValue().session.expiresAt()))
+                .flatMap(entry -> entry.getValue().subscriptions.entrySet().stream()
+                        .map(one -> new Watcher(entry.getKey(), entry.getValue(), one.getKey(), one.getValue())))
+                .collect(Collectors.groupingBy(watcher -> watcher.subscription().cursor()));
+        // The furthest behind first, so that none waits for ever.
+        positions.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(LiveService::older))
+                .limit(TICKER_READS_PER_ROUND)
+                .forEach(position -> tickTo(book, position.getKey(), position.getValue()));
+    }
+
+    /** Cursors end in their place in the stream; one that does not is read first and judged by S35. */
+    private static int older(String one, String other) {
+        return Long.compare(place(one), place(other));
+    }
+
+    private static long place(String cursor) {
+        String last = cursor.substring(cursor.lastIndexOf('.') + 1);
+        return last.matches("[0-9]{1,18}") ? Long.parseLong(last) : 0;
+    }
+
+    private void tickTo(Book book, String cursor, List<Watcher> watchers) {
+        List<UUID> sessions = watchers.stream()
+                .map(watcher -> watcher.one().session.id())
+                .distinct()
+                .toList();
+        TickerPage page;
+        try {
+            page = views.ticker(book.tenantId(), book.bookId(), sessions, cursor);
+        } catch (Problem problem) {
+            watchers.stream().map(Watcher::one).distinct().forEach(one -> {
+                if (!one.stale) {
+                    one.stale = true;
+                    one.client.send(new Message.Stale());
+                }
+            });
+            return;
+        }
+        for (Watcher watcher : watchers) {
+            Connection one = watcher.one();
+            if (page.resnapshot()) {
+                if (one.subscriptions.remove(watcher.subscriptionId()) != null) {
+                    one.client.send(new Message.ResnapshotRequired(watcher.subscriptionId()));
+                }
+            } else if (!page.liveSessions().contains(one.session.id())) {
+                drop(watcher.connection(), one, Client.Closing.SESSION_ENDED);
+            } else {
+                boolean recovered = one.stale;
+                one.stale = false;
+                var held = watcher.subscription();
+                if ((!page.cursor().equals(cursor) || recovered)
+                        && one.subscriptions.replace(
+                                watcher.subscriptionId(), held, new Subscription(held.filter(), page.cursor()))) {
+                    one.client.send(new Message.Ticker(
+                            watcher.subscriptionId(),
+                            cursor,
+                            page.cursor(),
+                            held.filter().ticks(page.entries())));
+                }
+            }
         }
     }
 

@@ -7,8 +7,11 @@ import com.ebenyra.websocketgateway.application.Client;
 import com.ebenyra.websocketgateway.application.LiveService;
 import com.ebenyra.websocketgateway.application.port.LiveViews;
 import com.ebenyra.websocketgateway.domain.Changes;
+import com.ebenyra.websocketgateway.domain.Filter;
 import com.ebenyra.websocketgateway.domain.LiveSession;
 import com.ebenyra.websocketgateway.domain.Message;
+import com.ebenyra.websocketgateway.domain.TickerEntry;
+import com.ebenyra.websocketgateway.domain.TickerPage;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -42,6 +45,8 @@ class LiveServiceTest {
     };
 
     private int asked;
+    private final List<List<UUID>> tickerReads = new ArrayList<>();
+    private final java.util.Set<UUID> revoked = new java.util.HashSet<>();
 
     private final LiveViews views = new LiveViews() {
         @Override
@@ -53,6 +58,16 @@ class LiveServiceTest {
         @Override
         public Optional<Changes> changes(UUID session, String cursor) {
             return Optional.empty();
+        }
+
+        @Override
+        public TickerPage ticker(UUID tenantId, UUID bookId, List<UUID> sessions, String cursor) {
+            tickerReads.add(sessions);
+            return new TickerPage(
+                    false,
+                    sessions.stream().filter(id -> !revoked.contains(id)).toList(),
+                    List.of(new TickerEntry("event", "market", "profile", "{}")),
+                    "book.1.1");
         }
     };
 
@@ -95,7 +110,7 @@ class LiveServiceTest {
         };
         live.connected(
                 "c1",
-                new LiveSession(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), now.plusSeconds(300)),
+                new LiveSession(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), now.plusSeconds(300), false),
                 client);
 
         live.tick();
@@ -104,5 +119,53 @@ class LiveServiceTest {
         live.tick();
 
         assertThat(closed).containsExactly(Client.Closing.IDLE);
+    }
+
+    @Test
+    void staffAtOnePositionShareOneReadAndOnlyLiveSessionsAreTold() {
+        UUID tenant = UUID.randomUUID();
+        UUID book = UUID.randomUUID();
+        var staff = new LiveService(views, clock, Runnable::run, 200, 200);
+        List<List<Message>> told = new ArrayList<>();
+        List<Client.Closing> closed = new ArrayList<>();
+        List<LiveSession> sessions = new ArrayList<>();
+        var ticker = new Filter(Filter.TICKER, null, null, null, null, null, null, null);
+        for (int i = 0; i < 100; i++) {
+            List<Message> heard = new ArrayList<>();
+            var session = new LiveSession(UUID.randomUUID(), tenant, book, now.plusSeconds(300), true);
+            told.add(heard);
+            sessions.add(session);
+            staff.connected("s" + i, session, new Client() {
+                @Override
+                public void send(Message message) {
+                    heard.add(message);
+                }
+
+                @Override
+                public void close(Closing why) {
+                    closed.add(why);
+                }
+            });
+            staff.subscribe("s" + i, "r", tenant, book, null, ticker, "book.1.0");
+        }
+        revoked.add(sessions.get(0).id());
+
+        staff.tick();
+
+        assertThat(tickerReads).hasSize(1);
+        assertThat(closed).containsExactly(Client.Closing.SESSION_ENDED);
+        assertThat(told.get(0)).hasSize(1);
+        assertThat(told.get(1).getLast()).isInstanceOf(Message.Ticker.class);
+
+        // A player's channel is not a staff session's, nor the ticker a player's.
+        staff.subscribe(
+                "s1",
+                "p",
+                tenant,
+                book,
+                null,
+                new Filter(Filter.NAVIGATION, null, null, null, null, null, null, null),
+                "c");
+        assertThat(told.get(1).getLast()).isEqualTo(new Message.Refused("p", null, "FORBIDDEN"));
     }
 }

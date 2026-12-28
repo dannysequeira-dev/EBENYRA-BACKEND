@@ -211,7 +211,8 @@
           "enum": [
             "sports.navigation",
             "events.board",
-            "event.markets"
+            "event.markets",
+            "trading.odds-ticker"
           ]
         },
         "scope": {
@@ -257,6 +258,14 @@
               "format": "uuid"
             },
             "eventId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "marketId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "profileId": {
               "type": "string",
               "format": "uuid"
             }
@@ -312,6 +321,182 @@
           "description": "The event card of the player reads, or null when the event is not in the view"
         }
       }
+    },
+    "TickerEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence",
+        "kind",
+        "at",
+        "timeSource"
+      ],
+      "properties": {
+        "eventId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profileId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "marketId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "oldLine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "newLine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offerState": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instructionState": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strategy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instructionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "INSTRUCTION",
+            "CALCULATED",
+            "PUBLISHED",
+            "ATTRIBUTION",
+            "GAP"
+          ]
+        },
+        "oldOdds": {
+          "type": "array"
+        },
+        "newOdds": {
+          "type": "array"
+        },
+        "priceVersion": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "refersTo": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "string"
+        },
+        "timeSource": {
+          "enum": [
+            "OWNER",
+            "VIEW"
+          ]
+        }
+      }
+    },
+    "Ticker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "subscriptionId",
+        "previousCursor",
+        "cursor",
+        "entries"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "TICKER"
+        },
+        "subscriptionId": {
+          "type": "string"
+        },
+        "previousCursor": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TickerEntry"
+          }
+        }
+      }
     }
   },
   "oneOf": [
@@ -341,6 +526,9 @@
     },
     {
       "$ref": "#/$defs/Unsubscribe"
+    },
+    {
+      "$ref": "#/$defs/Ticker"
     }
   ]
 }

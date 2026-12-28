@@ -14,6 +14,7 @@ import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.RebuildService;
 import com.ebenyra.experiencequery.application.SessionService;
 import com.ebenyra.experiencequery.application.StreamService;
+import com.ebenyra.experiencequery.application.TickerReadService;
 import com.ebenyra.experiencequery.application.TickerService;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
 import com.ebenyra.experiencequery.application.port.CardStore;
@@ -104,7 +105,8 @@ public class ExperienceQueryConfiguration {
             BoardSnapshots snapshots,
             UnitOfWork transaction,
             ExperienceProperties properties,
-            Environment environment) {
+            Environment environment,
+            TickerService ticker) {
         return new RebuildService(
                 cards,
                 store,
@@ -112,6 +114,23 @@ public class ExperienceQueryConfiguration {
                 snapshots,
                 transaction,
                 scopes(properties),
+                environment.containsProperty("ebenyra.broker.bootstrap"),
+                ticker);
+    }
+
+    @Bean
+    TickerReadService tickerReadService(
+            TickerStore ticker,
+            ProjectionStore view,
+            SessionService sessions,
+            UnitOfWork transaction,
+            Environment environment) {
+        return new TickerReadService(
+                ticker,
+                view,
+                sessions,
+                transaction,
+                Clock.systemUTC(),
                 environment.containsProperty("ebenyra.broker.bootstrap"));
     }
 
@@ -143,7 +162,9 @@ public class ExperienceQueryConfiguration {
             UnitOfWork transaction,
             ServiceAuthProperties callers,
             ExperienceProperties properties) {
-        CallerPolicy.requireExplicitScopes(callers, Set.of("experience:read", "experience:rebuild", "stream:read"));
+        CallerPolicy.requireExplicitScopes(
+                callers,
+                Set.of("experience:read", "experience:rebuild", "stream:read", "trading:ticker", "ticker:read"));
         Map<Scope, UUID> mainProfiles = properties.mainProfiles().stream()
                 .map(entry -> entry.split("/", 3))
                 .collect(Collectors.toMap(

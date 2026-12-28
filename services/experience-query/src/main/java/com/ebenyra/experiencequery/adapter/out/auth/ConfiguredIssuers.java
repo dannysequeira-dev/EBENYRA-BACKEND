@@ -24,13 +24,14 @@ public class ConfiguredIssuers implements Issuers {
     }
 
     @Override
-    public boolean stillAuthorized(String caller, String credentialSha256, Scope scope, Instant now) {
+    public boolean stillAuthorized(
+            String caller, String credentialSha256, Scope scope, Instant now, String permission) {
         var client = callers.callers().get(caller);
         return client != null
                 && (credentialSha256.equalsIgnoreCase(client.tokenSha256())
                         || credentialSha256.equalsIgnoreCase(client.nextTokenSha256()))
                 && (client.expiresAt() == null || now.isBefore(client.expiresAt()))
-                && client.permissions().contains("experience:read")
+                && client.permissions().contains(permission)
                 && client.scopes().stream().anyMatch((scope.tenantId() + "/" + scope.bookId())::equalsIgnoreCase);
     }
 

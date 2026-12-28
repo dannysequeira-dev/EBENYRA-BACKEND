@@ -51,6 +51,24 @@ public interface TickerStore {
     /** The entries waiting for the generation, which wait no longer. */
     List<Awaiting> claim(Scope scope, UUID generationId);
 
+    /** The epoch of the book's cursors and the sequence up to which entries are gone. */
+    record Stream(long epoch, long prunedThrough) {}
+
+    Stream stream(Scope scope);
+
+    /** Entries after the sequence, oldest first. */
+    List<TickerEntry> after(Scope scope, long sequence, int limit);
+
+    /** The newest entries, oldest first. */
+    List<TickerEntry> newest(Scope scope, int limit);
+
+    void prune(Scope scope, int keep);
+
+    /** Starts a new epoch and takes what the view now offers as what was last published, without entries. */
+    void restart(Scope scope);
+
+    Optional<Instant> succeededAt(Scope scope);
+
     /** Where the trading feed is read from; empty before the first read. */
     Optional<Instant> readFrom(Scope scope);
 

@@ -26,6 +26,7 @@ public class TickerService {
 
     private static final Duration FIRST_READ = Duration.ofDays(1);
     private static final int MOST_PAGES = 50;
+    private static final int KEPT = 10_000;
 
     private final TickerStore ticker;
     private final TradingFeed feed;
@@ -92,6 +93,38 @@ public class TickerService {
         }
     }
 
+    /** Within the transaction that opens a rebuilt view: what was published meanwhile is not known. */
+    void restart(Scope scope) {
+        ticker.lock(scope);
+        ticker.restart(scope);
+        ticker.append(
+                scope,
+                new TickerEntry(
+                        0,
+                        TickerEntry.Kind.GAP,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "VIEW_REBUILT",
+                        null,
+                        null,
+                        null,
+                        null,
+                        clock.instant(),
+                        "VIEW"));
+    }
+
     /** Reads the owner's states since shortly before the last read, and writes what it has not taken before. */
     public void read(Scope scope) {
         Instant started = clock.instant();
@@ -114,6 +147,7 @@ public class TickerService {
         transaction.run(() -> {
             ticker.lock(scope);
             all.forEach(transition -> take(scope, transition));
+            ticker.prune(scope, KEPT);
             ticker.readUpTo(scope, reached.minus(OVERLAP), started);
         });
     }

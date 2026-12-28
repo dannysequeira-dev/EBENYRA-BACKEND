@@ -23,6 +23,7 @@ public class RebuildService {
     private final UnitOfWork transaction;
     private final List<Scope> scopes;
     private final boolean consumed;
+    private final TickerService ticker;
 
     public RebuildService(
             CardStore cards,
@@ -31,7 +32,9 @@ public class RebuildService {
             BoardSnapshots snapshots,
             UnitOfWork transaction,
             List<Scope> scopes,
-            boolean consumed) {
+            boolean consumed,
+            TickerService ticker) {
+        this.ticker = ticker;
         this.consumed = consumed;
         this.cards = cards;
         this.store = store;
@@ -73,7 +76,10 @@ public class RebuildService {
 
     /** Opens the view that {@link #read()} filled; a later rebuild or block keeps it closed. */
     public void open(long generation) {
-        transaction.run(() -> store.activate(generation));
+        transaction.run(() -> {
+            store.activate(generation);
+            scopes.forEach(ticker::restart);
+        });
     }
 
     /** Closes the view and fills it from the owner. It stays closed until {@link #open(long)}. */

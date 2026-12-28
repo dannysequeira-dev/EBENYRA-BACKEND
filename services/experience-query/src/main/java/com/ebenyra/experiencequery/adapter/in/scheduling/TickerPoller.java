@@ -21,12 +21,10 @@ public class TickerPoller {
 
     public TickerPoller(TickerService ticker, ExperienceProperties properties) {
         this.ticker = ticker;
-        this.scopes = properties.trading() == null
-                ? List.of()
-                : properties.scopes().stream()
-                        .map(scope -> scope.split("/", 2))
-                        .map(parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])))
-                        .toList();
+        this.scopes = properties.scopes().stream()
+                .map(scope -> scope.split("/", 2))
+                .map(parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])))
+                .toList();
     }
 
     @Scheduled(fixedDelayString = "${ebenyra.experience.ticker-delay:1s}")

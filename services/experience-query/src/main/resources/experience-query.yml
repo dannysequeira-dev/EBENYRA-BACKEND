@@ -62,11 +62,11 @@ ebenyra:
         scopes: ${EBENYRA_CALLER_PLAYER_SCOPES}
       operations:
         token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
-        permissions: ["experience:rebuild"]
+        permissions: ["experience:rebuild", "trading:ticker"]
         scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
       realtime:
         token-sha256: ${EBENYRA_CALLER_REALTIME_SHA256}
-        permissions: ["stream:read"]
+        permissions: ["stream:read", "ticker:read"]
         scopes: ${EBENYRA_CALLER_REALTIME_SCOPES}
   experience:
     board:

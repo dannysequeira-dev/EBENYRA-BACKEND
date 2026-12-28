@@ -130,6 +130,85 @@ public class JdbcTickerStore implements TickerStore {
     }
 
     @Override
+    public Stream stream(Scope scope) {
+        return statement(scope, """
+                        SELECT epoch, pruned_through FROM ticker_stream WHERE tenant_id = :tenant AND book_id = :book""")
+                .query((row, n) -> new Stream(row.getLong("epoch"), row.getLong("pruned_through")))
+                .optional()
+                .orElse(new Stream(1, 0));
+    }
+
+    @Override
+    public List<TickerEntry> after(Scope scope, long sequence, int limit) {
+        return statement(scope, """
+                        SELECT sequence, content FROM ticker_entry
+                        WHERE tenant_id = :tenant AND book_id = :book AND sequence > :after
+                        ORDER BY sequence LIMIT :limit""")
+                .param("after", sequence)
+                .param("limit", limit)
+                .query((row, n) -> entry(row))
+                .list();
+    }
+
+    @Override
+    public List<TickerEntry> newest(Scope scope, int limit) {
+        return statement(scope, """
+                        SELECT sequence, content FROM (
+                            SELECT sequence, content FROM ticker_entry
+                            WHERE tenant_id = :tenant AND book_id = :book
+                            ORDER BY sequence DESC LIMIT :limit) newest
+                        ORDER BY sequence""")
+                .param("limit", limit)
+                .query((row, n) -> entry(row))
+                .list();
+    }
+
+    @Override
+    public void prune(Scope scope, int keep) {
+        Optional<Long> last =
+                statement(scope, """
+                        SELECT sequence FROM ticker_entry WHERE tenant_id = :tenant AND book_id = :book
+                        ORDER BY sequence DESC OFFSET :keep LIMIT 1""").param("keep", keep).query(Long.class).optional();
+        if (last.isEmpty()) {
+            return;
+        }
+        statement(scope, """
+                        DELETE FROM ticker_entry
+                        WHERE tenant_id = :tenant AND book_id = :book AND sequence <= :through""").param("through", last.get()).update();
+        statement(scope, """
+                        INSERT INTO ticker_stream (tenant_id, book_id, epoch, pruned_through)
+                        VALUES (:tenant, :book, 1, :through)
+                        ON CONFLICT (tenant_id, book_id) DO UPDATE SET pruned_through = :through""").param("through", last.get()).update();
+    }
+
+    @Override
+    public void restart(Scope scope) {
+        statement(scope, """
+                        INSERT INTO ticker_stream (tenant_id, book_id, epoch, pruned_through)
+                        VALUES (:tenant, :book, 2, 0)
+                        ON CONFLICT (tenant_id, book_id) DO UPDATE SET epoch = ticker_stream.epoch + 1""").update();
+        statement(scope, "DELETE FROM ticker_published WHERE tenant_id = :tenant AND book_id = :book")
+                .update();
+        statement(scope, """
+                        INSERT INTO ticker_published (tenant_id, book_id, profile_id, market_id, content)
+                        SELECT tenant_id, book_id, profile_id, market_id, json_build_object(
+                            'priceVersion', price_version, 'state', state, 'line', line, 'odds', selections)
+                        FROM offer WHERE tenant_id = :tenant AND book_id = :book""").update();
+    }
+
+    @Override
+    public Optional<Instant> succeededAt(Scope scope) {
+        return statement(scope, """
+                        SELECT succeeded_at FROM ticker_position WHERE tenant_id = :tenant AND book_id = :book""")
+                .query((row, n) -> row.getTimestamp("succeeded_at").toInstant())
+                .optional();
+    }
+
+    private TickerEntry entry(java.sql.ResultSet row) throws java.sql.SQLException {
+        return json.readValue(row.getString("content"), TickerEntry.class).at(row.getLong("sequence"));
+    }
+
+    @Override
     public Optional<Instant> readFrom(Scope scope) {
         return statement(scope, """
                         SELECT read_from FROM ticker_position WHERE tenant_id = :tenant AND book_id = :book""")

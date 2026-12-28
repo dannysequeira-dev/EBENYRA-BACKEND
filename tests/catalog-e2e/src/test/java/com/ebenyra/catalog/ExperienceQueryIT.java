@@ -247,6 +247,79 @@ class ExperienceQueryIT {
         return entries;
     }
 
+    @Test
+    void onlyALiveStaffSessionReadsTheTickerAndARestartedStreamAsksForANewSnapshot() {
+        var staffBook = CatalogStack.post(experience, ExperienceView.OPERATOR, "/v1/staff/realtime/sessions", book());
+        // A player's credential opens no staff session and reads no ticker.
+        assertThat(CatalogStack.post(experience, ExperienceView.PLAYER, "/v1/staff/realtime/sessions", book())
+                        .status())
+                .isEqualTo(403);
+        assertThat(CatalogStack.get(experience, ExperienceView.PLAYER, "/v1/staff/trading/ticker" + stack.scopeQuery())
+                        .status())
+                .isEqualTo(403);
+        var staff = CatalogStack.ok(redeem(
+                        ExperienceView.REALTIME, staffBook.body().get("ticket").asString()))
+                .body();
+        assertThat(staff.get("audience").asString()).isEqualTo("STAFF");
+        var player = CatalogStack.ok(redeem(
+                        ExperienceView.REALTIME, openSession().get("ticket").asString()))
+                .body();
+        assertThat(player.get("audience").asString()).isEqualTo("PLAYER");
+        String staffId = staff.get("sessionId").asString();
+        String playerId = player.get("sessionId").asString();
+
+        var latest = CatalogStack.ok(CatalogStack.get(
+                        experience, ExperienceView.OPERATOR, "/v1/staff/trading/ticker" + stack.scopeQuery()))
+                .body();
+        String cursor = latest.get("cursor").asString();
+        UUID market = UUID.randomUUID();
+        publish(UUID.randomUUID(), UUID.randomUUID(), market, 1, "OPEN", UUID.randomUUID(), 1, "+100");
+
+        var read = CatalogStack.ok(tickerRead(cursor, staffId, playerId)).body();
+        assertThat(read.get("liveSessions").size()).isOne();
+        assertThat(read.get("liveSessions").get(0).asString()).isEqualTo(staffId);
+        assertThat(read.get("entries").toString()).contains(market.toString());
+        assertThat(CatalogStack.ok(tickerRead(cursor, playerId))
+                        .body()
+                        .get("entries")
+                        .size())
+                .isZero();
+
+        CatalogStack.post(
+                experience, ExperienceView.OPERATOR, "/v1/staff/realtime/sessions/" + staffId + "/revocation", book());
+        var after = CatalogStack.ok(tickerRead(cursor, staffId)).body();
+        assertThat(after.get("liveSessions").size()).isZero();
+        assertThat(after.get("entries").size()).isZero();
+
+        var ticker = experience.getBean(TickerService.class);
+        var rebuilt = experience.getBean(com.ebenyra.experiencequery.application.RebuildService.class);
+        assertThat(ticker).isNotNull();
+        rebuilt.open(experience
+                .getBean(com.ebenyra.common.application.ports.UnitOfWork.class)
+                .call(
+                        experience.getBean(com.ebenyra.experiencequery.application.port.ProjectionStore.class)
+                                ::beginRebuild));
+        assertThat(CatalogStack.ok(tickerRead(cursor, staffId))
+                        .body()
+                        .get("resnapshot")
+                        .asBoolean())
+                .isTrue();
+        assertThat(CatalogStack.get(
+                                experience, ExperienceView.OPERATOR, "/v1/staff/trading/ticker" + stack.scopeQuery())
+                        .body()
+                        .get("entries")
+                        .toString())
+                .contains("VIEW_REBUILT");
+    }
+
+    private static CatalogStack.Response tickerRead(String cursor, String... sessions) {
+        return CatalogStack.post(
+                experience,
+                ExperienceView.REALTIME,
+                "/internal/v1/realtime/ticker-reads",
+                Map.of("tenantId", stack.tenant, "bookId", stack.book, "sessionIds", sessions, "cursor", cursor));
+    }
+
     private boolean shown(UUID event) {
         return ExperienceView.events(experience, stack).contains(event.toString());
     }

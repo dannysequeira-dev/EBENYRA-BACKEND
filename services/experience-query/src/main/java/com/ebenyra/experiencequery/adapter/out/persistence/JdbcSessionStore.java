@@ -19,7 +19,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcSessionStore implements SessionStore {
 
-    private static final String COLUMNS = "id, tenant_id, book_id, caller, credential_sha256, expires_at, revoked_at";
+    private static final String COLUMNS =
+            "id, tenant_id, book_id, caller, credential_sha256, expires_at, revoked_at, audience";
 
     private final JdbcClient jdbc;
 
@@ -32,8 +33,8 @@ public class JdbcSessionStore implements SessionStore {
         jdbc.sql("""
                         INSERT INTO realtime_session
                             (id, tenant_id, book_id, caller, credential_sha256, ticket_sha256, ticket_expires_at,
-                             expires_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
+                             expires_at, audience)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(
                         session.id(),
                         session.scope().tenantId(),
@@ -42,7 +43,8 @@ public class JdbcSessionStore implements SessionStore {
                         session.credentialSha256(),
                         sha256(ticket),
                         Timestamp.from(ticketExpiresAt),
-                        Timestamp.from(session.expiresAt()))
+                        Timestamp.from(session.expiresAt()),
+                        session.audience().name())
                 .update();
     }
 
@@ -100,7 +102,8 @@ public class JdbcSessionStore implements SessionStore {
                 row.getString("caller"),
                 row.getString("credential_sha256"),
                 row.getTimestamp("expires_at").toInstant(),
-                revoked == null ? null : revoked.toInstant());
+                revoked == null ? null : revoked.toInstant(),
+                RealtimeSession.Audience.valueOf(row.getString("audience")));
     }
 
     private static String sha256(String secret) {

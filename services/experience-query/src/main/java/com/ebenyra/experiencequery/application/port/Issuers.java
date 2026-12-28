@@ -9,5 +9,5 @@ public interface Issuers {
     /** What is kept of a credential to know it again: a digest, never the credential. */
     String fingerprint(String credential);
 
-    boolean stillAuthorized(String caller, String credentialSha256, Scope scope, Instant now);
+    boolean stillAuthorized(String caller, String credentialSha256, Scope scope, Instant now, String permission);
 }

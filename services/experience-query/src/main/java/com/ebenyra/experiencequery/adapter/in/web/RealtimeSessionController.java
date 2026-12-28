@@ -2,6 +2,7 @@ package com.ebenyra.experiencequery.adapter.in.web;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.experiencequery.application.SessionService;
+import com.ebenyra.experiencequery.domain.RealtimeSession;
 import com.ebenyra.infrastructure.platform.Caller;
 import java.time.Instant;
 import java.util.UUID;
@@ -34,7 +35,8 @@ public class RealtimeSessionController {
         }
     }
 
-    public record Redeemed(UUID sessionId, UUID tenantId, UUID bookId, Instant expiresAt) {}
+    public record Redeemed(
+            UUID sessionId, UUID tenantId, UUID bookId, Instant expiresAt, RealtimeSession.Audience audience) {}
 
     public RealtimeSessionController(SessionService sessions) {
         this.sessions = sessions;
@@ -46,10 +48,25 @@ public class RealtimeSessionController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
             @RequestBody Book book) {
-        caller.require("experience:read");
+        return opened(caller, authorization, book, RealtimeSession.Audience.PLAYER);
+    }
+
+    /** The audience is that of the route and never part of the request. */
+    @PostMapping("/v1/staff/realtime/sessions")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SessionService.Opened openStaff(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
+            @RequestBody Book book) {
+        return opened(caller, authorization, book, RealtimeSession.Audience.STAFF);
+    }
+
+    private SessionService.Opened opened(
+            Caller caller, String authorization, Book book, RealtimeSession.Audience audience) {
+        caller.require(audience.permission());
         // Present and well formed, or the request would not have been authenticated.
         var scope = caller.scope(book.tenantId(), book.bookId());
-        var opened = sessions.open(scope, caller.name(), authorization.substring(7));
+        var opened = sessions.open(scope, caller.name(), authorization.substring(7), audience);
         LOG.info("Live session {} of book {} opened by {}", opened.sessionId(), scope.bookId(), caller.name());
         return opened;
     }
@@ -58,7 +75,18 @@ public class RealtimeSessionController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void revoke(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Book book) {
-        caller.require("experience:read");
+        revoked(caller, id, book, RealtimeSession.Audience.PLAYER);
+    }
+
+    @PostMapping("/v1/staff/realtime/sessions/{id}/revocation")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeStaff(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Book book) {
+        revoked(caller, id, book, RealtimeSession.Audience.STAFF);
+    }
+
+    private void revoked(Caller caller, UUID id, Book book, RealtimeSession.Audience audience) {
+        caller.require(audience.permission());
         sessions.revoke(id, caller.scope(book.tenantId(), book.bookId()), caller.name());
         LOG.info("Live session {} revoked by {}", id, caller.name());
     }
@@ -73,6 +101,6 @@ public class RealtimeSessionController {
         var session = sessions.redeem(redemption.ticket(), book -> caller.scope(book.tenantId(), book.bookId()));
         var scope = session.scope();
         LOG.info("Live session {} of book {} redeemed by {}", session.id(), scope.bookId(), caller.name());
-        return new Redeemed(session.id(), scope.tenantId(), scope.bookId(), session.expiresAt());
+        return new Redeemed(session.id(), scope.tenantId(), scope.bookId(), session.expiresAt(), session.audience());
     }
 }

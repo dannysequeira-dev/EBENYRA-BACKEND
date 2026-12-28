@@ -47,4 +47,32 @@ public record TickerEntry(
         oldOdds = oldOdds == null ? List.of() : List.copyOf(oldOdds);
         newOdds = newOdds == null ? List.of() : List.copyOf(newOdds);
     }
+
+    /** The entry at its place in the stream. */
+    public TickerEntry at(long place) {
+        return new TickerEntry(
+                place,
+                kind,
+                eventId,
+                profileId,
+                marketId,
+                oldLine,
+                newLine,
+                oldOdds,
+                newOdds,
+                offerState,
+                instructionState,
+                code,
+                source,
+                strategy,
+                actor,
+                reason,
+                cause,
+                instructionId,
+                generationId,
+                priceVersion,
+                refersTo,
+                at,
+                timeSource);
+    }
 }

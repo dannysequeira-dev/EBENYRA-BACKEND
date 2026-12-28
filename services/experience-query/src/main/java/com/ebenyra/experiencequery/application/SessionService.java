@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -47,13 +48,13 @@ public class SessionService {
         }
     }
 
-    public Opened open(Scope scope, String caller, String credential) {
+    public Opened open(Scope scope, String caller, String credential, RealtimeSession.Audience audience) {
         byte[] secret = new byte[32];
         random.nextBytes(secret);
         String ticket = Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
         Instant now = clock.instant();
         var session = new RealtimeSession(
-                UUID.randomUUID(), scope, caller, issuers.fingerprint(credential), now.plus(LIFETIME), null);
+                UUID.randomUUID(), scope, caller, issuers.fingerprint(credential), now.plus(LIFETIME), null, audience);
         transaction.run(() -> {
             if (sessions.live(scope, caller, now) >= MAX_LIVE) {
                 throw new Problem(
@@ -90,13 +91,33 @@ public class SessionService {
         });
     }
 
+    /** Which of these are live staff sessions of the book, within the caller's transaction. */
+    List<UUID> liveStaff(Scope scope, List<UUID> ids, Instant now) {
+        return ids.stream()
+                .filter(id -> sessions.find(id)
+                        .filter(session -> session.audience() == RealtimeSession.Audience.STAFF
+                                && session.scope().equals(scope)
+                                && holds(session, now))
+                        .isPresent())
+                .toList();
+    }
+
     public void removeEnded() {
         transaction.run(() -> sessions.removeEnded(clock.instant()));
     }
 
+    private boolean holds(RealtimeSession session, Instant now) {
+        return session.liveAt(now)
+                && issuers.stillAuthorized(
+                        session.caller(),
+                        session.credentialSha256(),
+                        session.scope(),
+                        now,
+                        session.audience().permission());
+    }
+
     private RealtimeSession authorized(RealtimeSession session, Instant now) {
-        if (!session.liveAt(now)
-                || !issuers.stillAuthorized(session.caller(), session.credentialSha256(), session.scope(), now)) {
+        if (!holds(session, now)) {
             throw Problem.notFound();
         }
         return session;

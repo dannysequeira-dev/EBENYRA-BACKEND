@@ -57,7 +57,14 @@ class SessionServiceTest {
     void aSessionIsRefusedOnceItsTimeItsCredentialOrItsBookIsGone() {
         var good = issuers("unused", null, SCOPE);
         String digest = good.fingerprint(CREDENTIAL);
-        var session = new RealtimeSession(UUID.randomUUID(), SCOPE, "player", digest, NOW.plusSeconds(300), null);
+        var session = new RealtimeSession(
+                UUID.randomUUID(),
+                SCOPE,
+                "player",
+                digest,
+                NOW.plusSeconds(300),
+                null,
+                RealtimeSession.Audience.PLAYER);
         when(store.find(session.id())).thenReturn(Optional.of(session));
 
         assertThat(service(issuers(digest, null, SCOPE), NOW).require(session.id()))
@@ -83,7 +90,7 @@ class SessionServiceTest {
                 .when(transaction)
                 .run(any());
 
-        var opened = service.open(SCOPE, "player", CREDENTIAL);
+        var opened = service.open(SCOPE, "player", CREDENTIAL, RealtimeSession.Audience.PLAYER);
 
         assertThat(opened.ticketExpiresAt()).isEqualTo(NOW.plusSeconds(30));
         assertThat(opened.expiresAt()).isEqualTo(NOW.plusSeconds(300));

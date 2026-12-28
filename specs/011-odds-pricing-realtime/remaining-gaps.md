@@ -7,7 +7,6 @@ confirmed again when it is worked; none is a claim that something was run.
 
 | Item | Gap | Tasks, criteria |
 |---|---|---|
-| Provider WebSocket pull | Only REST push and SSE pull exist. | T301, T302, T306, A06 |
 | Staff odds ticker | No channel; no ticker history. | T502, T505, A11 |
 | Market groups | The view stores line and main market; typed MAIN, DERIVATIVES and prop groups are not served. | T502, T503 |
 | Main and alternate line profiles | No profile registry or assignment. Whether derivative families replace it is an owner decision. | T304, A05 |

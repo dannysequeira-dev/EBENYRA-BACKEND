@@ -1,9 +1,6 @@
 package com.ebenyra.sportsfeedadapter.adapter.out.provider;
 
-import com.ebenyra.common.domain.exceptions.ErrorKind;
-import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
-import com.ebenyra.sportsfeedadapter.application.port.ProviderStream;
 import com.ebenyra.sportsfeedadapter.domain.ProviderMessage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -20,25 +17,21 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Pulls server-sent events of one configured sandbox endpoint, resuming with Last-Event-ID. A read is bounded in
  * size and time: it follows no redirect, takes its address from configuration only and logs no credential.
  */
-public final class SseProviderStream implements ProviderStream {
-
-    private static final int MAX_BYTES = 262_144;
-    private static final int MAX_EVENTS = 100;
+public final class SseProviderStream extends BoundedProviderStream {
 
     private final HttpClient http;
     private final URI url;
     private final String token;
-    private final JsonMapper json;
     private final Duration window;
 
     public SseProviderStream(URI url, String token, JsonMapper json, TransportPolicy transport, Duration window) {
+        super(json);
         if (url == null || token == null || token.isBlank()) {
             throw new IllegalStateException("The provider URL and credential are required");
         }
@@ -51,7 +44,6 @@ public final class SseProviderStream implements ProviderStream {
                 .build();
         this.url = url;
         this.token = token;
-        this.json = json;
         this.window = window;
     }
 
@@ -72,15 +64,15 @@ public final class SseProviderStream implements ProviderStream {
             HttpResponse<InputStream> response = http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
                 if (response.statusCode() != 200) {
-                    throw unavailable();
+                    throw BoundedProviderStream.unavailable();
                 }
                 return events(new String(collect(body), StandardCharsets.UTF_8));
             }
         } catch (IOException e) {
-            throw unavailable();
+            throw BoundedProviderStream.unavailable();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw unavailable();
+            throw BoundedProviderStream.unavailable();
         }
     }
 
@@ -105,8 +97,8 @@ public final class SseProviderStream implements ProviderStream {
         try {
             for (int read = body.read(chunk); read >= 0; read = body.read(chunk)) {
                 bytes.write(chunk, 0, read);
-                if (bytes.size() > MAX_BYTES) {
-                    throw unavailable();
+                if (bytes.size() > BoundedProviderStream.MAX_BYTES) {
+                    throw BoundedProviderStream.unavailable();
                 }
             }
         } catch (IOException e) {
@@ -121,33 +113,17 @@ public final class SseProviderStream implements ProviderStream {
 
     /** Events end with a blank line; an unfinished last one is left for the next read. */
     private List<ProviderMessage> events(String text) {
-        List<ProviderMessage> messages = new ArrayList<>();
+        List<String> events = new ArrayList<>();
         StringBuilder data = new StringBuilder();
         for (String line : text.split("\n", -1)) {
             String content = line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
             if (content.startsWith("data:")) {
                 data.append(content.substring(5).stripLeading()).append('\n');
             } else if (content.isEmpty() && !data.isEmpty()) {
-                try {
-                    messages.add(json.readValue(data.toString(), ProviderMessage.class));
-                } catch (JacksonException malformed) {
-                    // The readable ones before it are delivered; the next read starts at this one and reports it.
-                    if (messages.isEmpty()) {
-                        throw new Problem(
-                                ErrorKind.UNAVAILABLE, "PROVIDER_MALFORMED", "The provider sent no contract", true);
-                    }
-                    break;
-                }
+                events.add(data.toString());
                 data.setLength(0);
-                if (messages.size() == MAX_EVENTS) {
-                    break;
-                }
             }
         }
-        return messages;
-    }
-
-    private static Problem unavailable() {
-        return new Problem(ErrorKind.UNAVAILABLE, "PROVIDER_UNAVAILABLE", "The provider gave no usable answer", true);
+        return batch(events);
     }
 }

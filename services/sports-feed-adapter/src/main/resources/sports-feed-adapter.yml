@@ -84,3 +84,4 @@ ebenyra:
       token: ${EBENYRA_MARKETS_TOKEN}
     pull:
       enabled: ${EBENYRA_FEED_PULL_ENABLED:false}
+      protocol: ${EBENYRA_FEED_PULL_PROTOCOL:SSE}

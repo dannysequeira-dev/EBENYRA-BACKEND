@@ -8,11 +8,13 @@ import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.sportsfeedadapter.adapter.in.scheduling.ProviderPull;
 import com.ebenyra.sportsfeedadapter.adapter.out.http.HttpMarketDefinitions;
 import com.ebenyra.sportsfeedadapter.adapter.out.provider.SseProviderStream;
+import com.ebenyra.sportsfeedadapter.adapter.out.provider.WebSocketProviderStream;
 import com.ebenyra.sportsfeedadapter.application.FeedService;
 import com.ebenyra.sportsfeedadapter.application.PullService;
 import com.ebenyra.sportsfeedadapter.application.port.FeedFacts;
 import com.ebenyra.sportsfeedadapter.application.port.FeedStore;
 import com.ebenyra.sportsfeedadapter.application.port.MarketDefinitions;
+import com.ebenyra.sportsfeedadapter.application.port.ProviderStream;
 import com.ebenyra.sportsfeedadapter.domain.Proposal;
 import java.time.Clock;
 import java.time.Duration;
@@ -74,10 +76,16 @@ public class SportsFeedAdapterConfiguration {
             throw new IllegalStateException("A pulled stream needs its provider and stream identifiers");
         }
         return new ProviderPull(
-                new PullService(
-                        feed, new SseProviderStream(pull.url(), pull.token(), json, transport, Duration.ofSeconds(2))),
+                new PullService(feed, stream(pull, json, transport)),
                 new Scope(pull.tenantId(), pull.bookId()),
                 pull.providerId(),
                 pull.streamId());
+    }
+
+    private static ProviderStream stream(FeedProperties.Pull pull, JsonMapper json, TransportPolicy transport) {
+        Duration window = Duration.ofSeconds(2);
+        return pull.protocol() == FeedProperties.Protocol.WEBSOCKET
+                ? new WebSocketProviderStream(pull.url(), pull.token(), json, transport, window)
+                : new SseProviderStream(pull.url(), pull.token(), json, transport, window);
     }
 }

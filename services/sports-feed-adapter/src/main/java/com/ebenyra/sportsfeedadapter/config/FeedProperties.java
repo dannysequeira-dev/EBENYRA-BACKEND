@@ -16,5 +16,18 @@ public record FeedProperties(Duration maxLifetime, Duration maxSkew, int quota, 
     public record Owner(URI url, String token) {}
 
     public record Pull(
-            boolean enabled, URI url, String token, String providerId, String streamId, UUID tenantId, UUID bookId) {}
+            boolean enabled,
+            URI url,
+            String token,
+            String providerId,
+            String streamId,
+            UUID tenantId,
+            UUID bookId,
+            Protocol protocol) {}
+
+    /** How the configured provider is pulled; server-sent events when none is named. */
+    public enum Protocol {
+        SSE,
+        WEBSOCKET
+    }
 }

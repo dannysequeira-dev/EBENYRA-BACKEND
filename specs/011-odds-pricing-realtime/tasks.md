@@ -70,7 +70,7 @@ HTTP, exact band boundaries, three-way redistribution values and the contract's 
 ## C3 — trader control and interchangeable provider adapters
 - [ ] T301 Register S08 functional core, six-private-DB plan, provider
   mapping/health/sequence/receipt/evidence/schema, partner auth. FEED-01/03.
-- [ ] T302 Actual bounded REST push and SSE/WS pull synthetic provider,
+- [x] T302 Actual bounded REST push and SSE/WS pull synthetic provider,
   same normalized contract, resume/gap/duplicate and health; tests. FEED-02.
 - [ ] T303 Register S13 scoped instructions/history/status and workflow,
   immutable old/new values and calculation audit. TD-01/02.

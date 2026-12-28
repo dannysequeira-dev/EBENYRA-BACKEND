@@ -38,7 +38,8 @@ keep a correlation id only when the request has one.
 
 Not tested: overlapping attempts of one key, database guards, foreign-scope reads and the input bounds.
 
-Not implemented: line profiles and derivative families (T304, T307-T310); history by event, profile or time.
+Derivative families are described in `specs/011-odds-pricing-realtime/contracts/derivative-families.md` and operated as in
+`docs/operations/odds-pricing-realtime.md`. Not implemented: line profiles (T304); history by event, profile or time.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.

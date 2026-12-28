@@ -12,14 +12,26 @@ import static com.ebenyra.catalog.MarketFixtures.outcome;
 import static com.ebenyra.catalog.MarketFixtures.specifier;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.sportsfeedadapter.SportsFeedAdapterApplication;
+import com.ebenyra.sportsfeedadapter.adapter.out.provider.WebSocketProviderStream;
+import com.ebenyra.sportsfeedadapter.application.FeedService;
+import com.ebenyra.sportsfeedadapter.application.PullService;
 import com.sun.net.httpserver.HttpServer;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -101,6 +113,7 @@ class SportsFeedAdapterIT {
                         "--ebenyra.feed.pull.book-id=" + stack.book));
         map("pushed");
         map("pulled");
+        map("socket");
         map("partial");
         map("refused");
     }
@@ -335,6 +348,98 @@ class SportsFeedAdapterIT {
         assertThat(resumes("2")).isGreaterThanOrEqualTo(2);
         assertThat(accepted("pulled")).isEqualTo(2);
         assertThat(gap("pulled")).isFalse();
+    }
+
+    @Test
+    void aWebSocketStreamTakesTheSamePathAndResumesFromItsCursor() throws Exception {
+        List<String> subscriptions = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> offered = List.of(
+                CatalogStack.JSON.writeValueAsString(proposal("socket", 1, "-115")),
+                CatalogStack.JSON.writeValueAsString(proposal("socket", 2, "-112")));
+        try (var server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> serve(server, offered, subscriptions));
+            var pull = new PullService(
+                    feed.getBean(FeedService.class),
+                    new WebSocketProviderStream(
+                            URI.create("http://127.0.0.1:" + server.getLocalPort() + "/socket"),
+                            "synthetic-pull-token",
+                            CatalogStack.JSON,
+                            feed.getBean(TransportPolicy.class),
+                            Duration.ofSeconds(1)));
+            var scope = new Scope(stack.tenant, stack.book);
+
+            assertThat(pull.pull(scope, PROVIDER, "socket").submitted()).isEqualTo(2);
+            // Replayed by the provider: processed again and accepted once.
+            assertThat(pull.pull(scope, PROVIDER, "socket").submitted()).isEqualTo(2);
+        }
+        assertThat(subscriptions).hasSize(2);
+        assertThat(subscriptions.getFirst()).contains("\"after\":\"\"");
+        assertThat(subscriptions.getLast()).contains("\"after\":\"2\"");
+        assertThat(accepted("socket")).isEqualTo(2);
+        assertThat(gap("socket")).isFalse();
+    }
+
+    /** A small WebSocket endpoint: it checks the credential, reads one subscription and sends the offered messages. */
+    private static void serve(ServerSocket server, List<String> offered, List<String> subscriptions) {
+        while (!server.isClosed()) {
+            try (var socket = server.accept()) {
+                var in = new DataInputStream(socket.getInputStream());
+                var out = socket.getOutputStream();
+                Map<String, String> headers = new java.util.HashMap<>();
+                for (String line = line(in); !line.isEmpty(); line = line(in)) {
+                    int colon = line.indexOf(':');
+                    if (colon > 0) {
+                        headers.put(
+                                line.substring(0, colon).toLowerCase(java.util.Locale.ROOT),
+                                line.substring(colon + 1).strip());
+                    }
+                }
+                if (!"Bearer synthetic-pull-token".equals(headers.get("authorization"))) {
+                    continue;
+                }
+                String accept = Base64.getEncoder()
+                        .encodeToString(MessageDigest.getInstance("SHA-1")
+                                .digest((headers.get("sec-websocket-key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+                                        .getBytes(StandardCharsets.US_ASCII)));
+                out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                                + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n")
+                        .getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+                in.readUnsignedByte();
+                int length = in.readUnsignedByte() & 0x7f;
+                byte[] mask = in.readNBytes(4);
+                byte[] payload = in.readNBytes(length);
+                for (int i = 0; i < payload.length; i++) {
+                    payload[i] ^= mask[i % 4];
+                }
+                subscriptions.add(new String(payload, StandardCharsets.UTF_8));
+                for (String message : offered) {
+                    byte[] bytes = message.getBytes(StandardCharsets.UTF_8);
+                    out.write(new byte[] {(byte) 0x81, 126, (byte) (bytes.length >> 8), (byte) bytes.length});
+                    out.write(bytes);
+                }
+                out.write(new byte[] {(byte) 0x88, 0});
+                out.flush();
+                // Until the reader ends the connection.
+                while (in.read() >= 0) {
+                    Thread.onSpinWait();
+                }
+            } catch (IOException closed) {
+                // The next connection, if the test still runs.
+            } catch (java.security.NoSuchAlgorithmException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+    }
+
+    private static String line(DataInputStream in) throws IOException {
+        StringBuilder line = new StringBuilder();
+        for (int read = in.read(); read >= 0 && read != '\n'; read = in.read()) {
+            if (read != '\r') {
+                line.append((char) read);
+            }
+        }
+        return line.toString();
     }
 
     private static long resumes(String cursor) {

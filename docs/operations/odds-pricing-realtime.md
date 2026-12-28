@@ -42,6 +42,8 @@ Alerts: `TradingLineOutOfBounds` and `TradingRecalculationRefused`.
   market is then the anchor, and messages use schema version 2 with `mainLine`.
 - Follow: `POST /internal/v1/trading/follow-rules`. A followed line needs `bounds` (`lowest`, `highest`,
   `largestStep`). There is no default. Set them per market: they are the protection against a wrong line in a feed.
+- A sandbox provider can also be pulled (`EBENYRA_FEED_PULL_ENABLED`), with server-sent events or, with
+  `EBENYRA_FEED_PULL_PROTOCOL=WEBSOCKET`, a WebSocket that is subscribed after the last accepted cursor.
 - The line's sign follows the anchor market's convention. Tell the provider.
 - `GET` of the rule shows the recent skips.
 

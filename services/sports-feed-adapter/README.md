@@ -42,7 +42,7 @@ sequence marks a gap until every message up to it (at most 10,000 ahead), or a f
 accepted. An expired or otherwise refused message
 does not advance the stream, so a pulled stream that meets one stays there until the provider pushes a full snapshot.
 A market that changes after its mapping was registered is not rechecked here: consumers check the pinned revision.
-Refusal records are not pruned. Not implemented: WebSocket pull, more than one
+Refusal records are not pruned. Not implemented: more than one
 pulled stream, health for an idle feed (consumers must check `expiresAt`), a relay of the facts, and any consumer: nothing acts on a proposal before S13.
 
 Open limits: content rejected before processing (malformed JSON, invalid odds) opens no gap on push, so the

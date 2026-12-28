@@ -79,6 +79,8 @@ class PricingEngineIT {
                         WITHOUT_ORM,
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-models-token"),
+                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(PRICING),
                         "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes));
         pricingArguments = CatalogStack.arguments(
@@ -142,6 +144,8 @@ class PricingEngineIT {
                                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                                 "--EBENYRA_PRICING_URL=" + pricingUrl,
                                 "--EBENYRA_PRICING_TOKEN=synthetic-trading-token",
+                                "--EBENYRA_MODELS_URL=" + CatalogStack.url(models),
+                                "--EBENYRA_MODELS_TOKEN=synthetic-trading-models-token",
                                 "--EBENYRA_PUBLICATION_TOKEN=synthetic-trading-invalidation-token",
                                 "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
                                 "--EBENYRA_MARKETS_TOKEN=synthetic-trading-markets-token",
@@ -1334,13 +1338,30 @@ class PricingEngineIT {
         assertThat(offer(total25, profile).get("available").asBoolean()).isTrue();
         assertThat(offer(above, profile).get("available").asBoolean()).isFalse();
 
+        // A change of the configuration recalculates the family without anyone instructing it, and an old quote stays
+        // as
+        // old as it was.
+        var recalculation = trading.getBean(com.ebenyra.tradingoperations.application.FamilyRecalculationService.class);
+        var quoted = current(below, profile);
+        recalculation.recalculate();
+        assertThat(current(below, profile).get("version")).isEqualTo(quoted.get("version"));
         familyConfig(profile, 1, false);
-        var alone = ok(instruct(trading, published(instruction(profile, "SET_MARKET_PRICES", typed(below, 4)), board)))
-                .body();
-        assertThat(alone.get("state").asString()).isEqualTo("APPLIED");
-        assertThat(alone.get("prices").size()).isEqualTo(1);
+        recalculation.recalculate();
+        assertThat(current(below, profile).get("version").asLong())
+                .isEqualTo(quoted.get("version").asLong() + 1);
+        assertThat(current(below, profile).get("validUntil")).isEqualTo(quoted.get("validUntil"));
+        assertThat(current(below, profile).get("strategy").asString()).isEqualTo("CARRIED");
+        assertThat(offer(below, profile).get("available").asBoolean()).isTrue();
         assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
         board("OFF_BOARD", null);
+    }
+
+    private static JsonNode current(UUID market, UUID profile) {
+        return ok(get(
+                        pricing,
+                        OPERATIONS,
+                        "/internal/v1/prices/" + market + stack.scopeQuery() + "&profileId=" + profile))
+                .body();
     }
 
     private static String line(UUID market) {

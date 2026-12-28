@@ -152,3 +152,19 @@ DF-10 pricing and publication checks, then family expansion (slice 4), then DF-0
 - A derived line published beside a main line that a trader holds is published suspended. It comes back with the
   next publication; resuming the main line does not reopen it, and it cannot be resumed while the main line is not
   offered.
+
+## Automatic recalculation (implemented)
+
+S13 looks, a bounded number of configured events per pass, at what is on offer. It recalculates an event and profile
+when the pricing policy version, the covering model version or a family configuration differs from what its offered
+prices rest on. The instruction type `RECALCULATION` is made only by this worker.
+
+- A publication covers every member of the event and profile, so every main line there is restated.
+- A model main line is calculated again with the covering version. A typed or provider main line is `CARRIED`: same
+  odds, same expiry, new derived lines. A provider quote is restated under a new policy with its original quote time.
+- A typed main line cannot be restated under another policy without renewing it: nothing is recalculated and the
+  trader states it again. The same holds after a fixture revision, which `CARRIED` refuses.
+- It acts only while the author of each family configuration may still publish in the scope, and a lock on any member
+  stops it before recording, before pricing and before publishing.
+- The same change is asked for once (the key covers policy, board revision, price, configuration, hold and model
+  versions).

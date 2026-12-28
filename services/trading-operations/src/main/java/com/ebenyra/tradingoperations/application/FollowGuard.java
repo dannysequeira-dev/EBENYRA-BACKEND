@@ -28,6 +28,14 @@ public class FollowGuard {
         this.authorized = authorized;
     }
 
+    /** Whether a lock holds any of the markets now. */
+    boolean locked(Scope scope, UUID profileId, List<UUID> marketIds, Instant now) {
+        return marketIds.stream()
+                .anyMatch(market -> locks.latest(scope, profileId, market)
+                        .filter(held -> held.holds(now))
+                        .isPresent());
+    }
+
     Optional<String> refusal(Scope scope, FollowOrigin origin, List<UUID> marketIds, Instant now) {
         Optional<FollowRule> current = follows.rule(scope, origin.profileId(), origin.eventId())
                 .filter(rule -> rule.version() == origin.ruleVersion() && rule.follows(now));

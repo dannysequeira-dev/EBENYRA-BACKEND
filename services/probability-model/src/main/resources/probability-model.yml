@@ -68,3 +68,7 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_PRICING_ENGINE_SHA256}
         permissions: ["models:read"]
         scopes: ${EBENYRA_CALLER_PRICING_ENGINE_SCOPES}
+      trading-operations:
+        token-sha256: ${EBENYRA_CALLER_TRADING_OPERATIONS_SHA256}
+        permissions: ["models:read"]
+        scopes: ${EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES}

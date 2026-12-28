@@ -71,6 +71,10 @@ ebenyra:
   markets:
     url: ${EBENYRA_MARKETS_URL}
     token: ${EBENYRA_MARKETS_TOKEN}
+  # The model registry, read for the version that covers an event when a family is recalculated.
+  models:
+    url: ${EBENYRA_MODELS_URL}
+    token: ${EBENYRA_MODELS_TOKEN}
   # Following (spec 011): the feed owner is polled, a bounded number of rules per pass.
   following:
     feed-url: ${EBENYRA_FEED_URL}

@@ -63,7 +63,9 @@ class ProbabilityModelIT {
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(WRITER),
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(READER),
-                        "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes);
+                        "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-models-token"),
+                        "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes);
     }
 
     @AfterAll

@@ -10,6 +10,7 @@ import com.ebenyra.tradingoperations.adapter.out.http.HttpMarketDefinitions;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPricing;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPublications;
 import com.ebenyra.tradingoperations.application.FamilyExpansion;
+import com.ebenyra.tradingoperations.application.FamilyRecalculationService;
 import com.ebenyra.tradingoperations.application.FamilyService;
 import com.ebenyra.tradingoperations.application.FollowGuard;
 import com.ebenyra.tradingoperations.application.FollowRuleService;
@@ -28,6 +29,7 @@ import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
+import com.ebenyra.tradingoperations.application.port.RecalculationReads;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
 import java.time.Clock;
 import java.time.Instant;
@@ -47,7 +49,8 @@ import tools.jackson.databind.json.JsonMapper;
     TradingProperties.class,
     PublicationProperties.class,
     MarketProperties.class,
-    FollowingProperties.class
+    FollowingProperties.class,
+    ModelProperties.class
 })
 public class TradingOperationsConfiguration {
 
@@ -142,10 +145,11 @@ public class TradingOperationsConfiguration {
     }
 
     @Bean
-    FollowReads followReads(
+    HttpFollowReads followReads(
             FollowingProperties following,
             TradingProperties pricing,
             PublicationProperties publication,
+            ModelProperties models,
             RestClient.Builder builder,
             JsonMapper json,
             TransportPolicy transport) {
@@ -153,6 +157,7 @@ public class TradingOperationsConfiguration {
                 new HttpFollowReads.Owner(following.feedUrl(), following.feedToken()),
                 new HttpFollowReads.Owner(pricing.url(), pricing.token()),
                 new HttpFollowReads.Owner(publication.url(), publication.token()),
+                new HttpFollowReads.Owner(models.url(), models.token()),
                 builder,
                 json,
                 transport);
@@ -179,6 +184,29 @@ public class TradingOperationsConfiguration {
                 suspensions,
                 transaction,
                 Clock.systemUTC(),
+                following.rulesPerPass());
+    }
+
+    @Bean
+    FamilyRecalculationService familyRecalculationService(
+            InstructionService instructions,
+            InstructionStore store,
+            FamilyStore families,
+            RecalculationReads reads,
+            MarketDefinitions definitions,
+            SuspensionStore suspensions,
+            UnitOfWork transaction,
+            ServiceAuthProperties callers,
+            FollowingProperties following) {
+        return new FamilyRecalculationService(
+                instructions,
+                store,
+                families,
+                reads,
+                definitions,
+                suspensions,
+                transaction,
+                (author, scopes) -> authorized(callers, author, scopes),
                 following.rulesPerPass());
     }
 }

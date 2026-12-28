@@ -62,7 +62,10 @@ public record Instruction(
         MOVE_MAIN_LINE(
                 Set.of(MarketChange.Strategy.MANUAL, MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL)),
         /** Made by a follow rule only, never asked for by a caller. */
-        FOLLOW_SOURCE(Set.of(MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL));
+        FOLLOW_SOURCE(Set.of(MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL)),
+        /** Restates the main lines on offer because something their families rest on changed. */
+        RECALCULATION(
+                Set.of(MarketChange.Strategy.CARRIED, MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL));
 
         private final Set<MarketChange.Strategy> strategies;
 

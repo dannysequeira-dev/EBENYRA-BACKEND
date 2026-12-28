@@ -153,7 +153,7 @@ public class JdbcFollowStore implements FollowStore {
                         SELECT i.received_at FROM trading_instruction_market m
                         JOIN trading_instruction i ON i.id = m.instruction_id
                         WHERE m.tenant_id = :tenant AND m.book_id = :book AND m.market_id IN (:markets)
-                            AND i.content ->> 'profileId' = :profile AND i.content ->> 'type' <> 'FOLLOW_SOURCE'
+                            AND i.content ->> 'profileId' = :profile AND i.content ->> 'type' NOT IN ('FOLLOW_SOURCE', 'RECALCULATION')
                         ORDER BY i.received_at DESC LIMIT 1""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())

@@ -111,9 +111,14 @@ public class InstructionService {
     }
 
     public Instruction instruct(Command command) {
-        if (command.type() == Instruction.Type.FOLLOW_SOURCE) {
+        if (command.type() == Instruction.Type.FOLLOW_SOURCE || command.type() == Instruction.Type.RECALCULATION) {
             throw Problem.invalid("INVALID_INSTRUCTION", "Only a follow rule makes this type");
         }
+        return record(command, null);
+    }
+
+    /** An instruction of this service's own recalculation, which a lock stops like every other automatic one. */
+    Instruction recalculate(Command command) {
         return record(command, null);
     }
 
@@ -145,6 +150,9 @@ public class InstructionService {
             if (store.insert(command.scope(), recorded)) {
                 if (recorded.publication() != null) {
                     claim(command.scope(), recorded);
+                }
+                if (recorded.type() == Instruction.Type.RECALCULATION && locked(command.scope(), recorded)) {
+                    throw Problem.conflict("LOCKED", "A market of the recalculation is locked");
                 }
                 if (origin != null) {
                     // Asked while the control row of the claim is held, which a lock takes too.
@@ -254,12 +262,27 @@ public class InstructionService {
         store.control(scope, instruction.profileId(), publication.eventId(), new EventControl(null, members));
     }
 
+    private boolean locked(Scope scope, Instruction instruction) {
+        return guard.locked(scope, instruction.profileId(), marketIds(instruction), now());
+    }
+
     private static List<UUID> marketIds(Instruction instruction) {
         return instruction.markets().stream().map(MarketChange::marketId).toList();
     }
 
     private Instruction publish(Scope scope, Instruction instruction, String actor) {
         Optional<String> withdrawn = Optional.empty();
+        // Only the publication owner can say whether it was asked before, so a lock takes the request back from it.
+        if (instruction.type() == Instruction.Type.RECALCULATION
+                && transaction.call(() -> {
+                    store.control(
+                            scope,
+                            instruction.profileId(),
+                            instruction.publication().eventId());
+                    return locked(scope, instruction);
+                })) {
+            withdrawn = Optional.of("LOCKED");
+        }
         if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
             var sending = transaction.call(() -> {
                 store.control(
@@ -364,6 +387,16 @@ public class InstructionService {
     private Instruction price(Scope scope, Instruction instruction, String actor) {
         if (instruction.publication() != null && instruction.receivedAt().isBefore(now().minus(RESUMABLE_UNPRICED))) {
             return decide(scope, instruction.rejected(EXPIRED, now()), actor);
+        }
+        if (instruction.type() == Instruction.Type.RECALCULATION
+                && transaction.call(() -> {
+                    store.control(
+                            scope,
+                            instruction.profileId(),
+                            instruction.publication().eventId());
+                    return locked(scope, instruction);
+                })) {
+            return decide(scope, instruction.rejected("LOCKED", now()), actor, true);
         }
         if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
             // A lock or a newer decision since the instruction was recorded keeps it from being priced at all.

@@ -5,6 +5,7 @@ import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -85,5 +86,19 @@ public class JdbcFamilyStore implements FamilyStore {
                         .param("recorded", Timestamp.from(config.recordedAt()))
                         .update()
                 == 1;
+    }
+
+    @Override
+    public List<Target> targets(int offset, int limit) {
+        return jdbc.sql("""
+                        SELECT DISTINCT tenant_id, book_id, profile_id, event_id FROM trading_family_config
+                        ORDER BY tenant_id, book_id, profile_id, event_id OFFSET :offset LIMIT :limit""")
+                .param("offset", offset)
+                .param("limit", limit)
+                .query((row, n) -> new Target(
+                        new Scope(row.getObject("tenant_id", UUID.class), row.getObject("book_id", UUID.class)),
+                        row.getObject("profile_id", UUID.class),
+                        row.getObject("event_id", UUID.class)))
+                .list();
     }
 }

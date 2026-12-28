@@ -28,7 +28,9 @@ public record MarketChange(
         MANUAL,
         MANUAL_ONE_SIDE,
         /** An alternate line, added by this service to the instruction of its main line; a caller never asks for it. */
-        DERIVED
+        DERIVED,
+        /** The price in force again, keeping its expiry and origin; only recalculation asks for it. */
+        CARRIED
     }
 
     public record Odds(String key, String american) {}

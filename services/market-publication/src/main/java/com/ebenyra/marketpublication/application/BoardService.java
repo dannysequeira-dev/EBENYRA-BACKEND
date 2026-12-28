@@ -72,7 +72,8 @@ public class BoardService {
             long revision,
             String sportingStatus,
             EventBoard.Visibility visibility,
-            Instant authorityUntil) {}
+            Instant authorityUntil,
+            int eventRevision) {}
 
     public Receipt set(Command command) {
         String hash = RequestHash.of(command.eventId(), command.intent(), command.expectedRevision(), command.reason());
@@ -125,7 +126,8 @@ public class BoardService {
                 board.revision(),
                 board.sportingStatus(),
                 board.visibility(clock.instant(), maxAuthorityAge),
-                board.observedAt() == null ? null : board.observedAt().plus(maxAuthorityAge));
+                board.observedAt() == null ? null : board.observedAt().plus(maxAuthorityAge),
+                board.ownerRevision());
     }
 
     private Receipt changed(Command command, EventBoard board) {

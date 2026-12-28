@@ -6,6 +6,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.tradingoperations.application.port.FollowReads;
+import com.ebenyra.tradingoperations.application.port.RecalculationReads;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,8 +29,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Three reads, each with this service's own credential for that owner. */
-public final class HttpFollowReads implements FollowReads {
+/** Reads, each with this service's own credential for that owner. */
+public final class HttpFollowReads implements FollowReads, RecalculationReads {
 
     private static final Logger LOG = LoggerFactory.getLogger(HttpFollowReads.class);
 
@@ -38,18 +40,21 @@ public final class HttpFollowReads implements FollowReads {
     private final RestClient feed;
     private final RestClient pricing;
     private final RestClient publication;
+    private final RestClient models;
     private final JsonMapper json;
 
     public HttpFollowReads(
             Owner feed,
             Owner pricing,
             Owner publication,
+            Owner models,
             RestClient.Builder builder,
             JsonMapper json,
             TransportPolicy transport) {
         this.feed = client(feed, builder, transport);
         this.pricing = client(pricing, builder, transport);
         this.publication = client(publication, builder, transport);
+        this.models = client(models, builder, transport);
         this.json = json;
     }
 
@@ -159,6 +164,89 @@ public final class HttpFollowReads implements FollowReads {
         return answer.body().path("available").asBoolean();
     }
 
+    @Override
+    public Optional<Price> price(Scope scope, UUID profileId, UUID marketId) {
+        Answer answer = get(
+                pricing,
+                "/internal/v1/prices/{market}?tenantId={tenant}&bookId={book}&profileId={profile}",
+                marketId,
+                scope.tenantId(),
+                scope.bookId(),
+                profileId);
+        if (answer.status() == 404
+                && "NOT_FOUND".equals(answer.body().path("code").asString(""))) {
+            return Optional.empty();
+        }
+        JsonNode body = answer.body();
+        long version = number(answer, "version");
+        long policy = number(answer, "policyVersion");
+        List<MarketChange.Odds> selections = new ArrayList<>();
+        body.path("selections")
+                .forEach(selection -> selections.add(new MarketChange.Odds(
+                        selection.path("key").asString(""),
+                        selection.path("american").asString(""))));
+        String referenced = body.path("referencedAt").asString("");
+        try {
+            return Optional.of(new Price(
+                    version,
+                    body.path("strategy").asString(""),
+                    body.path("modelId").isString()
+                            ? UUID.fromString(body.path("modelId").asString(""))
+                            : null,
+                    body.path("modelVersion").isInt()
+                            ? body.path("modelVersion").asInt()
+                            : null,
+                    policy,
+                    body.path("pricedEventRevision").isInt()
+                            ? body.path("pricedEventRevision").asInt()
+                            : null,
+                    referenced.isEmpty() ? null : Instant.parse(referenced),
+                    body.path("source").asString(null),
+                    body.path("calibration").isObject(),
+                    selections));
+        } catch (DateTimeParseException | IllegalArgumentException failed) {
+            throw unavailable();
+        }
+    }
+
+    @Override
+    public long policyVersion(Scope scope) {
+        return number(
+                get(
+                        pricing,
+                        "/internal/v1/pricing-policies?tenantId={tenant}&bookId={book}",
+                        scope.tenantId(),
+                        scope.bookId()),
+                "version");
+    }
+
+    @Override
+    public Board board(Scope scope, UUID eventId) {
+        Answer answer = get(
+                publication,
+                "/internal/v1/board/events/{event}?tenantId={tenant}&bookId={book}",
+                eventId,
+                scope.tenantId(),
+                scope.bookId());
+        return new Board(number(answer, "revision"), (int) number(answer, "eventRevision"));
+    }
+
+    @Override
+    public Optional<Integer> covering(Scope scope, UUID modelId, int eventRevision) {
+        Answer answer = get(
+                models,
+                "/internal/v1/models/{model}/covering?tenantId={tenant}&bookId={book}&eventRevision={revision}",
+                modelId,
+                scope.tenantId(),
+                scope.bookId(),
+                eventRevision);
+        if (answer.status() == 409
+                && "COVERAGE_MISMATCH".equals(answer.body().path("code").asString(""))) {
+            return Optional.empty();
+        }
+        return Optional.of((int) number(answer, "version"));
+    }
+
     private static long number(Answer answer, String field) {
         if (answer.status() != 200 || !answer.body().path(field).isIntegralNumber()) {
             LOG.warn("A read for following gave no {}: {}", field, answer.status());
@@ -181,7 +269,7 @@ public final class HttpFollowReads implements FollowReads {
                     response.getStatusCode().value(),
                     json.readTree(response.getBody().readAllBytes())));
             // A 404 is an ordinary answer for a market that was never priced; anything else that is not 200 is not.
-            if (answer.status() != 200 && answer.status() != 404) {
+            if (answer.status() != 200 && answer.status() != 404 && answer.status() != 409) {
                 LOG.warn("A read for following was answered {}", answer.status());
             }
             return answer;

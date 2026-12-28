@@ -61,6 +61,8 @@ class PricingEngineIT {
     private static UUID total35;
     private static UUID total15;
     private static UUID threeWay;
+    private static UUID propTemplate;
+    private static UUID prop;
     private static UUID model;
 
     private static ConfigurableApplicationContext trading;
@@ -196,6 +198,17 @@ class PricingEngineIT {
                 List.of(),
                 List.of(participant(home), participant(game.league().away()), outcome("DRAW")));
 
+        // A proposition of the game that no model covers: priced by hand, outcome by outcome.
+        UUID propType = markets.active(
+                TYPES,
+                code + "-P",
+                Map.of(
+                        "type",
+                        Map.of("specifiers", List.of(), "participants", "NONE", "outcomes", List.of("YES", "NO"))));
+        propTemplate = markets.active(
+                TEMPLATES, code + "-P", binding(propType, sport, List.of("REGULATION"), List.of(), List.of()));
+        prop = market(markets, propTemplate, List.of(), List.of(outcome("YES"), outcome("NO")));
+
         model = approvedModel(sport, events.revision(event), game.league().away());
         ok(post(pricing, OPERATIONS, "/internal/v1/pricing-policies", policyCommand()));
     }
@@ -234,7 +247,12 @@ class PricingEngineIT {
         policy.put("maxLine", "100/1");
         policy.put("strategies", List.of("MODEL", "REFERENCE", "MANUAL", "MANUAL_ONE_SIDE", "DERIVED", "CARRIED"));
         policy.put("maxCalibrationShift", "1/5");
-        policy.put("markets", List.of(mapping(totalTemplate, "TOTAL"), mapping(resultTemplate, "THREE_WAY")));
+        policy.put(
+                "markets",
+                List.of(
+                        mapping(totalTemplate, "TOTAL"),
+                        mapping(resultTemplate, "THREE_WAY"),
+                        mapping(propTemplate, "MANUAL_PARTITION")));
         return policy;
     }
 
@@ -517,6 +535,33 @@ class PricingEngineIT {
                 .allSatisfy(
                         line -> assertThat(offer(line, profile).get("available").asBoolean())
                                 .isTrue());
+
+        events.move(game.event(), "ABANDONED");
+        post(publication, OPERATIONS, path, stack.command("intent", "ON_BOARD", "expectedRevision", 0));
+        assertThat(offer(market, profile).get("available").asBoolean()).isFalse();
+        recalculation.recalculate();
+        assertThat(lines)
+                .allSatisfy(
+                        line -> assertThat(offer(line, profile).get("available").asBoolean())
+                                .isFalse());
+        assertThat(current(market, profile).get("version").asLong()).isEqualTo(3);
+    }
+
+    @Test
+    void aGamePropositionIsPricedByHandAndPublished() {
+        int board = board("ON_BOARD", view());
+        Map<String, Object> typed = new LinkedHashMap<>(typed(prop, 0));
+        typed.put("selections", List.of(selection("OUTCOME:YES", "+150"), selection("OUTCOME:NO", "-190")));
+        UUID profile = UUID.randomUUID();
+
+        var applied = ok(instruct(trading, published(instruction(profile, "SET_MARKET_PRICES", typed), board)))
+                .body();
+
+        assertThat(applied.get("state").asString()).isEqualTo("APPLIED");
+        assertThat(offer(prop, profile).get("available").asBoolean()).isTrue();
+        // A proposition has no line and belongs to no family.
+        assertThat(current(prop, profile).get("strategy").asString()).isEqualTo("MANUAL");
+        board("OFF_BOARD", null);
     }
 
     private static Map<String, Object> derived(UUID market, int expected, UUID main) {

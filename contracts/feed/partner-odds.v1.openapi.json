@@ -1,0 +1,461 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "EBENYRA partner odds (S08)",
+    "version": "1",
+    "description": "Machine-to-machine push of reference odds. A provider states only mapped main markets; alternate lines are EBENYRA's own. The pushed messages of one stream carry increasing sequences; after a gap a full snapshot, or the missing messages, restore it. Synthetic sandbox only."
+  },
+  "security": [
+    {
+      "machine": []
+    }
+  ],
+  "paths": {
+    "/v1/partner/odds/proposals": {
+      "post": {
+        "summary": "Push one proposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted for processing, or a repeat of an accepted message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or invalid; a code says why"
+          },
+          "401": {
+            "description": "No accepted credential"
+          },
+          "403": {
+            "description": "Another provider, tenant or book"
+          },
+          "409": {
+            "description": "Refused: duplicate with other content, stale or missing sequence, unmapped or incomplete market, expired, over quota"
+          },
+          "413": {
+            "description": "Body above 256 KiB"
+          },
+          "429": {
+            "description": "More requests than the limit of a minute"
+          }
+        }
+      }
+    },
+    "/v1/partner/odds/snapshots": {
+      "post": {
+        "summary": "State every mapped market of a stream at once",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Snapshot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One answer for each proposal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Answer"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or invalid; a code says why"
+          },
+          "401": {
+            "description": "No accepted credential"
+          },
+          "403": {
+            "description": "Another provider, tenant or book"
+          },
+          "409": {
+            "description": "Refused: duplicate with other content, stale or missing sequence, unmapped or incomplete market, expired, over quota"
+          },
+          "413": {
+            "description": "Body above 256 KiB"
+          },
+          "429": {
+            "description": "More requests than the limit of a minute"
+          }
+        }
+      }
+    },
+    "/v1/partner/odds/proposals/{receiptId}": {
+      "get": {
+        "summary": "An own receipt",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bookId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such receipt of this provider"
+          },
+          "400": {
+            "description": "Malformed or invalid; a code says why"
+          },
+          "401": {
+            "description": "No accepted credential"
+          },
+          "403": {
+            "description": "Another provider, tenant or book"
+          },
+          "409": {
+            "description": "Refused: duplicate with other content, stale or missing sequence, unmapped or incomplete market, expired, over quota"
+          },
+          "413": {
+            "description": "Body above 256 KiB"
+          },
+          "429": {
+            "description": "More requests than the limit of a minute"
+          }
+        }
+      }
+    },
+    "/v1/partner/odds/streams/{streamId}": {
+      "get": {
+        "summary": "The health of an own stream",
+        "parameters": [
+          {
+            "name": "streamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bookId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The health",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such stream"
+          },
+          "400": {
+            "description": "Malformed or invalid; a code says why"
+          },
+          "401": {
+            "description": "No accepted credential"
+          },
+          "403": {
+            "description": "Another provider, tenant or book"
+          },
+          "409": {
+            "description": "Refused: duplicate with other content, stale or missing sequence, unmapped or incomplete market, expired, over quota"
+          },
+          "413": {
+            "description": "Body above 256 KiB"
+          },
+          "429": {
+            "description": "More requests than the limit of a minute"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "machine": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Proposal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schemaVersion",
+          "providerId",
+          "tenantId",
+          "bookId",
+          "streamId",
+          "messageId",
+          "sequence",
+          "observedAt",
+          "expiresAt",
+          "externalEventId",
+          "externalMarketId",
+          "oddsFormat",
+          "selections",
+          "reason"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bookId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "streamId": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "externalEventId": {
+            "type": "string"
+          },
+          "externalMarketId": {
+            "type": "string"
+          },
+          "oddsFormat": {
+            "enum": [
+              "AMERICAN",
+              "DECIMAL"
+            ]
+          },
+          "selections": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "externalSelectionId",
+                "odds"
+              ],
+              "properties": {
+                "externalSelectionId": {
+                  "type": "string"
+                },
+                "odds": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "mainLine": {
+            "type": "string",
+            "description": "Only for a mapping that follows the provider's main line"
+          }
+        }
+      },
+      "Snapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenantId",
+          "bookId",
+          "watermark",
+          "proposals"
+        ],
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bookId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "watermark": {
+            "type": "integer"
+          },
+          "proposals": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            }
+          }
+        }
+      },
+      "Answer": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "ACCEPTED_FOR_PROCESSING",
+              "DUPLICATE"
+            ]
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          }
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposal": {
+            "type": "object"
+          },
+          "payloadHash": {
+            "type": "string"
+          },
+          "marketId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marketRevision": {
+            "type": "integer"
+          },
+          "mappingVersion": {
+            "type": "integer"
+          },
+          "selections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "odds": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "lastSequence": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gap": {
+            "type": "boolean"
+          },
+          "lastAcceptedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "idle": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

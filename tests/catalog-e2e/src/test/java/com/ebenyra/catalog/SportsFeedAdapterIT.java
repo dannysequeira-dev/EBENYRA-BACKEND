@@ -212,6 +212,31 @@ class SportsFeedAdapterIT {
         assertThat(ok(snapshot(3, kept)).body()).hasSize(1);
     }
 
+    @Test
+    void thePublishedSampleIsAcceptedAsWrittenAndItsFieldsAreTheContracts() throws IOException {
+        map("sample");
+        var contracts = java.nio.file.Path.of("../../contracts/feed");
+        var sample = (tools.jackson.databind.node.ObjectNode) CatalogStack.JSON.readTree(
+                java.nio.file.Files.readString(contracts.resolve("odds-proposal.sample.json")));
+        var schema = CatalogStack.JSON
+                .readTree(java.nio.file.Files.readString(contracts.resolve("partner-odds.v1.openapi.json")))
+                .path("components")
+                .path("schemas")
+                .path("Proposal");
+        assertThat(schema.path("properties").propertyNames()).containsAll(sample.propertyNames());
+        schema.path("required")
+                .forEach(name -> assertThat(sample.has(name.asString()))
+                        .as(name.asString())
+                        .isTrue());
+        // Only what is of this run is put in: the scope and a life that has not passed.
+        sample.put("tenantId", stack.tenant.toString());
+        sample.put("bookId", stack.book.toString());
+        sample.put("observedAt", Instant.now().toString());
+        sample.put("expiresAt", Instant.now().plusSeconds(45).toString());
+
+        assertThat(ok(push(sample)).body().get("kind").asString()).isEqualTo("ACCEPTED_FOR_PROCESSING");
+    }
+
     private static Map<String, Object> proposal(String stream, long sequence, String over) {
         Instant now = Instant.now();
         Map<String, Object> proposal = new LinkedHashMap<>();

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "providerId": "synthetic-reference-a",
+  "tenantId": "00000000-0000-4000-8000-000000000001",
+  "bookId": "00000000-0000-4000-8000-000000000002",
+  "streamId": "sample",
+  "messageId": "quote-1",
+  "sequence": 1,
+  "cursor": "1",
+  "observedAt": "2027-01-01T12:00:00Z",
+  "expiresAt": "2027-01-01T12:00:45Z",
+  "externalEventId": "fixture-001",
+  "externalMarketId": "total-25",
+  "oddsFormat": "AMERICAN",
+  "selections": [
+    {
+      "externalSelectionId": "over",
+      "odds": "-115"
+    },
+    {
+      "externalSelectionId": "under",
+      "odds": "-105"
+    }
+  ],
+  "reason": "synthetic"
+}

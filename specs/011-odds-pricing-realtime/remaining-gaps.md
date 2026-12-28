@@ -9,8 +9,7 @@ confirmed again when it is worked; none is a claim that something was run.
 |---|---|---|
 | Market filters | Groups are served from configuration (empty by default); family and participant filters, specifier-keyed groups and group narrowing of the channel are not built. | T502, T503 |
 | Player prop pricing | A game proposition is priced by hand and published; no player prop is, and no model covers any prop. | T205, A07 |
-| Partner configuration routes | Only the odds feed is routed for partners. | T504 |
-| S08 interface files and limits | No OpenAPI, schema or samples; no general rate limit, mapping retirement or idle-feed health. | T301 |
+| Mapping over the public gateway | Partners have only the odds routes; feed mappings are registered on the internal API. No contract row names a public mapping route. | T504 |
 | Unnoticed restore | A publication database restored without the runbook's rebuild is bounded by board authority, not detected. To be accepted by the owner before enabling the broker. | T501, K03 |
 | Receipts and history | Policy command receipts, refusals before validation, S13 history by event, profile and time. | T206, T303 |
 

@@ -38,7 +38,7 @@ current proposals of a market are the latest of each provider market, unexpired 
 A message with a newer sequence that is refused opens a gap. A snapshot states every mapped market of its stream.
 Refusal records are capped per provider and minute; each provider is also limited to `ebenyra.feed.requests-per-minute` (1200) requests
 per instance, answered 429. Stream health states when something was last accepted and whether the stream is idle.
-There is no OpenAPI document or sample file yet. A message is recorded with its sequence before it is acknowledged; accepted means accepted for processing. A later or refused
+The partner interface is `contracts/feed/partner-odds.v1.openapi.json`, with a sample beside it. A message is recorded with its sequence before it is acknowledged; accepted means accepted for processing. A later or refused
 sequence marks a gap until every message up to it (at most 10,000 ahead), or a full snapshot at or after it, is
 accepted. An expired or otherwise refused message
 does not advance the stream, so a pulled stream that meets one stays there until the provider pushes a full snapshot.

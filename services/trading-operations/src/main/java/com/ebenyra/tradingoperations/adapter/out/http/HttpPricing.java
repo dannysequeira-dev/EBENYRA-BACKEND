@@ -7,10 +7,12 @@ import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.Priced;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,7 +75,13 @@ public final class HttpPricing implements Pricing {
         body.put("idempotencyKey", "trading-" + instruction.id());
         body.put("reason", instruction.reason());
         body.put("policyVersion", instruction.policyVersion());
-        body.put("markets", instruction.markets());
+        // A price that a person states is as old as the instruction, however late pricing is reached: it is not to be
+        // taken for one stated after the event changed.
+        body.put(
+                "markets",
+                instruction.markets().stream()
+                        .map(market -> stated(market, instruction.receivedAt()))
+                        .toList());
         try {
             var request = client.post()
                     .uri("/internal/v1/price-calculations")
@@ -103,6 +111,26 @@ public final class HttpPricing implements Pricing {
                     failed.getClass().getSimpleName());
             throw unavailable();
         }
+    }
+
+    private static MarketChange stated(MarketChange market, Instant received) {
+        boolean byHand = market.strategy() == MarketChange.Strategy.MANUAL
+                || market.strategy() == MarketChange.Strategy.MANUAL_ONE_SIDE;
+        if (!byHand || market.quotedAt() != null) {
+            return market;
+        }
+        return new MarketChange(
+                market.marketId(),
+                market.marketRevision(),
+                market.strategy(),
+                market.selections(),
+                market.expectedVersion(),
+                market.modelId(),
+                market.modelVersion(),
+                market.source(),
+                received,
+                market.quotedLine(),
+                market.redistribute());
     }
 
     /**

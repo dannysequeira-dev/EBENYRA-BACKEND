@@ -187,6 +187,28 @@ class FamilyPricingTest {
         assertThat(live.batches()).allMatch(batch -> batch.pricedEventRevision() == 2);
     }
 
+    @Test
+    void aPriceStatedBeforeTheStatusChangedIsRefused() {
+        revision = 2;
+        var stale = manual(main, 0, "-110", "-110");
+        var early = new MarketRequest(
+                stale.marketId(),
+                stale.marketRevision(),
+                stale.strategy(),
+                stale.selections(),
+                stale.expectedVersion(),
+                null,
+                null,
+                stale.source(),
+                Instant.parse("2026-12-27T10:59:59Z"),
+                null,
+                null,
+                null);
+
+        assertThatThrownBy(() -> calculate(early))
+                .hasFieldOrPropertyWithValue("code", "REFERENCE_BEFORE_STATUS_CHANGE");
+    }
+
     private int keys;
 
     private Generation calculate(MarketRequest... requests) {

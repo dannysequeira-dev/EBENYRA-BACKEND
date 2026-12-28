@@ -589,11 +589,11 @@ public class PricingServiceImpl implements PricingService {
             throw Problem.conflict("EVENT_REVISION_CHANGED", "The event owner is behind the market");
         }
         // A fixture at its first revision has never changed, whatever the time of the quote.
-        if (request.strategy() == Strategy.REFERENCE
+        if (quoted
                 && fixture.revision() > 1
                 && request.quotedAt() != null
                 && request.quotedAt().isBefore(fixture.statusChangedAt())) {
-            throw Problem.conflict("REFERENCE_BEFORE_STATUS_CHANGE", "The quote was made before the status changed");
+            throw Problem.conflict("REFERENCE_BEFORE_STATUS_CHANGE", "The price was stated before the status changed");
         }
         ModelSnapshot model = null;
         if (request.strategy() == Strategy.MODEL || request.strategy() == Strategy.DERIVED) {

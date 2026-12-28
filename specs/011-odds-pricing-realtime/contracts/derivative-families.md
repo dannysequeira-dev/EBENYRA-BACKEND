@@ -95,8 +95,9 @@ fixture revision it was made for.
   that revision, not the market's pin. A reference quoted before the last status change is refused. CARRIED
   and one-side changes are refused when the current price was made for another revision or states none. A derived line
   made for an earlier revision has no move limit; a main line keeps it.
-- S14: refuses a whole generation when any price states no revision or another one than the fixture's current revision,
-  or rests on a quote older than the status change. Offers already open stop counting through the board revision, within
+- S14: refuses a whole generation when any price states no revision or another one than the fixture's current revision.
+  The quote-age check is S12's alone; S13 states the instruction's time for a manual price so that a late retry cannot
+  pass it off as new. Offers already open stop counting through the board revision, within
   the time S14 takes to learn of the change (at most its authority age).
 - S11 gains a read of the approved model version that covers a given event revision, for automatic recalculation.
 - Every fixture revision, not only going live, therefore needs its own model version; without one the lines are refused.

@@ -171,6 +171,16 @@ public class ModelController {
         return view(service.snapshot(read(caller, tenantId, bookId), modelId, version, eventRevision));
     }
 
+    @GetMapping("/{modelId}/covering")
+    public VersionView covering(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID modelId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam long eventRevision) {
+        return view(service.covering(read(caller, tenantId, bookId), modelId, eventRevision));
+    }
+
     @GetMapping("/{modelId}/versions/{version}/history")
     public ModelService.History history(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,

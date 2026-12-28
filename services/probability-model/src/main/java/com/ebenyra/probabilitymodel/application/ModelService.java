@@ -132,6 +132,17 @@ public class ModelService {
         return version;
     }
 
+    /** The newest approved version that may be used for the revision of the event; fails closed when there is none. */
+    public ModelVersion covering(Scope scope, UUID modelId, long eventRevision) {
+        Instant now = now();
+        return transaction.readOnly(() -> store.approved(scope, modelId).stream()
+                .map(number -> required(scope, modelId, number))
+                .filter(version -> version.covers(eventRevision, now))
+                .findFirst()
+                .orElseThrow(() -> Problem.conflict(
+                        "COVERAGE_MISMATCH", "No approved version covers this revision of the event")));
+    }
+
     public History history(Scope scope, UUID modelId, int number, long afterRevision, int limit) {
         if (afterRevision < 0 || limit < 1 || limit > 100) {
             throw Problem.invalid("INVALID_REQUEST", "The limit is between 1 and 100");

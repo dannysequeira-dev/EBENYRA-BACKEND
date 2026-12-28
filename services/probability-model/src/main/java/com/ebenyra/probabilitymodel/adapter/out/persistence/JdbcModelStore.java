@@ -99,6 +99,19 @@ public class JdbcModelStore implements ModelStore {
     }
 
     @Override
+    public List<Integer> approved(Scope scope, UUID modelId) {
+        return jdbc.sql("""
+                        SELECT v.number FROM model_version v JOIN model m ON m.id = v.model_id
+                        WHERE m.tenant_id = :tenant AND m.book_id = :book AND m.id = :model AND v.state = 'APPROVED'
+                        ORDER BY v.number DESC""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("model", modelId)
+                .query((row, n) -> row.getInt("number"))
+                .list();
+    }
+
+    @Override
     public Optional<ModelVersion> lock(Scope scope, UUID modelId, int number) {
         return version(VERSION + " FOR UPDATE OF v", scope, modelId, number);
     }

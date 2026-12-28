@@ -86,6 +86,16 @@ public record ModelVersion(
         }
     }
 
+    /** Whether {@link #requireUsable} would pass. */
+    public boolean covers(long eventRevision, Instant now) {
+        try {
+            requireUsable(eventRevision, now);
+            return true;
+        } catch (Problem unusable) {
+            return false;
+        }
+    }
+
     private void require(VersionState expected) {
         if (state != expected) {
             throw Problem.conflict("INVALID_STATE", "The version is " + state + ", not " + expected);

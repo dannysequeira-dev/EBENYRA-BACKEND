@@ -1306,6 +1306,48 @@ class PricingEngineIT {
         assertThat(post(trading, OPERATIONS, path, config).code()).isEqualTo("INVALID_FAMILY");
     }
 
+    @Test
+    void theNewestApprovedVersionThatCoversARevisionIsNamedAndNoOther() {
+        int revision = new EventFixtures(stack).revision(event);
+        String path = "/internal/v1/models/" + model + "/covering" + stack.scopeQuery() + "&eventRevision=";
+
+        assertThat(ok(get(models, OPERATIONS, path + revision))
+                        .body()
+                        .get("version")
+                        .asInt())
+                .isEqualTo(1);
+        assertThat(get(models, OPERATIONS, path + (revision + 1)).code()).isEqualTo("COVERAGE_MISMATCH");
+    }
+
+    @Test
+    void theTradingServiceCreatesMarketsAndChangesNothingElseInTheCatalog() {
+        var markets = new MarketFixtures(stack);
+        String trader = "synthetic-trading-markets-token";
+
+        var created = ok(post(
+                        stack.markets,
+                        trader,
+                        "/internal/v1/markets",
+                        markets.marketBody(
+                                event,
+                                totalTemplate,
+                                "REGULATION",
+                                List.of(specifier("line", "43.5")),
+                                overUnder(),
+                                true)))
+                .body();
+
+        assertThat(post(
+                                stack.markets,
+                                trader,
+                                "/internal/v1/markets/" + created.get("id").asString() + "/archive",
+                                stack.command(
+                                        "expectedRevision",
+                                        created.get("revision").asInt()))
+                        .status())
+                .isEqualTo(403);
+    }
+
     private static void mapFeed(ConfigurableApplicationContext feed, UUID market) {
         Map<String, Object> mapping = new LinkedHashMap<>();
         mapping.put("providerId", "synthetic-reference-a");

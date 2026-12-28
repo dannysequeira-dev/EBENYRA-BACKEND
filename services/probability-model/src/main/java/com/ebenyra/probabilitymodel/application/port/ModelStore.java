@@ -25,6 +25,9 @@ public interface ModelStore {
 
     Optional<ModelVersion> find(Scope scope, UUID modelId, int number);
 
+    /** The numbers of the approved versions of a model, the newest first. */
+    List<Integer> approved(Scope scope, UUID modelId);
+
     /** The version, locked until the transaction ends. */
     Optional<ModelVersion> lock(Scope scope, UUID modelId, int number);
 

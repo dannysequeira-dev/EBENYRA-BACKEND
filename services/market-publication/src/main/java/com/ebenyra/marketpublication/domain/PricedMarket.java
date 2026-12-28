@@ -23,7 +23,29 @@ public record PricedMarket(
         Lineage lineage,
         Integer pricedEventRevision,
         Main main,
-        String line) {
+        String line,
+        Typing typing) {
+
+    /** What the market owner defines the market as; absent for a publication stored before it was kept. */
+    public record Typing(UUID templateId, int templateRevision, String periodCode) {}
+
+    public PricedMarket typed(Typing of) {
+        return new PricedMarket(
+                marketId,
+                profileId,
+                generationId,
+                version,
+                marketRevision,
+                eventId,
+                validUntil,
+                selections,
+                statement,
+                lineage,
+                pricedEventRevision,
+                main,
+                line,
+                of);
+    }
 
     /** The price of a main line that a derived price was made from. */
     public record Main(UUID marketId, long version) {}

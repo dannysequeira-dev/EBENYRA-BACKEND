@@ -71,7 +71,10 @@ public class SnapshotService {
             Instant validUntil,
             List<Selection> selections,
             String line,
-            UUID mainMarketId) {
+            UUID mainMarketId,
+            UUID templateId,
+            Integer templateRevision,
+            String periodCode) {
         public Market {
             selections = List.copyOf(selections);
         }
@@ -130,6 +133,9 @@ public class SnapshotService {
                         .map(selection -> new Selection(selection.key(), selection.american(), selection.decimal()))
                         .toList(),
                 price.line(),
-                price.mainMarketId());
+                price.mainMarketId(),
+                price.typing() == null ? null : price.typing().templateId(),
+                price.typing() == null ? null : price.typing().templateRevision(),
+                price.typing() == null ? null : price.typing().periodCode());
     }
 }

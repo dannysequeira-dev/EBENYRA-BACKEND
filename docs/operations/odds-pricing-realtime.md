@@ -83,3 +83,14 @@ read again. After a restore of `db_experience_query`, ask for a rebuild.
 - No metric counts alternates that pricing refused; the pricing generation names them.
 - A line that returns while it still has an earlier price is held to that price's move limit, even when it has lapsed.
 - A followed book's derived and carried prices are not copied; the follower needs its own family.
+
+## Market groups
+
+The board query service groups a book's markets for display from `ebenyra.experience.grouping`: a `version` and a list
+of `markets`, each with `template-id`, `template-revision`, `period-code` and `group` (`MAIN`, `GAME_PROPS` or
+`PLAYER_PROPS`). Derived lines are `DERIVATIVES` without configuration. The default configuration is empty, so until
+an operator states one only derived lines have a group. Which templates and periods count as main is a product choice.
+Raise `version` with every change. A market named twice stops the service from starting. A new template revision is in
+no group until it is named; `experience.markets.ungrouped` counts such markets as they are served. Offers published
+before the publication service stated templates get their group when they are published again. Upgrade the board query
+service before the publication service.

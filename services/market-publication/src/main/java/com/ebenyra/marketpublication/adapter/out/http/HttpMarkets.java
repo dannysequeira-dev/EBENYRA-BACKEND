@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
 import com.ebenyra.marketpublication.application.port.Markets;
+import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -60,11 +61,26 @@ public final class HttpMarkets implements Markets {
                     }
                     return new Definition(
                             answer.path("state").asString(""),
-                            answer.path("revision").asInt());
+                            answer.path("revision").asInt(),
+                            typing(answer));
                 },
                 marketId,
                 tenantId,
                 bookId);
+    }
+
+    private static PricedMarket.Typing typing(JsonNode answer) {
+        JsonNode template = answer.path("template");
+        String period = answer.path("periodCode").asString("");
+        if (!template.path("revision").isInt()
+                || template.path("id").asString("").isEmpty()
+                || period.isEmpty()) {
+            return null;
+        }
+        return new PricedMarket.Typing(
+                UUID.fromString(template.path("id").asString()),
+                template.path("revision").asInt(),
+                period);
     }
 
     private <T> Optional<T> read(String path, java.util.function.Function<JsonNode, T> mapper, Object... variables) {

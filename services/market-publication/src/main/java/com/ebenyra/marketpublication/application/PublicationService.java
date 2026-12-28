@@ -20,7 +20,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -169,6 +171,7 @@ public class PublicationService {
                 .orElseThrow(Problem::notFound);
         UUID event = generation.getFirst().eventId();
         UUID profile = generation.getFirst().profileId();
+        Map<UUID, PricedMarket.Typing> typings = new HashMap<>();
         for (PricedMarket price : generation) {
             if (!price.eventId().equals(event) || !price.profileId().equals(profile)) {
                 throw Problem.conflict("MIXED_GENERATION", "A publication covers one event and profile");
@@ -178,6 +181,7 @@ public class PublicationService {
             if (!"DEFINED".equals(market.state()) || market.revision() != price.marketRevision()) {
                 throw Problem.conflict("MARKET_CHANGED", "A market is not defined at the priced revision");
             }
+            typings.put(price.marketId(), market.typing());
             long current = prices.currentVersion(scope.tenantId(), scope.bookId(), profile, price.marketId())
                     .orElseThrow(Problem::notFound);
             if (current != price.version()) {
@@ -195,7 +199,15 @@ public class PublicationService {
                 command.idempotencyKey(),
                 hash,
                 Receipt.class,
-                () -> write(command, event, profile, sporting, asked, generation)));
+                () -> write(
+                        command,
+                        event,
+                        profile,
+                        sporting,
+                        asked,
+                        generation.stream()
+                                .map(price -> price.typed(typings.get(price.marketId())))
+                                .toList())));
     }
 
     public View view(Scope scope, UUID profileId, UUID marketId) {

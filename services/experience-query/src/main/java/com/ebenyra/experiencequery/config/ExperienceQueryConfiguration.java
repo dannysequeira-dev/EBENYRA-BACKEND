@@ -27,6 +27,8 @@ import com.ebenyra.experiencequery.application.port.SessionStore;
 import com.ebenyra.experiencequery.application.port.StreamStore;
 import com.ebenyra.experiencequery.application.port.TickerStore;
 import com.ebenyra.experiencequery.application.port.TradingFeed;
+import com.ebenyra.experiencequery.domain.MarketGroups;
+import com.ebenyra.experiencequery.domain.MarketType;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
@@ -180,7 +182,22 @@ public class ExperienceQueryConfiguration {
                 .collect(Collectors.toMap(
                         parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])),
                         parts -> UUID.fromString(parts[2])));
-        return new QueryService(store, stream, transaction, Clock.systemUTC(), mainProfiles);
+        return new QueryService(store, stream, transaction, Clock.systemUTC(), mainProfiles, groups(properties));
+    }
+
+    /** A market named twice stops the service: which entry holds would be an accident of order. */
+    private static MarketGroups groups(ExperienceProperties properties) {
+        var grouping = properties.grouping();
+        if (grouping == null) {
+            return new MarketGroups(0, Map.of());
+        }
+        return new MarketGroups(
+                grouping.version(),
+                grouping.markets().stream()
+                        .collect(Collectors.toMap(
+                                entry -> new MarketType(
+                                        entry.templateId(), entry.templateRevision(), entry.periodCode()),
+                                ExperienceProperties.Grouping.Entry::group)));
     }
 
     private static List<Scope> scopes(ExperienceProperties properties) {

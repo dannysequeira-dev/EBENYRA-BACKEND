@@ -7,7 +7,7 @@ confirmed again when it is worked; none is a claim that something was run.
 
 | Item | Gap | Tasks, criteria |
 |---|---|---|
-| Market groups | The view stores line and main market; typed MAIN, DERIVATIVES and prop groups are not served. | T502, T503 |
+| Market filters | Groups are served from configuration (empty by default); family and participant filters, specifier-keyed groups and group narrowing of the channel are not built. | T502, T503 |
 | Player prop pricing | A game proposition is priced by hand and published; no player prop is, and no model covers any prop. | T205, A07 |
 | Partner configuration routes | Only the odds feed is routed for partners. | T504 |
 | S08 interface files and limits | No OpenAPI, schema or samples; no general rate limit, mapping retirement or idle-feed health. | T301 |

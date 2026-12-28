@@ -6,6 +6,7 @@ import com.ebenyra.experiencequery.application.RebuildService;
 import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Delivery;
+import com.ebenyra.experiencequery.domain.MarketType;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.infrastructure.messaging.FactHandler;
 import com.ebenyra.infrastructure.messaging.ReceivedFact;
@@ -152,6 +153,12 @@ public class BoardFactListener implements FactHandler {
                 payload.path("line").asString(null),
                 payload.path("mainMarketId").isString()
                         ? UUID.fromString(payload.path("mainMarketId").asString())
+                        : null,
+                payload.path("templateId").isString()
+                        ? new MarketType(
+                                uuid(payload, "templateId"),
+                                payload.path("templateRevision").asInt(),
+                                text(payload, "periodCode"))
                         : null);
     }
 

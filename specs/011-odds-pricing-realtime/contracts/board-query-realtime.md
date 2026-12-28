@@ -89,6 +89,13 @@ conditions based on explicit typed mapping. Unsupported group/evaluator
 refused rather than guess from names. All price fields reflect only
 published latest coherent snapshot, not arbitrary S12 calculated batch.
 
+As built: `group` defaults to `ALL`. A line derived from a main line is `DERIVATIVES` and is never configured. The
+other groups come from the versioned deployment configuration `ebenyra.experience.grouping`, keyed by template,
+template revision and period as S14 states them. A market that no entry names has a null group, shows under `ALL` only
+and is counted (`experience.markets.ungrouped`). Specifiers are not part of the key, so one template cannot be split by
+them. The family, period and participant filters are not built, and the WebSocket channel is not narrowed by group.
+A cursor belongs to the group and grouping version that gave it.
+
 Read response: data, nextCursor, scoped streamCursor, projectionGeneration,
 asOf, freshness (CURRENT/STALE/REBUILDING or equivalent), query metadata.
 EventCard includes eventId, sportingStatus, scheduledStart, sport/

@@ -183,3 +183,82 @@ body "$(read_ "$MARKETS/markets/$RESTORED_MARKET?$QUERY")" | grep -q '"state":"D
 [ "$(facts db_event_lifecycle)" -eq "$((events_facts + 3))" ] || fail "new fixture facts not committed after restore"
 [ "$(facts db_market_catalog)" -eq "$((market_facts + 4))" ] || fail "new market facts not committed after restore"
 pass "each restored catalog database accepts fresh commands and commits new facts"
+
+# The pricing, model, feed and trading databases (ADR-028 owners' own data): one write through each service, the same
+# dump, drop and restore, the same content, and a further write through each restored service.
+PRICING_SERVICES="probability-model pricing-engine sports-feed-adapter trading-operations"
+# $1 url, $2 idempotency key or "-" for a command that takes a version instead, $3 the other members of the body
+write() {
+  key=""
+  [ "$2" = - ] || key="\"idempotencyKey\":\"$2\","
+  answer=$(call --header "Authorization: Bearer $TOKEN" --header "Content-Type: application/json" \
+    --post-data "{\"tenantId\":\"$TENANT\",\"bookId\":\"$BOOK\",$key\"reason\":\"drill\"$3}" "$1")
+  echo "$answer" | grep -q ' 200' || fail "$1 was refused: $answer"
+}
+model() { write http://probability-model:8080/internal/v1/models "drill-model-$1" ",\"name\":\"drill-$1\""; }
+policy() {
+  write http://pricing-engine:8080/internal/v1/pricing-policies - ",\"expectedVersion\":$1,\"policy\":{\
+\"margin\":\"1/20\",\"minOverround\":\"0/1\",\"maxOverround\":\"1/10\",\"minFactor\":\"101/100\",\
+\"maxFactor\":\"101/1\",\"maxMove\":\"1/2\",\"maxReferenceOverround\":\"3/20\",\"maxAgeSeconds\":300,\
+\"ladderVersion\":\"synthetic-american/1\",\"rounding\":\"DOWN\",\"maxLine\":\"100/1\",\"strategies\":[\"MANUAL\"],\
+\"maxCalibrationShift\":\"1/5\",\"markets\":[{\"templateId\":\"$TEMPLATE\",\"templateRevision\":1,\"rule\":\"THREE_WAY\"}]}"
+}
+mapping() {
+  write http://sports-feed-adapter:8080/internal/v1/feed/mappings - ",\"mapping\":{\
+\"providerId\":\"synthetic-reference-a\",\"streamId\":\"drill\",\"externalEventId\":\"e\",\"externalMarketId\":\"m\",\
+\"version\":$1,\"marketId\":\"$MARKET\",\"marketRevision\":2,\"eventId\":\"$EVENT\",\"eventRevision\":3,\
+\"selections\":{\"h\":\"PARTICIPANT:$HOME_\",\"a\":\"PARTICIPANT:$AWAY\",\"d\":\"OUTCOME:DRAW\"}}"
+}
+profile() {
+  write http://trading-operations:8080/internal/v1/trading/line-profiles - \
+    ",\"profileId\":\"$1\",\"kind\":\"$2\",\"name\":\"drill-$2\",\"active\":true,\"expectedVersion\":0"
+}
+
+compose up --detach --wait --wait-timeout 180 $PRICING_SERVICES >/dev/null 2>&1 \
+  || fail "the pricing services did not become ready"
+model before
+policy 0
+mapping 1
+profile 00000000-0000-4000-8000-0000000000a1 MAIN
+# Each database with the table that shows the write above.
+PRICING_DATABASES="probability_model:model pricing_engine:pricing_policy sports_feed_adapter:feed_mapping trading_operations:trading_line_profile"
+rows() { psql_admin "db_$1" -c "SELECT count(*) FROM $2"; }
+
+compose stop --timeout 30 $PRICING_SERVICES >/dev/null 2>&1
+for pair in $PRICING_DATABASES; do
+  name=${pair%:*}
+  db="db_$name"
+  [ "$(rows "$name" "${pair#*:}")" -gt 0 ] || fail "$db has nothing to restore"
+  before=$(fingerprint "$db")
+  compose exec -T catalog-postgres pg_dump -U "${name}_backup" --format=custom --file="/tmp/$db.dump" "$db"
+  psql_admin postgres -c "DROP DATABASE $db WITH (FORCE)" >/dev/null
+  psql_admin postgres -c "CREATE DATABASE $db OWNER ${name}_owner" >/dev/null
+  psql_admin postgres -c "REVOKE CONNECT, TEMPORARY ON DATABASE $db FROM PUBLIC" \
+    -c "GRANT CONNECT ON DATABASE $db TO ${name}_app, ${name}_backup, ${name}_ro" >/dev/null
+  compose exec -T catalog-postgres pg_restore -U catalog_admin --exit-on-error --dbname="$db" "/tmp/$db.dump"
+  compose exec -T catalog-postgres rm -f "/tmp/$db.dump"
+  [ "$before" = "$(fingerprint "$db")" ] || fail "$db differs after restore"
+  for other in $DATABASES $PRICING_DATABASES; do
+    other=${other%:*}
+    [ "$other" = "$name" ] && continue
+    allowed=$(psql_admin postgres -c "SELECT has_database_privilege('${name}_app', 'db_$other', 'CONNECT')")
+    [ "$allowed" = f ] || fail "${name}_app can reach db_$other after restore"
+  done
+  echo "restored $db"
+done
+compose up --detach --wait --wait-timeout 180 $PRICING_SERVICES >/dev/null 2>&1 \
+  || fail "the pricing services did not become ready on the restored databases"
+
+models_before=$(rows probability_model model)
+policies_before=$(rows pricing_engine pricing_policy)
+mappings_before=$(rows sports_feed_adapter feed_mapping)
+profiles_before=$(rows trading_operations trading_line_profile)
+model after
+policy 1
+mapping 2
+profile 00000000-0000-4000-8000-0000000000a2 ALTERNATE
+[ "$(rows probability_model model)" -eq "$((models_before + 1))" ] || fail "no new model after restore"
+[ "$(rows pricing_engine pricing_policy)" -gt "$policies_before" ] || fail "no new policy version after restore"
+[ "$(rows sports_feed_adapter feed_mapping)" -gt "$mappings_before" ] || fail "no new mapping after restore"
+[ "$(rows trading_operations trading_line_profile)" -gt "$profiles_before" ] || fail "no new profile after restore"
+pass "the pricing, model, feed and trading databases restored with identical data and accept new writes"

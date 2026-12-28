@@ -9,6 +9,7 @@ import com.ebenyra.experiencequery.application.port.StreamStore;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.ListedEvent;
+import com.ebenyra.experiencequery.domain.MarketGroups;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Clock;
 import java.time.Instant;
@@ -28,14 +29,17 @@ public class QueryService {
     private final UnitOfWork transaction;
     private final Clock clock;
     private final Map<Scope, UUID> mainProfiles;
+    private final MarketGroups groups;
 
     public QueryService(
             ProjectionStore store,
             StreamStore stream,
             UnitOfWork transaction,
             Clock clock,
-            Map<Scope, UUID> mainProfiles) {
+            Map<Scope, UUID> mainProfiles,
+            MarketGroups groups) {
         this.mainProfiles = Map.copyOf(mainProfiles);
+        this.groups = groups;
         this.store = store;
         this.stream = stream;
         this.transaction = transaction;
@@ -105,7 +109,9 @@ public class QueryService {
             Instant validUntil,
             List<OfferRow.Selection> selections,
             String line,
-            UUID mainMarketId) {
+            UUID mainMarketId,
+            MarketGroups.Group group,
+            String periodCode) {
         public Market {
             selections = List.copyOf(selections);
         }
@@ -113,7 +119,7 @@ public class QueryService {
 
     /** @param nextCursor the market to continue after, null on the last page */
     public record Markets(
-            UUID eventId, long boardRevision, List<Market> data, UUID nextCursor, StreamService.Position position) {
+            UUID eventId, long boardRevision, List<Market> data, String nextCursor, StreamService.Position position) {
         public Markets {
             data = List.copyOf(data);
         }
@@ -185,10 +191,27 @@ public class QueryService {
         return ref == null ? null : new Named(ref.id(), listed.names().get(ref));
     }
 
-    public Markets markets(Scope scope, UUID eventId, UUID after, int limit) {
+    private static UUID after(String prefix, String cursor) {
+        if (cursor == null) {
+            return null;
+        }
+        try {
+            if (cursor.startsWith(prefix) && cursor.length() == prefix.length() + 36) {
+                return UUID.fromString(cursor.substring(prefix.length()));
+            }
+        } catch (IllegalArgumentException refused) {
+            // Answered below, as for a cursor of another group.
+        }
+        throw Problem.invalid("INVALID_CURSOR", "The cursor is not of this list");
+    }
+
+    /** @param group null for every market; a cursor belongs to the group and grouping version that gave it */
+    public Markets markets(Scope scope, UUID eventId, MarketGroups.Group group, String cursor, int limit) {
         if (limit < 1 || limit > MAX_MARKETS) {
             throw Problem.invalid("INVALID_REQUEST", "A page holds 1 to " + MAX_MARKETS + " markets");
         }
+        String prefix = group == null ? "" : group.name() + "." + groups.version() + ".";
+        UUID after = after(prefix, cursor);
         // One snapshot, so that the offers are judged against the board they are shown with.
         return transaction.snapshot(() -> {
             requireReadable();
@@ -204,6 +227,7 @@ public class QueryService {
             // By market identifier, as their text sorts, so that a page can say where the next one starts.
             List<OfferRow> page = offers.stream()
                     .filter(offer -> offer.profileId().equals(main))
+                    .filter(offer -> group == null || groups.of(offer) == group)
                     .filter(offer ->
                             after == null || offer.marketId().toString().compareTo(after.toString()) > 0)
                     .sorted(Comparator.comparing(offer -> offer.marketId().toString()))
@@ -224,9 +248,11 @@ public class QueryService {
                                     offer.validUntil(),
                                     offer.selections(),
                                     offer.line(),
-                                    offer.mainMarketId()))
+                                    offer.mainMarketId(),
+                                    groups.of(offer),
+                                    offer.type() == null ? null : offer.type().periodCode()))
                             .toList(),
-                    page.size() > limit ? shown.getLast().marketId() : null,
+                    page.size() > limit ? prefix + shown.getLast().marketId() : null,
                     position(scope));
         });
     }

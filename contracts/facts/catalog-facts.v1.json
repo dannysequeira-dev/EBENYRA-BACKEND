@@ -449,7 +449,10 @@
           },
           "optional": {
             "line": "string",
-            "mainMarketId": "uuid"
+            "mainMarketId": "uuid",
+            "templateId": "uuid",
+            "templateRevision": "integer",
+            "periodCode": "string"
           }
         },
         "MarketResumed": {
@@ -471,7 +474,10 @@
           },
           "optional": {
             "line": "string",
-            "mainMarketId": "uuid"
+            "mainMarketId": "uuid",
+            "templateId": "uuid",
+            "templateRevision": "integer",
+            "periodCode": "string"
           }
         },
         "MarketSuspended": {
@@ -493,7 +499,10 @@
           },
           "optional": {
             "line": "string",
-            "mainMarketId": "uuid"
+            "mainMarketId": "uuid",
+            "templateId": "uuid",
+            "templateRevision": "integer",
+            "periodCode": "string"
           }
         },
         "MarketClosed": {
@@ -515,7 +524,10 @@
           },
           "optional": {
             "line": "string",
-            "mainMarketId": "uuid"
+            "mainMarketId": "uuid",
+            "templateId": "uuid",
+            "templateRevision": "integer",
+            "periodCode": "string"
           }
         },
         "EventBoardAuthorityRenewed": {

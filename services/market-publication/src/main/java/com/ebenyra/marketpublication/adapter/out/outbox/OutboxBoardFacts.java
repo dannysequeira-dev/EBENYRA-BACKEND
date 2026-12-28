@@ -82,6 +82,11 @@ public final class OutboxBoardFacts implements BoardFacts {
         if (price.mainMarketId() != null) {
             payload.put("mainMarketId", price.mainMarketId().toString());
         }
+        if (price.typing() != null) {
+            payload.put("templateId", price.typing().templateId().toString());
+            payload.put("templateRevision", price.typing().templateRevision());
+            payload.put("periodCode", price.typing().periodCode());
+        }
         outbox.append(
                 scope,
                 switch (change) {

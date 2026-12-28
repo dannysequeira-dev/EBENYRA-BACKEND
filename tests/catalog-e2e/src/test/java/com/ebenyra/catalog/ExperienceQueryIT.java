@@ -10,6 +10,7 @@ import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Delivery;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.FeedTransition;
+import com.ebenyra.experiencequery.domain.MarketType;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.experiencequery.domain.TickerEntry;
 import java.time.Instant;
@@ -106,6 +107,7 @@ class ExperienceQueryIT {
                         1,
                         soon,
                         List.of(new OfferRow.Selection("HOME", "+100", "2.00")),
+                        null,
                         null,
                         null),
                 null);
@@ -217,6 +219,7 @@ class ExperienceQueryIT {
                         1,
                         soon,
                         List.of(new OfferRow.Selection("HOME", american, "2.00")),
+                        null,
                         null,
                         null),
                 "SUSPENDED".equals(state) ? "synthetic-hold" : null);
@@ -956,6 +959,64 @@ class ExperienceQueryIT {
                         rest.get("data").get(0).get("marketId").asString()))
                 .containsExactlyInAnyOrder(main.toString(), second.toString());
         assertThat(rest.get("nextCursor").isNull()).isTrue();
+    }
+
+    @Test
+    void marketsAreGroupedByWhatTheyAreDefinedAsAndAnUnnamedOneIsInNoGroup() {
+        UUID event = UUID.randomUUID();
+        UUID generation = UUID.randomUUID();
+        UUID full = UUID.randomUUID();
+        UUID half = UUID.randomUUID();
+        UUID derived = UUID.randomUUID();
+        UUID unnamed = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+        typed(event, full, generation, null, new MarketType(ExperienceView.GROUPED, 1, "REGULATION"));
+        typed(event, half, generation, null, new MarketType(ExperienceView.GROUPED, 1, "HALF_1"));
+        typed(event, derived, generation, full, new MarketType(ExperienceView.GROUPED, 1, "REGULATION"));
+        // A new revision of a template is in no group until it is named.
+        typed(event, unnamed, generation, null, new MarketType(ExperienceView.GROUPED, 2, "REGULATION"));
+
+        String path = "/v1/events/" + event + "/markets" + stack.scopeQuery();
+        assertThat(view(path).body().get("data")).hasSize(4);
+        for (var expected : java.util.Map.of("MAIN", full, "GAME_PROPS", half, "DERIVATIVES", derived)
+                .entrySet()) {
+            var data = view(path + "&group=" + expected.getKey()).body().get("data");
+            assertThat(data).hasSize(1);
+            assertThat(data.get(0).get("marketId").asString())
+                    .isEqualTo(expected.getValue().toString());
+            assertThat(data.get(0).get("group").asString()).isEqualTo(expected.getKey());
+        }
+        assertThat(view(path + "&group=PLAYER_PROPS").body().get("data")).isEmpty();
+
+        // A cursor belongs to the group that gave it.
+        typed(event, UUID.randomUUID(), generation, null, new MarketType(ExperienceView.GROUPED, 1, "REGULATION"));
+        String cursor =
+                view(path + "&group=MAIN&limit=1").body().get("nextCursor").asString();
+        assertThat(view(path + "&group=MAIN&limit=1&cursor=" + cursor).body().get("data"))
+                .hasSize(1);
+        assertThat(view(path + "&limit=1&cursor=" + cursor).status()).isEqualTo(400);
+        assertThat(view(path + "&group=OTHER").status()).isEqualTo(400);
+    }
+
+    private void typed(UUID event, UUID market, UUID generation, UUID mainMarket, MarketType type) {
+        projection.offered(
+                delivery("MarketOpened", market, 1, "typed" + generation),
+                new OfferRow(
+                        event,
+                        ExperienceView.MAIN,
+                        market,
+                        1,
+                        "OPEN",
+                        1,
+                        generation,
+                        1,
+                        1,
+                        soon,
+                        java.util.List.of(new OfferRow.Selection("OUTCOME:OVER", "-110", "1.9090")),
+                        null,
+                        mainMarket,
+                        type),
+                null);
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.ListedEvent;
+import com.ebenyra.experiencequery.domain.MarketType;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.experiencequery.domain.Offering;
 import java.sql.ResultSet;
@@ -161,13 +162,16 @@ public class JdbcProjectionStore implements ProjectionStore {
         boolean before = wasShown(scope, row.eventId());
         int changed = statement(scope, row.eventId(), """
                         INSERT INTO offer (tenant_id, book_id, profile_id, market_id, event_id, revision, state,
-                            board_revision, generation_id, price_version, market_revision, valid_until, selections, line, main_market_id)
+                            board_revision, generation_id, price_version, market_revision, valid_until, selections, line, main_market_id,
+                            template_id, template_revision, period_code)
                         VALUES (:tenant, :book, :profile, :market, :event, :revision, :state, :boardRevision,
-                            :generation, :priceVersion, :marketRevision, :until, CAST(:selections AS json), :line, :main)
+                            :generation, :priceVersion, :marketRevision, :until, CAST(:selections AS json), :line, :main,
+                            :template, :templateRevision, :period)
                         ON CONFLICT (tenant_id, book_id, profile_id, market_id) DO UPDATE SET revision = :revision,
                             state = :state, board_revision = :boardRevision, generation_id = :generation,
                             price_version = :priceVersion, market_revision = :marketRevision, valid_until = :until,
-                            selections = CAST(:selections AS json), line = :line, main_market_id = :main
+                            selections = CAST(:selections AS json), line = :line, main_market_id = :main,
+                            template_id = :template, template_revision = :templateRevision, period_code = :period
                         WHERE offer.revision < :revision""")
                 .param("profile", row.profileId())
                 .param("market", row.marketId())
@@ -181,6 +185,12 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .param("selections", json.writeValueAsString(row.selections()))
                 .param("line", row.line())
                 .param("main", row.mainMarketId())
+                .param("template", row.type() == null ? null : row.type().templateId(), Types.OTHER)
+                .param(
+                        "templateRevision",
+                        row.type() == null ? null : row.type().templateRevision(),
+                        Types.INTEGER)
+                .param("period", row.type() == null ? null : row.type().periodCode(), Types.VARCHAR)
                 .update();
         if (changed > 0) {
             log.append(scope, row.eventId(), before);
@@ -376,7 +386,8 @@ public class JdbcProjectionStore implements ProjectionStore {
     public List<OfferRow> offers(Scope scope, UUID eventId) {
         return statement(scope, eventId, """
                         SELECT event_id, profile_id, market_id, revision, state, board_revision, generation_id,
-                            price_version, market_revision, valid_until, selections, line, main_market_id
+                            price_version, market_revision, valid_until, selections, line, main_market_id,
+                            template_id, template_revision, period_code
                         FROM offer WHERE tenant_id = :tenant AND book_id = :book AND event_id = :event
                         ORDER BY profile_id, market_id""")
                 .query((row, n) -> new OfferRow(
@@ -392,7 +403,13 @@ public class JdbcProjectionStore implements ProjectionStore {
                         row.getTimestamp("valid_until").toInstant(),
                         json.readValue(row.getString("selections"), new TypeReference<List<OfferRow.Selection>>() {}),
                         row.getString("line"),
-                        row.getObject("main_market_id", UUID.class)))
+                        row.getObject("main_market_id", UUID.class),
+                        row.getString("period_code") == null
+                                ? null
+                                : new MarketType(
+                                        row.getObject("template_id", UUID.class),
+                                        row.getInt("template_revision"),
+                                        row.getString("period_code"))))
                 .list();
     }
 

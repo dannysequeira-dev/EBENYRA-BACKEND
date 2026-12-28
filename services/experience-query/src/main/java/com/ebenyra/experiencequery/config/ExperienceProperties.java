@@ -1,5 +1,6 @@
 package com.ebenyra.experiencequery.config;
 
+import com.ebenyra.experiencequery.domain.MarketGroups;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
@@ -17,9 +18,19 @@ public record ExperienceProperties(
         List<String> scopes,
         List<String> mainProfiles,
         List<UUID> sportOrder,
-        Owner trading) {
+        Owner trading,
+        Grouping grouping) {
 
     public record Owner(URI url, String token) {}
+
+    /** The market groups of the books. Which templates and periods are which is a product decision. */
+    public record Grouping(int version, List<Entry> markets) {
+        public record Entry(UUID templateId, int templateRevision, String periodCode, MarketGroups.Group group) {}
+
+        public Grouping {
+            markets = markets == null ? List.of() : List.copyOf(markets);
+        }
+    }
 
     public ExperienceProperties {
         if (board == null || events == null || catalog == null || scopes == null || scopes.isEmpty()) {

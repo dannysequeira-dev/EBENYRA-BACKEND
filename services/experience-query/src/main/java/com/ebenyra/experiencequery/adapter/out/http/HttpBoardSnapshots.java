@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
 import com.ebenyra.experiencequery.domain.BoardRow;
+import com.ebenyra.experiencequery.domain.MarketType;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
 import java.net.URI;
@@ -108,7 +109,13 @@ public final class HttpBoardSnapshots implements BoardSnapshots {
                                         text(selection, "decimal")))
                                 .toList(),
                         offer.path("line").asString(null),
-                        offer.path("mainMarketId").isString() ? uuid(offer, "mainMarketId") : null));
+                        offer.path("mainMarketId").isString() ? uuid(offer, "mainMarketId") : null,
+                        offer.path("templateId").isString()
+                                ? new MarketType(
+                                        uuid(offer, "templateId"),
+                                        offer.path("templateRevision").asInt(),
+                                        text(offer, "periodCode"))
+                                : null));
             }
         }
         return new Page(boards, offers, body.path("next").isString() ? uuid(body, "next") : null);

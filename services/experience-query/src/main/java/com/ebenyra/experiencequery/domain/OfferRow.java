@@ -21,7 +21,8 @@ public record OfferRow(
         Instant validUntil,
         List<Selection> selections,
         String line,
-        UUID mainMarketId) {
+        UUID mainMarketId,
+        MarketType type) {
 
     public record Selection(String key, String american, String decimal) {}
 

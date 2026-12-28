@@ -1,11 +1,6 @@
 spring:
   application:
     name: trading-operations
-  # Following, recalculation and resumption each wait on other owners, so they do not share one thread.
-  task:
-    scheduling:
-      pool:
-        size: 3
   threads:
     virtual:
       enabled: true

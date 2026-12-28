@@ -1,6 +1,7 @@
 package com.ebenyra.tradingoperations.domain;
 
 import com.ebenyra.common.domain.exceptions.Problem;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -37,6 +38,40 @@ public record FollowRule(
     public record Source(Kind kind, String providerId, String streamId, UUID bookId, UUID profileId, UUID eventId) {}
 
     /**
+     * How far a provider may take a main line by itself. There is no default: a rule that follows a line says it.
+     *
+     * @param largestStep the furthest one message may move the main line from where it is
+     */
+    public record LineBounds(String lowest, String highest, String largestStep) {
+        private static final BigDecimal QUARTER = new BigDecimal("0.25");
+
+        boolean wellFormed() {
+            BigDecimal low = number(lowest);
+            BigDecimal high = number(highest);
+            BigDecimal step = number(largestStep);
+            return low != null && high != null && step != null && low.compareTo(high) <= 0 && step.signum() > 0;
+        }
+
+        /** Whether a main line may move from where it is to the stated line. */
+        public boolean permits(String from, String to) {
+            BigDecimal target = number(to);
+            BigDecimal current = number(from);
+            return target != null
+                    && current != null
+                    && target.remainder(QUARTER).signum() == 0
+                    && target.compareTo(number(lowest)) >= 0
+                    && target.compareTo(number(highest)) <= 0
+                    && target.subtract(current).abs().compareTo(number(largestStep)) <= 0;
+        }
+
+        private static BigDecimal number(String value) {
+            return value != null && value.matches("-?(0|[1-9][0-9]{0,3})(\\.[0-9]{1,2})?")
+                    ? new BigDecimal(value)
+                    : null;
+        }
+    }
+
+    /**
      * A controlled market. It takes its prices from the source, or, when a model is named, has them calculated by that
      * model whenever the source moves.
      *
@@ -50,7 +85,8 @@ public record FollowRule(
             UUID modelId,
             Integer modelVersion,
             List<String> selectionKeys,
-            Boolean followsLine) {
+            Boolean followsLine,
+            LineBounds bounds) {
         public Controlled {
             selectionKeys = selectionKeys == null ? List.of() : List.copyOf(selectionKeys);
         }
@@ -95,7 +131,9 @@ public record FollowRule(
                     || market.selectionKeys().size() > MAX_SELECTIONS
                     || market.selectionKeys().stream().anyMatch(key -> key.length() > 200)
                     || (market.sourceMarketId() != null) != (book && !modelled)
-                    || market.following() && (book || modelled)) {
+                    || market.following() && (book || modelled)
+                    || market.following() != (market.bounds() != null)
+                    || market.following() && !market.bounds().wellFormed()) {
                 throw invalid("Each market appears once, with its revision and either the source or a model");
             }
         }

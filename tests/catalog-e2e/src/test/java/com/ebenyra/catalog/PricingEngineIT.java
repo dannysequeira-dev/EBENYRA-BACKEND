@@ -262,6 +262,12 @@ class PricingEngineIT {
                         .body()
                         .get("modelId")
                         .asString());
+        approveVersion(id, 1, sport, event, eventRevision, home, away);
+        return id;
+    }
+
+    private static void approveVersion(
+            UUID id, int version, UUID sport, UUID event, int eventRevision, UUID home, UUID away) {
         String path = "/internal/v1/models/" + id + "/versions";
         ok(post(
                 models,
@@ -269,7 +275,7 @@ class PricingEngineIT {
                 path,
                 stack.command(
                         "expectedLatestVersion",
-                        0,
+                        version - 1,
                         "coverage",
                         Map.of(
                                 "sportId", sport,
@@ -295,9 +301,8 @@ class PricingEngineIT {
                         "synthetic",
                         "source",
                         "test fixture")));
-        ok(post(models, OPERATIONS, path + "/1/validate", stack.command("expectedRevision", 1)));
-        ok(post(models, OPERATIONS, path + "/1/approve", stack.command("expectedRevision", 2)));
-        return id;
+        ok(post(models, OPERATIONS, path + "/" + version + "/validate", stack.command("expectedRevision", 1)));
+        ok(post(models, OPERATIONS, path + "/" + version + "/approve", stack.command("expectedRevision", 2)));
     }
 
     private static Map<String, Object> score(int home, int away, int weight) {
@@ -407,6 +412,111 @@ class PricingEngineIT {
                         calculation("profileId", profile, "markets", List.of(mainAt(market, 1, "-120", "+100")))))
                 .body();
         ok(publish(live, board));
+    }
+
+    @Test
+    void theAlternatesOfALiveFixtureComeBackOnlyWithAModelOfItsNewState() {
+        var events = new EventFixtures(stack);
+        var markets = new MarketFixtures(stack);
+        String code = "V" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        var game = markets.game(events, totalsSport, code);
+        UUID market = UUID.fromString(ok(markets.market(markets.marketBody(
+                        game.event(),
+                        totalTemplate,
+                        "REGULATION",
+                        List.of(specifier("line", "2.5")),
+                        overUnder(),
+                        true)))
+                .body()
+                .get("id")
+                .asString());
+        UUID profile = UUID.randomUUID();
+        UUID own = UUID.fromString(ok(post(models, OPERATIONS, "/internal/v1/models", stack.command("name", "live")))
+                .body()
+                .get("modelId")
+                .asString());
+        // The fixture of this test has participants of its own.
+        approveVersion(
+                own,
+                1,
+                totalsSport,
+                game.event(),
+                events.revision(game.event()),
+                game.league().home(),
+                game.league().away());
+        var config = stack.command(
+                "profileId",
+                profile,
+                "marketId",
+                market,
+                "expectedVersion",
+                0,
+                "enabled",
+                true,
+                "above",
+                1,
+                "below",
+                1,
+                "increment",
+                "0.5",
+                "modelId",
+                own);
+        config.remove("idempotencyKey");
+        ok(post(trading, OPERATIONS, "/internal/v1/trading/derivative-families", config));
+        String path = "/internal/v1/board/events/" + game.event();
+        int board = ok(post(publication, OPERATIONS, path, stack.command("intent", "ON_BOARD", "expectedRevision", 0)))
+                .body()
+                .get("revision")
+                .asInt();
+        var before = instruction(profile, "SET_MARKET_PRICES", typed(market, 0));
+        before.put("eventId", game.event());
+        before.put("expectedBoardRevision", board);
+        List<UUID> lines = new java.util.ArrayList<>();
+        ok(instruct(trading, before)).body().get("prices").forEach(price -> {
+            UUID line = UUID.fromString(price.get("marketId").asString());
+            if (!line.equals(market)) {
+                lines.add(line);
+            }
+        });
+        assertThat(lines).hasSize(2);
+
+        events.move(game.event(), "IN_PROGRESS");
+        // The request is what makes the publication owner see the new state, so it is refused once.
+        post(publication, OPERATIONS, path, stack.command("intent", "ON_BOARD", "expectedRevision", board));
+        int live = ok(get(publication, OPERATIONS, path + stack.scopeQuery()))
+                .body()
+                .get("revision")
+                .asInt();
+        assertThat(offer(market, profile).get("available").asBoolean()).isFalse();
+        var recalculation = trading.getBean(com.ebenyra.tradingoperations.application.FamilyRecalculationService.class);
+
+        // No model covers the fixture as it now is: a price stated again stands alone.
+        var stated = instruction(profile, "SET_MARKET_PRICES", typed(market, 1));
+        stated.put("eventId", game.event());
+        stated.put("expectedBoardRevision", live);
+        var alone = ok(instruct(trading, stated)).body();
+        assertThat(alone.get("state").asString()).isEqualTo("APPLIED");
+        assertThat(alone.get("prices").size()).isEqualTo(1);
+        recalculation.recalculate();
+        assertThat(current(market, profile).get("version").asLong()).isEqualTo(2);
+
+        approveVersion(
+                own,
+                2,
+                totalsSport,
+                game.event(),
+                events.revision(game.event()),
+                game.league().home(),
+                game.league().away());
+        recalculation.recalculate();
+        var offered = current(market, profile);
+        assertThat(offered.get("version").asLong()).isEqualTo(3);
+        assertThat(offered.get("strategy").asString()).isEqualTo("CARRIED");
+        assertThat(offer(market, profile).get("available").asBoolean()).isTrue();
+        assertThat(lines)
+                .allSatisfy(
+                        line -> assertThat(offer(line, profile).get("available").asBoolean())
+                                .isTrue());
     }
 
     private static Map<String, Object> derived(UUID market, int expected, UUID main) {
@@ -1382,6 +1492,7 @@ class PricingEngineIT {
             @SuppressWarnings("unchecked")
             var controlled = (Map<String, Object>) ((List<?>) rule.get("markets")).getFirst();
             controlled.put("followsLine", true);
+            controlled.put("bounds", Map.of("lowest", "0.5", "highest", "6.5", "largestStep", "1"));
             ok(post(trader, OPERATIONS, "/internal/v1/trading/follow-rules", rule));
 
             quote(feed, "moving", "total-moving", 1, "-110", "2.5");
@@ -1397,7 +1508,17 @@ class PricingEngineIT {
                             .toString())
                     .doesNotContain("total-moving");
 
-            quote(feed, "moving", "total-moving", 2, "-110", "2");
+            // A lost decimal point goes nowhere and leaves no market behind.
+            long markets = CatalogStack.count(
+                    "market_catalog", "SELECT count(*) FROM market WHERE tenant_id = ?", stack.tenant);
+            quote(feed, "moving", "total-moving", 2, "-110", "25");
+            following.follow();
+            assertThat(skips(profile, "LINE_OUT_OF_BOUNDS")).isEqualTo(1);
+            assertThat(CatalogStack.count(
+                            "market_catalog", "SELECT count(*) FROM market WHERE tenant_id = ?", stack.tenant))
+                    .isEqualTo(markets);
+
+            quote(feed, "moving", "total-moving", 3, "-110", "2");
             following.follow();
             assertThat(followed(profile)).isEqualTo(2);
             UUID moved = UUID.fromString(mainLine(profile).get("marketId").asString());
@@ -1409,7 +1530,7 @@ class PricingEngineIT {
             assertThat(offer(total25, profile).get("available").asBoolean()).isTrue();
 
             // Around a whole line with these odds no alternate can be calculated: none stays on offer at an old price.
-            quote(feed, "moving", "total-moving", 3, "-110", "3");
+            quote(feed, "moving", "total-moving", 4, "-110", "3");
             following.follow();
             assertThat(line(UUID.fromString(mainLine(profile).get("marketId").asString())))
                     .isEqualTo("3");

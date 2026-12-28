@@ -121,6 +121,12 @@ fixture revision it was made for.
   /internal/v1/feed/markets/{id}/line-proposals` serves what moves the line. Without a configured family, the line that
   was left is withdrawn. A line that cannot be calculated from the new main line is left out, and S14 suspends its
   earlier offer (`SUPERSEDED_GENERATION`).
+- The rule states the lowest line, the highest line and the largest step of each anchor; there is no default. A line
+  outside them, or no quarter line, is skipped (`LINE_OUT_OF_BOUNDS`) before any market is found or made. The first
+  step is measured from the anchor's own line, later ones from the current main line. A lock on the anchor or on the
+  current main line stops following. A family whose line is followed is named once in a rule.
+- Known limits: the line's sign follows the anchor market's convention, which the provider must be told; a line that
+  returns while it still has an earlier price is held to the move limit of that price.
 
 ## Order of work
 
@@ -174,4 +180,5 @@ It starts only from prices that were published and still stand:
 It acts only while the author of each family configuration may still publish, and no member is locked. The
 publication records the configuration version and author used, and both are checked again, with the locks, before
 pricing and before sending. A change is asked for once when it was applied, whatever lines were refused, and at most
-three times when an owner refused it. A pass has a time limit, and the three workers of S13 do not share a thread.
+three times when an owner refused it. A refusal by S14 after S12 has priced leaves a price that was never published, so
+it is not tried again: the offers stay down until a trader or a new quote states the price. A pass has a time limit, and the three workers of S13 do not share a thread.

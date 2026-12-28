@@ -22,11 +22,11 @@ class FollowTest {
             FollowRule.Kind.BOOK, null, null, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
 
     private static FollowRule.Controlled fed(UUID sourceMarket) {
-        return new FollowRule.Controlled(UUID.randomUUID(), 1, sourceMarket, null, null, null, null);
+        return new FollowRule.Controlled(UUID.randomUUID(), 1, sourceMarket, null, null, null, null, null);
     }
 
     private static FollowRule.Controlled modelled(UUID model, int version, List<String> keys) {
-        return new FollowRule.Controlled(UUID.randomUUID(), 1, null, model, version, keys, null);
+        return new FollowRule.Controlled(UUID.randomUUID(), 1, null, model, version, keys, null, null);
     }
 
     private static FollowRule rule(FollowRule.Source source, FollowRule.Controlled... markets) {
@@ -101,5 +101,19 @@ class FollowTest {
 
     private static FollowOrigin origin(Map<UUID, FollowOrigin.Input> inputs) {
         return new FollowOrigin(UUID.randomUUID(), UUID.randomUUID(), 1, NOW, null, inputs);
+    }
+
+    @Test
+    void aFollowedLineMovesOnlyWithinWhatItsRuleStates() {
+        var bounds = new FollowRule.LineBounds("-10", "10", "1.5");
+
+        assertThat(bounds.permits("-3.5", "-4.5")).isTrue();
+        assertThat(bounds.permits("-1", "0.5")).isTrue();
+        // A lost decimal point, a step too far, a line outside the range and one that is no quarter.
+        assertThat(bounds.permits("-3.5", "-35")).isFalse();
+        assertThat(bounds.permits("-3.5", "-5.25")).isFalse();
+        assertThat(bounds.permits("9.5", "10.25")).isFalse();
+        assertThat(bounds.permits("2.5", "2.6")).isFalse();
+        assertThat(bounds.permits(null, "2.5")).isFalse();
     }
 }

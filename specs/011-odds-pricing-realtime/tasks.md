@@ -102,8 +102,8 @@ guards and foreign-scope reads. T304-T305 are not started.
 - [ ] T310 Family membership in publication, view and realtime; withdrawal on reconfiguration or disabling (DF-08;
   A20, A22).
 - [x] T311 Follow a main line whose points change, resolving unmapped lines to canonical markets (DF-09; A23).
-- [ ] T312 Fresh pricing and family generation after scheduled to live, failing closed (DF-10; A24).
-- [ ] T313 Recalculate families on activation or change of a model or pricing policy, never on a draft (DF-06).
+- [x] T312 Fresh pricing and family generation after scheduled to live, failing closed (DF-10; A24).
+- [x] T313 Recalculate families on activation or change of a model or pricing policy, never on a draft (DF-06).
 
 ## C4 — offered market and live board
 - [ ] T401 Register S14 profile/DB and atomic scoped publication snapshot

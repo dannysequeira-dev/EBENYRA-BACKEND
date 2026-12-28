@@ -11,7 +11,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Versions the rules by which a profile follows a source. */
@@ -120,6 +124,20 @@ public class FollowRuleService {
     /** Every market exists at its revision on the event, and a followed market means the same as the one following. */
     private void requireDefined(Scope scope, FollowRule rule) {
         var source = rule.source();
+        Map<String, Integer> controlled = new HashMap<>();
+        Set<String> moving = new HashSet<>();
+        for (var market : rule.markets()) {
+            defined(scope, market.marketId(), rule.eventId()).family().ifPresent(family -> {
+                controlled.merge(family, 1, Integer::sum);
+                if (market.following()) {
+                    moving.add(family);
+                }
+            });
+        }
+        // A family whose line moves has one market in the rule: the lines around it are not named.
+        if (moving.stream().anyMatch(family -> controlled.get(family) > 1)) {
+            throw Problem.invalid("INVALID_RULE", "A family whose line is followed is named once");
+        }
         for (var market : rule.markets()) {
             MarketDefinition target = defined(scope, market.marketId(), rule.eventId());
             if (target.revision() != market.marketRevision()) {

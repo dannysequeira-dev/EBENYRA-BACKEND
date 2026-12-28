@@ -138,12 +138,13 @@ public class FamilyExpansion {
     private void requireMainLine(
             Scope scope, Instruction wanted, MarketChange change, MarketDefinition definition, String family) {
 
-        boolean elsewhere = transaction
-                .readOnly(() -> instructions.mainLine(scope, wanted.profileId(), definition.eventId(), family))
-                .filter(line -> !line.marketId().equals(change.marketId()))
-                .isPresent();
-        if (elsewhere
-                || prices.held(scope, wanted.profileId(), change.marketId()).derived()) {
+        var pointer = transaction.readOnly(
+                () -> instructions.mainLine(scope, wanted.profileId(), definition.eventId(), family));
+        // The pointer decides where there is one: a refused publication can leave its market with a derived price.
+        boolean other = pointer.isPresent()
+                ? !pointer.get().marketId().equals(change.marketId())
+                : prices.held(scope, wanted.profileId(), change.marketId()).derived();
+        if (other) {
             throw Problem.conflict("NOT_THE_MAIN_LINE", "Odds are stated for the main line of a family only");
         }
     }

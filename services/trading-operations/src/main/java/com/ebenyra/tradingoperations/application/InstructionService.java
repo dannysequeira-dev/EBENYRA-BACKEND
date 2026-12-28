@@ -241,6 +241,13 @@ public class InstructionService {
             throw Problem.conflict("INCOMPLETE_FAMILY", "A published market is neither priced nor named as withdrawn");
         }
         // One instruction is in flight for the event, so the pointer seen here is the one that will be replaced.
+        if (publication.moves().stream()
+                        .map(Instruction.Move::familyId)
+                        .distinct()
+                        .count()
+                != publication.moves().size()) {
+            throw Problem.conflict("FAMILY_ONE_MAIN_LINE", "An instruction moves a family's main line once");
+        }
         for (var move : publication.moves()) {
             var current = store.mainLine(scope, instruction.profileId(), publication.eventId(), move.familyId());
             long revision = current.map(MainLine::revision).orElse(0L);

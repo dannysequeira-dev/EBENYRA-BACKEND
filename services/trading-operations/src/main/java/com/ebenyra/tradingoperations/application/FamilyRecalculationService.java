@@ -97,7 +97,7 @@ public class FamilyRecalculationService {
             }
             taken++;
             try {
-                recalculate(target);
+                recalculate(target, end);
             } catch (Problem problem) {
                 if (problem.kind() == ErrorKind.UNAVAILABLE) {
                     LOG.debug("Recalculation is tried again: {}", problem.code());
@@ -132,7 +132,7 @@ public class FamilyRecalculationService {
     /** What an event is judged against: everything here is read, nothing is remembered between passes. */
     private record Now(long policy, RecalculationReads.Board board, Map<UUID, Optional<Integer>> covering) {}
 
-    private void recalculate(FamilyStore.Target target) {
+    private void recalculate(FamilyStore.Target target, Instant end) {
         Scope scope = target.scope();
         Optional<Instruction> last =
                 transaction.readOnly(() -> store.lastApplied(scope, target.profileId(), target.eventId()));
@@ -147,6 +147,9 @@ public class FamilyRecalculationService {
         List<Member> members = new ArrayList<>();
         List<UUID> withdrawn = new ArrayList<>();
         for (UUID id : memberIds) {
+            if (now().isAfter(end)) {
+                return;
+            }
             var definition = definitions.find(scope, id).filter(found -> "DEFINED".equals(found.state()));
             if (definition.isEmpty()) {
                 withdrawn.add(id);

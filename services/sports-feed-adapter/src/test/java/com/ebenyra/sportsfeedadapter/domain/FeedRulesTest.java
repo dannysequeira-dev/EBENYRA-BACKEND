@@ -98,4 +98,35 @@ class FeedRulesTest {
                 .isNotEqualTo(proposal(NOW, expires, selection("over", "-116"), selection("under", "-105"))
                         .hash());
     }
+
+    @Test
+    void onlyVersionTwoStatesTheLineAndItsHashCoversIt() {
+        Proposal plain = decimal("1.91");
+
+        assertThat(versioned(plain, 2, "2.5").hash())
+                .isNotEqualTo(versioned(plain, 2, "3").hash());
+        assertThat(versioned(plain, 1, null).hash()).isEqualTo(plain.hash());
+        assertThat(versioned(plain, 2, "-3.5").mainLine()).isEqualTo("-3.5");
+        assertThatThrownBy(() -> versioned(plain, 1, "2.5")).hasMessageContaining("version 2 states the main line");
+        assertThatThrownBy(() -> versioned(plain, 2, null)).hasMessageContaining("version 2 states the main line");
+        assertThatThrownBy(() -> versioned(plain, 2, "two")).hasMessageContaining("version 2 states the main line");
+    }
+
+    private static Proposal versioned(Proposal from, int version, String mainLine) {
+        return new Proposal(
+                version,
+                from.providerId(),
+                from.streamId(),
+                from.messageId(),
+                from.sequence(),
+                from.cursor(),
+                from.observedAt(),
+                from.expiresAt(),
+                from.externalEventId(),
+                from.externalMarketId(),
+                from.oddsFormat(),
+                from.selections(),
+                from.reason(),
+                mainLine);
+    }
 }

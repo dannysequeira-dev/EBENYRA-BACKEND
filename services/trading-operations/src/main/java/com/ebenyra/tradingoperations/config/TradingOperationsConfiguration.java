@@ -39,6 +39,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -53,6 +54,18 @@ import tools.jackson.databind.json.JsonMapper;
     ModelProperties.class
 })
 public class TradingOperationsConfiguration {
+
+    /**
+     * Following, recalculation and resumption each wait on other owners, so they do not share one thread. Stated as a
+     * bean because the scheduler that virtual threads bring runs fixed-delay work one task at a time.
+     */
+    @Bean
+    ThreadPoolTaskScheduler taskScheduler() {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(3);
+        scheduler.setThreadNamePrefix("trading-scheduled-");
+        return scheduler;
+    }
 
     @Bean
     HttpPricing pricing(

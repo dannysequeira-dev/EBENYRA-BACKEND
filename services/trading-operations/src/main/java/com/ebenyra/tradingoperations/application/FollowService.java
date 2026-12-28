@@ -273,13 +273,30 @@ public class FollowService {
             List<Instruction.Move> moves,
             Set<UUID> withdrawn) {
         String family = definition.family().orElseThrow(() -> new Skipped("NOT_A_LINE_MARKET"));
+        var pointer = transaction.readOnly(() -> store.mainLine(scope, rule.profileId(), rule.eventId(), family));
+        UUID from = pointer.map(MainLine::marketId).orElse(null);
+        String current = from == null
+                ? definition.specifiers().get("line")
+                : definitions
+                        .find(scope, from)
+                        .map(found -> found.specifiers().get("line"))
+                        .orElse(null);
+        // Judged before any market is found or made, so that a wrong line in a feed leaves nothing behind.
+        if (!anchor.bounds().permits(current, line)) {
+            throw new Skipped("LINE_OUT_OF_BOUNDS");
+        }
+        if (transaction.readOnly(() -> guard.locked(
+                scope,
+                rule.profileId(),
+                from == null ? List.of(anchor.marketId()) : List.of(anchor.marketId(), from),
+                clock.instant()))) {
+            throw new Skipped("LOCKED");
+        }
         var market =
                 familyMarkets.lines(scope, anchor.marketId(), List.of(line)).get(line);
         if (market == null) {
             throw new Skipped("LINE_UNAVAILABLE");
         }
-        var pointer = transaction.readOnly(() -> store.mainLine(scope, rule.profileId(), rule.eventId(), family));
-        UUID from = pointer.map(MainLine::marketId).orElse(null);
         if (!market.marketId().equals(from)) {
             moves.add(new Instruction.Move(
                     from, market.marketId(), pointer.map(MainLine::revision).orElse(0L), family));
@@ -388,7 +405,8 @@ public class FollowService {
                     throw new Skipped("SOURCE_SUSPENDED");
                 }
                 if (change.strategy() == MarketChange.Strategy.MANUAL_ONE_SIDE
-                        || change.strategy() == MarketChange.Strategy.CARRIED) {
+                        || change.strategy() == MarketChange.Strategy.CARRIED
+                        || change.strategy() == MarketChange.Strategy.DERIVED) {
                     throw new Skipped("UNSUPPORTED_SOURCE");
                 }
                 Instant quoted = change.quotedAt() == null ? last.receivedAt() : change.quotedAt();

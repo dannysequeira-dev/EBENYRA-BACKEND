@@ -19,9 +19,12 @@ public class ProjectionService {
 
     private final Deliveries deliveries;
     private final ProjectionStore store;
+    private final TickerService ticker;
     private final UnitOfWork transaction;
 
-    public ProjectionService(Deliveries deliveries, ProjectionStore store, UnitOfWork transaction) {
+    public ProjectionService(
+            Deliveries deliveries, ProjectionStore store, UnitOfWork transaction, TickerService ticker) {
+        this.ticker = ticker;
         this.deliveries = deliveries;
         this.store = store;
         this.transaction = transaction;
@@ -35,8 +38,13 @@ public class ProjectionService {
         apply(delivery, eventId, scope -> store.authority(scope, eventId, boardRevision, until));
     }
 
-    public void offered(Delivery delivery, OfferRow row) {
-        apply(delivery, row.eventId(), scope -> store.offer(scope, row));
+    public void offered(Delivery delivery, OfferRow row, String cause) {
+        apply(delivery, row.eventId(), scope -> {
+            // A fact that the view does not take, because it is older, is no change either.
+            if (store.offer(scope, row)) {
+                ticker.published(scope, row, cause);
+            }
+        });
     }
 
     /** Hides an event of which a fact could not be applied. */

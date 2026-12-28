@@ -43,8 +43,8 @@ public interface ProjectionStore {
     /** Keeps the extension for the board revision it names; an earlier time or revision changes nothing. */
     void authority(Scope scope, UUID eventId, long boardRevision, Instant until);
 
-    /** Keeps the offer unless a later or the same revision is held. */
-    void offer(Scope scope, OfferRow row);
+    /** Keeps the offer unless a later or the same revision is held; says whether it was kept. */
+    boolean offer(Scope scope, OfferRow row);
 
     /** Hides the event for good in this projection: its facts contradict each other. */
     void distrust(Scope scope, UUID eventId);

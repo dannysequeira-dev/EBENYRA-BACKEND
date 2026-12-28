@@ -63,6 +63,11 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
         permissions: ["trading:instruct", "trading:publish", "trading:read"]
         scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      # The board query service, which reads the feed for the staff ticker and does nothing else.
+      experience-query:
+        token-sha256: ${EBENYRA_CALLER_EXPERIENCE_SHA256}
+        permissions: ["trading:read"]
+        scopes: ${EBENYRA_CALLER_EXPERIENCE_SCOPES}
   # The pricing owner is asked with this service's own credential.
   pricing:
     url: ${EBENYRA_PRICING_URL}

@@ -75,6 +75,9 @@
       <Field type="com.ebenyra.tradingoperations.application.port.LinePrices"/>
       <Field type="com.ebenyra.tradingoperations.application.LineProfileService"/>
       <Field type="com.ebenyra.tradingoperations.application.port.LineProfileStore"/>
+      <Field type="com.ebenyra.experiencequery.application.TickerService"/>
+      <Field type="com.ebenyra.experiencequery.application.port.TickerStore"/>
+      <Field type="com.ebenyra.experiencequery.application.port.TradingFeed"/>
       <Field type="com.ebenyra.marketpublication.application.AuthorityService"/>
       <Field type="com.ebenyra.infrastructure.messaging.ConsumerPositions"/>
       <Field type="com.ebenyra.infrastructure.messaging.FactQuarantine"/>

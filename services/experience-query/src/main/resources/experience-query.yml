@@ -80,6 +80,10 @@ ebenyra:
       url: ${EBENYRA_CATALOG_URL}
       token: ${EBENYRA_CATALOG_TOKEN}
     scopes: ${EBENYRA_PROJECTION_SCOPES}
+    # S13, read once per book and cycle for the staff ticker with a credential that may only read trading.
+    trading:
+      url: ${EBENYRA_TRADING_FEED_URL:}
+      token: ${EBENYRA_TRADING_FEED_TOKEN:}
     # tenant/book/profile of each book's MAIN pricing profile; a book without one shows no price to players.
     main-profiles: ${EBENYRA_PROJECTION_MAIN_PROFILES:}
     # Sport identifiers in the order navigation lists them; the rest follow by identifier.

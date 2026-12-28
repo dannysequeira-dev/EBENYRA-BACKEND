@@ -147,6 +147,8 @@ class PricingEngineIT {
                                 WITHOUT_ORM,
                                 "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                                 "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                                "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha("synthetic-experience-trading-token"),
+                                "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + scopes,
                                 "--EBENYRA_PRICING_URL=" + pricingUrl,
                                 "--EBENYRA_PRICING_TOKEN=synthetic-trading-token",
                                 "--EBENYRA_MODELS_URL=" + CatalogStack.url(models),
@@ -901,6 +903,25 @@ class PricingEngineIT {
         assertThat(priced.get("line").asString()).isEqualTo("48.5");
         assertThat(priced.get("selections").size()).isEqualTo(2);
         assertThat(priced.get("selections").get(0).get("american").asString()).isNotBlank();
+
+        // The board query service reads the same with its own credential.
+        var read = new com.ebenyra.experiencequery.adapter.out.http.HttpTradingFeed(
+                        java.net.URI.create(CatalogStack.url(trading)),
+                        "synthetic-experience-trading-token",
+                        org.springframework.web.client.RestClient.builder(),
+                        CatalogStack.JSON,
+                        trading.getBean(com.ebenyra.infrastructure.platform.TransportPolicy.class))
+                        .transitions(
+                                new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book),
+                                java.time.Instant.parse(since),
+                                0)
+                        .stream()
+                        .filter(transition -> transition.profileId().equals(profile))
+                        .toList();
+        assertThat(read).hasSize(2);
+        assertThat(read.get(1).markets().get(0).line()).isEqualTo("48.5");
+        assertThat(read.get(1).markets().get(0).odds()).hasSize(2);
+        assertThat(read.get(1).generationId()).isNotNull();
 
         long first = mine.get(0).get("sequence").asLong();
         assertThat(ok(get(trading, OPERATIONS, path + "&after=" + first + "&limit=1"))

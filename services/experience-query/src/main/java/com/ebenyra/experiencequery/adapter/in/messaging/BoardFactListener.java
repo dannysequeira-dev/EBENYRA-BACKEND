@@ -110,9 +110,21 @@ public class BoardFactListener implements FactHandler {
                 projection.authorityRenewed(
                         delivery, event, number(payload, "boardRevision"), instant(payload, "authorityUntil"));
             }
-            case "MarketOpened", "MarketResumed" -> projection.offered(delivery, offer(fact, event, "OPEN"));
-            case "MarketSuspended" -> projection.offered(delivery, offer(fact, event, "SUSPENDED"));
-            case "MarketClosed" -> projection.offered(delivery, offer(fact, event, "CLOSED"));
+            case "MarketOpened", "MarketResumed" ->
+                projection.offered(
+                        delivery,
+                        offer(fact, event, "OPEN"),
+                        payload.path("cause").asString(null));
+            case "MarketSuspended" ->
+                projection.offered(
+                        delivery,
+                        offer(fact, event, "SUSPENDED"),
+                        payload.path("cause").asString(null));
+            case "MarketClosed" ->
+                projection.offered(
+                        delivery,
+                        offer(fact, event, "CLOSED"),
+                        payload.path("cause").asString(null));
             default -> throw unreadable(fact);
         }
     }

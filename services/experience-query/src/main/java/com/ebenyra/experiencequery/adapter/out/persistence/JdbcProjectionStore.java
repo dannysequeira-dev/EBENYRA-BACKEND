@@ -157,7 +157,7 @@ public class JdbcProjectionStore implements ProjectionStore {
     }
 
     @Override
-    public void offer(Scope scope, OfferRow row) {
+    public boolean offer(Scope scope, OfferRow row) {
         boolean before = wasShown(scope, row.eventId());
         int changed = statement(scope, row.eventId(), """
                         INSERT INTO offer (tenant_id, book_id, profile_id, market_id, event_id, revision, state,
@@ -185,6 +185,7 @@ public class JdbcProjectionStore implements ProjectionStore {
         if (changed > 0) {
             log.append(scope, row.eventId(), before);
         }
+        return changed > 0;
     }
 
     @Override

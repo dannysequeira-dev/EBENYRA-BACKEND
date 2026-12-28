@@ -4,10 +4,13 @@ import static com.ebenyra.catalog.CatalogStack.ok;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.experiencequery.application.ProjectionService;
+import com.ebenyra.experiencequery.application.TickerService;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Delivery;
 import com.ebenyra.experiencequery.domain.EventCard;
+import com.ebenyra.experiencequery.domain.FeedTransition;
 import com.ebenyra.experiencequery.domain.OfferRow;
+import com.ebenyra.experiencequery.domain.TickerEntry;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -103,7 +106,145 @@ class ExperienceQueryIT {
                         soon,
                         List.of(new OfferRow.Selection("HOME", "+100", "2.00")),
                         null,
-                        null));
+                        null),
+                null);
+    }
+
+    @Test
+    void theTickerNamesWhoChangedAPriceWhicheverArrivesFirstAndNobodyForAnotherCause() {
+        var scope = new com.ebenyra.common.domain.valueobjects.Scope(stack.tenant, stack.book);
+        var store = experience.getBean(com.ebenyra.experiencequery.application.port.TickerStore.class);
+        UUID profile = UUID.randomUUID();
+        UUID market = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        UUID known = UUID.randomUUID();
+        UUID late = UUID.randomUUID();
+        var told = new java.util.ArrayList<FeedTransition>();
+        var ticker = new TickerService(
+                store,
+                (of, since, after) -> List.copyOf(told),
+                experience.getBean(com.ebenyra.common.application.ports.UnitOfWork.class),
+                java.time.Clock.systemUTC());
+
+        // The instruction is read before its fact arrives.
+        told.add(calculated(1, profile, market, event, known, "trader-one", "+100"));
+        ticker.read(scope);
+        publish(event, profile, market, 1, "OPEN", known, 1, "+100");
+        // The next fact arrives before its instruction is read.
+        publish(event, profile, market, 2, "OPEN", late, 2, "-120");
+        told.add(calculated(2, profile, market, event, late, "trader-two", "-120"));
+        ticker.read(scope);
+        ticker.read(scope);
+        // A hold changes the state and no price version.
+        publish(event, profile, market, 3, "SUSPENDED", late, 2, "-120");
+
+        var entries = entries(market);
+        assertThat(entries)
+                .extracting(entry -> entry.kind() + " " + entry.actor())
+                .containsExactly(
+                        "CALCULATED trader-one",
+                        "PUBLISHED trader-one",
+                        "PUBLISHED null",
+                        "ATTRIBUTION trader-two",
+                        "CALCULATED trader-two",
+                        "PUBLISHED null");
+        assertThat(entries.get(2).oldOdds().get(0).american()).isEqualTo("+100");
+        assertThat(entries.get(2).newOdds().get(0).american()).isEqualTo("-120");
+        assertThat(entries.get(3).refersTo()).isEqualTo(entries.get(2).sequence());
+        assertThat(entries.get(5).cause()).isEqualTo("synthetic-hold");
+        assertThat(entries.get(5).offerState()).isEqualTo("SUSPENDED");
+    }
+
+    private FeedTransition calculated(
+            long sequence, UUID profile, UUID market, UUID event, UUID generation, String actor, String american) {
+        return new FeedTransition(
+                sequence,
+                "CALCULATED",
+                null,
+                Instant.now(),
+                UUID.randomUUID(),
+                profile,
+                event,
+                actor,
+                "synthetic",
+                generation,
+                List.of(new FeedTransition.Market(
+                        market,
+                        "MANUAL",
+                        null,
+                        null,
+                        event,
+                        null,
+                        List.of(new OfferRow.Selection("HOME", american, "2.00")),
+                        true)));
+    }
+
+    private void publish(
+            UUID event,
+            UUID profile,
+            UUID market,
+            long revision,
+            String state,
+            UUID generation,
+            long priceVersion,
+            String american) {
+        projection.offered(
+                delivery("MarketOpened", market, revision, state + generation),
+                new OfferRow(
+                        event,
+                        profile,
+                        market,
+                        revision,
+                        state,
+                        1,
+                        generation,
+                        priceVersion,
+                        1,
+                        soon,
+                        List.of(new OfferRow.Selection("HOME", american, "2.00")),
+                        null,
+                        null),
+                "SUSPENDED".equals(state) ? "synthetic-hold" : null);
+    }
+
+    private java.util.List<TickerEntry> entries(UUID market) {
+        var entries = new java.util.ArrayList<TickerEntry>();
+        try (var connection = CatalogStack.connect("experience_query", "owner");
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery("SELECT sequence, content FROM ticker_entry ORDER BY sequence")) {
+            while (rows.next()) {
+                var entry = CatalogStack.JSON.readValue(rows.getString("content"), TickerEntry.class);
+                if (market.equals(entry.marketId())) {
+                    entries.add(new TickerEntry(
+                            rows.getLong("sequence"),
+                            entry.kind(),
+                            entry.eventId(),
+                            entry.profileId(),
+                            entry.marketId(),
+                            entry.oldLine(),
+                            entry.newLine(),
+                            entry.oldOdds(),
+                            entry.newOdds(),
+                            entry.offerState(),
+                            entry.instructionState(),
+                            entry.code(),
+                            entry.source(),
+                            entry.strategy(),
+                            entry.actor(),
+                            entry.reason(),
+                            entry.cause(),
+                            entry.instructionId(),
+                            entry.generationId(),
+                            entry.priceVersion(),
+                            entry.refersTo(),
+                            entry.at(),
+                            entry.timeSource()));
+                }
+            }
+        } catch (java.sql.SQLException failed) {
+            throw new IllegalStateException(failed);
+        }
+        return entries;
     }
 
     private boolean shown(UUID event) {

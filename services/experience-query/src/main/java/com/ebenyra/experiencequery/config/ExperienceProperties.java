@@ -16,7 +16,8 @@ public record ExperienceProperties(
         Owner catalog,
         List<String> scopes,
         List<String> mainProfiles,
-        List<UUID> sportOrder) {
+        List<UUID> sportOrder,
+        Owner trading) {
 
     public record Owner(URI url, String token) {}
 
@@ -27,5 +28,10 @@ public record ExperienceProperties(
         scopes = List.copyOf(scopes);
         mainProfiles = mainProfiles == null ? List.of() : List.copyOf(mainProfiles);
         sportOrder = sportOrder == null ? List.of() : List.copyOf(sportOrder);
+        // Without it the ticker shows published changes only.
+        if (trading != null
+                && (trading.url() == null || trading.url().toString().isEmpty())) {
+            trading = null;
+        }
     }
 }

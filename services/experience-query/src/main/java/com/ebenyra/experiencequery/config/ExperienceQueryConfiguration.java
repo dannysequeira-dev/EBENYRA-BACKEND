@@ -6,6 +6,7 @@ import com.ebenyra.experiencequery.adapter.out.auth.ConfiguredIssuers;
 import com.ebenyra.experiencequery.adapter.out.http.HttpBoardSnapshots;
 import com.ebenyra.experiencequery.adapter.out.http.HttpCatalogNames;
 import com.ebenyra.experiencequery.adapter.out.http.HttpEventCards;
+import com.ebenyra.experiencequery.adapter.out.http.HttpTradingFeed;
 import com.ebenyra.experiencequery.application.CardService;
 import com.ebenyra.experiencequery.application.NavigationService;
 import com.ebenyra.experiencequery.application.ProjectionService;
@@ -13,6 +14,7 @@ import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.RebuildService;
 import com.ebenyra.experiencequery.application.SessionService;
 import com.ebenyra.experiencequery.application.StreamService;
+import com.ebenyra.experiencequery.application.TickerService;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
 import com.ebenyra.experiencequery.application.port.CardStore;
 import com.ebenyra.experiencequery.application.port.CatalogNames;
@@ -22,6 +24,8 @@ import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.application.port.SessionStore;
 import com.ebenyra.experiencequery.application.port.StreamStore;
+import com.ebenyra.experiencequery.application.port.TickerStore;
+import com.ebenyra.experiencequery.application.port.TradingFeed;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
@@ -112,8 +116,24 @@ public class ExperienceQueryConfiguration {
     }
 
     @Bean
-    ProjectionService projectionService(Deliveries deliveries, ProjectionStore store, UnitOfWork transaction) {
-        return new ProjectionService(deliveries, store, transaction);
+    ProjectionService projectionService(
+            Deliveries deliveries, ProjectionStore store, UnitOfWork transaction, TickerService ticker) {
+        return new ProjectionService(deliveries, store, transaction, ticker);
+    }
+
+    @Bean
+    TradingFeed tradingFeed(
+            ExperienceProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
+        var trading = properties.trading();
+        if (trading == null) {
+            return (scope, since, after) -> List.of();
+        }
+        return new HttpTradingFeed(trading.url(), trading.token(), builder, json, transport);
+    }
+
+    @Bean
+    TickerService tickerService(TickerStore ticker, TradingFeed feed, UnitOfWork transaction) {
+        return new TickerService(ticker, feed, transaction, Clock.systemUTC());
     }
 
     @Bean

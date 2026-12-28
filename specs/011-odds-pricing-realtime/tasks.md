@@ -74,8 +74,9 @@ HTTP, exact band boundaries, three-way redistribution values and the contract's 
   same normalized contract, resume/gap/duplicate and health; tests. FEED-02.
 - [ ] T303 Register S13 scoped instructions/history/status and workflow,
   immutable old/new values and calculation audit. TD-01/02.
-- [ ] T304 Versioned MAIN/alternate profiles, main-line pointer, follow
-  precedence and lock/expiry, version/conflict guards. TD-03; A05–06.
+- [x] T304 Versioned MAIN/alternate profiles, main-line pointer, follow
+  precedence and lock/expiry, version/conflict guards. TD-03; A05–06. A registered, unretired profile is required to
+  price; no profile inherits from another and none is assigned to a player.
 - [ ] T305 Durable idempotent orchestration, complete generation and
   ambiguity/status lookup, stale/out-of-order race and fail-closed suspension.
   TD-04; A04/A06/A12.

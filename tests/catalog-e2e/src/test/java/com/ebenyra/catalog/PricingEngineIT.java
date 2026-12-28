@@ -2331,6 +2331,10 @@ class PricingEngineIT {
         board("ON_BOARD", off);
         assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
         obeysTheFactContract();
+        var contract = published();
+        assertThat(contract.check("pricing-engine")).contains("PriceVersionPublished", "PricingPolicyChanged");
+        assertThat(contract.check("trading-operations")).contains("TradingInstructionDecided", "MainLineChanged");
+        assertThat(contract.check("probability-model")).contains("ModelVersionApproved");
         // Every offer fact says what the market is defined as, also after a suspension and a resume.
         assertThat(CatalogStack.count(
                         "market_publication",
@@ -2378,6 +2382,14 @@ class PricingEngineIT {
                                 + " WHERE latest.payload -> 'authorityUntil' IS NULL",
                         event.toString()))
                 .isEqualTo(1);
+    }
+
+    private static FactContract published() {
+        try {
+            return FactContract.published();
+        } catch (java.io.IOException failed) {
+            throw new IllegalStateException(failed);
+        }
     }
 
     private static void obeysTheFactContract() {

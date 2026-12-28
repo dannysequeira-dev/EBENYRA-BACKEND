@@ -216,7 +216,7 @@ channel, the other scenarios of T507, and a load test with slow readers before a
   Built and tested. Open: tests of a command in flight against a market fact, market reconcile, and the S10 cutover
   with a legacy row; the bounds stated in ADR-028 "Not built".
 - [ ] K08 S12 relay; a newer accepted price locks only the offer it supersedes (9).
-  Built and tested. Open: a command in flight against a price fact and price reconcile have no test of their own. No S12 facts are in contracts/facts/catalog-facts.v1.json yet.
+  Built and tested. Open: a command in flight against a price fact and price reconcile have no test of their own. The S08, S11, S12 and S13 facts are stated in contracts/facts/catalog-facts.v1.json and checked against what the tests write.
 - [ ] K09 Invalidation commands for provider degradation, model retirement, trading suspension and policy, repeated
   until acknowledged (9).
   Model retirement, feed degradation, pricing policy and trading suspension built.

@@ -543,6 +543,199 @@
           "optional": {}
         }
       }
+    },
+    "sports-feed-adapter": {
+      "exclusive": [
+        [
+          "FeedDegraded",
+          "FeedRecovered"
+        ]
+      ],
+      "facts": {
+        "OddsProposalAccepted": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "OddsProposal"
+          ],
+          "required": {
+            "receiptId": "uuid",
+            "providerId": "string",
+            "marketId": "uuid",
+            "marketRevision": "integer",
+            "sequence": "integer",
+            "expiresAt": "instant"
+          }
+        },
+        "FeedDegraded": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "FeedStream"
+          ],
+          "required": {
+            "providerId": "string",
+            "streamId": "string",
+            "lastSequence": "integer"
+          }
+        },
+        "FeedRecovered": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "FeedStream"
+          ],
+          "required": {
+            "providerId": "string",
+            "streamId": "string",
+            "lastSequence": "integer"
+          }
+        }
+      }
+    },
+    "probability-model": {
+      "exclusive": [
+        [
+          "ModelVersionApproved",
+          "ModelVersionRetired"
+        ]
+      ],
+      "facts": {
+        "ModelVersionApproved": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "ModelVersion"
+          ],
+          "required": {
+            "modelId": "uuid",
+            "version": "integer",
+            "eventId": "uuid",
+            "eventRevision": "integer",
+            "artifactHash": "string"
+          }
+        },
+        "ModelVersionRetired": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "ModelVersion"
+          ],
+          "required": {
+            "modelId": "uuid",
+            "version": "integer",
+            "eventId": "uuid",
+            "eventRevision": "integer",
+            "artifactHash": "string"
+          }
+        }
+      }
+    },
+    "pricing-engine": {
+      "exclusive": [],
+      "facts": {
+        "PriceVersionPublished": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketPrice"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "priceVersion": "integer",
+            "generationId": "uuid",
+            "generationMarkets": "uuids",
+            "eventId": "uuid",
+            "eventRevision": "integer",
+            "marketRevision": "integer",
+            "policyVersion": "integer",
+            "validUntil": "instant"
+          }
+        },
+        "PricingRejected": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "PriceRefusal"
+          ],
+          "required": {
+            "code": "string",
+            "profileId": "uuid",
+            "commandKey": "string"
+          },
+          "optional": {
+            "marketId": "uuid"
+          }
+        },
+        "PricingPolicyChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "PricingPolicy"
+          ],
+          "required": {
+            "policyVersion": "integer"
+          }
+        }
+      }
+    },
+    "trading-operations": {
+      "exclusive": [],
+      "facts": {
+        "TradingInstructionDecided": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "TradingInstruction"
+          ],
+          "required": {
+            "instructionId": "uuid",
+            "type": "string",
+            "profileId": "uuid",
+            "marketIds": "uuids",
+            "state": "string"
+          },
+          "optional": {
+            "generationId": "uuid",
+            "refusalCode": "string"
+          }
+        },
+        "TradingInstructionSettled": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "TradingInstruction"
+          ],
+          "required": {
+            "instructionId": "uuid",
+            "state": "string",
+            "eventId": "uuid",
+            "generationId": "uuid"
+          },
+          "optional": {
+            "refusalCode": "string"
+          }
+        },
+        "MainLineChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "TradingMainLine"
+          ],
+          "required": {
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "familyId": "string",
+            "marketId": "uuid",
+            "instructionId": "uuid",
+            "revision": "integer"
+          }
+        },
+        "TradingSuspensionChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "TradingSuspension"
+          ],
+          "required": {
+            "profileId": "uuid",
+            "marketId": "uuid",
+            "suspended": "boolean",
+            "version": "integer",
+            "actor": "string",
+            "reason": "string"
+          }
+        }
+      }
     }
   }
 }

@@ -1,12 +1,17 @@
 package com.ebenyra.catalog;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 
@@ -26,6 +31,30 @@ final class FactContract {
 
     JsonNode producers() {
         return producers;
+    }
+
+    /** Every fact that a producer has written to its outbox, against its contract; answers the types seen. */
+    Set<String> check(String producer) {
+        var seen = new HashSet<String>();
+        var problems = new ArrayList<String>();
+        try (var connection = CatalogStack.connect(producer.replace('-', '_'), "owner");
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery(
+                        "SELECT event_type, schema_version, aggregate_type, payload::text FROM outbox_event")) {
+            while (rows.next()) {
+                seen.add(rows.getString(1));
+                problems.addAll(problems(
+                        producer,
+                        rows.getString(1),
+                        rows.getInt(2),
+                        rows.getString(3),
+                        CatalogStack.JSON.readTree(rows.getString(4))));
+            }
+        } catch (SQLException failed) {
+            throw new IllegalStateException(failed);
+        }
+        assertThat(problems).isEmpty();
+        return seen;
     }
 
     List<String> problems(String producer, String type, int schemaVersion, String aggregateType, JsonNode payload) {
@@ -75,6 +104,7 @@ final class FactContract {
                                         && selection.path("key").isString()
                                         && selection.path("american").isString()
                                         && selection.path("decimal").isString());
+            case "uuids" -> value.isArray() && value.valueStream().allMatch(one -> is("uuid", one));
             case "uuid|null" -> value.isNull() || is("uuid", value);
             case "uuid" -> {
                 try {

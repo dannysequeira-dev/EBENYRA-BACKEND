@@ -120,10 +120,14 @@ class SportsFeedAdapterIT {
     }
 
     @AfterAll
-    static void stop() {
-        feed.close();
-        provider.stop(0);
-        stack.close();
+    static void stop() throws IOException {
+        try {
+            FactContract.published().check("sports-feed-adapter");
+        } finally {
+            feed.close();
+            provider.stop(0);
+            stack.close();
+        }
     }
 
     private static UUID market() {

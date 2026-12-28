@@ -1257,6 +1257,31 @@ class PricingEngineIT {
                 .body()
                 .get("instructions");
         assertThat(history.size()).isGreaterThanOrEqualTo(3);
+        // By period, profile and source without naming a market; an unbounded question is refused.
+        String since = "/internal/v1/trading/history" + stack.scopeQuery() + "&limit=100&from="
+                + Instant.now().minusSeconds(3_600);
+        var all = ok(get(trading, OPERATIONS, since)).body().get("instructions");
+        assertThat(all.size()).isGreaterThanOrEqualTo(history.size());
+        var oldest = history.get(0);
+        String profiled = since + "&profileId=" + oldest.get("profileId").asString();
+        assertThat(ok(get(trading, OPERATIONS, profiled)).body().get("instructions"))
+                .allMatch(one -> one.get("profileId").equals(oldest.get("profileId")))
+                .isNotEmpty();
+        assertThat(ok(get(trading, OPERATIONS, since + "&source=trader")).body().get("instructions"))
+                .isNotEmpty();
+        assertThat(ok(get(trading, OPERATIONS, since + "&source=nobody")).body().get("instructions"))
+                .isEmpty();
+        assertThat(ok(get(trading, OPERATIONS, since + "&eventId=" + event))
+                        .body()
+                        .get("instructions"))
+                .isNotEmpty();
+        assertThat(ok(get(trading, OPERATIONS, since + "&until=" + Instant.now().minusSeconds(3_000)))
+                        .body()
+                        .get("instructions"))
+                .isEmpty();
+        assertThat(get(trading, OPERATIONS, "/internal/v1/trading/history" + stack.scopeQuery())
+                        .status())
+                .isEqualTo(400);
         var foreign = new LinkedHashMap<>(set);
         foreign.put("bookId", UUID.randomUUID());
         assertThat(instruct(trading, foreign).status()).isEqualTo(403);

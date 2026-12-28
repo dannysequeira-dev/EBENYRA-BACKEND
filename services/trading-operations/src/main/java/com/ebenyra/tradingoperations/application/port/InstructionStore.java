@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.domain.EventControl;
+import com.ebenyra.tradingoperations.domain.HistoryQuery;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.Transition;
@@ -23,7 +24,7 @@ public interface InstructionStore {
     boolean decide(Scope scope, Instruction instruction, String actor);
 
     /** Instructions that name the market, oldest first, after the given one. */
-    List<Instruction> history(Scope scope, UUID marketId, UUID after, int limit);
+    List<Instruction> history(Scope scope, HistoryQuery query, int limit);
 
     /** States recorded at or after {@code since} and after the sequence, in sequence order. */
     List<Transition> transitions(Scope scope, Instant since, long after, int limit);

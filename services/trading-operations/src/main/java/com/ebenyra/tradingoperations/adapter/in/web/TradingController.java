@@ -5,9 +5,11 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.tradingoperations.application.InstructionService;
 import com.ebenyra.tradingoperations.application.SuspensionService;
+import com.ebenyra.tradingoperations.domain.HistoryQuery;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.Suspension;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -188,10 +190,18 @@ public class TradingController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
-            @RequestParam UUID marketId,
+            @RequestParam(required = false) UUID marketId,
+            @RequestParam(required = false) UUID eventId,
+            @RequestParam(required = false) UUID profileId,
+            @RequestParam(required = false) String source,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant until,
             @RequestParam(required = false) UUID after,
             @RequestParam(defaultValue = "50") int limit) {
         caller.require("trading:read");
-        return instructions.history(caller.scope(tenantId, bookId), marketId, after, limit);
+        return instructions.history(
+                caller.scope(tenantId, bookId),
+                new HistoryQuery(marketId, eventId, profileId, source, from, until, after),
+                limit);
     }
 }

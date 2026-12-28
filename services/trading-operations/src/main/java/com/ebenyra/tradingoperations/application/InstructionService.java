@@ -12,6 +12,7 @@ import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
 import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.FollowOrigin;
+import com.ebenyra.tradingoperations.domain.HistoryQuery;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.MarketChange;
@@ -475,15 +476,22 @@ public class InstructionService {
         return transaction.readOnly(() -> new Feed(store.transitions(scope, since, after, limit)));
     }
 
-    public History history(Scope scope, UUID marketId, UUID after, int limit) {
+    public History history(Scope scope, HistoryQuery query, int limit) {
+        if (query.marketId() == null && query.from() == null) {
+            throw Problem.invalid("INVALID_REQUEST", "A market or a start of the period bounds the history");
+        }
+        if (query.source() != null
+                && (query.source().isBlank() || query.source().length() > 200)) {
+            throw Problem.invalid("INVALID_REQUEST", "A source is named by at most 200 characters");
+        }
         if (limit < 1 || limit > 100) {
             throw Problem.invalid("INVALID_REQUEST", "The limit is between 1 and 100");
         }
         return transaction.readOnly(() -> {
-            if (after != null && store.byId(scope, after).isEmpty()) {
+            if (query.after() != null && store.byId(scope, query.after()).isEmpty()) {
                 throw Problem.invalid("INVALID_REQUEST", "The instruction to continue after is unknown");
             }
-            return new History(store.history(scope, marketId, after, limit));
+            return new History(store.history(scope, query, limit));
         });
     }
 

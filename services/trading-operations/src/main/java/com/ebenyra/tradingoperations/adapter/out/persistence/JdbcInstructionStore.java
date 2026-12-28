@@ -4,6 +4,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.domain.EventControl;
+import com.ebenyra.tradingoperations.domain.HistoryQuery;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.Priced;
@@ -227,20 +228,46 @@ public class JdbcInstructionStore implements InstructionStore {
     }
 
     @Override
-    public List<Instruction> history(Scope scope, UUID marketId, UUID after, int limit) {
+    public List<Instruction> history(Scope scope, HistoryQuery query, int limit) {
         return statement(scope, "SELECT " + COLUMNS + """
-                         FROM trading_instruction_market m
-                        JOIN trading_instruction i ON i.id = m.instruction_id
-                        WHERE m.tenant_id = :tenant AND m.book_id = :book AND m.market_id = :market
+                         FROM trading_instruction i
+                        WHERE i.tenant_id = :tenant AND i.book_id = :book
+                            AND (CAST(:market AS uuid) IS NULL OR EXISTS (
+                                SELECT 1 FROM trading_instruction_market m
+                                WHERE m.tenant_id = :tenant AND m.book_id = :book AND m.instruction_id = i.id
+                                    AND m.market_id = CAST(:market AS uuid)))
+                            AND (CAST(:profile AS text) IS NULL OR i.content ->> 'profileId' = :profile)
+                            AND (CAST(:event AS text) IS NULL
+                                OR i.content -> 'publication' ->> 'eventId' = :event
+                                OR EXISTS (SELECT 1 FROM json_array_elements(i.prices) price
+                                    WHERE price ->> 'eventId' = :event))
+                            AND (CAST(:source AS text) IS NULL OR EXISTS (
+                                SELECT 1 FROM json_array_elements(i.content -> 'markets') change
+                                WHERE change ->> 'source' = :source))
+                            AND (CAST(:from AS timestamptz) IS NULL OR i.received_at >= CAST(:from AS timestamptz))
+                            AND (CAST(:until AS timestamptz) IS NULL OR i.received_at < CAST(:until AS timestamptz))
                             AND i.sequence > COALESCE(
                                 (SELECT sequence FROM trading_instruction
                                     WHERE tenant_id = :tenant AND book_id = :book AND id = :after), 0)
                         ORDER BY i.sequence LIMIT :limit""")
-                .param("market", marketId)
-                .param("after", after, java.sql.Types.OTHER)
+                .param("market", query.marketId(), java.sql.Types.OTHER)
+                .param("profile", text(query.profileId()), java.sql.Types.VARCHAR)
+                .param("event", text(query.eventId()), java.sql.Types.VARCHAR)
+                .param("source", query.source(), java.sql.Types.VARCHAR)
+                .param("from", time(query.from()), java.sql.Types.TIMESTAMP)
+                .param("until", time(query.until()), java.sql.Types.TIMESTAMP)
+                .param("after", query.after(), java.sql.Types.OTHER)
                 .param("limit", limit)
                 .query((row, n) -> instruction(row))
                 .list();
+    }
+
+    private static String text(UUID id) {
+        return id == null ? null : id.toString();
+    }
+
+    private static Timestamp time(Instant at) {
+        return at == null ? null : Timestamp.from(at);
     }
 
     @Override

@@ -133,7 +133,7 @@ public class PricingServiceImpl implements PricingService {
         try {
             PolicyView view = transaction.readOnly(() -> requirePolicy(scope, command.policyVersion()));
             Instant deadline = clock.instant().plus(READ_DEADLINE);
-            Map<Integer, ModelSnapshot> snapshots = new HashMap<>();
+            Models read = new Models(new HashMap<>(), new HashMap<>());
             Map<UUID, Fixtures.Fixture> events = new HashMap<>();
             List<Inputs> inputs = new ArrayList<>();
             Map<UUID, String> refused = new TreeMap<>();
@@ -144,11 +144,11 @@ public class PricingServiceImpl implements PricingService {
                 }
 
                 if (request.strategy() != Strategy.DERIVED) {
-                    inputs.add(read(scope, view, request, snapshots, events));
+                    inputs.add(read(scope, view, request, read, events));
                     continue;
                 }
                 try {
-                    inputs.add(read(scope, view, sameAsMain(request, command), snapshots, events));
+                    inputs.add(read(scope, view, sameAsMain(request, command), read, events));
                 } catch (Problem unsupported) {
                     refused.put(request.marketId(), lineCode(unsupported));
                 }
@@ -575,11 +575,7 @@ public class PricingServiceImpl implements PricingService {
     }
 
     private Inputs read(
-            Scope scope,
-            PolicyView view,
-            MarketRequest asked,
-            Map<Integer, ModelSnapshot> snapshots,
-            Map<UUID, Fixtures.Fixture> events) {
+            Scope scope, PolicyView view, MarketRequest asked, Models used, Map<UUID, Fixtures.Fixture> events) {
         MarketRequest request = asked;
         PinnedMarket market = markets.find(scope.tenantId(), scope.bookId(), request.marketId())
                 .orElseThrow(Problem::notFound);
@@ -632,11 +628,18 @@ public class PricingServiceImpl implements PricingService {
         if (request.strategy() == Strategy.MODEL || request.strategy() == Strategy.DERIVED) {
             MarketCoverage.requireModelled(conditions, mapping.statisticCode());
             if (request.strategy() == Strategy.DERIVED && request.modelVersion() == null) {
+                // Asked once, so that the lines of one model are priced with one version even if another is
+                // approved in between.
+                UUID modelId = request.modelId();
+                int revision = fixture.revision();
                 request = withVersion(
                         request,
-                        models.covering(scope.tenantId(), scope.bookId(), request.modelId(), fixture.revision()));
+                        used.versions()
+                                .computeIfAbsent(
+                                        modelId + "/" + revision,
+                                        key -> models.covering(scope.tenantId(), scope.bookId(), modelId, revision)));
             }
-            model = model(scope, request, market, fixture.revision(), mapping.statisticCode(), snapshots);
+            model = model(scope, request, market, fixture.revision(), mapping.statisticCode(), used);
         }
         SelectionRoles.Sides sides = new SelectionRoles.Sides(
                 model == null ? null : model.homeParticipantId(),
@@ -665,21 +668,21 @@ public class PricingServiceImpl implements PricingService {
                 fixture.revision());
     }
 
+    /** What one calculation has read of the model registry. */
+    private record Models(Map<String, Integer> versions, Map<String, ModelSnapshot> snapshots) {}
+
     private ModelSnapshot model(
-            Scope scope,
-            MarketRequest request,
-            PinnedMarket market,
-            int eventRevision,
-            String statistic,
-            Map<Integer, ModelSnapshot> snapshots) {
+            Scope scope, MarketRequest request, PinnedMarket market, int eventRevision, String statistic, Models used) {
         if (request.modelId() == null || request.modelVersion() == null) {
             throw Problem.invalid("INVALID_REQUEST", "A model price names its model version");
         }
-        // One model version per calculation, so the event revision tells the reads apart.
-        ModelSnapshot model = snapshots.computeIfAbsent(
-                eventRevision,
-                revision -> models.require(
-                        scope.tenantId(), scope.bookId(), request.modelId(), request.modelVersion(), revision));
+        // Families of one calculation may rest on different models, so the reads are told apart by all three.
+        UUID modelId = request.modelId();
+        int version = request.modelVersion();
+        ModelSnapshot model = used.snapshots()
+                .computeIfAbsent(
+                        modelId + "/" + version + "/" + eventRevision,
+                        key -> models.require(scope.tenantId(), scope.bookId(), modelId, version, eventRevision));
         if (!model.eventId().equals(market.eventId())
                 || model.eventRevision() != eventRevision
                 || !model.periodCode().equals(market.periodCode())

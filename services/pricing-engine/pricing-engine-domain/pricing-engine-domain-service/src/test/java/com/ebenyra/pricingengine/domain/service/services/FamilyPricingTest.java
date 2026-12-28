@@ -55,6 +55,8 @@ class FamilyPricingTest {
     private PolicyView policy = policy(1);
     private int revision = 1;
     private int modelled = 1;
+    private static final UUID OTHER_MODEL = UUID.randomUUID();
+    private int approvals;
 
     private final PricingServiceImpl service = new PricingServiceImpl(
             prices,
@@ -76,12 +78,13 @@ class FamilyPricingTest {
                     if (eventRevision != modelled) {
                         throw Problem.conflict("COVERAGE_MISMATCH", "No version covers this revision");
                     }
-                    return 1;
+                    // Another version is approved between any two questions.
+                    return ++approvals;
                 }
 
                 @Override
                 public ModelSnapshot require(UUID tenant, UUID book, UUID id, int version, int eventRevision) {
-                    return model();
+                    return id.equals(OTHER_MODEL) ? modelOf("b") : model();
                 }
             },
             (tenant, book, event) -> Optional.of(new Fixtures.Fixture(revision, Instant.parse("2026-12-27T11:00:00Z"))),
@@ -246,6 +249,38 @@ class FamilyPricingTest {
         assertThat(batch(generation, higher).modelVersion()).isEqualTo(1);
     }
 
+    @Test
+    void eachLineIsPricedFromItsOwnModelAndOneVersionOfIt() {
+        UUID second = total("3.5");
+        var first = versionless(derived(higher, 0, main), MODEL);
+        var other = versionless(derived(second, 0, main), OTHER_MODEL);
+        var third = versionless(derived(total("2.25"), 0, main), MODEL);
+
+        var generation = calculate(manual(main, 0, "-110", "-110"), first, other, third);
+
+        assertThat(generation.refused()).isEmpty();
+        assertThat(batch(generation, higher).artifactHash()).isEqualTo("a".repeat(64));
+        assertThat(batch(generation, second).artifactHash()).isEqualTo("b".repeat(64));
+        assertThat(batch(generation, third.marketId()).modelVersion())
+                .isEqualTo(batch(generation, higher).modelVersion());
+    }
+
+    private static MarketRequest versionless(MarketRequest line, UUID model) {
+        return new MarketRequest(
+                line.marketId(),
+                line.marketRevision(),
+                line.strategy(),
+                line.selections(),
+                line.expectedVersion(),
+                model,
+                null,
+                null,
+                null,
+                null,
+                null,
+                line.mainMarketId());
+    }
+
     private int keys;
 
     private Generation calculate(MarketRequest... requests) {
@@ -358,6 +393,20 @@ class FamilyPricingTest {
     }
 
     /** Fifty in a hundred with two goals, two with three and forty-eight with four. */
+    private ModelSnapshot modelOf(String hash) {
+        ModelSnapshot base = model();
+        return new ModelSnapshot(
+                base.eventId(),
+                base.eventRevision(),
+                base.periodCode(),
+                base.statisticCode(),
+                base.homeParticipantId(),
+                base.awayParticipantId(),
+                base.validUntil(),
+                hash.repeat(64),
+                base.scores());
+    }
+
     private ModelSnapshot model() {
         return new ModelSnapshot(
                 EVENT,

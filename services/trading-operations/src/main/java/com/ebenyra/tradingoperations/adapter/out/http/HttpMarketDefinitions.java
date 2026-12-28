@@ -102,18 +102,42 @@ public final class HttpMarketDefinitions implements MarketDefinitions, FamilyMar
     }
 
     @Override
-    public LineMarket line(Scope scope, UUID mainMarketId, String line) {
+    public Map<String, LineMarket> lines(Scope scope, UUID mainMarketId, List<String> lines) {
+        Map<String, LineMarket> found = new LinkedHashMap<>();
+        if (lines.isEmpty()) {
+            return found;
+        }
         JsonNode main = body(client.get()
                 .uri(
                         "/internal/v1/markets/{id}?tenantId={tenant}&bookId={book}",
                         mainMarketId,
                         scope.tenantId(),
                         scope.bookId()));
-        return existing(scope, main, line).orElseGet(() -> create(scope, main, line));
+        List<JsonNode> others = ofEvent(scope, main);
+        for (String line : lines) {
+            var existing = others.stream()
+                    .filter(market -> sameBut(main, market, line))
+                    .findFirst();
+            try {
+                if (existing.isEmpty()) {
+                    found.put(line, create(scope, main, line));
+                } else if ("DEFINED".equals(existing.get().path("state").asString(""))) {
+                    found.put(line, lineMarket(existing.get()));
+                }
+            } catch (Problem refused) {
+                // One line that cannot be had does not hold back its main line; an outage does.
+                if (refused.kind() == ErrorKind.UNAVAILABLE) {
+                    throw refused;
+                }
+                LOG.warn("No market of line {}: {}", line, refused.code());
+            }
+        }
+        return found;
     }
 
-    private Optional<LineMarket> existing(Scope scope, JsonNode main, String line) {
+    private List<JsonNode> ofEvent(Scope scope, JsonNode main) {
         String event = main.path("event").path("id").asString("");
+        List<JsonNode> markets = new ArrayList<>();
         String after = "";
         do {
             JsonNode page = body(client.get()
@@ -122,18 +146,11 @@ public final class HttpMarketDefinitions implements MarketDefinitions, FamilyMar
                             scope.tenantId(),
                             scope.bookId(),
                             event));
-            for (JsonNode market : page.path("items")) {
-                if (sameBut(main, market, line)) {
-                    if (!"DEFINED".equals(market.path("state").asString(""))) {
-                        throw Problem.conflict("LINE_NOT_DEFINED", "The market of a line " + line + " is not defined");
-                    }
-                    return Optional.of(lineMarket(market));
-                }
-            }
+            page.path("items").forEach(markets::add);
             String next = page.path("next").asString("");
             after = next.isEmpty() ? "" : "&after=" + UUID.fromString(next);
         } while (!after.isEmpty());
-        return Optional.empty();
+        return markets;
     }
 
     private static boolean sameBut(JsonNode main, JsonNode other, String line) {
@@ -199,7 +216,11 @@ public final class HttpMarketDefinitions implements MarketDefinitions, FamilyMar
                 }
                 String code = answer.path("code").asString("");
                 if (status == 409 && "MARKET_ALREADY_EXISTS".equals(code)) {
-                    return existing(scope, main, line).orElseThrow(HttpMarketDefinitions::unavailable);
+                    return ofEvent(scope, main).stream()
+                            .filter(market -> sameBut(main, market, line))
+                            .findFirst()
+                            .map(HttpMarketDefinitions::lineMarket)
+                            .orElseThrow(HttpMarketDefinitions::unavailable);
                 }
                 if ((status == 400 || status == 409) && code.matches("[A-Z][A-Z_]{0,63}")) {
                     throw Problem.conflict(code, "The market owner refuses the line " + line);

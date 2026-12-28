@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -81,6 +82,10 @@ public class FamilyExpansion {
     private List<Main> mains(Scope scope, Instruction wanted) {
         List<Main> mains = new ArrayList<>();
         Set<String> seen = new HashSet<>();
+        var move = wanted.publication().move();
+        var moved = move == null
+                ? Optional.<String>empty()
+                : definitions.find(scope, move.toMarketId()).flatMap(MarketDefinition::family);
         for (MarketChange change : wanted.markets()) {
             MarketDefinition definition =
                     definitions.find(scope, change.marketId()).orElseThrow(Problem::notFound);
@@ -99,14 +104,16 @@ public class FamilyExpansion {
                 continue;
             }
             // A move states the new main line only; the line it leaves is calculated like every other.
-            var move = wanted.publication().move();
-            if (move != null && !change.marketId().equals(move.toMarketId())) {
+            boolean moving = moved.filter(family::equals).isPresent();
+            if (moving && !change.marketId().equals(move.toMarketId())) {
                 throw Problem.conflict("NOT_THE_MAIN_LINE", "Odds are stated for the main line of a family only");
             }
             if (!seen.add(family)) {
                 throw Problem.invalid("FAMILY_ONE_MAIN_LINE", "An instruction states one line of a family");
             }
-            requireMainLine(scope, wanted, change, definition, family);
+            if (!moving) {
+                requireMainLine(scope, wanted, change, definition, family);
+            }
             mains.add(new Main(change, definition, config.get()));
         }
         return mains;
@@ -115,9 +122,7 @@ public class FamilyExpansion {
     /** Odds are stated for the main line only; another line becomes the main one by a move. */
     private void requireMainLine(
             Scope scope, Instruction wanted, MarketChange change, MarketDefinition definition, String family) {
-        if (wanted.type() == Instruction.Type.MOVE_MAIN_LINE) {
-            return;
-        }
+
         boolean elsewhere = transaction
                 .readOnly(() -> instructions.mainLine(scope, wanted.profileId(), definition.eventId(), family))
                 .filter(line -> !line.marketId().equals(change.marketId()))
@@ -130,10 +135,12 @@ public class FamilyExpansion {
 
     private List<MarketChange> lines(Scope scope, Instruction wanted, Main main, Set<UUID> priced) {
         List<MarketChange> lines = new ArrayList<>();
-        for (String line :
-                main.config().alternates(main.definition().specifiers().get("line"))) {
-            var market = markets.line(scope, main.change().marketId(), line);
-            if (!priced.add(market.marketId())) {
+        List<UUID> withdrawn = wanted.publication().withdrawnMarketIds();
+        var planned = main.config().alternates(main.definition().specifiers().get("line"));
+        for (var market :
+                markets.lines(scope, main.change().marketId(), planned).values()) {
+            // What the caller withdraws is not priced back on offer.
+            if (withdrawn.contains(market.marketId()) || !priced.add(market.marketId())) {
                 continue;
             }
             lines.add(new MarketChange(

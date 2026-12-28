@@ -158,7 +158,14 @@ public final class HttpOwnerReads implements MarketDefinitions, ModelSnapshots, 
         return read(
                         models,
                         "MODEL_UNAVAILABLE",
-                        this::model,
+                        body -> {
+                            require(
+                                    modelId.toString()
+                                                    .equals(body.path("modelId").asString(""))
+                                            && body.path("version").asInt() == version,
+                                    "MODEL_UNAVAILABLE");
+                            return model(body);
+                        },
                         "/internal/v1/models/{id}/versions/{version}/snapshot"
                                 + "?tenantId={tenant}&bookId={book}&eventRevision={revision}",
                         modelId,

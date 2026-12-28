@@ -106,3 +106,11 @@ groups:
         for: 5m
         labels: {severity: warning}
         annotations: {summary: "{{ $labels.service }} cannot name events of the board; players do not see them"}
+      - alert: TradingLineOutOfBounds
+        expr: increase(ebenyra_trading_follow_skips_total{code="LINE_OUT_OF_BOUNDS"}[10m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} did not follow a provider's line; the old main line is still offered"}
+      - alert: TradingRecalculationRefused
+        expr: increase(ebenyra_trading_recalculations_total{state=~"FAILED|REJECTED"}[10m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} could not recalculate a family; its offers may be down"}

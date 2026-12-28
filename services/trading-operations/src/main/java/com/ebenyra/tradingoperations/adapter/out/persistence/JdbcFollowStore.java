@@ -180,15 +180,16 @@ public class JdbcFollowStore implements FollowStore {
     }
 
     @Override
-    public void skipped(Scope scope, FollowRule rule, String inputs, String code) {
-        target(scope, rule.profileId(), rule.eventId(), """
+    public boolean skipped(Scope scope, FollowRule rule, String inputs, String code) {
+        return target(scope, rule.profileId(), rule.eventId(), """
                         INSERT INTO trading_follow_skip (tenant_id, book_id, profile_id, event_id, rule_version, inputs,
                             code)
                         VALUES (:tenant, :book, :profile, :event, :version, :inputs, :code) ON CONFLICT DO NOTHING""")
-                .param("version", rule.version())
-                .param("inputs", inputs)
-                .param("code", code)
-                .update();
+                        .param("version", rule.version())
+                        .param("inputs", inputs)
+                        .param("code", code)
+                        .update()
+                > 0;
     }
 
     @Override

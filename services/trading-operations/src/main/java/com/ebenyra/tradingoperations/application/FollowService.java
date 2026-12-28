@@ -54,6 +54,7 @@ public class FollowService {
     private final MarketDefinitions definitions;
     private final FamilyMarkets familyMarkets;
     private final FamilyStore families;
+    private final List<String> newlySkipped = new ArrayList<>();
     private final SuspensionStore suspensions;
     private final UnitOfWork transaction;
     private final Clock clock;
@@ -96,14 +97,15 @@ public class FollowService {
         }
     }
 
-    /** One bounded pass; a later one goes on where this one stopped. */
-    public synchronized void follow() {
+    /** One bounded pass; answers the codes of what it newly skipped. */
+    public synchronized List<String> follow() {
+        newlySkipped.clear();
         Instant end = now().plus(PASS_LIMIT);
         int from = next;
         List<FollowStore.Following> batch = transaction.readOnly(() -> follows.following(now(), from, rulesPerPass));
         if (batch.isEmpty() && next > 0) {
             next = 0;
-            return;
+            return List.of();
         }
         int taken = 0;
         for (var following : batch) {
@@ -123,6 +125,7 @@ public class FollowService {
             }
         }
         next = taken == batch.size() && batch.size() < rulesPerPass ? 0 : next + taken;
+        return List.copyOf(newlySkipped);
     }
 
     private void follow(Scope scope, FollowRule rule) {
@@ -180,10 +183,9 @@ public class FollowService {
     }
 
     private void skip(Scope scope, FollowRule rule, String inputs, String code) {
-        transaction.call(() -> {
-            follows.skipped(scope, rule, inputs, code);
-            return code;
-        });
+        if (transaction.call(() -> follows.skipped(scope, rule, inputs, code))) {
+            newlySkipped.add(code);
+        }
     }
 
     private InstructionService.Command command(

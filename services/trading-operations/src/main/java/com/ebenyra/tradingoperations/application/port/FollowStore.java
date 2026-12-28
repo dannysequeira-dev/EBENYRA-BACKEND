@@ -48,8 +48,8 @@ public interface FollowStore {
 
     record Skip(long ruleVersion, String code, Instant recordedAt) {}
 
-    /** Records once why the inputs were not acted on. */
-    void skipped(Scope scope, FollowRule rule, String inputs, String code);
+    /** Whether this skip is a new one: the same inputs skipped again are recorded once. */
+    boolean skipped(Scope scope, FollowRule rule, String inputs, String code);
 
     List<Skip> skips(Scope scope, UUID profileId, UUID eventId, int limit);
 }

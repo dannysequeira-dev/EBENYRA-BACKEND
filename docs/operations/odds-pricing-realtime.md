@@ -1,0 +1,66 @@
+# Operating sandbox odds, pricing and publication
+
+Scope: the development sandbox of Spec 011. Nothing here is a production procedure or an approval of real exposure.
+The broker has its own page, [facts-transport.md](facts-transport.md).
+
+## Services and order
+
+Start with `docker compose -f deploy/compose.sandbox.yaml up`. When services are updated one at a time, update the
+event owner, then pricing, then publication: each later one refuses what an earlier old one cannot state. Offers
+published before derived prices named their main line carry no main; let them expire or publish them again before a
+family is configured on their event.
+
+The tokens in the sandbox files are synthetic and public. Never reuse them.
+
+## Alternate lines of a family
+
+A trader states the main line and its odds. EBENYRA makes and prices the alternates; nobody supplies them.
+
+- Configure: `POST /internal/v1/trading/derivative-families` with the profile, a market of the family, lines above and
+  below, increment, optional lowest and highest line, and the model. Each change is a new version; a stale version is
+  refused. Disabling takes the alternates down and keeps their history.
+- Pricing needs an approved model version that covers the fixture's **current** revision. Every fixture status change,
+  including going live, needs a new model version. Without one the main line stands alone.
+- A line the model cannot support is refused by itself and is not offered. The pricing generation names the reason.
+- Suspending or losing the main line takes its alternates down. A suspended alternate blocks publishing its main line.
+
+## Recalculation
+
+Families are calculated again when the pricing policy, the covering model version or the family configuration changes.
+It starts only from prices that are published and unexpired, under the authority of the configuration's author. It never
+states a typed or provider price again: under a new policy those lapse, and a trader states them.
+
+If publication refuses after pricing (for example the board moved), the offers of the event stay down until a trader or
+a new provider quote states the price. Manual prices expire after the policy's maximum age; recalculation keeps that
+expiry and renews nothing.
+
+Alerts: `TradingLineOutOfBounds` and `TradingRecalculationRefused`.
+
+## Following a provider
+
+- Map the feed: `POST /internal/v1/feed/mappings`. Set `followsLine` when the provider's main line moves; the mapped
+  market is then the anchor, and messages use schema version 2 with `mainLine`.
+- Follow: `POST /internal/v1/trading/follow-rules`. A followed line needs `bounds` (`lowest`, `highest`,
+  `largestStep`). There is no default. Set them per market: they are the protection against a wrong line in a feed.
+- The line's sign follows the anchor market's convention. Tell the provider.
+- `GET` of the rule shows the recent skips.
+
+| Skip | Meaning | Action |
+|---|---|---|
+| `LINE_OUT_OF_BOUNDS` | The provider's line is outside the rule. The old main line stays on offer until it expires. | Suspend the market if the provider is right, then move the line by hand or change the rule. |
+| `LOCKED` | A trader lock holds a market of the rule. | Unlock when ready; only data seen after the unlock is used. |
+| `MARKET_CHANGED` | A named market has another revision. | Save the rule and mapping again. |
+| `LINE_UNAVAILABLE` | No market of that line could be made or used. | Read the trading service's log. |
+
+A rule saved before bounds existed follows nothing until it is saved again.
+
+## Locks
+
+`POST /internal/v1/trading/locks` with an actor, reason and expiry. A lock stops following and recalculation for the
+markets it names, also for one already under way. It never holds back a safety takedown.
+
+## Known limits
+
+- No metric counts alternates that pricing refused; the pricing generation names them.
+- A line that returns while it still has an earlier price is held to that price's move limit, even when it has lapsed.
+- A followed book's derived and carried prices are not copied; the follower needs its own family.

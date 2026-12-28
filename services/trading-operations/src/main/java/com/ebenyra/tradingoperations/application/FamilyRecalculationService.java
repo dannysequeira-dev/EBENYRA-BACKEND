@@ -59,6 +59,7 @@ public class FamilyRecalculationService {
     private final BiPredicate<String, List<Scope>> authorized;
     private final int perPass;
     private int next;
+    private final List<Instruction.State> outcomes = new ArrayList<>();
 
     public FamilyRecalculationService(
             InstructionService instructions,
@@ -86,7 +87,8 @@ public class FamilyRecalculationService {
     }
 
     /** One bounded pass; a later one goes on where this one stopped. */
-    public synchronized void recalculate() {
+    public synchronized List<Instruction.State> recalculate() {
+        outcomes.clear();
         Instant end = now().plus(PASS_LIMIT);
         int from = next;
         List<FamilyStore.Target> targets = transaction.readOnly(() -> families.targets(from, perPass));
@@ -115,6 +117,7 @@ public class FamilyRecalculationService {
             }
         }
         next = taken == targets.size() && targets.size() < perPass ? 0 : from + taken;
+        return List.copyOf(outcomes);
     }
 
     /**
@@ -182,6 +185,7 @@ public class FamilyRecalculationService {
             Optional<Instruction> asked = transaction.readOnly(() -> store.byKey(command.scope(), key));
             if (asked.isEmpty()) {
                 var done = instructions.recalculate(command.withKey(key));
+                outcomes.add(done.state());
                 LOG.info("Recalculation of event {} is {} {}", target.eventId(), done.state(), done.refusalCode());
                 return;
             }

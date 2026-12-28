@@ -9,12 +9,14 @@ import com.ebenyra.tradingoperations.adapter.out.http.HttpFollowReads;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpMarketDefinitions;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPricing;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPublications;
+import com.ebenyra.tradingoperations.application.FamilyService;
 import com.ebenyra.tradingoperations.application.FollowGuard;
 import com.ebenyra.tradingoperations.application.FollowRuleService;
 import com.ebenyra.tradingoperations.application.FollowService;
 import com.ebenyra.tradingoperations.application.InstructionService;
 import com.ebenyra.tradingoperations.application.LockService;
 import com.ebenyra.tradingoperations.application.SuspensionService;
+import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowReads;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
@@ -117,6 +119,11 @@ public class TradingOperationsConfiguration {
     FollowRuleService followRuleService(
             FollowStore follows, MarketDefinitions definitions, UnitOfWork transaction, FollowingProperties following) {
         return new FollowRuleService(follows, definitions, transaction, Clock.systemUTC(), following.longestRule());
+    }
+
+    @Bean
+    FamilyService familyService(FamilyStore families, MarketDefinitions definitions, UnitOfWork transaction) {
+        return new FamilyService(families, definitions, transaction, Clock.systemUTC());
     }
 
     @Bean

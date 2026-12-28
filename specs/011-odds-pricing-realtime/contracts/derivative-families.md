@@ -77,6 +77,14 @@ The second column has `q* = 9/13`, overround `13/12`, `x = 3/2` and a shift of `
 6. S14 and S35 family fields.
 7. End to end, runbook, metrics.
 
+## Family configuration (implemented)
+
+`GET` and `POST /internal/v1/trading/derivative-families` (gateway `/staff/v1/trading/derivative-families`). A family is
+one profile, event, template, period and set of conditions other than the line; any market of it names it. A version
+states enabled, lines above and below (at most 49 together), increment (a multiple of 0.25), optional lowest and highest
+line, and the model. Versions are appended, the expected version is required. Limits of the family's own cover the line
+bounds only; price and margin limits are those of the applicable pricing policy. Nothing generates lines from it yet.
+
 ## Conditions carried forward from review
 
 - S13 refuses stated odds on a family's alternate lines (DF-01): S12 cannot tell that a market is one, and a stated price

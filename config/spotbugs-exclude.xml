@@ -66,6 +66,8 @@
       <Field type="com.ebenyra.tradingoperations.application.LockService"/>
       <Field type="com.ebenyra.tradingoperations.application.FollowRuleService"/>
       <Field type="com.ebenyra.tradingoperations.application.FollowService"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.FamilyStore"/>
+      <Field type="com.ebenyra.tradingoperations.application.FamilyService"/>
       <Field type="com.ebenyra.marketpublication.application.AuthorityService"/>
       <Field type="com.ebenyra.infrastructure.messaging.ConsumerPositions"/>
       <Field type="com.ebenyra.infrastructure.messaging.FactQuarantine"/>

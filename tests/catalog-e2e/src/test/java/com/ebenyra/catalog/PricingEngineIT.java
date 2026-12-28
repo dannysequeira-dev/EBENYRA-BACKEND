@@ -1263,6 +1263,49 @@ class PricingEngineIT {
                 .isEqualTo("WITHDRAWN");
     }
 
+    @Test
+    void aTraderVersionsTheConfigurationOfAFamily() {
+        UUID profile = UUID.randomUUID();
+        var config = stack.command(
+                "profileId",
+                profile,
+                "marketId",
+                total25,
+                "expectedVersion",
+                0,
+                "enabled",
+                true,
+                "above",
+                3,
+                "below",
+                2,
+                "increment",
+                "0.5",
+                "modelId",
+                model);
+        config.remove("idempotencyKey");
+        String path = "/internal/v1/trading/derivative-families";
+
+        assertThat(ok(post(trading, OPERATIONS, path, config))
+                        .body()
+                        .get("version")
+                        .asLong())
+                .isEqualTo(1);
+        assertThat(post(trading, OPERATIONS, path, config).code()).isEqualTo("STALE_VERSION");
+        // Any market of the family names it.
+        assertThat(ok(get(
+                                trading,
+                                OPERATIONS,
+                                path + stack.scopeQuery() + "&profileId=" + profile + "&marketId=" + total35))
+                        .body()
+                        .get("above")
+                        .asInt())
+                .isEqualTo(3);
+        config.put("expectedVersion", 1);
+        config.put("increment", "0.3");
+        assertThat(post(trading, OPERATIONS, path, config).code()).isEqualTo("INVALID_FAMILY");
+    }
+
     private static void mapFeed(ConfigurableApplicationContext feed, UUID market) {
         Map<String, Object> mapping = new LinkedHashMap<>();
         mapping.put("providerId", "synthetic-reference-a");

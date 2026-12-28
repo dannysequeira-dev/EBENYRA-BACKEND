@@ -44,6 +44,18 @@ public final class Routes {
             new Route("POST", "/staff/v1/trading/locks", STAFF, TRADING, "/internal/v1/trading/locks"),
             new Route("GET", "/staff/v1/trading/follow-rules", STAFF, TRADING, "/internal/v1/trading/follow-rules"),
             new Route("POST", "/staff/v1/trading/follow-rules", STAFF, TRADING, "/internal/v1/trading/follow-rules"),
+            new Route(
+                    "GET",
+                    "/staff/v1/trading/derivative-families",
+                    STAFF,
+                    TRADING,
+                    "/internal/v1/trading/derivative-families"),
+            new Route(
+                    "POST",
+                    "/staff/v1/trading/derivative-families",
+                    STAFF,
+                    TRADING,
+                    "/internal/v1/trading/derivative-families"),
             new Route("GET", "/staff/v1/trading/suspensions", STAFF, TRADING, "/internal/v1/trading/suspensions"),
             new Route("POST", "/staff/v1/trading/suspensions", STAFF, TRADING, "/internal/v1/trading/suspensions"),
             new Route("GET", "/staff/v1/board/events/{id}", STAFF, PUBLICATION, "/internal/v1/board/events/{id}"),

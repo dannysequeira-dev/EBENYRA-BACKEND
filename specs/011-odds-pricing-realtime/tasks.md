@@ -204,6 +204,7 @@ channel, the other scenarios of T507, and a load test with slow readers before a
 - [ ] K02 Broker image lock, scan, SBOM, retention and resource bounds (2, 7).
   Locks, drift failure, scan, SBOM and bounds built for the gate broker. Open: the sandbox broker service (K11).
 - [ ] K03 S35 projection generations and rebuild from the S14 snapshot (3).
+  A restore of S14 with the broker on, followed by the rebuild, is drilled. No owner epoch is stated.
   Built and tested for a lost or restored S35 view. Open: an owner epoch in S14 facts and snapshot, or a read of the log
   to its recorded end, so that facts from before an S14 restore cannot win (needed in K05 before enablement).
 - [ ] K04 S14 owner statements and reconciliation; withdrawal-race regression (3, 9).

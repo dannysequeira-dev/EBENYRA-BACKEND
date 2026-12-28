@@ -2,7 +2,7 @@
 # Drill of the sandbox broker (ADR-028) over the shipped images, in a sandbox on which catalog-smoke.sh has run.
 # It adds the broker, switches the services onto it and shows that the player view follows the board and the fixture:
 # normally, after a broker restart, after a consumer restart, after the broker lost its log, after facts are delivered
-# again and after the view is restored from a backup. Nothing but the facts
+# again, after the view is restored from a backup and after the publication database is restored. Nothing but the facts
 # moves the view. Usage: sh scripts/check-facts-drill.sh <compose project>
 set -eu
 cd "$(dirname "$0")/.."
@@ -157,6 +157,51 @@ restored=$(generation)
 compose up --detach --wait --wait-timeout 180 experience-query >/dev/null 2>&1 || fail "the consumer did not start"
 eventually "a restored view reads on from its restored position and catches up" OFF_BOARD view intent
 [ "$(generation)" = "$restored" ] || fail "the restored view was rebuilt instead of reading on"
+
+# The publication database restored with the broker on (runbook, "After a restore of a database").
+# The fixture is live again first: a suspended event is not put on the board.
+status=$(sql db_event_lifecycle "SELECT revision FROM event WHERE id = '$EVENT'")
+send "$EVENTS/$EVENT/status" "drill-resume-$STAMP" ",\"expectedRevision\":$status,\"status\":\"IN_PROGRESS\""
+eventually "the fixture is live again" IN_PROGRESS view sporting_status
+eventually "the publication service knows it" IN_PROGRESS sql db_market_publication \
+  "SELECT sporting_status FROM event_board WHERE event_id = '$EVENT'"
+compose exec -T catalog-postgres pg_dump -U market_publication_backup --format=custom --file=/tmp/board.dump \
+  db_market_publication || fail "the board could not be backed up"
+kept=$(revision)
+board ON_BOARD after-board-backup
+eventually "the view moves on after the board's backup" ON_BOARD view intent
+compose stop market-publication >/dev/null 2>&1
+sql postgres "DROP DATABASE db_market_publication WITH (FORCE)" >/dev/null
+sql postgres "CREATE DATABASE db_market_publication OWNER market_publication_owner" >/dev/null
+sql postgres "REVOKE CONNECT, TEMPORARY ON DATABASE db_market_publication FROM PUBLIC" >/dev/null
+sql postgres "GRANT CONNECT ON DATABASE db_market_publication
+  TO market_publication_app, market_publication_backup, market_publication_ro" >/dev/null
+compose exec -T catalog-postgres pg_restore -U catalog_admin --exit-on-error --dbname=db_market_publication \
+  /tmp/board.dump || fail "the board could not be restored"
+[ "$(revision)" = "$kept" ] || fail "the restored board is not the one that was backed up"
+OWNERS="probability_model sports_feed_adapter pricing_engine trading_operations"
+for owner in $OWNERS; do
+  sql "db_$owner" "DELETE FROM outbox_invalidation" >/dev/null
+done
+compose up --detach --wait --wait-timeout 180 market-publication >/dev/null 2>&1 \
+  || fail "the publication service did not start on its restored database"
+for owner in $OWNERS; do
+  eventually "$owner states its invalidations again" 0 sql "db_$owner" "SELECT count(*) FROM outbox_event o
+    WHERE o.event_type IN ('ModelVersionRetired', 'FeedDegraded', 'PricingPolicyChanged', 'TradingSuspensionChanged')
+      AND NOT EXISTS (SELECT 1 FROM outbox_invalidation a WHERE a.event_id = o.event_id)"
+done
+restored=$(generation)
+answer=$(call --header "Authorization: Bearer $TOKEN" --post-data "" \
+  http://experience-query:8080/internal/v1/projection/rebuild)
+echo "$answer" | grep -q ' 200' || fail "the view rebuild was refused: $answer"
+eventually "the rebuilt view shows the restored board, not what was stated after its backup" OFF_BOARD view intent
+[ "$(generation)" -gt "$restored" ] || fail "the view was not rebuilt"
+# The restored service gives the revision of the change that was lost to another one.
+board ON_BOARD reused-revision
+board OFF_BOARD reused-revision-off
+eventually "the view follows the restored board through reused revisions" OFF_BOARD view intent
+board ON_BOARD after-board-restore
+eventually "no fact of before the restore wins" ON_BOARD view intent
 
 unsent="SELECT count(*) FROM outbox_event o WHERE NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.event_id)
      AND NOT EXISTS (SELECT 1 FROM outbox_exclusion x WHERE x.event_id = o.event_id)"

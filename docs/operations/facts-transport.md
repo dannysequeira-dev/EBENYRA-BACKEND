@@ -68,6 +68,10 @@ four are done, a publication can be accepted that should not be.
 Then rebuild the player view and reconcile the board. Facts older than the rebuild are not read again, so none from
 before the restore can win. The view can hide an event whose revision S14 now states differently; that fails closed.
 
+Start the rebuild only once the old publication service is stopped and the restored one is serving, so that its pages
+come from one history. `scripts/check-facts-drill.sh` drills this. A restore that nobody follows with a rebuild is not
+detected: what S35 shows of it is bounded by the board authority.
+
 ### Others
 
 | Restored | Then |

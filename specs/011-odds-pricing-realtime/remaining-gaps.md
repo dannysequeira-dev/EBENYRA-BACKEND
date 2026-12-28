@@ -13,7 +13,7 @@ confirmed again when it is worked; none is a claim that something was run.
 | S08 interface files and limits | No OpenAPI, schema or samples; no general rate limit, mapping retirement or idle-feed health. | T301 |
 | Fact contracts | None for S08, S11, S12 and S13. | T105, K08 |
 | Relay scan | The broker relay of S07, S10, S12 and S14 still searches the whole outbox history. A trigger-filled pending table would bound it and needs one sentence of ADR-028 changed, which the owner decides. It matters before enabling the broker. | T103, K01 |
-| Restore with the broker on | No S14 restore has been drilled with the broker on. An unnoticed restore is bounded by board authority, not detected; an owner epoch would not change that. | T501, K03 |
+| Unnoticed restore | A publication database restored without the runbook's rebuild is bounded by board authority, not detected. To be accepted by the owner before enabling the broker. | T501, K03 |
 | Receipts and history | Policy command receipts, refusals before validation, S13 history by event, profile and time. | T206, T303 |
 
 ## Proof missing

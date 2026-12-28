@@ -72,10 +72,11 @@ public class JdbcTickerStore implements TickerStore {
     }
 
     @Override
-    public boolean take(Scope scope, UUID instructionId, String state) {
+    public boolean take(Scope scope, UUID instructionId, String state, Instant recordedByOwner) {
         return statement(scope, """
-                        INSERT INTO ticker_taken (tenant_id, book_id, instruction_id, state)
-                        VALUES (:tenant, :book, :instruction, :state) ON CONFLICT DO NOTHING""")
+                        INSERT INTO ticker_taken (tenant_id, book_id, instruction_id, state, recorded_at)
+                        VALUES (:tenant, :book, :instruction, :state, :recorded) ON CONFLICT DO NOTHING""")
+                        .param("recorded", Timestamp.from(recordedByOwner), Types.TIMESTAMP)
                         .param("instruction", instructionId)
                         .param("state", state)
                         .update()
@@ -174,7 +175,11 @@ public class JdbcTickerStore implements TickerStore {
             statement(
                             scope,
                             "DELETE FROM " + table
-                                    + " WHERE tenant_id = :tenant AND book_id = :book AND recorded_at < :before")
+                                    + " WHERE tenant_id = :tenant AND book_id = :book AND recorded_at < :before"
+                                    + ("ticker_taken".equals(table)
+                                            ? " AND recorded_at < (SELECT read_from FROM ticker_position"
+                                                    + " WHERE tenant_id = :tenant AND book_id = :book)"
+                                            : ""))
                     .param("before", Timestamp.from(remembered), Types.TIMESTAMP)
                     .update();
         }
@@ -217,7 +222,8 @@ public class JdbcTickerStore implements TickerStore {
         return statement(scope, """
                         SELECT succeeded_at FROM ticker_position WHERE tenant_id = :tenant AND book_id = :book""")
                 .query((row, n) -> row.getTimestamp("succeeded_at").toInstant())
-                .optional();
+                .optional()
+                .filter(at -> at.isAfter(Instant.EPOCH));
     }
 
     /** How many entries after the sequence stay within what the gateway takes, at least one. */
@@ -248,14 +254,13 @@ public class JdbcTickerStore implements TickerStore {
     }
 
     @Override
-    public void readUpTo(Scope scope, Instant from, Instant succeededAt) {
+    public void readUpTo(Scope scope, Instant from) {
+        // No read has succeeded until one reaches the end; the epoch says so.
         statement(scope, """
                         INSERT INTO ticker_position (tenant_id, book_id, read_from, succeeded_at)
-                        VALUES (:tenant, :book, :from, :succeeded)
-                        ON CONFLICT (tenant_id, book_id)
-                            DO UPDATE SET read_from = :from, succeeded_at = :succeeded""")
+                        VALUES (:tenant, :book, :from, 'epoch')
+                        ON CONFLICT (tenant_id, book_id) DO UPDATE SET read_from = :from""")
                 .param("from", Timestamp.from(from), Types.TIMESTAMP)
-                .param("succeeded", Timestamp.from(succeededAt), Types.TIMESTAMP)
                 .update();
     }
 

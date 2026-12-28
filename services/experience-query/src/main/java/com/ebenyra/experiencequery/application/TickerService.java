@@ -145,15 +145,19 @@ public class TickerService {
                     ticker.lock(scope);
                     step.forEach(transition -> take(scope, transition));
                     // By the owner's own time, so that the two clocks need not agree.
-                    ticker.readUpTo(scope, step.getLast().recordedAt().minus(OVERLAP), started);
+                    ticker.readUpTo(scope, step.getLast().recordedAt().minus(OVERLAP));
                 });
             }
-            if (page.size() < TradingFeed.PAGE || clock.instant().isAfter(started.plus(PASS))) {
+            if (page.size() < TradingFeed.PAGE) {
+                transaction.run(() -> ticker.succeeded(scope, started));
+                break;
+            }
+            // A pass that is cut off claims no success; the next one goes on from the position.
+            if (clock.instant().isAfter(started.plus(PASS))) {
                 break;
             }
             after = page.getLast().sequence();
         }
-        transaction.run(() -> ticker.succeeded(scope, started));
         prune(scope);
     }
 
@@ -186,7 +190,7 @@ public class TickerService {
     }
 
     private void take(Scope scope, FeedTransition transition) {
-        if (!ticker.take(scope, transition.instructionId(), transition.state())) {
+        if (!ticker.take(scope, transition.instructionId(), transition.state(), transition.recordedAt())) {
             return;
         }
         boolean calculated =

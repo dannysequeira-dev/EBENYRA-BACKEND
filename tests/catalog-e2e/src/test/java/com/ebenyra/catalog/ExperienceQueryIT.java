@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.experiencequery.application.ProjectionService;
 import com.ebenyra.experiencequery.application.TickerService;
+import com.ebenyra.experiencequery.application.port.TradingFeed;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Delivery;
 import com.ebenyra.experiencequery.domain.EventCard;
@@ -122,7 +123,10 @@ class ExperienceQueryIT {
         var told = new java.util.ArrayList<FeedTransition>();
         var ticker = new TickerService(
                 store,
-                (of, since, after) -> List.copyOf(told),
+                (of, since, after) -> told.stream()
+                        .filter(one -> one.sequence() > after)
+                        .limit(TradingFeed.PAGE)
+                        .toList(),
                 experience.getBean(com.ebenyra.common.application.ports.UnitOfWork.class),
                 java.time.Clock.systemUTC());
 
@@ -141,6 +145,11 @@ class ExperienceQueryIT {
         }
         ticker.read(scope);
         assertThat(entries(market)).hasSize(5);
+        // All of it arrived, over more than one page.
+        assertThat(told.stream()
+                        .skip(2)
+                        .filter(one -> !entries(one.markets().get(0).marketId()).isEmpty()))
+                .hasSize(247);
         // A hold changes the state and no price version.
         publish(event, profile, market, 3, "SUSPENDED", late, 2, "-120");
 

@@ -46,7 +46,7 @@ class FlywayHistoryTest {
     private static final Path ADDED_011 =
             REPOSITORY.resolve("specs/011-odds-pricing-realtime/evidence/flyway-sha256.txt");
 
-    private static final int ADDED_011_MIGRATIONS = 52;
+    private static final int ADDED_011_MIGRATIONS = 53;
 
     private static final Pattern KEY = Pattern.compile("(?:^|/)src/main/resources/(db/[^/]+/[^/]+\\.sql)$");
 

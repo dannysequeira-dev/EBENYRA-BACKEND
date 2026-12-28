@@ -28,7 +28,7 @@ public interface TickerStore {
     void keepPublished(Scope scope, UUID profileId, UUID marketId, Published published);
 
     /** False when this state of the instruction was taken before. */
-    boolean take(Scope scope, UUID instructionId, String state);
+    boolean take(Scope scope, UUID instructionId, String state, Instant recordedByOwner);
 
     /** Who made a generation of prices and from what. */
     record Origin(UUID instructionId, String actor, String reason, List<From> markets) {
@@ -73,7 +73,7 @@ public interface TickerStore {
     /** Where the trading feed is read from; empty before the first read. */
     Optional<Instant> readFrom(Scope scope);
 
-    void readUpTo(Scope scope, Instant from, Instant succeededAt);
+    void readUpTo(Scope scope, Instant from);
 
     /** A read that succeeded, also one that found nothing. */
     void succeeded(Scope scope, Instant at);

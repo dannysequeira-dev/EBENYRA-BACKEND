@@ -66,6 +66,27 @@ class FollowTest {
     }
 
     @Test
+    void aFollowedLineIsNamedOnlyWithWhereItMayGo() {
+        var bounds = new FollowRule.LineBounds("-10", "10", "1.5");
+        assertThatCode(() -> rule(PROVIDER, anchor(true, bounds)).requireWellFormed())
+                .doesNotThrowAnyException();
+
+        for (FollowRule refused : List.of(
+                rule(PROVIDER, anchor(true, null)),
+                rule(PROVIDER, anchor(false, bounds)),
+                rule(PROVIDER, anchor(true, new FollowRule.LineBounds("10", "-10", "1"))),
+                rule(PROVIDER, anchor(true, new FollowRule.LineBounds("-10", "10", "0"))),
+                rule(PROVIDER, anchor(true, new FollowRule.LineBounds("-10", "ten", "1"))),
+                rule(BOOK, anchor(true, bounds)))) {
+            assertThatThrownBy(refused::requireWellFormed).isInstanceOf(Problem.class);
+        }
+    }
+
+    private static FollowRule.Controlled anchor(boolean follows, FollowRule.LineBounds bounds) {
+        return new FollowRule.Controlled(UUID.randomUUID(), 1, null, null, null, null, follows, bounds);
+    }
+
+    @Test
     void inputsAdvanceOnlyWhenSomethingIsNewAndNothingIsOlder() {
         UUID other = UUID.randomUUID();
         var used = Map.of(MARKET, input("5", 10), other, input("9", 10));

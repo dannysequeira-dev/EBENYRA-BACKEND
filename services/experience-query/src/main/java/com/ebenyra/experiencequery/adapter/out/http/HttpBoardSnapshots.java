@@ -106,7 +106,9 @@ public final class HttpBoardSnapshots implements BoardSnapshots {
                                         text(selection, "key"),
                                         text(selection, "american"),
                                         text(selection, "decimal")))
-                                .toList()));
+                                .toList(),
+                        offer.path("line").asString(null),
+                        offer.path("mainMarketId").isString() ? uuid(offer, "mainMarketId") : null));
             }
         }
         return new Page(boards, offers, body.path("next").isString() ? uuid(body, "next") : null);

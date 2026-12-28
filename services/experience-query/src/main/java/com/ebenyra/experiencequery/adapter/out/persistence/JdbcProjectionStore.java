@@ -161,13 +161,13 @@ public class JdbcProjectionStore implements ProjectionStore {
         boolean before = wasShown(scope, row.eventId());
         int changed = statement(scope, row.eventId(), """
                         INSERT INTO offer (tenant_id, book_id, profile_id, market_id, event_id, revision, state,
-                            board_revision, generation_id, price_version, market_revision, valid_until, selections)
+                            board_revision, generation_id, price_version, market_revision, valid_until, selections, line, main_market_id)
                         VALUES (:tenant, :book, :profile, :market, :event, :revision, :state, :boardRevision,
-                            :generation, :priceVersion, :marketRevision, :until, CAST(:selections AS json))
+                            :generation, :priceVersion, :marketRevision, :until, CAST(:selections AS json), :line, :main)
                         ON CONFLICT (tenant_id, book_id, profile_id, market_id) DO UPDATE SET revision = :revision,
                             state = :state, board_revision = :boardRevision, generation_id = :generation,
                             price_version = :priceVersion, market_revision = :marketRevision, valid_until = :until,
-                            selections = CAST(:selections AS json)
+                            selections = CAST(:selections AS json), line = :line, main_market_id = :main
                         WHERE offer.revision < :revision""")
                 .param("profile", row.profileId())
                 .param("market", row.marketId())
@@ -179,6 +179,8 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .param("marketRevision", row.marketRevision())
                 .param("until", time(row.validUntil()), Types.TIMESTAMP)
                 .param("selections", json.writeValueAsString(row.selections()))
+                .param("line", row.line())
+                .param("main", row.mainMarketId())
                 .update();
         if (changed > 0) {
             log.append(scope, row.eventId(), before);
@@ -373,7 +375,7 @@ public class JdbcProjectionStore implements ProjectionStore {
     public List<OfferRow> offers(Scope scope, UUID eventId) {
         return statement(scope, eventId, """
                         SELECT event_id, profile_id, market_id, revision, state, board_revision, generation_id,
-                            price_version, market_revision, valid_until, selections
+                            price_version, market_revision, valid_until, selections, line, main_market_id
                         FROM offer WHERE tenant_id = :tenant AND book_id = :book AND event_id = :event
                         ORDER BY profile_id, market_id""")
                 .query((row, n) -> new OfferRow(
@@ -387,7 +389,9 @@ public class JdbcProjectionStore implements ProjectionStore {
                         row.getLong("price_version"),
                         row.getLong("market_revision"),
                         row.getTimestamp("valid_until").toInstant(),
-                        json.readValue(row.getString("selections"), new TypeReference<List<OfferRow.Selection>>() {})))
+                        json.readValue(row.getString("selections"), new TypeReference<List<OfferRow.Selection>>() {}),
+                        row.getString("line"),
+                        row.getObject("main_market_id", UUID.class)))
                 .list();
     }
 

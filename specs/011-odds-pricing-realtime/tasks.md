@@ -99,7 +99,7 @@ guards and foreign-scope reads. T304-T305 are not started.
 
 - [ ] T309 Calibration of the model distribution to the main line: method record, exact arithmetic, golden values,
   directional-consistency and settlement-share tests, independent mathematical review (DF-07; A21).
-- [ ] T310 Family membership in publication, view and realtime; withdrawal on reconfiguration or disabling (DF-08;
+- [x] T310 Family membership in publication, view and realtime; withdrawal on reconfiguration or disabling (DF-08;
   A20, A22).
 - [x] T311 Follow a main line whose points change, resolving unmapped lines to canonical markets (DF-09; A23).
 - [x] T312 Fresh pricing and family generation after scheduled to live, failing closed (DF-10; A24).

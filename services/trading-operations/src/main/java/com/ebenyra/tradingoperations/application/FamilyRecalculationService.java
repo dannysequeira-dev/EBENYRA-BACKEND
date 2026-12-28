@@ -97,7 +97,12 @@ public class FamilyRecalculationService {
             }
             taken++;
             try {
-                recalculate(target, end);
+                // One that was cut off comes first next time, unless it was first already and would hold the rest.
+                if (!recalculate(target, end)) {
+                    LOG.warn("Recalculation of event {} did not fit its pass", target.eventId());
+                    taken -= taken > 1 ? 1 : 0;
+                    break;
+                }
             } catch (Problem problem) {
                 if (problem.kind() == ErrorKind.UNAVAILABLE) {
                     LOG.debug("Recalculation is tried again: {}", problem.code());
@@ -132,12 +137,13 @@ public class FamilyRecalculationService {
     /** What an event is judged against: everything here is read, nothing is remembered between passes. */
     private record Now(long policy, RecalculationReads.Board board, Map<UUID, Optional<Integer>> covering) {}
 
-    private void recalculate(FamilyStore.Target target, Instant end) {
+    /** False when the pass ran out of time before the event was judged. */
+    private boolean recalculate(FamilyStore.Target target, Instant end) {
         Scope scope = target.scope();
         Optional<Instruction> last =
                 transaction.readOnly(() -> store.lastApplied(scope, target.profileId(), target.eventId()));
         if (last.isEmpty()) {
-            return;
+            return true;
         }
         Map<UUID, Priced> published =
                 last.get().prices().stream().collect(Collectors.toMap(Priced::marketId, Function.identity()));
@@ -148,7 +154,7 @@ public class FamilyRecalculationService {
         List<UUID> withdrawn = new ArrayList<>();
         for (UUID id : memberIds) {
             if (now().isAfter(end)) {
-                return;
+                return false;
             }
             var definition = definitions.find(scope, id).filter(found -> "DEFINED".equals(found.state()));
             if (definition.isEmpty()) {
@@ -163,9 +169,10 @@ public class FamilyRecalculationService {
         }
         if (members.stream().allMatch(member -> member.config() == null)
                 || members.stream().noneMatch(member -> stale(scope, member, members, last.get(), current))) {
-            return;
+            return true;
         }
         command(target, members, withdrawn, current).ifPresent(command -> send(target, command));
+        return true;
     }
 
     /** Asks once for a change that was applied, and a bounded number of times for one that the owners refused. */

@@ -101,7 +101,9 @@ class ExperienceQueryIT {
                         1,
                         1,
                         soon,
-                        List.of(new OfferRow.Selection("HOME", "+100", "2.00"))));
+                        List.of(new OfferRow.Selection("HOME", "+100", "2.00")),
+                        null,
+                        null));
     }
 
     private boolean shown(UUID event) {

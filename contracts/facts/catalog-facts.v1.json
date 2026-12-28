@@ -447,7 +447,10 @@
             "marketRevision": "integer",
             "selections": "selections"
           },
-          "optional": {}
+          "optional": {
+            "line": "string",
+            "mainMarketId": "uuid"
+          }
         },
         "MarketResumed": {
           "schemaVersion": 1,
@@ -466,7 +469,10 @@
             "marketRevision": "integer",
             "selections": "selections"
           },
-          "optional": {}
+          "optional": {
+            "line": "string",
+            "mainMarketId": "uuid"
+          }
         },
         "MarketSuspended": {
           "schemaVersion": 1,
@@ -485,7 +491,10 @@
             "marketRevision": "integer",
             "selections": "selections"
           },
-          "optional": {}
+          "optional": {
+            "line": "string",
+            "mainMarketId": "uuid"
+          }
         },
         "MarketClosed": {
           "schemaVersion": 1,
@@ -504,7 +513,10 @@
             "marketRevision": "integer",
             "selections": "selections"
           },
-          "optional": {}
+          "optional": {
+            "line": "string",
+            "mainMarketId": "uuid"
+          }
         },
         "EventBoardAuthorityRenewed": {
           "schemaVersion": 1,

@@ -22,7 +22,8 @@ public record PricedMarket(
         String statement,
         Lineage lineage,
         Integer pricedEventRevision,
-        Main main) {
+        Main main,
+        String line) {
 
     /** The price of a main line that a derived price was made from. */
     public record Main(UUID marketId, long version) {}
@@ -31,6 +32,11 @@ public record PricedMarket(
     public record Lineage(String modelId, Integer modelVersion, Long policyVersion, Instant referencedAt) {}
 
     public record Selection(String key, String american, String decimal) {}
+
+    /** The main market of the family that a derived price belongs to; null for any other. */
+    public UUID mainMarketId() {
+        return main == null ? null : main.marketId();
+    }
 
     public PricedMarket {
         selections = List.copyOf(selections);

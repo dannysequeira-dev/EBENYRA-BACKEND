@@ -19,7 +19,9 @@ public record OfferRow(
         long priceVersion,
         long marketRevision,
         Instant validUntil,
-        List<Selection> selections) {
+        List<Selection> selections,
+        String line,
+        UUID mainMarketId) {
 
     public record Selection(String key, String american, String decimal) {}
 

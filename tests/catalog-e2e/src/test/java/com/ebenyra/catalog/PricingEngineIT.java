@@ -1397,6 +1397,14 @@ class PricingEngineIT {
         });
         assertThat(ok(instruct(trading, first)).body()).isEqualTo(applied);
 
+        // What is told of an alternate names its line and the main market of its family.
+        assertThat(CatalogStack.count(
+                        "market_publication",
+                        "SELECT count(*) FROM outbox_event WHERE event_type = 'MarketOpened'"
+                                + " AND payload->>'mainMarketId' = ? AND payload->>'line' IS NOT NULL",
+                        total25.toString()))
+                .isGreaterThanOrEqualTo(2);
+
         var stated = published(instruction(profile, "SET_MARKET_PRICES", typed(lines.getFirst(), 1)), board);
         assertThat(instruct(trading, stated).code()).isEqualTo("NOT_THE_MAIN_LINE");
 

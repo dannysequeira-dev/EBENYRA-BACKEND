@@ -136,7 +136,11 @@ public class BoardFactListener implements FactHandler {
                 number(payload, "priceVersion"),
                 number(payload, "marketRevision"),
                 instant(payload, "validUntil"),
-                selections);
+                selections,
+                payload.path("line").asString(null),
+                payload.path("mainMarketId").isString()
+                        ? UUID.fromString(payload.path("mainMarketId").asString())
+                        : null);
     }
 
     /** A fact whose envelope does not match what it states is not applied. */

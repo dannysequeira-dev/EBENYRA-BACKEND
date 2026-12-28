@@ -126,7 +126,9 @@ fixture revision it was made for.
   step is measured from the anchor's own line, later ones from the current main line. A lock on the anchor or on the
   current main line stops following. A family whose line is followed is named once in a rule.
 - Known limits: the line's sign follows the anchor market's convention, which the provider must be told; a line that
-  returns while it still has an earlier price is held to the move limit of that price.
+  returns while it still has an earlier price is held to the move limit of that price, also when that price has lapsed.
+  After a skipped line the old main line stays on offer until it expires, so `LINE_OUT_OF_BOUNDS` should alert.
+  The step is per message, so lowest and highest are the real limit.
 
 ## Order of work
 
@@ -182,3 +184,8 @@ publication records the configuration version and author used, and both are chec
 pricing and before sending. A change is asked for once when it was applied, whatever lines were refused, and at most
 three times when an owner refused it. A refusal by S14 after S12 has priced leaves a price that was never published, so
 it is not tried again: the offers stay down until a trader or a new quote states the price. A pass has a time limit, and the three workers of S13 do not share a thread.
+
+## What publication tells of a family
+
+An offer of a line states `line`, and a derived one `mainMarketId`, in the facts, the S14 snapshot and the S35 market
+view. The main line of a family is the offer that the others name.

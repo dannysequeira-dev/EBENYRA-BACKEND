@@ -69,7 +69,9 @@ public class SnapshotService {
             long priceVersion,
             long marketRevision,
             Instant validUntil,
-            List<Selection> selections) {
+            List<Selection> selections,
+            String line,
+            UUID mainMarketId) {
         public Market {
             selections = List.copyOf(selections);
         }
@@ -126,6 +128,8 @@ public class SnapshotService {
                 offer.validUntil(),
                 price.selections().stream()
                         .map(selection -> new Selection(selection.key(), selection.american(), selection.decimal()))
-                        .toList());
+                        .toList(),
+                price.line(),
+                price.mainMarketId());
     }
 }

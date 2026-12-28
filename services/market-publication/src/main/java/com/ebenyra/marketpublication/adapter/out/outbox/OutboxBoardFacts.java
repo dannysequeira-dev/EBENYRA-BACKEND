@@ -64,6 +64,24 @@ public final class OutboxBoardFacts implements BoardFacts {
 
     @Override
     public void offered(Scope scope, Change change, PricedMarket price, Offer offer) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("marketId", price.marketId().toString());
+        payload.put("profileId", price.profileId().toString());
+        payload.put("eventId", price.eventId().toString());
+        payload.put("generationId", price.generationId().toString());
+        payload.put("priceVersion", offer.version());
+        payload.put("boardRevision", offer.boardRevision());
+        payload.put("validUntil", offer.validUntil().toString());
+        payload.put("cause", offer.cause() == null ? "" : offer.cause());
+        payload.put("marketRevision", price.marketRevision());
+        payload.put("selections", shown(price.selections()));
+        // Stated only for a line, so that a reader can show the members of a family together.
+        if (price.line() != null) {
+            payload.put("line", price.line());
+        }
+        if (price.mainMarketId() != null) {
+            payload.put("mainMarketId", price.mainMarketId().toString());
+        }
         outbox.append(
                 scope,
                 switch (change) {
@@ -75,17 +93,7 @@ public final class OutboxBoardFacts implements BoardFacts {
                 "MarketOffer",
                 DerivedId.of("market-offer", scope.tenantId(), scope.bookId(), price.profileId(), price.marketId()),
                 offer.revision(),
-                Map.of(
-                        "marketId", price.marketId().toString(),
-                        "profileId", price.profileId().toString(),
-                        "eventId", price.eventId().toString(),
-                        "generationId", price.generationId().toString(),
-                        "priceVersion", offer.version(),
-                        "boardRevision", offer.boardRevision(),
-                        "validUntil", offer.validUntil().toString(),
-                        "cause", offer.cause() == null ? "" : offer.cause(),
-                        "marketRevision", price.marketRevision(),
-                        "selections", shown(price.selections())));
+                payload);
     }
 
     /** Only what is shown of a selection: never the inputs of its price. */

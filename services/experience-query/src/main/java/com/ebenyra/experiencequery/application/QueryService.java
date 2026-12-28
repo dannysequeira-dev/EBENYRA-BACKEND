@@ -103,7 +103,9 @@ public class QueryService {
             long priceVersion,
             long publicationVersion,
             Instant validUntil,
-            List<OfferRow.Selection> selections) {
+            List<OfferRow.Selection> selections,
+            String line,
+            UUID mainMarketId) {
         public Market {
             selections = List.copyOf(selections);
         }
@@ -220,7 +222,9 @@ public class QueryService {
                                     offer.priceVersion(),
                                     offer.revision(),
                                     offer.validUntil(),
-                                    offer.selections()))
+                                    offer.selections(),
+                                    offer.line(),
+                                    offer.mainMarketId()))
                             .toList(),
                     page.size() > limit ? shown.getLast().marketId() : null,
                     position(scope));

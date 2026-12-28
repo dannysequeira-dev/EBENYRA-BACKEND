@@ -160,7 +160,8 @@ public final class HttpPrices implements Prices {
                 batch.path("pricedEventRevision").isInt()
                         ? batch.path("pricedEventRevision").asInt()
                         : null,
-                main(batch));
+                main(batch),
+                batch.path("line").asString(null));
     }
 
     private <T> Optional<T> read(String path, java.util.function.Function<JsonNode, T> mapper, Object... variables) {

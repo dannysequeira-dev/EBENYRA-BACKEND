@@ -282,7 +282,7 @@ public class FollowService {
                         .map(found -> found.specifiers().get("line"))
                         .orElse(null);
         // Judged before any market is found or made, so that a wrong line in a feed leaves nothing behind.
-        if (!anchor.bounds().permits(current, line)) {
+        if (anchor.bounds() == null || !anchor.bounds().permits(current, line)) {
             throw new Skipped("LINE_OUT_OF_BOUNDS");
         }
         if (transaction.readOnly(() -> guard.locked(

@@ -33,7 +33,24 @@ final class OfferLowering {
                 Offer next = offer.suspended(cause);
                 offers.save(scope, profileId, marketId, next, actor, cause);
                 facts.offered(scope, BoardFacts.Change.SUSPENDED, price, next);
+                dependents(scope, profileId, price.eventId(), marketId, actor);
             }
         });
+    }
+
+    /**
+     * A line derived from a main line is offered only while that main line is. Runs in the caller's transaction, under
+     * the lock of the board.
+     */
+    void dependents(Scope scope, UUID profileId, UUID eventId, UUID mainMarketId, String actor) {
+        for (var open : offers.open(scope, profileId, eventId).entrySet()) {
+            PricedMarket line =
+                    offers.published(scope, profileId, open.getKey()).orElseThrow();
+            if (line.main() != null && line.main().marketId().equals(mainMarketId)) {
+                Offer next = open.getValue().suspended(Offer.MAIN_NOT_OFFERED);
+                offers.save(scope, profileId, open.getKey(), next, actor, Offer.MAIN_NOT_OFFERED);
+                facts.offered(scope, BoardFacts.Change.SUSPENDED, line, next);
+            }
+        }
     }
 }

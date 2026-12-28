@@ -21,7 +21,9 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Publishes one calculation as a whole. Every owner is read outside the transaction; the transaction holds the board of
@@ -250,6 +252,13 @@ public class PublicationService {
             if (invalidated.stream().anyMatch(stated -> stated.covers(price.lineage()))) {
                 throw Problem.conflict("PRICE_INVALIDATED", "An owner withdrew what the price depends on");
             }
+            var main = price.main();
+            if (main != null
+                    && generation.stream()
+                            .noneMatch(other ->
+                                    other.marketId().equals(main.marketId()) && other.version() == main.version())) {
+                throw Problem.conflict("MAIN_NOT_OFFERED", "A derived price is published with its main line");
+            }
         }
         Instant now = now();
         EventBoard board = BoardObservation.record(
@@ -270,6 +279,10 @@ public class PublicationService {
         }
         List<UUID> members = generation.stream().map(PricedMarket::marketId).toList();
         var earlierOpen = offers.open(scope, profile, event);
+        Set<UUID> heldMains = generation.stream()
+                .map(PricedMarket::marketId)
+                .filter(id -> offers.find(scope, profile, id).map(Offer::held).orElse(false))
+                .collect(Collectors.toSet());
         int held = 0;
         for (PricedMarket price : generation) {
             var earlier = offers.find(scope, profile, price.marketId());
@@ -283,16 +296,19 @@ public class PublicationService {
                 throw Problem.conflict("PRICE_EXPIRED", "A price of the generation has expired");
             }
             boolean hold = earlier.map(Offer::held).orElse(false);
+            boolean mainHeld =
+                    price.main() != null && heldMains.contains(price.main().marketId());
+            boolean down = hold || mainHeld;
             Offer offer = new Offer(
-                    hold ? Offer.State.SUSPENDED : Offer.State.OPEN,
-                    hold ? Offer.TRADER_HOLD : null,
+                    down ? Offer.State.SUSPENDED : Offer.State.OPEN,
+                    hold ? Offer.TRADER_HOLD : mainHeld ? Offer.MAIN_NOT_OFFERED : null,
                     price.version(),
                     earlier.map(Offer::revision).orElse(0L) + 1,
                     board.revision(),
                     until);
             offers.publish(scope, price, offer, command.actor(), command.reason());
-            facts.offered(scope, hold ? BoardFacts.Change.SUSPENDED : BoardFacts.Change.OPENED, price, offer);
-            held += hold ? 1 : 0;
+            facts.offered(scope, down ? BoardFacts.Change.SUSPENDED : BoardFacts.Change.OPENED, price, offer);
+            held += down ? 1 : 0;
         }
         // A profile offers one calculation of an event at a time: every open market that this one does not cover
         // is locked.

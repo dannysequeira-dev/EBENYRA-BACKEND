@@ -142,3 +142,13 @@ DF-10 pricing and publication checks, then family expansion (slice 4), then DF-0
   it leaves is calculated like the others. One line of a family per instruction
   (`FAMILY_ONE_MAIN_LINE`).
 - A lock on any line of a family refuses a followed instruction for the whole family.
+
+## Publication of derived lines (implemented)
+
+- A derived price is published only in the generation of the main line version that shaped it
+  (`MAIN_NOT_OFFERED`).
+- When the offer of a main line stops being open (superseded, suspended, closed, expired, invalidated or
+  distrusted), its derived lines are suspended with cause `MAIN_NOT_OFFERED` in the same transaction.
+- A derived line published beside a main line that a trader holds is published suspended. It comes back with the
+  next publication; resuming the main line does not reopen it, and it cannot be resumed while the main line is not
+  offered.

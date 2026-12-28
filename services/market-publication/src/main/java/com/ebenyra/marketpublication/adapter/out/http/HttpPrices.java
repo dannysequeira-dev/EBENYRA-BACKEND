@@ -121,6 +121,20 @@ public final class HttpPrices implements Prices {
                 referenced.isEmpty() ? null : Instant.parse(referenced));
     }
 
+    /** Absent for a price that no main line shaped. */
+    private static PricedMarket.Main main(JsonNode batch) {
+        JsonNode calibration = batch.path("calibration");
+        if (!calibration.isObject()) {
+            return null;
+        }
+        if (!calibration.path("mainVersion").isIntegralNumber()) {
+            throw unavailable();
+        }
+        return new PricedMarket.Main(
+                UUID.fromString(calibration.path("mainMarketId").asString("")),
+                calibration.path("mainVersion").asLong());
+    }
+
     private static PricedMarket price(JsonNode batch) {
         if (!batch.path("version").isIntegralNumber()
                 || !batch.path("marketRevision").isInt()
@@ -145,7 +159,8 @@ public final class HttpPrices implements Prices {
                 lineage(batch),
                 batch.path("pricedEventRevision").isInt()
                         ? batch.path("pricedEventRevision").asInt()
-                        : null);
+                        : null,
+                main(batch));
     }
 
     private <T> Optional<T> read(String path, java.util.function.Function<JsonNode, T> mapper, Object... variables) {

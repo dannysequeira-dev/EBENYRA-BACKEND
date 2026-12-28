@@ -1297,6 +1297,23 @@ class PricingEngineIT {
             assertThat(market.equals(total25) || lines.contains(market)).isTrue();
         });
 
+        // A line goes down with its main line, and comes back only when both are published again.
+        UUID alternate = lines.getFirst();
+        long suspended = ok(control(total25, profile, "SUSPEND", null))
+                .body()
+                .get("revision")
+                .asLong();
+        assertThat(offer(alternate, profile).get("cause").asString()).isEqualTo("MAIN_NOT_OFFERED");
+        assertThat(control(
+                                alternate,
+                                profile,
+                                "RESUME",
+                                offer(alternate, profile).get("revision").asLong())
+                        .code())
+                .isEqualTo("MAIN_NOT_OFFERED");
+        ok(control(total25, profile, "RESUME", suspended));
+        assertThat(offer(alternate, profile).get("available").asBoolean()).isFalse();
+
         // Moving the main line recalculates the line that was left and takes down the one now out of reach.
         var set = move(profile, board, null, total25, 0, typed(total25, 2));
         assertThat(ok(instruct(trading, set)).body().get("state").asString()).isEqualTo("APPLIED");

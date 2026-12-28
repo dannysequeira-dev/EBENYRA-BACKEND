@@ -21,7 +21,11 @@ public record PricedMarket(
         List<Selection> selections,
         String statement,
         Lineage lineage,
-        Integer pricedEventRevision) {
+        Integer pricedEventRevision,
+        Main main) {
+
+    /** The price of a main line that a derived price was made from. */
+    public record Main(UUID marketId, long version) {}
 
     /** What the price was calculated with; absent for a publication stored before it was kept. */
     public record Lineage(String modelId, Integer modelVersion, Long policyVersion, Instant referencedAt) {}

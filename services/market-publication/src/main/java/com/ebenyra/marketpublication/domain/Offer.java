@@ -15,6 +15,7 @@ import java.time.Instant;
 public record Offer(State state, String cause, long version, long revision, long boardRevision, Instant validUntil) {
 
     public static final String TRADER_HOLD = "TRADER_SUSPENDED";
+    public static final String MAIN_NOT_OFFERED = "MAIN_NOT_OFFERED";
 
     public enum State {
         OPEN,

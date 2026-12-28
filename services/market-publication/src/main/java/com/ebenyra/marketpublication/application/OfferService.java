@@ -24,6 +24,7 @@ import java.util.UUID;
  */
 public class OfferService {
 
+    private final OfferLowering lowering;
     private final OfferStore offers;
     private final BoardStore boards;
     private final BoardFacts facts;
@@ -44,6 +45,7 @@ public class OfferService {
             UnitOfWork transaction,
             Clock clock,
             Duration maxAuthorityAge) {
+        this.lowering = new OfferLowering(offers, boards, facts);
         this.offers = offers;
         this.boards = boards;
         this.facts = facts;
@@ -132,6 +134,7 @@ public class OfferService {
                 "offer-sweep",
                 cause,
                 BoardFacts.Change.SUSPENDED);
+        lowering.dependents(scope, lapsed.profileId(), lapsed.eventId(), lapsed.marketId(), "offer-sweep");
         return 1;
     }
 
@@ -199,6 +202,9 @@ public class OfferService {
                     case CLOSE -> BoardFacts.Change.CLOSED;
                     case RESUME -> BoardFacts.Change.RESUMED;
                 });
+        if (next.state() != Offer.State.OPEN) {
+            lowering.dependents(scope, profile, published.eventId(), market, command.actor());
+        }
         return new Receipt(market, profile, next.state().name(), next.revision());
     }
 
@@ -217,6 +223,14 @@ public class OfferService {
                     .equals(published.generationId())) {
                 throw Problem.conflict("REPUBLISH_REQUIRED", "Another calculation is offered now");
             }
+        }
+        // A derived line comes back only beside the main line that shaped it.
+        var main = published.main();
+        if (main != null
+                && offers.find(scope, published.profileId(), main.marketId())
+                        .filter(held -> held.state() == Offer.State.OPEN && held.version() == main.version())
+                        .isEmpty()) {
+            throw Problem.conflict(Offer.MAIN_NOT_OFFERED, "The main line of this line is not offered");
         }
         Instant now = clock.instant();
         return offer.resumed(board, board.visibility(now, maxAuthorityAge), now);

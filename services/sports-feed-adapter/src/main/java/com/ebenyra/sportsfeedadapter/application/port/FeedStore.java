@@ -31,6 +31,8 @@ public interface FeedStore {
 
     void insert(Scope scope, Receipt receipt, boolean followsLine);
 
+    Optional<Instant> lastAccepted(Scope scope, String providerId, String streamId);
+
     /** The external markets mapped on a stream, as event and market identifiers joined by a space. */
     Set<String> mappedMarkets(Scope scope, String providerId, String streamId);
 

@@ -36,8 +36,9 @@ pulled as server-sent events with `Last-Event-ID` (`ebenyra.feed.pull`, off by d
 A push body is at most 256 KiB. A provider message is one flat object that names its tenant and book. The
 current proposals of a market are the latest of each provider market, unexpired and from a stream without a gap.
 A message with a newer sequence that is refused opens a gap. A snapshot states every mapped market of its stream.
-Refusal records are capped per provider and minute; refused requests are not otherwise rate limited, and there is no
-OpenAPI document or sample file yet. A message is recorded with its sequence before it is acknowledged; accepted means accepted for processing. A later or refused
+Refusal records are capped per provider and minute; each provider is also limited to `ebenyra.feed.requests-per-minute` (1200) requests
+per instance, answered 429. Stream health states when something was last accepted and whether the stream is idle.
+There is no OpenAPI document or sample file yet. A message is recorded with its sequence before it is acknowledged; accepted means accepted for processing. A later or refused
 sequence marks a gap until every message up to it (at most 10,000 ahead), or a full snapshot at or after it, is
 accepted. An expired or otherwise refused message
 does not advance the stream, so a pulled stream that meets one stays there until the provider pushes a full snapshot.
@@ -46,8 +47,8 @@ Refusal records are not pruned. Not implemented: more than one
 pulled stream, health for an idle feed (consumers must check `expiresAt`), a relay of the facts, and any consumer: nothing acts on a proposal before S13.
 
 Open limits: content rejected before processing (malformed JSON, invalid odds) opens no gap on push, so the
-previous price stands until it expires. Mappings cannot be retired, so a snapshot must also state markets the provider
-no longer quotes. A pull response above 256 KiB fails without marking the stream. Concurrency, restart and
+previous price stands until it expires. A mapping is retired by appending its next version with `retired: true`; its quotes stop counting and no snapshot
+states it. The revision fields of that body are required and ignored. A pull response above 256 KiB fails without marking the stream. Concurrency, restart and
 outbox-failure behaviour are not tested.
 
 ## Implementation gates

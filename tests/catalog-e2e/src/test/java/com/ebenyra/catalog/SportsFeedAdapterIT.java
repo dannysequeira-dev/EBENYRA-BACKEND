@@ -152,6 +152,10 @@ class SportsFeedAdapterIT {
     }
 
     private static void map(String stream) {
+        map(stream, "total-25");
+    }
+
+    private static void map(String stream, String externalMarket) {
         int revision = ok(get(stack.markets, OPERATIONS, "/internal/v1/markets/" + market + stack.scopeQuery()))
                 .body()
                 .get("revision")
@@ -160,7 +164,7 @@ class SportsFeedAdapterIT {
         mapping.put("providerId", PROVIDER);
         mapping.put("streamId", stream);
         mapping.put("externalEventId", "fixture-001");
-        mapping.put("externalMarketId", "total-25");
+        mapping.put("externalMarketId", externalMarket);
         mapping.put("version", 1);
         mapping.put("marketId", market);
         mapping.put("marketRevision", revision);
@@ -170,6 +174,42 @@ class SportsFeedAdapterIT {
         Map<String, Object> body =
                 Map.of("tenantId", stack.tenant, "bookId", stack.book, "reason", "synthetic", "mapping", mapping);
         ok(post(feed, OPERATIONS, "/internal/v1/feed/mappings", body));
+    }
+
+    @Test
+    void aRetiredMappingTakesNothingMoreAndNoSnapshotNeedsItsMarket() {
+        map("retired");
+        map("retired", "total-kept");
+        ok(push(proposal("retired", 1, "-115")));
+        assertThat(currentOf("retired")).containsExactly("1");
+        var health = ok(get(feed, PARTNER, "/v1/partner/odds/streams/retired" + stack.scopeQuery()))
+                .body();
+        assertThat(health.get("idle").asBoolean()).isFalse();
+        assertThat(health.get("lastAcceptedAt").isNull()).isFalse();
+
+        Map<String, Object> retirement = new LinkedHashMap<>();
+        retirement.put("providerId", PROVIDER);
+        retirement.put("streamId", "retired");
+        retirement.put("externalEventId", "fixture-001");
+        retirement.put("externalMarketId", "total-25");
+        retirement.put("version", 2);
+        retirement.put("retired", true);
+        // The revisions are required fields of the body and are not read for a retirement.
+        retirement.put("marketRevision", 0);
+        retirement.put("eventRevision", 0);
+        retirement.put("selections", Map.of());
+        ok(post(
+                feed,
+                OPERATIONS,
+                "/internal/v1/feed/mappings",
+                Map.of("tenantId", stack.tenant, "bookId", stack.book, "reason", "dropped", "mapping", retirement)));
+
+        assertThat(currentOf("retired")).isEmpty();
+        assertThat(push(proposal("retired", 2, "-110")).code()).isEqualTo("UNMAPPED_MARKET");
+        // A snapshot states the market that is still mapped, and is complete without the retired one.
+        var kept = proposal("retired", 3, "-120");
+        kept.put("externalMarketId", "total-kept");
+        assertThat(ok(snapshot(3, kept)).body()).hasSize(1);
     }
 
     private static Map<String, Object> proposal(String stream, long sequence, String over) {

@@ -24,7 +24,29 @@ public record FeedMapping(
         UUID eventId,
         int eventRevision,
         Map<String, String> selections,
-        Boolean followsLine) {
+        Boolean followsLine,
+        Boolean retired) {
+
+    /** A retired version ends the mapping: the provider market is taken no longer and no snapshot states it. */
+    public FeedMapping retiredAs(int next) {
+        return new FeedMapping(
+                providerId,
+                streamId,
+                externalEventId,
+                externalMarketId,
+                next,
+                marketId,
+                marketRevision,
+                eventId,
+                eventRevision,
+                selections,
+                followsLine,
+                true);
+    }
+
+    public boolean ended() {
+        return Boolean.TRUE.equals(retired);
+    }
 
     /**
      * Whether the market is an anchor: the provider's main line moves, and each message says where it is. The mapped

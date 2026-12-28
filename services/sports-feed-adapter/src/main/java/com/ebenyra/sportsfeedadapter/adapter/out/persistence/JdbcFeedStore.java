@@ -111,6 +111,14 @@ public class JdbcFeedStore implements FeedStore {
                                     AND later.external_event_id = r.external_event_id
                                     AND later.external_market_id = r.external_market_id
                                     AND later.sequence > r.sequence)
+                            AND NOT EXISTS (
+                                SELECT 1 FROM feed_mapping m
+                                WHERE m.tenant_id = r.tenant_id AND m.book_id = r.book_id
+                                    AND m.provider_id = r.provider_id AND m.stream_id = r.stream_id
+                                    AND m.external_event_id = r.external_event_id
+                                    AND m.external_market_id = r.external_market_id
+                                    AND m.content ->> 'retired' = 'true'
+                                    AND m.version > (r.content ->> 'mappingVersion')::integer)
                         ORDER BY r.received_at DESC LIMIT :limit""")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
@@ -123,12 +131,27 @@ public class JdbcFeedStore implements FeedStore {
     }
 
     @Override
+    public Optional<Instant> lastAccepted(Scope scope, String providerId, String streamId) {
+        return statement(scope, providerId, streamId, """
+                        SELECT received_at FROM feed_receipt
+                        WHERE tenant_id = :tenant AND book_id = :book AND provider_id = :provider
+                            AND stream_id = :stream
+                        ORDER BY sequence DESC LIMIT 1""")
+                .query((row, n) -> row.getTimestamp("received_at").toInstant())
+                .optional();
+    }
+
+    @Override
     public Set<String> mappedMarkets(Scope scope, String providerId, String streamId) {
         return Set.copyOf(
                 statement(scope, providerId, streamId, """
-                        SELECT DISTINCT external_event_id || ' ' || external_market_id FROM feed_mapping
-                        WHERE tenant_id = :tenant AND book_id = :book AND provider_id = :provider
-                            AND stream_id = :stream""").query(String.class).list());
+                        SELECT key FROM (
+                            SELECT DISTINCT ON (external_event_id, external_market_id)
+                                external_event_id || ' ' || external_market_id AS key, content FROM feed_mapping
+                            WHERE tenant_id = :tenant AND book_id = :book AND provider_id = :provider
+                                AND stream_id = :stream
+                            ORDER BY external_event_id, external_market_id, version DESC) latest
+                        WHERE content ->> 'retired' IS DISTINCT FROM 'true'""").query(String.class).list());
     }
 
     @Override

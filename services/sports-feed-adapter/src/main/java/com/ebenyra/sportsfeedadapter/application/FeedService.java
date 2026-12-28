@@ -61,7 +61,11 @@ public class FeedService {
 
     public record Answer(Kind kind, Receipt receipt) {}
 
-    public record Health(long lastSequence, String cursor, boolean gap) {}
+    /**
+     * @param lastAcceptedAt null before the first accepted message
+     * @param idle nothing was accepted within the longest life of a quote, so nothing current rests on the stream
+     */
+    public record Health(long lastSequence, String cursor, boolean gap, Instant lastAcceptedAt, boolean idle) {}
 
     private static final int MAX_SNAPSHOT = 500;
 
@@ -149,6 +153,9 @@ public class FeedService {
         Proposal.requireIdentifier(mapping.externalEventId());
         Proposal.requireIdentifier(mapping.externalMarketId());
         mapping.selections().keySet().forEach(Proposal::requireIdentifier);
+        if (mapping.ended()) {
+            return retire(scope, mapping, actor, reason);
+        }
         if (mapping.marketId() == null) {
             throw Problem.invalid("INVALID_REQUEST", "A mapping names its market");
         }
@@ -169,7 +176,8 @@ public class FeedService {
                 market.eventId(),
                 market.eventRevision(),
                 mapping.selections(),
-                mapping.following());
+                mapping.following(),
+                null);
         return transaction.call(() -> {
             int latest = store.mapping(
                             scope,
@@ -183,6 +191,27 @@ public class FeedService {
                 throw Problem.conflict("VERSION_CONFLICT", "The mapping has another latest version");
             }
             return pinned;
+        });
+    }
+
+    /** Appends the next version as ended. The market is not asked: a mapping of an archived market is ended too. */
+    private FeedMapping retire(Scope scope, FeedMapping request, String actor, String reason) {
+        return transaction.call(() -> {
+            store.lock(scope, request.providerId(), request.streamId());
+            FeedMapping latest = store.mapping(
+                            scope,
+                            request.providerId(),
+                            request.streamId(),
+                            request.externalEventId(),
+                            request.externalMarketId())
+                    .orElseThrow(Problem::notFound);
+            FeedMapping ended = latest.retiredAs(request.version());
+            if (latest.ended()
+                    || request.version() != latest.version() + 1
+                    || !store.insert(scope, ended, actor, reason)) {
+                throw Problem.conflict("VERSION_CONFLICT", "The mapping has another latest version");
+            }
+            return ended;
         });
     }
 
@@ -205,9 +234,12 @@ public class FeedService {
     }
 
     public Health health(Scope scope, String providerId, String streamId) {
-        StreamState state = transaction.readOnly(
-                () -> store.stream(scope, providerId, streamId).orElseThrow(Problem::notFound));
-        return new Health(state.lastSequence(), state.cursor(), state.gap());
+        return transaction.readOnly(() -> {
+            StreamState state = store.stream(scope, providerId, streamId).orElseThrow(Problem::notFound);
+            Instant last = store.lastAccepted(scope, providerId, streamId).orElse(null);
+            boolean idle = last == null || last.isBefore(clock.instant().minus(limits.maxLifetime()));
+            return new Health(state.lastSequence(), state.cursor(), state.gap(), last, idle);
+        });
     }
 
     private Answer handle(Scope scope, Proposal proposal) {
@@ -301,6 +333,7 @@ public class FeedService {
                         proposal.streamId(),
                         proposal.externalEventId(),
                         proposal.externalMarketId())
+                .filter(found -> !found.ended())
                 .orElseThrow(() -> Problem.conflict("UNMAPPED_MARKET", "No mapping names this market"));
         if (mapping.following() != (proposal.mainLine() != null)) {
             throw Problem.conflict("LINE_MISMATCH", "A line is stated exactly for a mapping that follows the line");

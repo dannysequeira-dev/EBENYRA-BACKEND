@@ -221,7 +221,14 @@ public class PricingServiceImpl implements PricingService {
                     Policies.ladder(view),
                     now()));
             ModelSnapshot model = family.getValue().getFirst().model();
-            String unfit = unfit(scope, command.profileId(), main, family.getValue());
+            // One calibration shapes the family, so one model version prices all of it.
+            boolean mixed = family.getValue().stream()
+                            .map(line -> line.request().modelId() + "/"
+                                    + line.request().modelVersion())
+                            .distinct()
+                            .count()
+                    > 1;
+            String unfit = mixed ? "MIXED_MODELS" : unfit(scope, command.profileId(), main, family.getValue());
             if (unfit != null) {
                 family.getValue().forEach(line -> refused.put(line.request().marketId(), unfit));
                 continue;

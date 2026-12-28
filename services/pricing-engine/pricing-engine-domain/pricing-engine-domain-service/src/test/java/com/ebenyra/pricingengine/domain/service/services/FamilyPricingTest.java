@@ -250,19 +250,39 @@ class FamilyPricingTest {
     }
 
     @Test
-    void eachLineIsPricedFromItsOwnModelAndOneVersionOfIt() {
-        UUID second = total("3.5");
+    void eachFamilyIsPricedFromItsOwnModelAndOneVersionOfIt() {
+        UUID spreadMain = spread("0");
+        UUID spreadOther = spread("0.25");
         var first = versionless(derived(higher, 0, main), MODEL);
-        var other = versionless(derived(second, 0, main), OTHER_MODEL);
+        var other = versionless(spreadLine(spreadOther, 0, spreadMain), OTHER_MODEL);
         var third = versionless(derived(total("2.25"), 0, main), MODEL);
 
-        var generation = calculate(manual(main, 0, "-110", "-110"), first, other, third);
+        var generation = calculate(manual(main, 0, "-110", "-110"), spreadAt(spreadMain, 0), first, other, third);
 
         assertThat(generation.refused()).isEmpty();
         assertThat(batch(generation, higher).artifactHash()).isEqualTo("a".repeat(64));
-        assertThat(batch(generation, second).artifactHash()).isEqualTo("b".repeat(64));
+        assertThat(batch(generation, spreadOther).artifactHash()).isEqualTo("b".repeat(64));
         assertThat(batch(generation, third.marketId()).modelVersion())
                 .isEqualTo(batch(generation, higher).modelVersion());
+        // The same lines under the first model have another price, so the second one really shaped these.
+        UUID again = spread("0");
+        UUID line = spread("0.25");
+        var underFirst = calculate(spreadAt(again, 0), versionless(spreadLine(line, 0, again), MODEL));
+        assertThat(net(underFirst, line, "HOME")).isNotEqualTo(net(generation, spreadOther, "HOME"));
+    }
+
+    @Test
+    void theLinesOfOneFamilyNameOneModel() {
+        UUID second = total("3.5");
+
+        var generation = calculate(
+                manual(main, 0, "-110", "-110"),
+                versionless(derived(higher, 0, main), MODEL),
+                versionless(derived(second, 0, main), OTHER_MODEL));
+
+        assertThat(generation.refused())
+                .containsExactlyInAnyOrder(
+                        new Generation.Refused(higher, "MIXED_MODELS"), new Generation.Refused(second, "MIXED_MODELS"));
     }
 
     private static MarketRequest versionless(MarketRequest line, UUID model) {
@@ -404,7 +424,11 @@ class FamilyPricingTest {
                 base.awayParticipantId(),
                 base.validUntil(),
                 hash.repeat(64),
-                base.scores());
+                List.of(
+                        new ModelSnapshot.Score(1, 1, 50),
+                        new ModelSnapshot.Score(2, 1, 2),
+                        new ModelSnapshot.Score(3, 1, 20),
+                        new ModelSnapshot.Score(1, 3, 28)));
     }
 
     private ModelSnapshot model() {

@@ -474,6 +474,22 @@ class SportsFeedAdapterIT {
         return line.toString();
     }
 
+    @Test
+    void aProposalWhoseFactCannotBeWrittenIsNotAccepted() {
+        map("rollback");
+        var quote = proposal("rollback", 1, "-115");
+        CatalogStack.asOwner("sports_feed_adapter", "REVOKE INSERT ON outbox_event FROM sports_feed_adapter_app");
+        try {
+            assertThat(push(quote).status()).isGreaterThanOrEqualTo(500);
+        } finally {
+            CatalogStack.asOwner("sports_feed_adapter", "GRANT INSERT ON outbox_event TO sports_feed_adapter_app");
+        }
+        assertThat(accepted("rollback")).isZero();
+
+        ok(push(quote));
+        assertThat(accepted("rollback")).isOne();
+    }
+
     private static long resumes(String cursor) {
         return RESUMED.stream().filter(cursor::equals).count();
     }

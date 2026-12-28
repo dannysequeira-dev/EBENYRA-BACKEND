@@ -20,7 +20,6 @@ confirmed again when it is worked; none is a claim that something was run.
 
 ## Proof missing
 
-- Outbox failure rollback for S08, S11, S12, S13 and S14 (A12).
 - Concurrency: opposite-order pricing, version races (T206, T207, A04).
 - Spread and counterpart allocation over HTTP (T204).
 - Restore and new-write proof for the pricing, model, feed and trading databases (T602, A13).

@@ -69,6 +69,7 @@ class PricingEngineIT {
     private static ConfigurableApplicationContext publication;
     private static String[] publicationArguments;
     private static UUID totalsSport;
+    private static UUID awayParticipant;
     private static String[] pricingArguments;
 
     @BeforeAll
@@ -176,6 +177,7 @@ class PricingEngineIT {
         var game = markets.game(events, sport, code);
         event = game.event();
         home = game.league().home();
+        awayParticipant = game.league().away();
 
         UUID totalType = markets.active(TYPES, code + "-T", MarketFixtures.total());
         UUID totals = markets.active(
@@ -562,6 +564,51 @@ class PricingEngineIT {
         // A proposition has no line and belongs to no family.
         assertThat(current(prop, profile).get("strategy").asString()).isEqualTo("MANUAL");
         board("OFF_BOARD", null);
+    }
+
+    @Test
+    void aFactThatCannotBeWrittenUndoesThePriceThePublicationTheInstructionAndTheModelStep() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "44.5")), overUnder());
+        UUID profile = UUID.randomUUID();
+        int board = board("ON_BOARD", view());
+
+        var priced = calculation("profileId", profile, "markets", List.of(mainAt(market, 0, "-110", "-110")));
+        var batch = undoneThenDone("pricing_engine", () -> calculate(priced));
+        assertThat(batch).isNotNull();
+
+        undoneThenDone("market_publication", () -> publish(batch, board));
+        assertThat(offer(market, profile).get("available").asBoolean()).isTrue();
+
+        UUID other = UUID.randomUUID();
+        var instructed = published(instruction(other, "SET_MARKET_PRICES", typed(market, 0)), board);
+        withoutFacts(
+                "trading_operations",
+                () -> assertThat(instruct(trading, instructed).status()).isGreaterThanOrEqualTo(500));
+        assertThat(ok(instruct(trading, instructed)).body().get("state").asString())
+                .isEqualTo("APPLIED");
+
+        UUID unused = approvedModel(totalsSport, new EventFixtures(stack).revision(event), awayParticipant);
+        var retire = stack.command("expectedRevision", 3);
+        undoneThenDone(
+                "probability_model",
+                () -> post(models, OPERATIONS, "/internal/v1/models/" + unused + "/versions/1/retire", retire));
+        board("OFF_BOARD", null);
+    }
+
+    private static void withoutFacts(String service, Runnable work) {
+        CatalogStack.asOwner(service, "REVOKE INSERT ON outbox_event FROM " + service + "_app");
+        try {
+            work.run();
+        } finally {
+            CatalogStack.asOwner(service, "GRANT INSERT ON outbox_event TO " + service + "_app");
+        }
+    }
+
+    /** The same request fails while its fact cannot be written, and then succeeds as if it had never been tried. */
+    private static JsonNode undoneThenDone(String service, java.util.function.Supplier<CatalogStack.Response> request) {
+        withoutFacts(service, () -> assertThat(request.get().status()).isGreaterThanOrEqualTo(500));
+        return ok(request.get()).body();
     }
 
     private static Map<String, Object> derived(UUID market, int expected, UUID main) {

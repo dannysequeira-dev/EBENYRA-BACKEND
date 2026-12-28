@@ -1014,6 +1014,14 @@ class ExperienceQueryIT {
             assertThat(data.get(0).get("group").asString()).isEqualTo(expected.getKey());
         }
         assertThat(view(path + "&group=PLAYER_PROPS").body().get("data")).isEmpty();
+        // The line of a family names its main market; a market of no family names none.
+        assertThat(view(path).body().get("data")).allSatisfy(market -> {
+            boolean ofFamily = derived.toString().equals(market.get("marketId").asString());
+            assertThat(market.path("mainMarketId").isString()).isEqualTo(ofFamily);
+            if (ofFamily) {
+                assertThat(market.get("mainMarketId").asString()).isEqualTo(full.toString());
+            }
+        });
         // A line derived from a main line keeps the group of its template.
         assertThat(view(path + "&group=MAIN").body().get("data"))
                 .extracting(market -> market.get("marketId").asString())

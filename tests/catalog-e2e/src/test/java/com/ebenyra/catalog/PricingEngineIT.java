@@ -60,6 +60,8 @@ class PricingEngineIT {
     private static UUID totalTemplate;
     private static UUID resultTemplate;
     private static UUID spreadTemplate;
+    private static UUID playerProp;
+    private static UUID playerPropTemplate;
     private static UUID homeCovers;
     private static UUID awayCovers;
     private static UUID total35;
@@ -246,6 +248,28 @@ class PricingEngineIT {
                 List.of(specifier("line", "0.5"), specifier("side", awayParticipant.toString())),
                 covering);
 
+        // A proposition about one rostered player of the fixture.
+        UUID playerType = markets.active(
+                TYPES,
+                code + "-Y",
+                Map.of(
+                        "type",
+                        Map.of(
+                                "specifiers",
+                                List.of(MarketFixtures.rule("player", "PLAYER")),
+                                "participants",
+                                "NONE",
+                                "outcomes",
+                                List.of("YES", "NO"))));
+        UUID playerTemplate = markets.active(
+                TEMPLATES, code + "-Y", binding(playerType, sport, List.of("REGULATION"), List.of(), List.of()));
+        playerProp = market(
+                markets,
+                playerTemplate,
+                List.of(specifier("player", game.league().homePlayer().toString())),
+                List.of(outcome("YES"), outcome("NO")));
+        playerPropTemplate = playerTemplate;
+
         model = approvedModel(sport, events.revision(event), game.league().away());
         ok(post(pricing, OPERATIONS, "/internal/v1/pricing-policies", policyCommand()));
     }
@@ -290,7 +314,8 @@ class PricingEngineIT {
                         mapping(totalTemplate, "TOTAL"),
                         mapping(spreadTemplate, "SPREAD"),
                         mapping(resultTemplate, "THREE_WAY"),
-                        mapping(propTemplate, "MANUAL_PARTITION")));
+                        mapping(propTemplate, "MANUAL_PARTITION"),
+                        mapping(playerPropTemplate, "MANUAL_PARTITION")));
         return policy;
     }
 
@@ -599,6 +624,28 @@ class PricingEngineIT {
         assertThat(offer(prop, profile).get("available").asBoolean()).isTrue();
         // A proposition has no line and belongs to no family.
         assertThat(current(prop, profile).get("strategy").asString()).isEqualTo("MANUAL");
+        board("OFF_BOARD", null);
+    }
+
+    @Test
+    void aPlayerPropositionIsPricedByHandAndPublishedAndNoModelCoversIt() {
+        int board = board("ON_BOARD", view());
+        Map<String, Object> typed = new LinkedHashMap<>(typed(playerProp, 0));
+        typed.put("selections", List.of(selection("OUTCOME:YES", "+210"), selection("OUTCOME:NO", "-280")));
+        UUID profile = registeredProfile();
+
+        var applied = ok(instruct(trading, published(instruction(profile, "SET_MARKET_PRICES", typed), board)))
+                .body();
+
+        assertThat(applied.get("state").asString()).isEqualTo("APPLIED");
+        assertThat(offer(playerProp, profile).get("available").asBoolean()).isTrue();
+        assertThat(current(playerProp, profile).get("strategy").asString()).isEqualTo("MANUAL");
+        // The model states a distribution of the score and nothing about a player.
+        Map<String, Object> modelled = new LinkedHashMap<>(modelled(playerProp, 1));
+        modelled.put("selections", List.of(Map.of("key", "OUTCOME:YES"), Map.of("key", "OUTCOME:NO")));
+        assertThat(calculate(calculation("profileId", profile, "markets", List.of(modelled)))
+                        .status())
+                .isEqualTo(409);
         board("OFF_BOARD", null);
     }
 

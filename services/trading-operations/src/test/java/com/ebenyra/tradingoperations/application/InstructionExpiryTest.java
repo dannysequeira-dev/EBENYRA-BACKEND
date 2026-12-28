@@ -52,7 +52,8 @@ class InstructionExpiryTest {
             new FollowGuard(
                     mock(LockStore.class), mock(FollowStore.class), mock(FamilyStore.class), (author, scopes) -> true),
             // No family is configured here, so the instruction stays as it was asked.
-            mock(FamilyExpansion.class, call -> call.getArgument(1)));
+            mock(FamilyExpansion.class, call -> call.getArgument(1)),
+            Profiles.anyIsRegistered());
 
     /** Runs the work at once; this service admits nothing under a recovery fence. */
     private static final class Direct implements UnitOfWork {

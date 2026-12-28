@@ -40,6 +40,8 @@ public final class Routes {
                     "/internal/v1/trading/instructions/{id}"),
             new Route("GET", "/staff/v1/trading/history", STAFF, TRADING, "/internal/v1/trading/history"),
             new Route("GET", "/staff/v1/trading/main-lines", STAFF, TRADING, "/internal/v1/trading/main-lines"),
+            new Route("GET", "/staff/v1/trading/line-profiles", STAFF, TRADING, "/internal/v1/trading/line-profiles"),
+            new Route("POST", "/staff/v1/trading/line-profiles", STAFF, TRADING, "/internal/v1/trading/line-profiles"),
             new Route("GET", "/staff/v1/trading/locks", STAFF, TRADING, "/internal/v1/trading/locks"),
             new Route("POST", "/staff/v1/trading/locks", STAFF, TRADING, "/internal/v1/trading/locks"),
             new Route("GET", "/staff/v1/trading/follow-rules", STAFF, TRADING, "/internal/v1/trading/follow-rules"),

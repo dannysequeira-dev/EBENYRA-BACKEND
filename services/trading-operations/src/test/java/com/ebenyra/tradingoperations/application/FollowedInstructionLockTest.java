@@ -61,7 +61,8 @@ class FollowedInstructionLockTest {
             Clock.fixed(NOW, ZoneOffset.UTC),
             new FollowGuard(locks, follows, mock(FamilyStore.class), (author, scopes) -> true),
             // No family is configured here, so the instruction stays as it was asked.
-            mock(FamilyExpansion.class, call -> call.getArgument(1)));
+            mock(FamilyExpansion.class, call -> call.getArgument(1)),
+            Profiles.anyIsRegistered());
 
     /** Runs the work at once; this service admits nothing under a recovery fence. */
     private static final class Direct implements UnitOfWork {

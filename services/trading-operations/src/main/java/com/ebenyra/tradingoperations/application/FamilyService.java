@@ -4,6 +4,7 @@ import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FamilyStore;
+import com.ebenyra.tradingoperations.application.port.LineProfileStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
@@ -19,8 +20,15 @@ public class FamilyService {
     private final MarketDefinitions definitions;
     private final UnitOfWork transaction;
     private final Clock clock;
+    private final LineProfileStore profiles;
 
-    public FamilyService(FamilyStore families, MarketDefinitions definitions, UnitOfWork transaction, Clock clock) {
+    public FamilyService(
+            FamilyStore families,
+            MarketDefinitions definitions,
+            UnitOfWork transaction,
+            Clock clock,
+            LineProfileStore profiles) {
+        this.profiles = profiles;
         this.families = families;
         this.definitions = definitions;
         this.transaction = transaction;
@@ -77,6 +85,10 @@ public class FamilyService {
                 now);
         next.requireWellFormed();
         return transaction.call(() -> {
+            // Disabling withdraws prices and is always possible.
+            if (command.enabled()) {
+                LineProfileService.requireActive(profiles, command.scope(), command.profileId());
+            }
             long version = latest(command.scope(), command.profileId(), market)
                     .map(FamilyConfig::version)
                     .orElse(0L);

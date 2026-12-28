@@ -72,6 +72,23 @@ all API contracts proposed for this slice, not previously deployed APIs.
 | OPS-02 | Broker restart, duplicate delivery, consumer restart, rebuild and restore of new DBs with new write proof, real current-boot SIGTERM; preserve full financial DR and all existing tests/gates. |
 | OPS-03 | Independent four-domain reviews, all blocking issues resolved and re-reviewed, exact-head Local Quality and Image gates; honest evidence and no publication. |
 
+## Owner decisions of 2026-12-28
+
+### Staff odds ticker
+
+A live staff ticker is delivered over the authenticated WebSocket from bounded, authenticated polling of the owners.
+It enforces staff-only permissions, tenant and book scope, session revocation and bounded replay. S13 does not become a
+Kafka publisher. Upstream polling is shared: it does not grow with the number of connected clients. The ticker tells
+instructions apart from calculated and published price changes and shows old and new points and odds, profile, source,
+actor, reason and time.
+
+### Line profiles (T304)
+
+A pricing profile is not a main line and a derivative family is not a pricing profile. Derivative families do not
+replace or complete the profile registry. S13 keeps a minimal, scoped, versioned registry of MAIN and alternate pricing
+profiles; each profile has its own main-line pointer, derivative configuration, pricing policy and follow rules. Player
+assignment of profiles and permanent identity integration are outside Spec 011.
+
 ## Acceptance matrix (actual executable evidence required)
 
 | Case | Proof |

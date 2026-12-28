@@ -2,6 +2,7 @@ package com.ebenyra.catalog;
 
 import static com.ebenyra.catalog.CatalogStack.OPERATIONS;
 import static com.ebenyra.catalog.CatalogStack.PRICING;
+import static com.ebenyra.catalog.CatalogStack.count;
 import static com.ebenyra.catalog.CatalogStack.get;
 import static com.ebenyra.catalog.CatalogStack.ok;
 import static com.ebenyra.catalog.CatalogStack.post;
@@ -68,6 +69,7 @@ class PricingEngineIT {
     private static ConfigurableApplicationContext trading;
     private static ConfigurableApplicationContext publication;
     private static String[] publicationArguments;
+    private static final String PROFILES = "/internal/v1/trading/line-profiles";
     private static UUID totalsSport;
     private static UUID awayParticipant;
     private static String[] pricingArguments;
@@ -403,7 +405,7 @@ class PricingEngineIT {
                 .body()
                 .get("id")
                 .asString());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var before = ok(calculate(
                         calculation("profileId", profile, "markets", List.of(mainAt(market, 0, "-110", "-110")))))
                 .body();
@@ -450,7 +452,7 @@ class PricingEngineIT {
                 .body()
                 .get("id")
                 .asString());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         UUID own = UUID.fromString(ok(post(models, OPERATIONS, "/internal/v1/models", stack.command("name", "live")))
                 .body()
                 .get("modelId")
@@ -554,7 +556,7 @@ class PricingEngineIT {
         int board = board("ON_BOARD", view());
         Map<String, Object> typed = new LinkedHashMap<>(typed(prop, 0));
         typed.put("selections", List.of(selection("OUTCOME:YES", "+150"), selection("OUTCOME:NO", "-190")));
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
 
         var applied = ok(instruct(trading, published(instruction(profile, "SET_MARKET_PRICES", typed), board)))
                 .body();
@@ -570,7 +572,7 @@ class PricingEngineIT {
     void aFactThatCannotBeWrittenUndoesThePriceThePublicationTheInstructionAndTheModelStep() {
         var fixtures = new MarketFixtures(stack);
         UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "44.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         int board = board("ON_BOARD", view());
 
         var priced = calculation("profileId", profile, "markets", List.of(mainAt(market, 0, "-110", "-110")));
@@ -580,7 +582,7 @@ class PricingEngineIT {
         undoneThenDone("market_publication", () -> publish(batch, board));
         assertThat(offer(market, profile).get("available").asBoolean()).isTrue();
 
-        UUID other = UUID.randomUUID();
+        UUID other = registeredProfile();
         var instructed = published(instruction(other, "SET_MARKET_PRICES", typed(market, 0)), board);
         withoutFacts(
                 "trading_operations",
@@ -632,7 +634,7 @@ class PricingEngineIT {
 
     @Test
     void linesAroundAMainLineArePricedFromItAndMoveWithIt() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         // No scenario has that many goals, so no price exists for this line.
         UUID total55 =
                 market(new MarketFixtures(stack), totalTemplate, List.of(specifier("line", "42.5")), overUnder());
@@ -730,7 +732,7 @@ class PricingEngineIT {
 
     @Test
     void oneModelPricesAFamilyUnderOneGenerationAndARepeatAnswersTheSame() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var command = calculation(
                 "profileId", profile, "markets", List.of(modelled(total25, 0), modelled(total35, 0), result(0)));
 
@@ -764,7 +766,7 @@ class PricingEngineIT {
 
     @Test
     void aRefusedFamilyWritesNoPriceAndKeepsOneRefusalOfTheCommand() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var command = calculation("profileId", profile, "markets", List.of(modelled(total25, 0), modelled(total35, 4)));
 
         assertThat(calculate(command).code()).isEqualTo("VERSION_CONFLICT");
@@ -780,7 +782,7 @@ class PricingEngineIT {
 
     @Test
     void aOneSideChangeAppendsAVersionAndKeepsTheHistory() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total25, 0)))));
         var change = Map.of(
                 "marketId",
@@ -878,6 +880,60 @@ class PricingEngineIT {
                 generation);
     }
 
+    private static UUID registeredProfile() {
+        UUID profile = UUID.randomUUID();
+        ok(post(trading, OPERATIONS, PROFILES, lineProfile(profile, "ALTERNATE", true, 0)));
+        return profile;
+    }
+
+    private static Map<String, Object> lineProfile(UUID profile, String kind, boolean active, int expected) {
+        Map<String, Object> body = stack.command(
+                "profileId", profile, "kind", kind, "name", "synthetic", "active", active, "expectedVersion", expected);
+        // Configuration is guarded by its expected version, not by a key.
+        body.remove("idempotencyKey");
+        return body;
+    }
+
+    @Test
+    void onlyARegisteredProfileThatIsNotRetiredPrices() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "46.5")), overUnder());
+        UUID unregistered = UUID.randomUUID();
+        assertThat(instruct(trading, instruction(unregistered, "SET_MARKET_PRICES", typed(market, 0)))
+                        .code())
+                .isEqualTo("PROFILE_UNKNOWN");
+
+        UUID main = UUID.randomUUID();
+        ok(post(trading, OPERATIONS, PROFILES, lineProfile(main, "MAIN", true, 0)));
+        assertThat(post(trading, OPERATIONS, PROFILES, lineProfile(UUID.randomUUID(), "MAIN", true, 0))
+                        .code())
+                .isEqualTo("MAIN_PROFILE_EXISTS");
+        assertThat(post(trading, OPERATIONS, PROFILES, lineProfile(main, "ALTERNATE", true, 1))
+                        .code())
+                .isEqualTo("PROFILE_KIND");
+        assertThat(post(trading, OPERATIONS, PROFILES, lineProfile(main, "MAIN", false, 1))
+                        .code())
+                .isEqualTo("INVALID_PROFILE");
+
+        UUID profile = registeredProfile();
+        var set = instruction(profile, "SET_MARKET_PRICES", typed(market, 0));
+        ok(instruct(trading, set));
+        assertThat(post(trading, OPERATIONS, PROFILES, lineProfile(profile, "ALTERNATE", false, 0))
+                        .code())
+                .isEqualTo("STALE_VERSION");
+        ok(post(trading, OPERATIONS, PROFILES, lineProfile(profile, "ALTERNATE", false, 1)));
+        assertThat(instruct(trading, instruction(profile, "SET_MARKET_PRICES", typed(market, 1)))
+                        .code())
+                .isEqualTo("PROFILE_RETIRED");
+        // What was already recorded is still answered to its key.
+        assertThat(ok(instruct(trading, set)).body().get("state").asString()).isEqualTo("CALCULATED");
+        assertThat(count(
+                        "trading_operations",
+                        "SELECT count(*) FROM trading_line_profile WHERE profile_id = ?",
+                        profile))
+                .isEqualTo(2);
+    }
+
     private static Map<String, Object> instruction(UUID profile, String type, Object... markets) {
         Map<String, Object> command = stack.command("profileId", profile, "type", type, "policyVersion", 1);
         command.put("markets", List.of(markets));
@@ -909,7 +965,7 @@ class PricingEngineIT {
         var fixtures = new MarketFixtures(stack);
         UUID first = market(fixtures, totalTemplate, List.of(specifier("line", "12.5")), overUnder());
         UUID second = market(fixtures, totalTemplate, List.of(specifier("line", "13.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         int board = board("ON_BOARD", view());
 
         var command = published(instruction(profile, "SET_MARKET_PRICES", typed(first, 0), typed(second, 0)), board);
@@ -941,7 +997,7 @@ class PricingEngineIT {
     void anInstructionWhosePublicationGotNoAnswerIsFinishedByTheWorker() {
         var fixtures = new MarketFixtures(stack);
         UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "14.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var command = published(instruction(profile, "SET_MARKET_PRICES", typed(market, 0)), board("ON_BOARD", view()));
         try (var cut = trading(CatalogStack.url(pricing), "--EBENYRA_PUBLICATION_URL=http://127.0.0.1:1")) {
             var open = ok(instruct(cut, command)).body();
@@ -964,7 +1020,7 @@ class PricingEngineIT {
         var fixtures = new MarketFixtures(stack);
         UUID first = market(fixtures, totalTemplate, List.of(specifier("line", "15.5")), overUnder());
         UUID second = market(fixtures, totalTemplate, List.of(specifier("line", "16.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         int board = board("ON_BOARD", view());
 
         var set = move(profile, board, null, first, 0, typed(first, 0), typed(second, 0));
@@ -1026,7 +1082,7 @@ class PricingEngineIT {
 
     @Test
     void aTraderInstructionIsCalculatedOnceAndAStaleOneIsRejected() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var set = instruction(profile, "SET_MARKET_PRICES", traded("MANUAL", 0, "-110", "-110"));
 
         var first = ok(instruct(trading, set)).body();
@@ -1065,7 +1121,7 @@ class PricingEngineIT {
 
     @Test
     void anUnreachablePricingOwnerLeavesTheInstructionOpenUntilItIsRepeated() {
-        var set = instruction(UUID.randomUUID(), "SET_MARKET_PRICES", traded("MANUAL", 0, "-110", "-110"));
+        var set = instruction(registeredProfile(), "SET_MARKET_PRICES", traded("MANUAL", 0, "-110", "-110"));
         String id;
         try (var cut = trading("http://127.0.0.1:1")) {
             var open = ok(instruct(cut, set)).body();
@@ -1080,7 +1136,7 @@ class PricingEngineIT {
 
     @Test
     void aRefusedKeyStaysRefusedEvenWhenItWouldSucceedLater() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var early = calculation("profileId", profile, "markets", List.of(traded("MANUAL", 1, "-105", "-115")));
         assertThat(calculate(early).code()).isEqualTo("VERSION_CONFLICT");
         ok(calculate(calculation("profileId", profile, "markets", List.of(traded("MANUAL", 0, "-110", "-110")))));
@@ -1125,7 +1181,7 @@ class PricingEngineIT {
     void aLostAnswerAndAForeignNotFoundDecideNothingAndTheRepeatFindsTheOneGeneration() throws IOException {
         var instead = new AtomicReference<>("{\"code\":\"INVALID_REQUEST\",\"retryable\":false}");
         HttpServer proxy = between(instead);
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var set = instruction(profile, "SET_MARKET_PRICES", traded("MANUAL", 0, "-110", "-110"));
         try (var through = trading("http://127.0.0.1:" + proxy.getAddress().getPort())) {
             // Pricing wrote the generation, but its answer never arrived.
@@ -1150,7 +1206,7 @@ class PricingEngineIT {
 
     @Test
     void aGenerationAnswersItsWholeMemberSetToItsOwnScopeOnly() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var written = ok(calculate(calculation(
                         "profileId", profile, "markets", List.of(modelled(total25, 0), modelled(total35, 0)))))
                 .body();
@@ -1203,7 +1259,7 @@ class PricingEngineIT {
         UUID contradicted = market(fixtures, totalTemplate, List.of(specifier("line", "4.5")), overUnder());
         UUID unapplied = market(fixtures, totalTemplate, List.of(specifier("line", "5.5")), overUnder());
         var facts = publication.getBean(com.ebenyra.marketpublication.application.MarketFactService.class);
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         int board = board("ON_BOARD", view());
         var first = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(contradicted, 0)))))
                 .body();
@@ -1247,7 +1303,7 @@ class PricingEngineIT {
     void anOwnerTakesDownOnlyWhatDependsOnItAndIsRepeatedUntilAcknowledged() {
         var fixtures = new MarketFixtures(stack);
         UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "8.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(market, 0)))))
                 .body();
         int board = board("ON_BOARD", view());
@@ -1298,7 +1354,7 @@ class PricingEngineIT {
     void aDegradedFeedTakesDownWhatRestsOnItsQuoteAndARefusedFactHoldsNothingBack() {
         var fixtures = new MarketFixtures(stack);
         UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "9.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var reference = new LinkedHashMap<String, Object>(typed(market, 0));
         reference.put("strategy", "REFERENCE");
         reference.put("source", "provider");
@@ -1357,8 +1413,8 @@ class PricingEngineIT {
     void aRuleFollowsItsSourceUntilATraderOrALockStandsInTheWay() {
         var fixtures = new MarketFixtures(stack);
         UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "41.5")), overUnder());
-        UUID profile = UUID.randomUUID();
-        UUID follower = UUID.randomUUID();
+        UUID profile = registeredProfile();
+        UUID follower = registeredProfile();
         String scopes = stack.tenant + "/" + stack.book;
         int board = board("ON_BOARD", view());
         assertThat(board).isPositive();
@@ -1471,7 +1527,7 @@ class PricingEngineIT {
 
     @Test
     void theLinesOfAConfiguredFamilyAreMadePricedAndPublishedWithTheirMainLine() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         int board = board("ON_BOARD", view());
         familyConfig(profile, 0, true);
 
@@ -1568,7 +1624,7 @@ class PricingEngineIT {
 
     @Test
     void aFamilyFollowsTheMainLineOfItsProviderWithoutAnyLineBeingMapped() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         board("ON_BOARD", view());
         familyConfig(profile, 0, true);
         String scopes = stack.tenant + "/" + stack.book;
@@ -1685,7 +1741,7 @@ class PricingEngineIT {
 
     @Test
     void aTraderVersionsTheConfigurationOfAFamily() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var config = stack.command(
                 "profileId",
                 profile,
@@ -1908,7 +1964,7 @@ class PricingEngineIT {
     void aTradingSuspensionTakesTheOfferDownAndLiftingItReopensNothing() {
         var fixtures = new MarketFixtures(stack);
         UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "10.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(market, 0)))))
                 .body();
         int board = board("ON_BOARD", view());
@@ -1988,7 +2044,7 @@ class PricingEngineIT {
     void aLiftThatOvertakesItsSuspensionStillTakesTheOfferDown() {
         var fixtures = new MarketFixtures(stack);
         UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "11.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(typed(market, 0)))))
                 .body();
         int board = board("ON_BOARD", view());
@@ -2012,7 +2068,7 @@ class PricingEngineIT {
         var fixtures = new MarketFixtures(stack);
         UUID repriced = market(fixtures, totalTemplate, List.of(specifier("line", "6.5")), overUnder());
         UUID kept = market(fixtures, totalTemplate, List.of(specifier("line", "7.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var generation = ok(calculate(
                         calculation("profileId", profile, "markets", List.of(typed(repriced, 0), typed(kept, 0)))))
                 .body();
@@ -2097,7 +2153,7 @@ class PricingEngineIT {
         String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
         var fixtures = new MarketFixtures(stack);
         UUID total55 = market(fixtures, totalTemplate, List.of(specifier("line", "0.5")), overUnder());
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var generation = ok(calculate(calculation("profileId", profile, "markets", List.of(modelled(total55, 0)))))
                 .body();
         int revision = view();
@@ -2136,7 +2192,7 @@ class PricingEngineIT {
 
     @Test
     void aGenerationIsOfferedAsAWholeAndNeverMixedWithAnotherAndTakingOffLocksIt() {
-        UUID profile = UUID.randomUUID();
+        UUID profile = registeredProfile();
         var first = ok(calculate(calculation(
                         "profileId", profile, "markets", List.of(modelled(total25, 0), modelled(total35, 0)))))
                 .body();

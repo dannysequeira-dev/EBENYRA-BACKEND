@@ -73,6 +73,8 @@
       <Field type="com.ebenyra.tradingoperations.application.port.RecalculationReads"/>
       <Field type="com.ebenyra.tradingoperations.application.port.FamilyMarkets"/>
       <Field type="com.ebenyra.tradingoperations.application.port.LinePrices"/>
+      <Field type="com.ebenyra.tradingoperations.application.LineProfileService"/>
+      <Field type="com.ebenyra.tradingoperations.application.port.LineProfileStore"/>
       <Field type="com.ebenyra.marketpublication.application.AuthorityService"/>
       <Field type="com.ebenyra.infrastructure.messaging.ConsumerPositions"/>
       <Field type="com.ebenyra.infrastructure.messaging.FactQuarantine"/>

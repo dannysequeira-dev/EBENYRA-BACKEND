@@ -16,6 +16,7 @@ import com.ebenyra.tradingoperations.application.FollowGuard;
 import com.ebenyra.tradingoperations.application.FollowRuleService;
 import com.ebenyra.tradingoperations.application.FollowService;
 import com.ebenyra.tradingoperations.application.InstructionService;
+import com.ebenyra.tradingoperations.application.LineProfileService;
 import com.ebenyra.tradingoperations.application.LockService;
 import com.ebenyra.tradingoperations.application.SuspensionService;
 import com.ebenyra.tradingoperations.application.port.FamilyMarkets;
@@ -25,6 +26,7 @@ import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.LinePrices;
+import com.ebenyra.tradingoperations.application.port.LineProfileStore;
 import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
@@ -95,10 +97,20 @@ public class TradingOperationsConfiguration {
             UnitOfWork transaction,
             ServiceAuthProperties callers,
             FollowGuard guard,
-            FamilyExpansion families) {
+            FamilyExpansion families,
+            LineProfileStore profiles) {
         CallerPolicy.requireExplicitScopes(callers, Set.of("trading:instruct", "trading:publish", "trading:read"));
         return new InstructionService(
-                store, facts, pricing, publications, definitions, transaction, Clock.systemUTC(), guard, families);
+                store,
+                facts,
+                pricing,
+                publications,
+                definitions,
+                transaction,
+                Clock.systemUTC(),
+                guard,
+                families,
+                profiles);
     }
 
     @Bean
@@ -137,8 +149,13 @@ public class TradingOperationsConfiguration {
 
     @Bean
     FollowRuleService followRuleService(
-            FollowStore follows, MarketDefinitions definitions, UnitOfWork transaction, FollowingProperties following) {
-        return new FollowRuleService(follows, definitions, transaction, Clock.systemUTC(), following.longestRule());
+            FollowStore follows,
+            MarketDefinitions definitions,
+            UnitOfWork transaction,
+            FollowingProperties following,
+            LineProfileStore profiles) {
+        return new FollowRuleService(
+                follows, definitions, transaction, Clock.systemUTC(), following.longestRule(), profiles);
     }
 
     @Bean
@@ -153,8 +170,14 @@ public class TradingOperationsConfiguration {
     }
 
     @Bean
-    FamilyService familyService(FamilyStore families, MarketDefinitions definitions, UnitOfWork transaction) {
-        return new FamilyService(families, definitions, transaction, Clock.systemUTC());
+    FamilyService familyService(
+            FamilyStore families, MarketDefinitions definitions, UnitOfWork transaction, LineProfileStore profiles) {
+        return new FamilyService(families, definitions, transaction, Clock.systemUTC(), profiles);
+    }
+
+    @Bean
+    LineProfileService lineProfileService(LineProfileStore profiles, UnitOfWork transaction) {
+        return new LineProfileService(profiles, transaction, Clock.systemUTC());
     }
 
     @Bean

@@ -6,6 +6,7 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.application.port.LineProfileStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
@@ -55,6 +56,7 @@ public class InstructionService {
     private final UnitOfWork transaction;
     private final Clock clock;
     private final FollowGuard guard;
+    private final LineProfileStore profiles;
 
     public InstructionService(
             InstructionStore store,
@@ -65,7 +67,9 @@ public class InstructionService {
             UnitOfWork transaction,
             Clock clock,
             FollowGuard guard,
-            FamilyExpansion families) {
+            FamilyExpansion families,
+            LineProfileStore profiles) {
+        this.profiles = profiles;
         this.guard = guard;
         this.families = families;
         this.publications = publications;
@@ -154,6 +158,7 @@ public class InstructionService {
                 : families.expand(command.scope(), moved);
         Instruction current = transaction.call(() -> {
             if (store.insert(command.scope(), recorded)) {
+                LineProfileService.requireActive(profiles, command.scope(), recorded.profileId());
                 if (recorded.publication() != null) {
                     claim(command.scope(), recorded);
                 }

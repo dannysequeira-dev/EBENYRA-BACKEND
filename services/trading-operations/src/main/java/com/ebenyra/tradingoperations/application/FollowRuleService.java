@@ -4,6 +4,7 @@ import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
+import com.ebenyra.tradingoperations.application.port.LineProfileStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.domain.FollowRule;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
@@ -29,9 +30,16 @@ public class FollowRuleService {
     private final UnitOfWork transaction;
     private final Clock clock;
     private final Duration longest;
+    private final LineProfileStore profiles;
 
     public FollowRuleService(
-            FollowStore follows, MarketDefinitions definitions, UnitOfWork transaction, Clock clock, Duration longest) {
+            FollowStore follows,
+            MarketDefinitions definitions,
+            UnitOfWork transaction,
+            Clock clock,
+            Duration longest,
+            LineProfileStore profiles) {
+        this.profiles = profiles;
         this.follows = follows;
         this.definitions = definitions;
         this.transaction = transaction;
@@ -81,6 +89,7 @@ public class FollowRuleService {
                 throw Problem.conflict("STALE_VERSION", "The rule is at version " + version);
             }
             if (wanted.active()) {
+                LineProfileService.requireActive(profiles, command.scope(), wanted.profileId());
                 requireRoom(command.scope(), wanted, latest.orElse(null));
             }
             follows.add(command.scope(), wanted);

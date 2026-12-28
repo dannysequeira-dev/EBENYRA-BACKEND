@@ -17,7 +17,7 @@ confirmed again when it is worked; none is a claim that something was run.
 
 ## Proof missing
 
-- Concurrency: opposite-order pricing, version races (T206, T207, A04).
+- Concurrency: opposite-order pricing and its version race are tested; publication and instruction races are not (T207, A04).
 - Spread and counterpart allocation over HTTP (T204).
 - Realtime: partner and trader as separate clients, reconnect, restart, slow consumer, off-board lock (T507, A14).
 - Family membership in realtime frames (A22).

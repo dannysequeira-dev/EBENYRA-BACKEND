@@ -703,6 +703,33 @@ class PricingEngineIT {
                 .isEqualTo("INVALID_REQUEST");
     }
 
+    @Test
+    void commandsThatRaceForTheSameMarketsInOppositeOrderLeaveOneWholeGeneration() throws Exception {
+        UUID profile = UUID.randomUUID();
+        List<java.util.concurrent.Callable<CatalogStack.Response>> racing = new java.util.ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            var markets = i % 2 == 0
+                    ? List.of(typed(total25, 0), typed(total35, 0))
+                    : List.of(typed(total35, 0), typed(total25, 0));
+            var command = calculation("profileId", profile, "markets", markets);
+            racing.add(() -> calculate(command));
+        }
+        List<CatalogStack.Response> answers = new java.util.ArrayList<>();
+        try (var threads = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            for (var answer : threads.invokeAll(racing)) {
+                answers.add(answer.get());
+            }
+        }
+        // One wins; every other is told of the version it did not see, and none meets a deadlock or a fault.
+        assertThat(answers).extracting(CatalogStack.Response::status).containsOnly(200, 409);
+        assertThat(answers).filteredOn(answer -> answer.status() == 200).hasSize(1);
+        var first = ok(price(total25, profile, "")).body();
+        var second = ok(price(total35, profile, "")).body();
+        assertThat(first.get("version").asLong()).isEqualTo(1);
+        assertThat(second.get("version").asLong()).isEqualTo(1);
+        assertThat(second.get("generationId")).isEqualTo(first.get("generationId"));
+    }
+
     private static CatalogStack.Response calculate(Map<String, Object> body) {
         return post(pricing, OPERATIONS, "/internal/v1/price-calculations", body);
     }

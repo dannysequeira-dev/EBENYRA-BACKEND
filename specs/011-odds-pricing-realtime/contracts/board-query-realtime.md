@@ -77,7 +77,7 @@ Provider/staff/player namespaces distinct.
 | /v1/events/{id} | Visible event, participants, schedule/lifecycle status, effective board/market summary, current main market IDs and price versions. |
 | /v1/events/{id}/markets | group=MAIN, DERIVATIVES, GAME_PROPS, PLAYER_PROPS or ALL; typed family/filter/period/participant, bounded cursor. |
 | /v1/markets/{id}/prices | Current published price snapshot with selection IDs, exact/display odds, effective state, freshness and publication version. |
-| /v1/staff/trading/history | Authorized audit/ticker snapshot, filters/versions; never in player response. |
+| /v1/staff/trading/history | Authorized audit history, filters/versions; never in player response. The ticker snapshot is in staff-ticker.md. |
 
 Example player flow: `GET /v1/events?view=LIVE&sportId=<id>&competitionId=<id>`.
 Omit filters for all live. Server, not client, applies eligibility. Market

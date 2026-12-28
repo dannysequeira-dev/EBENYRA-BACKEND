@@ -171,6 +171,18 @@ public class TradingController {
         return instructions.mainLines(caller.scope(tenantId, bookId), profileId, eventId);
     }
 
+    @GetMapping("/ticker-feed")
+    public InstructionService.Feed feed(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId,
+            @RequestParam java.time.Instant since,
+            @RequestParam(defaultValue = "0") long after,
+            @RequestParam(defaultValue = "200") int limit) {
+        caller.require("trading:read");
+        return instructions.feed(caller.scope(tenantId, bookId), since, after, limit);
+    }
+
     @GetMapping("/history")
     public InstructionService.History history(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,

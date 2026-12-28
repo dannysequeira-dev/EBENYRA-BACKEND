@@ -17,6 +17,7 @@ import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
 import com.ebenyra.tradingoperations.domain.Priced;
+import com.ebenyra.tradingoperations.domain.Transition;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -458,6 +459,20 @@ public class InstructionService {
 
     public MainLines mainLines(Scope scope, UUID profileId, UUID eventId) {
         return transaction.readOnly(() -> new MainLines(store.mainLines(scope, profileId, eventId)));
+    }
+
+    public record Feed(List<Transition> data) {
+        public Feed {
+            data = List.copyOf(data);
+        }
+    }
+
+    /** For the staff ticker: every state of every instruction of a book, read in pages. */
+    public Feed feed(Scope scope, Instant since, long after, int limit) {
+        if (since == null || after < 0 || limit < 1 || limit > 200) {
+            throw Problem.invalid("INVALID_REQUEST", "A page starts at a time and a sequence and holds 1 to 200");
+        }
+        return transaction.readOnly(() -> new Feed(store.transitions(scope, since, after, limit)));
     }
 
     public History history(Scope scope, UUID marketId, UUID after, int limit) {

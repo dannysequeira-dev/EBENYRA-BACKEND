@@ -155,7 +155,8 @@ class FamilyRecalculationServiceTest {
     }
 
     private static Priced priced(UUID market, UUID model) {
-        return new Priced(market, 4, "1.0476", 1, "ladder", model, model == null ? null : 1, null, null);
+        return new Priced(
+                market, 4, "1.0476", 1, "ladder", model, model == null ? null : 1, null, null, null, null, List.of());
     }
 
     private static MarketDefinition definition(String line) {

@@ -171,7 +171,18 @@ public final class HttpPricing implements Pricing, LinePrices {
                                 ? batch.path("modelVersion").asInt()
                                 : null,
                         batch.path("rule").asString(""),
-                        batch.path("artifactHash").asString(null))));
+                        batch.path("artifactHash").asString(null),
+                        batch.path("eventId").isString()
+                                ? UUID.fromString(batch.path("eventId").asString(""))
+                                : null,
+                        batch.path("line").asString(null),
+                        batch.path("selections")
+                                .valueStream()
+                                .map(selection -> new Priced.Selection(
+                                        selection.path("key").asString(""),
+                                        selection.path("american").asString(""),
+                                        selection.path("decimal").asString("")))
+                                .toList())));
         // Exactly the asked markets, each one version after the expected one; an alternate line may have been left out.
         Set<UUID> leftOut = answer.path("refused")
                 .valueStream()

@@ -880,6 +880,37 @@ class PricingEngineIT {
                 generation);
     }
 
+    @Test
+    void theTickerFeedGivesEveryStateOfAnInstructionWithItsCalculatedOddsInOrder() {
+        var fixtures = new MarketFixtures(stack);
+        UUID market = market(fixtures, totalTemplate, List.of(specifier("line", "48.5")), overUnder());
+        UUID profile = registeredProfile();
+        String since = java.time.Instant.now().minusSeconds(5).toString();
+        ok(instruct(trading, instruction(profile, "SET_MARKET_PRICES", typed(market, 0))));
+
+        String path = "/internal/v1/trading/ticker-feed" + stack.scopeQuery() + "&since=" + since;
+        var mine = ok(get(trading, OPERATIONS, path))
+                .body()
+                .get("data")
+                .valueStream()
+                .filter(entry ->
+                        entry.get("instruction").get("profileId").asString().equals(profile.toString()))
+                .toList();
+        assertThat(mine).extracting(entry -> entry.get("state").asString()).containsExactly("RECEIVED", "CALCULATED");
+        var priced = mine.get(1).get("instruction").get("prices").get(0);
+        assertThat(priced.get("line").asString()).isEqualTo("48.5");
+        assertThat(priced.get("selections").size()).isEqualTo(2);
+        assertThat(priced.get("selections").get(0).get("american").asString()).isNotBlank();
+
+        long first = mine.get(0).get("sequence").asLong();
+        assertThat(ok(get(trading, OPERATIONS, path + "&after=" + first + "&limit=1"))
+                        .body()
+                        .get("data")
+                        .size())
+                .isOne();
+        assertThat(get(trading, OPERATIONS, path + "&limit=201").status()).isEqualTo(400);
+    }
+
     private static UUID registeredProfile() {
         UUID profile = UUID.randomUUID();
         ok(post(trading, OPERATIONS, PROFILES, lineProfile(profile, "ALTERNATE", true, 0)));

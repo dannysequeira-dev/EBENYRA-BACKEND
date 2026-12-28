@@ -4,6 +4,8 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MainLine;
+import com.ebenyra.tradingoperations.domain.Transition;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,6 +24,9 @@ public interface InstructionStore {
 
     /** Instructions that name the market, oldest first, after the given one. */
     List<Instruction> history(Scope scope, UUID marketId, UUID after, int limit);
+
+    /** States recorded at or after {@code since} and after the sequence, in sequence order. */
+    List<Transition> transitions(Scope scope, Instant since, long after, int limit);
 
     /** Writes the outcome of an instruction that waits for its publication; false when another one was first. */
     boolean settle(Scope scope, Instruction instruction, String actor);

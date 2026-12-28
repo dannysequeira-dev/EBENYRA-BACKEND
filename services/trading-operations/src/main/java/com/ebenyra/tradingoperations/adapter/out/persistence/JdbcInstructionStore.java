@@ -7,9 +7,11 @@ import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.Priced;
+import com.ebenyra.tradingoperations.domain.Transition;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -241,6 +243,28 @@ public class JdbcInstructionStore implements InstructionStore {
                 .list();
     }
 
+    @Override
+    public List<Transition> transitions(Scope scope, Instant since, long after, int limit) {
+        return statement(scope, """
+                        SELECT t.sequence, t.state AS transition_state, t.code, t.actor, t.recorded_at, i.content,
+                            i.state, i.refusal_code, i.generation_id, i.prices, i.decided_at
+                        FROM trading_transition t JOIN trading_instruction i ON i.id = t.instruction_id
+                        WHERE i.tenant_id = :tenant AND i.book_id = :book AND t.recorded_at >= :since
+                            AND t.sequence > :after
+                        ORDER BY t.sequence LIMIT :limit""")
+                .param("since", Timestamp.from(since))
+                .param("after", after)
+                .param("limit", limit)
+                .query((row, n) -> new Transition(
+                        row.getLong("sequence"),
+                        Instruction.State.valueOf(row.getString("transition_state")),
+                        row.getString("code"),
+                        row.getString("actor"),
+                        row.getTimestamp("recorded_at").toInstant(),
+                        instruction(row)))
+                .list();
+    }
+
     private void record(Instruction instruction, String actor) {
         jdbc.sql("""
                         INSERT INTO trading_transition (instruction_id, state, code, actor, correlation_id)
@@ -275,7 +299,7 @@ public class JdbcInstructionStore implements InstructionStore {
                 decidedAt(row));
     }
 
-    private static java.time.Instant decidedAt(ResultSet row) throws SQLException {
+    private static Instant decidedAt(ResultSet row) throws SQLException {
         return row.getTimestamp("decided_at").toInstant();
     }
 }

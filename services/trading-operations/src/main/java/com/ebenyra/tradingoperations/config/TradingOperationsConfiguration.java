@@ -9,6 +9,7 @@ import com.ebenyra.tradingoperations.adapter.out.http.HttpFollowReads;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpMarketDefinitions;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPricing;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPublications;
+import com.ebenyra.tradingoperations.application.FamilyExpansion;
 import com.ebenyra.tradingoperations.application.FamilyService;
 import com.ebenyra.tradingoperations.application.FollowGuard;
 import com.ebenyra.tradingoperations.application.FollowRuleService;
@@ -16,11 +17,13 @@ import com.ebenyra.tradingoperations.application.FollowService;
 import com.ebenyra.tradingoperations.application.InstructionService;
 import com.ebenyra.tradingoperations.application.LockService;
 import com.ebenyra.tradingoperations.application.SuspensionService;
+import com.ebenyra.tradingoperations.application.port.FamilyMarkets;
 import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowReads;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.application.port.LinePrices;
 import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
@@ -49,7 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class TradingOperationsConfiguration {
 
     @Bean
-    Pricing pricing(
+    HttpPricing pricing(
             TradingProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
         return new HttpPricing(properties.url(), properties.token(), builder, json, transport);
     }
@@ -61,7 +64,7 @@ public class TradingOperationsConfiguration {
     }
 
     @Bean
-    MarketDefinitions marketDefinitions(
+    HttpMarketDefinitions marketDefinitions(
             MarketProperties properties, RestClient.Builder builder, JsonMapper json, TransportPolicy transport) {
         return new HttpMarketDefinitions(properties.url(), properties.token(), builder, json, transport);
     }
@@ -75,10 +78,11 @@ public class TradingOperationsConfiguration {
             MarketDefinitions definitions,
             UnitOfWork transaction,
             ServiceAuthProperties callers,
-            FollowGuard guard) {
+            FollowGuard guard,
+            FamilyExpansion families) {
         CallerPolicy.requireExplicitScopes(callers, Set.of("trading:instruct", "trading:publish", "trading:read"));
         return new InstructionService(
-                store, facts, pricing, publications, definitions, transaction, Clock.systemUTC(), guard);
+                store, facts, pricing, publications, definitions, transaction, Clock.systemUTC(), guard, families);
     }
 
     @Bean
@@ -119,6 +123,17 @@ public class TradingOperationsConfiguration {
     FollowRuleService followRuleService(
             FollowStore follows, MarketDefinitions definitions, UnitOfWork transaction, FollowingProperties following) {
         return new FollowRuleService(follows, definitions, transaction, Clock.systemUTC(), following.longestRule());
+    }
+
+    @Bean
+    FamilyExpansion familyExpansion(
+            FamilyStore families,
+            MarketDefinitions definitions,
+            FamilyMarkets markets,
+            LinePrices prices,
+            InstructionStore instructions,
+            UnitOfWork transaction) {
+        return new FamilyExpansion(families, definitions, markets, prices, instructions, transaction);
     }
 
     @Bean

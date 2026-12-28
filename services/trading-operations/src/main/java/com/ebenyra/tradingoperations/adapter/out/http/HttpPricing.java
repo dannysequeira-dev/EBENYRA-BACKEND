@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.tradingoperations.application.port.LinePrices;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
@@ -17,7 +18,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -35,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Asks S12 for a calculation. Only a refusal that S12 states itself and marks as not retryable rejects an
  * instruction; anything else, a refused credential included, leaves the outcome unknown.
  */
-public final class HttpPricing implements Pricing {
+public final class HttpPricing implements Pricing, LinePrices {
 
     private static final Logger LOG = LoggerFactory.getLogger(HttpPricing.class);
 
@@ -130,7 +133,8 @@ public final class HttpPricing implements Pricing {
                 market.source(),
                 received,
                 market.quotedLine(),
-                market.redistribute());
+                market.redistribute(),
+                market.mainMarketId());
     }
 
     /**
@@ -168,9 +172,16 @@ public final class HttpPricing implements Pricing {
                                 : null,
                         batch.path("rule").asString(""),
                         batch.path("artifactHash").asString(null))));
-        // Exactly the asked markets, each one version after the expected one.
+        // Exactly the asked markets, each one version after the expected one; an alternate line may have been left out.
+        Set<UUID> leftOut = answer.path("refused")
+                .valueStream()
+                .map(line -> UUID.fromString(line.path("marketId").asString("")))
+                .collect(Collectors.toSet());
         Map<UUID, Long> asked = new java.util.HashMap<>();
-        instruction.markets().forEach(change -> asked.put(change.marketId(), change.expectedVersion() + 1));
+        instruction.markets().stream()
+                .filter(change ->
+                        change.strategy() != MarketChange.Strategy.DERIVED || !leftOut.contains(change.marketId()))
+                .forEach(change -> asked.put(change.marketId(), change.expectedVersion() + 1));
         Map<UUID, Long> written = new java.util.HashMap<>();
         prices.forEach(priced -> written.put(priced.marketId(), priced.version()));
         // The publication follows the event of the prices, so prices of another event must never reach it.
@@ -190,6 +201,41 @@ public final class HttpPricing implements Pricing {
         }
         return new Outcome.Calculated(
                 UUID.fromString(answer.path("generationId").asString("")), prices);
+    }
+
+    @Override
+    public Held held(Scope scope, UUID profileId, UUID marketId) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("A remote read must not run inside a database transaction");
+        }
+        try {
+            var request = client.get()
+                    .uri(
+                            "/internal/v1/prices/{market}?tenantId={tenant}&bookId={book}&profileId={profile}",
+                            marketId,
+                            scope.tenantId(),
+                            scope.bookId(),
+                            profileId);
+            String correlationId = MDC.get(CorrelationFilter.MDC_KEY);
+            if (correlationId != null) {
+                request.header(CorrelationFilter.HEADER, correlationId);
+            }
+            return request.exchange((sent, response) -> {
+                int status = response.getStatusCode().value();
+                JsonNode answer = json.readTree(response.getBody().readAllBytes());
+                if (status == 404 && "NOT_FOUND".equals(answer.path("code").asString(""))) {
+                    return new Held(0, false);
+                }
+                if (status != 200 || !answer.path("version").isIntegralNumber()) {
+                    throw unavailable();
+                }
+                return new Held(
+                        answer.path("version").asLong(),
+                        answer.path("calibration").isObject());
+            });
+        } catch (RestClientException | JacksonException | IllegalArgumentException failed) {
+            throw unavailable();
+        }
     }
 
     private static Problem unavailable() {

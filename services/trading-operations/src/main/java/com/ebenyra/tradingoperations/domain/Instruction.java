@@ -88,6 +88,37 @@ public record Instruction(
         prices = List.copyOf(prices);
     }
 
+    /**
+     * The same instruction with the lines of its families added. What the caller asked for, and so its hash, stays.
+     */
+    public Instruction expanded(List<MarketChange> expanded, List<UUID> withdrawnMarketIds) {
+        requireOpen();
+        if (expanded.size() > MAX_MARKETS) {
+            throw Problem.invalid("FAMILY_TOO_LARGE", "An instruction prices at most " + MAX_MARKETS + " markets");
+        }
+        return new Instruction(
+                id,
+                idempotencyKey,
+                profileId,
+                type,
+                state,
+                actor,
+                reason,
+                policyVersion,
+                expanded,
+                requestHash,
+                refusalCode,
+                generationId,
+                prices,
+                receivedAt,
+                decidedAt,
+                new Publication(
+                        publication.eventId(),
+                        publication.expectedBoardRevision(),
+                        withdrawnMarketIds,
+                        publication.move()));
+    }
+
     public static Instruction received(
             UUID id,
             String idempotencyKey,

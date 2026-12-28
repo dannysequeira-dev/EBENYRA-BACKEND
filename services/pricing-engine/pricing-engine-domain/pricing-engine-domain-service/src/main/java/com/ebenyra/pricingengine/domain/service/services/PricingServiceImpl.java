@@ -148,7 +148,7 @@ public class PricingServiceImpl implements PricingService {
                     continue;
                 }
                 try {
-                    inputs.add(read(scope, view, request, snapshots, events));
+                    inputs.add(read(scope, view, sameAsMain(request, command), snapshots, events));
                 } catch (Problem unsupported) {
                     refused.put(request.marketId(), lineCode(unsupported));
                 }
@@ -466,13 +466,15 @@ public class PricingServiceImpl implements PricingService {
             }
             if (derived != (market.mainMarketId() != null)
                     || derived && (main == null || main == Strategy.DERIVED)
-                    || derived && (market.modelId() == null || market.modelVersion() == null)) {
+                    || derived && market.modelId() == null) {
                 throw Problem.invalid(
                         "INVALID_REQUEST", "A derived market names a model and a main line of the same calculation");
             }
         }
         if (command.markets().stream()
                         .filter(market -> market.strategy() == Strategy.MODEL || market.strategy() == Strategy.DERIVED)
+                        // A version that is left out is found from the fixture, or is that of the main line.
+                        .filter(market -> market.modelId() == null || market.modelVersion() != null)
                         .map(market -> market.modelId() + "/" + market.modelVersion())
                         .distinct()
                         .count()
@@ -542,12 +544,43 @@ public class PricingServiceImpl implements PricingService {
         return view;
     }
 
+    /** A derived line that names no version takes that of its main line, when the main line names the same model. */
+    private static MarketRequest sameAsMain(MarketRequest line, CalculatePrices command) {
+        if (line.modelVersion() != null) {
+            return line;
+        }
+        return command.markets().stream()
+                .filter(main -> main.marketId().equals(line.mainMarketId()))
+                .filter(main ->
+                        main.strategy() == Strategy.MODEL && line.modelId().equals(main.modelId()))
+                .findFirst()
+                .map(main -> withVersion(line, main.modelVersion()))
+                .orElse(line);
+    }
+
+    private static MarketRequest withVersion(MarketRequest request, Integer version) {
+        return new MarketRequest(
+                request.marketId(),
+                request.marketRevision(),
+                request.strategy(),
+                request.selections(),
+                request.expectedVersion(),
+                request.modelId(),
+                version,
+                request.source(),
+                request.quotedAt(),
+                request.quotedLine(),
+                request.redistribute(),
+                request.mainMarketId());
+    }
+
     private Inputs read(
             Scope scope,
             PolicyView view,
-            MarketRequest request,
+            MarketRequest asked,
             Map<Integer, ModelSnapshot> snapshots,
             Map<UUID, Fixtures.Fixture> events) {
+        MarketRequest request = asked;
         PinnedMarket market = markets.find(scope.tenantId(), scope.bookId(), request.marketId())
                 .orElseThrow(Problem::notFound);
         if (!"DEFINED".equals(market.state())) {
@@ -598,6 +631,11 @@ public class PricingServiceImpl implements PricingService {
         ModelSnapshot model = null;
         if (request.strategy() == Strategy.MODEL || request.strategy() == Strategy.DERIVED) {
             MarketCoverage.requireModelled(conditions, mapping.statisticCode());
+            if (request.strategy() == Strategy.DERIVED && request.modelVersion() == null) {
+                request = withVersion(
+                        request,
+                        models.covering(scope.tenantId(), scope.bookId(), request.modelId(), fixture.revision()));
+            }
             model = model(scope, request, market, fixture.revision(), mapping.statisticCode(), snapshots);
         }
         SelectionRoles.Sides sides = new SelectionRoles.Sides(

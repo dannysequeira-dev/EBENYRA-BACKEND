@@ -128,3 +128,16 @@ DF-10 pricing and publication checks, then family expansion (slice 4), then DF-0
 - Activation or change of an applicable model or pricing policy recalculates families automatically; drafts do not.
 - A versioned applicable policy with narrower family limits is enough; no per-family margin overrides.
 - Dynamic main-line following (DF-09) and scheduled-to-live generation (DF-10) are required.
+
+## Expansion (implemented)
+
+- An instruction that publishes and states the main line of a configured family gets one `DERIVED` entry for each
+  planned alternate line. S13 finds the market of a line or creates it (`markets:create`); the request hash stays that
+  of the caller's command, and a repeated key asks no owner again.
+- A derived entry names no model version: S12 takes that of the main line when the model is the same, otherwise the
+  newest approved, unexpired version that covers the current fixture revision.
+- Lines that pricing refuses are left out of the answer. Members of the family that the new calculation does not
+  contain are sent to S14 as withdrawn.
+- Odds are stated for the main line only (`NOT_THE_MAIN_LINE`); one line of a family per instruction
+  (`FAMILY_ONE_MAIN_LINE`).
+- A lock on any line of a family refuses a followed instruction for the whole family.

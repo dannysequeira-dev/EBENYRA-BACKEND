@@ -1264,6 +1264,71 @@ class PricingEngineIT {
     }
 
     @Test
+    void theLinesOfAConfiguredFamilyAreMadePricedAndPublishedWithTheirMainLine() {
+        UUID profile = UUID.randomUUID();
+        int board = board("ON_BOARD", view());
+        familyConfig(profile, 0, true);
+
+        var first = published(instruction(profile, "SET_MARKET_PRICES", typed(total25, 0)), board);
+        var applied = ok(instruct(trading, first)).body();
+        assertThat(applied.get("state").asString()).isEqualTo("APPLIED");
+        // The main line, and one line made on each side of it without anyone naming it.
+        assertThat(applied.get("prices").size()).isEqualTo(3);
+        List<UUID> lines = new java.util.ArrayList<>();
+        applied.get("prices").forEach(price -> {
+            UUID market = UUID.fromString(price.get("marketId").asString());
+            if (!market.equals(total25)) {
+                lines.add(market);
+            }
+        });
+        assertThat(ok(instruct(trading, first)).body()).isEqualTo(applied);
+
+        var stated = published(instruction(profile, "SET_MARKET_PRICES", typed(lines.getFirst(), 1)), board);
+        assertThat(instruct(trading, stated).code()).isEqualTo("NOT_THE_MAIN_LINE");
+
+        // The same markets take the next version, so no line is made twice.
+        var again = ok(instruct(
+                        trading, published(instruction(profile, "SET_MARKET_PRICES", typed(total25, 1)), board)))
+                .body();
+        assertThat(again.get("state").asString()).isEqualTo("APPLIED");
+        again.get("prices").forEach(price -> {
+            assertThat(price.get("version").asLong()).isEqualTo(2);
+            UUID market = UUID.fromString(price.get("marketId").asString());
+            assertThat(market.equals(total25) || lines.contains(market)).isTrue();
+        });
+
+        familyConfig(profile, 1, false);
+        var alone = ok(instruct(
+                        trading, published(instruction(profile, "SET_MARKET_PRICES", typed(total25, 2)), board)))
+                .body();
+        assertThat(alone.get("state").asString()).isEqualTo("APPLIED");
+        assertThat(alone.get("prices").size()).isEqualTo(1);
+        board("OFF_BOARD", null);
+    }
+
+    private static void familyConfig(UUID profile, int expected, boolean enabled) {
+        var config = stack.command(
+                "profileId",
+                profile,
+                "marketId",
+                total25,
+                "expectedVersion",
+                expected,
+                "enabled",
+                enabled,
+                "above",
+                1,
+                "below",
+                1,
+                "increment",
+                "0.5",
+                "modelId",
+                model);
+        config.remove("idempotencyKey");
+        ok(post(trading, OPERATIONS, "/internal/v1/trading/derivative-families", config));
+    }
+
+    @Test
     void aTraderVersionsTheConfigurationOfAFamily() {
         UUID profile = UUID.randomUUID();
         var config = stack.command(

@@ -205,6 +205,7 @@ public class FollowService {
                                     null,
                                     null,
                                     null,
+                                    null,
                                     null)
                             : new MarketChange(
                                     market.marketId(),
@@ -217,6 +218,7 @@ public class FollowService {
                                     seen.source(),
                                     seen.quotedAt(),
                                     definition.specifiers().get("line"),
+                                    null,
                                     null));
         }
         return new InstructionService.Command(

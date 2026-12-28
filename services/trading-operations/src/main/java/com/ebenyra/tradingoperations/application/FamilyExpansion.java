@@ -1,0 +1,158 @@
+package com.ebenyra.tradingoperations.application;
+
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.application.port.FamilyMarkets;
+import com.ebenyra.tradingoperations.application.port.FamilyStore;
+import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.application.port.LinePrices;
+import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
+import com.ebenyra.tradingoperations.domain.FamilyConfig;
+import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.MarketChange;
+import com.ebenyra.tradingoperations.domain.MarketDefinition;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Adds the alternate lines of a configured family to the instruction that prices its main line, so that they are
+ * calculated and published together. Lines that the family no longer has are named as withdrawn.
+ */
+public class FamilyExpansion {
+
+    private final FamilyStore families;
+    private final MarketDefinitions definitions;
+    private final FamilyMarkets markets;
+    private final LinePrices prices;
+    private final InstructionStore instructions;
+    private final UnitOfWork transaction;
+
+    public FamilyExpansion(
+            FamilyStore families,
+            MarketDefinitions definitions,
+            FamilyMarkets markets,
+            LinePrices prices,
+            InstructionStore instructions,
+            UnitOfWork transaction) {
+        this.families = families;
+        this.definitions = definitions;
+        this.markets = markets;
+        this.prices = prices;
+        this.instructions = instructions;
+        this.transaction = transaction;
+    }
+
+    private record Main(MarketChange change, MarketDefinition definition, FamilyConfig config) {}
+
+    /** The instruction as it is to be recorded. Owners are asked outside any transaction. */
+    Instruction expand(Scope scope, Instruction wanted) {
+        var publication = wanted.publication();
+        if (publication == null) {
+            return wanted;
+        }
+        List<Main> mains = mains(scope, wanted);
+        if (mains.isEmpty()) {
+            return wanted;
+        }
+        List<MarketChange> expanded = new ArrayList<>(wanted.markets());
+        Set<UUID> priced = new HashSet<>();
+        wanted.markets().forEach(change -> priced.add(change.marketId()));
+        for (Main main : mains) {
+            expanded.addAll(lines(scope, wanted, main, priced));
+        }
+        Set<UUID> withdrawn = new LinkedHashSet<>(publication.withdrawnMarketIds());
+        List<UUID> members = transaction.call(() -> instructions
+                .control(scope, wanted.profileId(), publication.eventId())
+                .members());
+        for (UUID member : members) {
+            if (!priced.contains(member) && !withdrawn.contains(member) && ofAnyFamily(scope, member, mains)) {
+                withdrawn.add(member);
+            }
+        }
+        return wanted.expanded(expanded, List.copyOf(withdrawn));
+    }
+
+    /** The markets of the instruction that are the main line of a configured family, at most one for each. */
+    private List<Main> mains(Scope scope, Instruction wanted) {
+        List<Main> mains = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (MarketChange change : wanted.markets()) {
+            MarketDefinition definition =
+                    definitions.find(scope, change.marketId()).orElseThrow(Problem::notFound);
+            String family = definition.family().orElse(null);
+            if (family == null) {
+                continue;
+            }
+            var config = transaction.readOnly(() -> families.latest(
+                    scope,
+                    wanted.profileId(),
+                    definition.eventId(),
+                    definition.templateId(),
+                    definition.periodCode(),
+                    FamilyConfig.conditionsOf(definition.specifiers())));
+            if (config.isEmpty()) {
+                continue;
+            }
+            if (!seen.add(family)) {
+                throw Problem.invalid("FAMILY_ONE_MAIN_LINE", "An instruction states one line of a family");
+            }
+            requireMainLine(scope, wanted, change, definition, family);
+            mains.add(new Main(change, definition, config.get()));
+        }
+        return mains;
+    }
+
+    /** Odds are stated for the main line only; another line becomes the main one by a move. */
+    private void requireMainLine(
+            Scope scope, Instruction wanted, MarketChange change, MarketDefinition definition, String family) {
+        if (wanted.type() == Instruction.Type.MOVE_MAIN_LINE) {
+            return;
+        }
+        boolean elsewhere = transaction
+                .readOnly(() -> instructions.mainLine(scope, wanted.profileId(), definition.eventId(), family))
+                .filter(line -> !line.marketId().equals(change.marketId()))
+                .isPresent();
+        if (elsewhere
+                || prices.held(scope, wanted.profileId(), change.marketId()).derived()) {
+            throw Problem.conflict("NOT_THE_MAIN_LINE", "Odds are stated for the main line of a family only");
+        }
+    }
+
+    private List<MarketChange> lines(Scope scope, Instruction wanted, Main main, Set<UUID> priced) {
+        List<MarketChange> lines = new ArrayList<>();
+        for (String line :
+                main.config().alternates(main.definition().specifiers().get("line"))) {
+            var market = markets.line(scope, main.change().marketId(), line);
+            if (!priced.add(market.marketId())) {
+                continue;
+            }
+            lines.add(new MarketChange(
+                    market.marketId(),
+                    market.revision(),
+                    MarketChange.Strategy.DERIVED,
+                    market.selectionKeys().stream()
+                            .map(key -> new MarketChange.Odds(key, null))
+                            .toList(),
+                    prices.held(scope, wanted.profileId(), market.marketId()).version(),
+                    main.config().modelId(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    main.change().marketId()));
+        }
+        return lines;
+    }
+
+    private boolean ofAnyFamily(Scope scope, UUID market, List<Main> mains) {
+        var family = definitions.find(scope, market).flatMap(MarketDefinition::family);
+        return family.isPresent()
+                && mains.stream().anyMatch(main -> main.definition().family().equals(family));
+    }
+}

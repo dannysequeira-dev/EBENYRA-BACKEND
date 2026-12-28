@@ -58,7 +58,9 @@ class FollowedInstructionLockTest {
             mock(MarketDefinitions.class),
             new Direct(),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new FollowGuard(locks, follows, (author, scopes) -> true));
+            new FollowGuard(locks, follows, (author, scopes) -> true),
+            // No family is configured here, so the instruction stays as it was asked.
+            mock(FamilyExpansion.class, call -> call.getArgument(1)));
 
     /** Runs the work at once; this service admits nothing under a recovery fence. */
     private static final class Direct implements UnitOfWork {
@@ -99,6 +101,7 @@ class FollowedInstructionLockTest {
                 null,
                 "provider",
                 NOW.minusSeconds(20),
+                null,
                 null,
                 null);
         return Instruction.received(

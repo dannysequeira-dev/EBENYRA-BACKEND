@@ -19,13 +19,16 @@ public record MarketChange(
         String source,
         Instant quotedAt,
         String quotedLine,
-        Boolean redistribute) {
+        Boolean redistribute,
+        UUID mainMarketId) {
 
     public enum Strategy {
         MODEL,
         REFERENCE,
         MANUAL,
-        MANUAL_ONE_SIDE
+        MANUAL_ONE_SIDE,
+        /** An alternate line, added by this service to the instruction of its main line; a caller never asks for it. */
+        DERIVED
     }
 
     public record Odds(String key, String american) {}

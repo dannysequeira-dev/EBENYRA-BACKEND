@@ -48,7 +48,9 @@ class InstructionExpiryTest {
             mock(MarketDefinitions.class),
             new Direct(),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new FollowGuard(mock(LockStore.class), mock(FollowStore.class), (author, scopes) -> true));
+            new FollowGuard(mock(LockStore.class), mock(FollowStore.class), (author, scopes) -> true),
+            // No family is configured here, so the instruction stays as it was asked.
+            mock(FamilyExpansion.class, call -> call.getArgument(1)));
 
     /** Runs the work at once; this service admits nothing under a recovery fence. */
     private static final class Direct implements UnitOfWork {
@@ -88,6 +90,7 @@ class InstructionExpiryTest {
                 null,
                 null,
                 "trader",
+                null,
                 null,
                 null,
                 null);

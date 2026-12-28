@@ -169,6 +169,28 @@ public final class HttpOwnerReads implements MarketDefinitions, ModelSnapshots, 
                 .orElseThrow(Problem::notFound);
     }
 
+    @Override
+    public int covering(UUID tenantId, UUID bookId, UUID modelId, int eventRevision) {
+        return read(
+                        models,
+                        "MODEL_UNAVAILABLE",
+                        body -> {
+                            require(
+                                    modelId.toString()
+                                                    .equals(body.path("modelId").asString(""))
+                                            && body.path("version").isInt(),
+                                    "MODEL_UNAVAILABLE");
+                            return body.path("version").asInt();
+                        },
+                        "/internal/v1/models/{id}/covering"
+                                + "?tenantId={tenant}&bookId={book}&eventRevision={revision}",
+                        modelId,
+                        tenantId,
+                        bookId,
+                        eventRevision)
+                .orElseThrow(Problem::notFound);
+    }
+
     private ModelSnapshot model(JsonNode body) {
         JsonNode coverage = body.path("coverage");
         JsonNode scenarios = body.path("scenarios");

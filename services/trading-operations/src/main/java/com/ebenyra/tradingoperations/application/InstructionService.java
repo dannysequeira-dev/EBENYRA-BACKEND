@@ -49,6 +49,7 @@ public class InstructionService {
     private final Pricing pricing;
     private final Publications publications;
     private final MarketDefinitions definitions;
+    private final FamilyExpansion families;
     private final UnitOfWork transaction;
     private final Clock clock;
     private final FollowGuard guard;
@@ -61,8 +62,10 @@ public class InstructionService {
             MarketDefinitions definitions,
             UnitOfWork transaction,
             Clock clock,
-            FollowGuard guard) {
+            FollowGuard guard,
+            FamilyExpansion families) {
         this.guard = guard;
+        this.families = families;
         this.publications = publications;
         this.definitions = definitions;
         this.store = store;
@@ -131,7 +134,13 @@ public class InstructionService {
                 command.markets(),
                 now(),
                 command.publication());
-        Instruction recorded = familyOfAMove(command.scope(), wanted);
+        Instruction moved = familyOfAMove(command.scope(), wanted);
+        // A repeated key is answered by what was recorded, and no owner is asked about its family again.
+        Instruction recorded = transaction
+                        .readOnly(() -> store.byKey(command.scope(), moved.idempotencyKey()))
+                        .isPresent()
+                ? moved
+                : families.expand(command.scope(), moved);
         Instruction current = transaction.call(() -> {
             if (store.insert(command.scope(), recorded)) {
                 if (recorded.publication() != null) {

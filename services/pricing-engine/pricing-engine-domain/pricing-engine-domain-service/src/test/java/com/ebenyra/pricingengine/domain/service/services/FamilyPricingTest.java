@@ -22,6 +22,7 @@ import com.ebenyra.pricingengine.domain.service.dto.response.PriceBatch;
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository;
 import com.ebenyra.pricingengine.domain.service.ports.dataaccess.PriceRepository;
 import com.ebenyra.pricingengine.domain.service.ports.output.Fixtures;
+import com.ebenyra.pricingengine.domain.service.ports.output.ModelSnapshots;
 import com.ebenyra.pricingengine.domain.service.ports.output.message.PriceFacts;
 import java.time.Clock;
 import java.time.Instant;
@@ -69,7 +70,20 @@ class FamilyPricingTest {
                 }
             },
             (tenant, book, id) -> Optional.ofNullable(markets.get(id)),
-            (tenant, book, id, version, revision) -> model(),
+            new ModelSnapshots() {
+                @Override
+                public int covering(UUID tenant, UUID book, UUID id, int eventRevision) {
+                    if (eventRevision != modelled) {
+                        throw Problem.conflict("COVERAGE_MISMATCH", "No version covers this revision");
+                    }
+                    return 1;
+                }
+
+                @Override
+                public ModelSnapshot require(UUID tenant, UUID book, UUID id, int version, int eventRevision) {
+                    return model();
+                }
+            },
             (tenant, book, event) -> Optional.of(new Fixtures.Fixture(revision, Instant.parse("2026-12-27T11:00:00Z"))),
             new PriceFacts() {
                 @Override
@@ -207,6 +221,29 @@ class FamilyPricingTest {
 
         assertThatThrownBy(() -> calculate(early))
                 .hasFieldOrPropertyWithValue("code", "REFERENCE_BEFORE_STATUS_CHANGE");
+    }
+
+    @Test
+    void aDerivedLineThatNamesNoVersionTakesTheOneThatCoversTheFixture() {
+        var line = derived(higher, 0, main);
+        var unversioned = new MarketRequest(
+                line.marketId(),
+                line.marketRevision(),
+                line.strategy(),
+                line.selections(),
+                line.expectedVersion(),
+                line.modelId(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                line.mainMarketId());
+
+        var generation = calculate(manual(main, 0, "-110", "-110"), unversioned);
+
+        assertThat(generation.refused()).isEmpty();
+        assertThat(batch(generation, higher).modelVersion()).isEqualTo(1);
     }
 
     private int keys;

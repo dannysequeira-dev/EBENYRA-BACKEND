@@ -24,6 +24,7 @@ class InstructionTest {
                 "trader",
                 null,
                 null,
+                null,
                 null);
     }
 

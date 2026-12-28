@@ -35,14 +35,18 @@ public final class WebSocketProviderStream extends BoundedProviderStream {
         }
         // Configured as http(s), so that the same transport rule covers it.
         transport.requireSecureTarget(url);
+        boolean tls = "https".equalsIgnoreCase(url.getScheme());
+        if (!tls && !"http".equalsIgnoreCase(url.getScheme())) {
+            throw new IllegalStateException("The provider address is stated as http or https");
+        }
         this.http = transport
                 .configure(HttpClient.newBuilder())
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofSeconds(1))
                 .build();
-        this.url = URI.create(("https".equalsIgnoreCase(url.getScheme()) ? "wss" : "ws")
-                + url.toString().substring(url.getScheme().length()));
+        this.url = URI.create(
+                (tls ? "wss" : "ws") + url.toString().substring(url.getScheme().length()));
         this.token = token;
         this.window = window;
     }
@@ -55,10 +59,18 @@ public final class WebSocketProviderStream extends BoundedProviderStream {
         Collector collector = new Collector();
         WebSocket socket = null;
         try {
-            socket = http.newWebSocketBuilder()
+            var opening = http.newWebSocketBuilder()
+                    // Bounds the whole handshake, not only the TCP connect.
+                    .connectTimeout(Duration.ofSeconds(5))
                     .header("Authorization", "Bearer " + token)
-                    .buildAsync(url, collector)
-                    .get(5, TimeUnit.SECONDS);
+                    .buildAsync(url, collector);
+            try {
+                socket = opening.get(6, TimeUnit.SECONDS);
+            } catch (TimeoutException slow) {
+                // One that still opens is not left behind.
+                opening.thenAccept(WebSocket::abort);
+                throw slow;
+            }
             socket.sendText(
                             json().writeValueAsString(Map.of(
                                     "type", "subscribe", "after", afterCursor == null ? "" : afterCursor)),
@@ -69,7 +81,11 @@ public final class WebSocketProviderStream extends BoundedProviderStream {
             } catch (TimeoutException stillOpen) {
                 // A stream stays open: what arrived within the window is the batch.
             }
-            return batch(collector.received());
+            List<ProviderMessage> messages = batch(collector.received());
+            if (messages.isEmpty() && collector.overflowed()) {
+                throw BoundedProviderStream.malformed();
+            }
+            return messages;
         } catch (ExecutionException | TimeoutException failed) {
             throw BoundedProviderStream.unavailable();
         } catch (InterruptedException e) {
@@ -89,6 +105,11 @@ public final class WebSocketProviderStream extends BoundedProviderStream {
         private final List<String> messages = new ArrayList<>();
         private final StringBuilder part = new StringBuilder();
         private int size;
+        private boolean overflowed;
+
+        synchronized boolean overflowed() {
+            return overflowed;
+        }
 
         synchronized List<String> received() {
             return List.copyOf(messages);
@@ -98,7 +119,8 @@ public final class WebSocketProviderStream extends BoundedProviderStream {
         public synchronized CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
             size += data.length();
             if (size > BoundedProviderStream.MAX_BYTES) {
-                ended.completeExceptionally(BoundedProviderStream.unavailable());
+                overflowed = true;
+                ended.complete(null);
                 return null;
             }
             part.append(data);

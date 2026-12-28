@@ -29,20 +29,29 @@ abstract class BoundedProviderStream implements ProviderStream {
     List<ProviderMessage> batch(List<String> texts) {
         List<ProviderMessage> messages = new ArrayList<>();
         for (String text : texts) {
+            ProviderMessage message;
             try {
-                messages.add(json.readValue(text, ProviderMessage.class));
+                message = json.readValue(text, ProviderMessage.class);
             } catch (JacksonException malformed) {
+                message = null;
+            }
+            if (message == null) {
                 if (messages.isEmpty()) {
-                    throw new Problem(
-                            ErrorKind.UNAVAILABLE, "PROVIDER_MALFORMED", "The provider sent no contract", true);
+                    throw malformed();
                 }
                 break;
             }
+            messages.add(message);
             if (messages.size() == MAX_MESSAGES) {
                 break;
             }
         }
         return messages;
+    }
+
+    /** Also for a first message too large to hold: the stream cannot pass it and says so. */
+    static Problem malformed() {
+        return new Problem(ErrorKind.UNAVAILABLE, "PROVIDER_MALFORMED", "The provider sent no contract", true);
     }
 
     static Problem unavailable() {

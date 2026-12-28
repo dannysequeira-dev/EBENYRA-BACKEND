@@ -66,7 +66,12 @@ public final class SseProviderStream extends BoundedProviderStream {
                 if (response.statusCode() != 200) {
                     throw BoundedProviderStream.unavailable();
                 }
-                return events(new String(collect(body), StandardCharsets.UTF_8));
+                byte[] collected = collect(body);
+                List<ProviderMessage> messages = events(new String(collected, StandardCharsets.UTF_8));
+                if (messages.isEmpty() && collected.length > BoundedProviderStream.MAX_BYTES) {
+                    throw BoundedProviderStream.malformed();
+                }
+                return messages;
             }
         } catch (IOException e) {
             throw BoundedProviderStream.unavailable();
@@ -97,8 +102,9 @@ public final class SseProviderStream extends BoundedProviderStream {
         try {
             for (int read = body.read(chunk); read >= 0; read = body.read(chunk)) {
                 bytes.write(chunk, 0, read);
+                // What arrived complete is delivered, so that a backlog is worked off batch by batch.
                 if (bytes.size() > BoundedProviderStream.MAX_BYTES) {
-                    throw BoundedProviderStream.unavailable();
+                    break;
                 }
             }
         } catch (IOException e) {

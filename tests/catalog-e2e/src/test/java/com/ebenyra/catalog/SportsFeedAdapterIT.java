@@ -11,6 +11,7 @@ import static com.ebenyra.catalog.MarketFixtures.binding;
 import static com.ebenyra.catalog.MarketFixtures.outcome;
 import static com.ebenyra.catalog.MarketFixtures.specifier;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
@@ -379,6 +380,33 @@ class SportsFeedAdapterIT {
         assertThat(gap("socket")).isFalse();
     }
 
+    @Test
+    void aBacklogOverTheSizeLimitStillMovesOnAndAnEmptyMessageIsNoContract() throws Exception {
+        List<String> backlog = new java.util.ArrayList<>();
+        backlog.add(CatalogStack.JSON.writeValueAsString(proposal("backlog", 1, "-115")));
+        for (int i = 0; i < 6; i++) {
+            backlog.add("\"" + "x".repeat(60_000) + "\"");
+        }
+        map("backlog");
+        assertThat(pullSocket(backlog, "backlog")).isEqualTo(1);
+        assertThatThrownBy(() -> pullSocket(List.of("null"), "backlog")).hasMessageContaining("no contract");
+    }
+
+    private static int pullSocket(List<String> offered, String stream) throws IOException {
+        try (var server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> serve(server, offered, new java.util.concurrent.CopyOnWriteArrayList<>()));
+            var source = new WebSocketProviderStream(
+                    URI.create("http://127.0.0.1:" + server.getLocalPort() + "/socket"),
+                    "synthetic-pull-token",
+                    CatalogStack.JSON,
+                    feed.getBean(TransportPolicy.class),
+                    Duration.ofSeconds(1));
+            return new PullService(feed.getBean(FeedService.class), source)
+                    .pull(new Scope(stack.tenant, stack.book), PROVIDER, stream)
+                    .submitted();
+        }
+    }
+
     /** A small WebSocket endpoint: it checks the credential, reads one subscription and sends the offered messages. */
     private static void serve(ServerSocket server, List<String> offered, List<String> subscriptions) {
         while (!server.isClosed()) {
@@ -415,7 +443,11 @@ class SportsFeedAdapterIT {
                 subscriptions.add(new String(payload, StandardCharsets.UTF_8));
                 for (String message : offered) {
                     byte[] bytes = message.getBytes(StandardCharsets.UTF_8);
-                    out.write(new byte[] {(byte) 0x81, 126, (byte) (bytes.length >> 8), (byte) bytes.length});
+                    // The protocol wants the shortest form of a length.
+                    out.write(
+                            bytes.length < 126
+                                    ? new byte[] {(byte) 0x81, (byte) bytes.length}
+                                    : new byte[] {(byte) 0x81, 126, (byte) (bytes.length >> 8), (byte) bytes.length});
                     out.write(bytes);
                 }
                 out.write(new byte[] {(byte) 0x88, 0});

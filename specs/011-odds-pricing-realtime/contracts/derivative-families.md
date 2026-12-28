@@ -138,6 +138,7 @@ DF-10 pricing and publication checks, then family expansion (slice 4), then DF-0
   newest approved, unexpired version that covers the current fixture revision.
 - Lines that pricing refuses are left out of the answer. Members of the family that the new calculation does not
   contain are sent to S14 as withdrawn.
-- Odds are stated for the main line only (`NOT_THE_MAIN_LINE`); one line of a family per instruction
+- Odds are stated for the main line only (`NOT_THE_MAIN_LINE`), and a move states the new main line only: the line
+  it leaves is calculated like the others. One line of a family per instruction
   (`FAMILY_ONE_MAIN_LINE`).
 - A lock on any line of a family refuses a followed instruction for the whole family.

@@ -98,6 +98,11 @@ public class FamilyExpansion {
             if (config.isEmpty()) {
                 continue;
             }
+            // A move states the new main line only; the line it leaves is calculated like every other.
+            var move = wanted.publication().move();
+            if (move != null && !change.marketId().equals(move.toMarketId())) {
+                throw Problem.conflict("NOT_THE_MAIN_LINE", "Odds are stated for the main line of a family only");
+            }
             if (!seen.add(family)) {
                 throw Problem.invalid("FAMILY_ONE_MAIN_LINE", "An instruction states one line of a family");
             }

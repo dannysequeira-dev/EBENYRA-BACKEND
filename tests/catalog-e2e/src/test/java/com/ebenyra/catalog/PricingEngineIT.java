@@ -1297,13 +1297,46 @@ class PricingEngineIT {
             assertThat(market.equals(total25) || lines.contains(market)).isTrue();
         });
 
+        // Moving the main line recalculates the line that was left and takes down the one now out of reach.
+        var set = move(profile, board, null, total25, 0, typed(total25, 2));
+        assertThat(ok(instruct(trading, set)).body().get("state").asString()).isEqualTo("APPLIED");
+        UUID below = lines.stream()
+                .filter(line -> line(line).equals("2"))
+                .findFirst()
+                .orElseThrow();
+        UUID above = lines.stream()
+                .filter(line -> line(line).equals("3"))
+                .findFirst()
+                .orElseThrow();
+        var both = move(profile, board, total25, below, 1, typed(total25, 3), typed(below, 3));
+        assertThat(instruct(trading, both).code()).isEqualTo("NOT_THE_MAIN_LINE");
+        var moved = ok(instruct(trading, move(profile, board, total25, below, 1, typed(below, 3))))
+                .body();
+        assertThat(moved.get("state").asString()).isEqualTo("APPLIED");
+        assertThat(moved.get("prices").size()).isEqualTo(3);
+        assertThat(offer(total25, profile).get("available").asBoolean()).isTrue();
+        assertThat(offer(above, profile).get("available").asBoolean()).isFalse();
+
         familyConfig(profile, 1, false);
-        var alone = ok(instruct(
-                        trading, published(instruction(profile, "SET_MARKET_PRICES", typed(total25, 2)), board)))
+        var alone = ok(instruct(trading, published(instruction(profile, "SET_MARKET_PRICES", typed(below, 4)), board)))
                 .body();
         assertThat(alone.get("state").asString()).isEqualTo("APPLIED");
         assertThat(alone.get("prices").size()).isEqualTo(1);
+        assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
         board("OFF_BOARD", null);
+    }
+
+    private static String line(UUID market) {
+        var view = ok(get(stack.markets, OPERATIONS, "/internal/v1/markets/" + market + stack.scopeQuery()))
+                .body();
+        for (JsonNode specifier : view.get("specifiers")) {
+            if ("line".equals(specifier.get("name").asString())) {
+                return new java.math.BigDecimal(specifier.get("value").asString())
+                        .stripTrailingZeros()
+                        .toPlainString();
+            }
+        }
+        throw new AssertionError("A market without a line");
     }
 
     private static void familyConfig(UUID profile, int expected, boolean enabled) {

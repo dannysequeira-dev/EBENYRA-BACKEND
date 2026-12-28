@@ -157,7 +157,7 @@ public class BoardFactListener implements FactHandler {
                 payload.path("templateId").isString()
                         ? new MarketType(
                                 uuid(payload, "templateId"),
-                                payload.path("templateRevision").asInt(),
+                                Math.toIntExact(number(payload, "templateRevision")),
                                 text(payload, "periodCode"))
                         : null);
     }

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Smoke and restore drill of sports, events, markets and the board in a running sandbox. Called by check-images.sh.
 # One manual workflow from a sport to a defined market over the shipped images, network isolation, a logical
-# dump, drop and restore of each of the four databases, and the same answers afterwards: the replayed commands,
+# dump, drop and restore of each of the catalog cluster databases, the pricing ones included, and the same answers afterwards: the replayed commands,
 # the live list, the market and the identities of the facts. Usage: sh scripts/catalog-smoke.sh <compose project>
 #
 # This proves the logical procedure on synthetic data, one database at a time. It claims no consistency across
@@ -253,12 +253,15 @@ models_before=$(rows probability_model model)
 policies_before=$(rows pricing_engine pricing_policy)
 mappings_before=$(rows sports_feed_adapter feed_mapping)
 profiles_before=$(rows trading_operations trading_line_profile)
+# The key of before the dump is answered again and adds nothing.
+model before
+[ "$(rows probability_model model)" -eq "$models_before" ] || fail "a replayed model command added a model"
 model after
 policy 1
 mapping 2
 profile 00000000-0000-4000-8000-0000000000a2 ALTERNATE
 [ "$(rows probability_model model)" -eq "$((models_before + 1))" ] || fail "no new model after restore"
-[ "$(rows pricing_engine pricing_policy)" -gt "$policies_before" ] || fail "no new policy version after restore"
-[ "$(rows sports_feed_adapter feed_mapping)" -gt "$mappings_before" ] || fail "no new mapping after restore"
-[ "$(rows trading_operations trading_line_profile)" -gt "$profiles_before" ] || fail "no new profile after restore"
+[ "$(rows pricing_engine pricing_policy)" -eq "$((policies_before + 1))" ] || fail "no new policy version after restore"
+[ "$(rows sports_feed_adapter feed_mapping)" -eq "$((mappings_before + 1))" ] || fail "no new mapping after restore"
+[ "$(rows trading_operations trading_line_profile)" -eq "$((profiles_before + 1))" ] || fail "no new profile after restore"
 pass "the pricing, model, feed and trading databases restored with identical data and accept new writes"

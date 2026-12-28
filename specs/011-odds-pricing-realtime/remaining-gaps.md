@@ -12,15 +12,14 @@ confirmed again when it is worked; none is a claim that something was run.
 | Partner configuration routes | Only the odds feed is routed for partners. | T504 |
 | S08 interface files and limits | No OpenAPI, schema or samples; no general rate limit, mapping retirement or idle-feed health. | T301 |
 | Fact contracts | None for S08, S11, S12 and S13. | T105, K08 |
-| Relay scan | The relay reads all history and `relayEach` pages by sequence, against ADR-028. | T103, K01 |
-| Owner epoch | S14 facts and snapshot state none, so a generation across a restore is unproven. | T501, K03 |
+| Relay scan | The broker relay of S07, S10, S12 and S14 still searches the whole outbox history. A trigger-filled pending table would bound it and needs one sentence of ADR-028 changed, which the owner decides. It matters before enabling the broker. | T103, K01 |
+| Restore with the broker on | No S14 restore has been drilled with the broker on. An unnoticed restore is bounded by board authority, not detected; an owner epoch would not change that. | T501, K03 |
 | Receipts and history | Policy command receipts, refusals before validation, S13 history by event, profile and time. | T206, T303 |
 
 ## Proof missing
 
 - Concurrency: opposite-order pricing, version races (T206, T207, A04).
 - Spread and counterpart allocation over HTTP (T204).
-- Restore and new-write proof for the pricing, model, feed and trading databases (T602, A13).
 - Realtime: partner and trader as separate clients, reconnect, restart, slow consumer, off-board lock (T507, A14).
 - Family membership in realtime frames (A22).
 - Facts: commands in flight against market and price facts, reconciliation, truncation (K04 to K08).

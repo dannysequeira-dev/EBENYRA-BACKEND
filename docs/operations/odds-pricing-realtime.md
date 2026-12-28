@@ -91,6 +91,6 @@ of `markets`, each with `template-id`, `template-revision`, `period-code` and `g
 `PLAYER_PROPS`). Derived lines are `DERIVATIVES` without configuration. The default configuration is empty, so until
 an operator states one only derived lines have a group. Which templates and periods count as main is a product choice.
 Raise `version` with every change. A market named twice stops the service from starting. A new template revision is in
-no group until it is named; `experience.markets.ungrouped` counts such markets as they are served. Offers published
+no group until it is named; `ebenyra.experience.markets.ungrouped` counts how often such a market is served. Offers published
 before the publication service stated templates get their group when they are published again. Upgrade the board query
 service before the publication service.

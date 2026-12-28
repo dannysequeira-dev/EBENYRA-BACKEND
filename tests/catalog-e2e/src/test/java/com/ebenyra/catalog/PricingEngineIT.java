@@ -2331,11 +2331,19 @@ class PricingEngineIT {
         board("ON_BOARD", off);
         assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
         obeysTheFactContract();
+        // Every offer fact says what the market is defined as, also after a suspension and a resume.
+        assertThat(CatalogStack.count(
+                        "market_publication",
+                        "SELECT count(*) FROM outbox_event WHERE aggregate_type = 'MarketOffer'"
+                                + " AND (payload->>'templateId' IS NULL OR payload->>'templateRevision' IS NULL"
+                                + " OR payload->>'periodCode' IS NULL)"))
+                .isZero();
 
         var shown = ok(get(publication, OPERATIONS, "/internal/v1/board/snapshot" + stack.scopeQuery() + "&limit=50"))
                 .body()
                 .toString();
         assertThat(shown).contains("\"american\"").contains(event.toString()).doesNotContain("fairShare");
+        assertThat(shown).contains("\"periodCode\":\"REGULATION\"").contains(totalTemplate.toString());
 
         // After contradicting facts not even a refused publication makes the event visible again.
         var facts = publication.getBean(com.ebenyra.marketpublication.application.OwnerFactService.class);

@@ -106,8 +106,8 @@ public class QueryController {
         // A market that the configuration does not name shows under ALL only; it is counted, never guessed.
         page.data().stream()
                 .filter(market -> market.group() == null)
-                .forEach(
-                        market -> meters.counter("experience.markets.ungrouped").increment());
+                .forEach(market ->
+                        meters.counter("ebenyra.experience.markets.ungrouped").increment());
         return new MarketsPage(
                 page.eventId(),
                 page.boardRevision(),

@@ -191,6 +191,16 @@ public class ExperienceQueryConfiguration {
         if (grouping == null) {
             return new MarketGroups(0, Map.of());
         }
+        // An entry that could match nothing is a mistake of whoever wrote it.
+        boolean named = grouping.markets().stream()
+                .allMatch(entry -> entry.templateId() != null
+                        && entry.templateRevision() > 0
+                        && entry.periodCode() != null
+                        && !entry.periodCode().isBlank()
+                        && entry.group() != null);
+        if (!named || !grouping.markets().isEmpty() && grouping.version() < 1) {
+            throw new IllegalStateException("A market group names a template, its revision, a period and a version");
+        }
         return new MarketGroups(
                 grouping.version(),
                 grouping.markets().stream()

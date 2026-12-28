@@ -110,8 +110,10 @@ public final class HttpBoardSnapshots implements BoardSnapshots {
                                 .toList(),
                         offer.path("line").asString(null),
                         offer.path("mainMarketId").isString() ? uuid(offer, "mainMarketId") : null,
-                        offer.path("templateId").isString()
+                        offer.path("sportId").isString()
+                                        && offer.path("templateId").isString()
                                 ? new MarketType(
+                                        uuid(offer, "sportId"),
                                         uuid(offer, "templateId"),
                                         Math.toIntExact(number(offer, "templateRevision")),
                                         text(offer, "periodCode"))

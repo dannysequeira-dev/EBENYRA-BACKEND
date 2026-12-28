@@ -193,20 +193,25 @@ public class ExperienceQueryConfiguration {
         }
         // An entry that could match nothing is a mistake of whoever wrote it.
         boolean named = grouping.markets().stream()
-                .allMatch(entry -> entry.templateId() != null
+                .allMatch(entry -> entry.sportId() != null
+                        && entry.templateId() != null
                         && entry.templateRevision() > 0
                         && entry.periodCode() != null
                         && !entry.periodCode().isBlank()
                         && entry.group() != null);
         if (!named || !grouping.markets().isEmpty() && grouping.version() < 1) {
-            throw new IllegalStateException("A market group names a template, its revision, a period and a version");
+            throw new IllegalStateException(
+                    "A market group names a sport, a template, its revision, a period and a version");
         }
         return new MarketGroups(
                 grouping.version(),
                 grouping.markets().stream()
                         .collect(Collectors.toMap(
                                 entry -> new MarketType(
-                                        entry.templateId(), entry.templateRevision(), entry.periodCode()),
+                                        entry.sportId(),
+                                        entry.templateId(),
+                                        entry.templateRevision(),
+                                        entry.periodCode()),
                                 ExperienceProperties.Grouping.Entry::group)));
     }
 

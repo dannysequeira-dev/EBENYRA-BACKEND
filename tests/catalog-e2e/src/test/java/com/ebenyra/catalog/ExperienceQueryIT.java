@@ -962,7 +962,7 @@ class ExperienceQueryIT {
     }
 
     @Test
-    void marketsAreGroupedByWhatTheyAreDefinedAsAndAnUnnamedOneIsInNoGroup() {
+    void marketsAreGroupedBySportAndTemplateWhateverTheMainLineAndTheRestAreOther() {
         UUID event = UUID.randomUUID();
         UUID generation = UUID.randomUUID();
         UUID full = UUID.randomUUID();
@@ -970,15 +970,42 @@ class ExperienceQueryIT {
         UUID derived = UUID.randomUUID();
         UUID unnamed = UUID.randomUUID();
         board(event, 1, "ON_BOARD", soon);
-        typed(event, full, generation, null, new MarketType(ExperienceView.GROUPED, 1, "REGULATION"));
-        typed(event, half, generation, null, new MarketType(ExperienceView.GROUPED, 1, "HALF_1"));
-        typed(event, derived, generation, full, new MarketType(ExperienceView.GROUPED, 1, "REGULATION"));
-        // A new revision of a template is in no group until it is named.
-        typed(event, unnamed, generation, null, new MarketType(ExperienceView.GROUPED, 2, "REGULATION"));
+        typed(
+                event,
+                full,
+                generation,
+                null,
+                new MarketType(ExperienceView.GROUPED_SPORT, ExperienceView.GROUPED, 1, "REGULATION"));
+        typed(
+                event,
+                half,
+                generation,
+                null,
+                new MarketType(ExperienceView.GROUPED_SPORT, ExperienceView.GROUPED, 1, "HALF_1"));
+        typed(
+                event,
+                derived,
+                generation,
+                full,
+                new MarketType(ExperienceView.GROUPED_SPORT, ExperienceView.GROUPED, 1, "REGULATION"));
+        UUID quarter = UUID.randomUUID();
+        typed(
+                event,
+                quarter,
+                generation,
+                null,
+                new MarketType(ExperienceView.GROUPED_SPORT, ExperienceView.GROUPED, 1, "QUARTER_1"));
+        // A new revision of a template is OTHER until it is named.
+        typed(
+                event,
+                unnamed,
+                generation,
+                null,
+                new MarketType(ExperienceView.GROUPED_SPORT, ExperienceView.GROUPED, 2, "REGULATION"));
 
         String path = "/v1/events/" + event + "/markets" + stack.scopeQuery();
-        assertThat(view(path).body().get("data")).hasSize(4);
-        for (var expected : java.util.Map.of("MAIN", full, "GAME_PROPS", half, "DERIVATIVES", derived)
+        assertThat(view(path).body().get("data")).hasSize(5);
+        for (var expected : java.util.Map.of("GAME_PROPS", half, "DERIVATIVES", quarter, "OTHER", unnamed)
                 .entrySet()) {
             var data = view(path + "&group=" + expected.getKey()).body().get("data");
             assertThat(data).hasSize(1);
@@ -987,15 +1014,24 @@ class ExperienceQueryIT {
             assertThat(data.get(0).get("group").asString()).isEqualTo(expected.getKey());
         }
         assertThat(view(path + "&group=PLAYER_PROPS").body().get("data")).isEmpty();
+        // A line derived from a main line keeps the group of its template.
+        assertThat(view(path + "&group=MAIN").body().get("data"))
+                .extracting(market -> market.get("marketId").asString())
+                .containsExactlyInAnyOrder(full.toString(), derived.toString());
 
         // A cursor belongs to the group that gave it.
-        typed(event, UUID.randomUUID(), generation, null, new MarketType(ExperienceView.GROUPED, 1, "REGULATION"));
+        typed(
+                event,
+                UUID.randomUUID(),
+                generation,
+                null,
+                new MarketType(ExperienceView.GROUPED_SPORT, ExperienceView.GROUPED, 1, "REGULATION"));
         String cursor =
                 view(path + "&group=MAIN&limit=1").body().get("nextCursor").asString();
         assertThat(view(path + "&group=MAIN&limit=1&cursor=" + cursor).body().get("data"))
                 .hasSize(1);
         assertThat(view(path + "&limit=1&cursor=" + cursor).status()).isEqualTo(400);
-        assertThat(view(path + "&group=OTHER").status()).isEqualTo(400);
+        assertThat(view(path + "&group=UNKNOWN").status()).isEqualTo(400);
     }
 
     private void typed(UUID event, UUID market, UUID generation, UUID mainMarket, MarketType type) {

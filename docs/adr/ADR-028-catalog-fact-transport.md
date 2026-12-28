@@ -48,8 +48,10 @@ No financial outbox is enrolled. The legacy `SelectionDefined`
 - **Delivery and durability.** At least once **while the acknowledged log survives**, `acks=all`. With one replica
   an acknowledged fact lives on one node only, so delivery is not lossless: loss of the log is repaired from owner
   state, not from the broker. A relay publishes a committed outbox row and then records it in its own
-  `outbox_delivery` table; a crash between the two sends the row again. Rows are chosen by the absence of a delivery
-  or exclusion record, not by a sequence cursor, because a lower sequence can commit after a higher one.
+  `outbox_delivery` table; a crash between the two sends the row again. Rows are chosen by a pending marker that the
+  database writes with the fact and removes with its delivery or exclusion record, not by a sequence cursor, because a
+  lower sequence can commit after a higher one (amended on 2026-12-28 with the owner's approval, for the four
+  publishers above).
 - **Order.** The facts of one aggregate are expected in version order only while its writer serialises them and the
   topic and its partition count do not change. Consumers do not rely on it: every projection guards by revision.
   There is no order across aggregates.
@@ -157,12 +159,11 @@ release (S35 rebuild, S14 `POST /internal/v1/board/reconcile`) and the `ebenyra.
 - A restored S14 has lost acknowledged invalidations until an operator makes the owners state them again (runbook);
   nothing detects the restore, and a publication made before that is done is not refused.
 - An event that stays blocked by a quarantined fact has no lasting alert.
-- A restore of the publication database is not drilled with the broker on, and truncation detected by leader epoch is
-  not proven.
+- Truncation detected by leader epoch is not proven.
 - There is no tenant-wide block: a record that names no usable event blocks the whole consumer.
 - The broker image locks its Alpine packages and jars and is scanned by the image gate. No test shows what happens
   when retention or memory is reached under load. No load measurement exists.
-- The relay reads past all delivered history on every pass.
+- The invalidation relay of S08, S11, S12 and S13 is bounded by a partial index, not by markers.
 
 ## Not decided here
 

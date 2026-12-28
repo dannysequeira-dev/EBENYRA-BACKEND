@@ -27,7 +27,7 @@ public record PricedMarket(
         Typing typing) {
 
     /** What the market owner defines the market as; absent for a publication stored before it was kept. */
-    public record Typing(UUID templateId, int templateRevision, String periodCode) {}
+    public record Typing(UUID sportId, UUID templateId, int templateRevision, String periodCode) {}
 
     public PricedMarket typed(Typing of) {
         return new PricedMarket(

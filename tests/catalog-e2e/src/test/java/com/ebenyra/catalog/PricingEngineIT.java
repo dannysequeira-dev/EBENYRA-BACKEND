@@ -2430,7 +2430,7 @@ class PricingEngineIT {
         assertThat(CatalogStack.count(
                         "market_publication",
                         "SELECT count(*) FROM outbox_event WHERE aggregate_type = 'MarketOffer'"
-                                + " AND (payload->>'templateId' IS NULL OR payload->>'templateRevision' IS NULL"
+                                + " AND (payload->>'sportId' IS NULL OR payload->>'templateId' IS NULL OR payload->>'templateRevision' IS NULL"
                                 + " OR payload->>'periodCode' IS NULL)"))
                 .isZero();
 

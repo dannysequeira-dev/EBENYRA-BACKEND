@@ -11,7 +11,6 @@ confirmed again when it is worked; none is a claim that something was run.
 | Player prop pricing | A game proposition is priced by hand and published; no player prop is, and no model covers any prop. | T205, A07 |
 | Partner configuration routes | Only the odds feed is routed for partners. | T504 |
 | S08 interface files and limits | No OpenAPI, schema or samples; no general rate limit, mapping retirement or idle-feed health. | T301 |
-| Relay scan | The broker relay of S07, S10, S12 and S14 still searches the whole outbox history. A trigger-filled pending table would bound it and needs one sentence of ADR-028 changed, which the owner decides. It matters before enabling the broker. | T103, K01 |
 | Unnoticed restore | A publication database restored without the runbook's rebuild is bounded by board authority, not detected. To be accepted by the owner before enabling the broker. | T501, K03 |
 | Receipts and history | Policy command receipts, refusals before validation, S13 history by event, profile and time. | T206, T303 |
 

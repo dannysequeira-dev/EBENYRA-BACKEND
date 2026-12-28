@@ -3,8 +3,9 @@ package com.ebenyra.experiencequery.domain;
 import java.util.Map;
 
 /**
- * The configured, versioned grouping of markets for display. A line derived from a main line is DERIVATIVES whatever
- * its template is. A market that no entry names is in no group: it is never guessed.
+ * The configured, versioned grouping of markets for display, by sport and market template. Nothing about it follows
+ * the current main line of a family: a line keeps its group when the main line moves. A market that no entry names is
+ * OTHER; it is never guessed.
  */
 public record MarketGroups(int version, Map<MarketType, Group> groups) {
 
@@ -12,21 +13,15 @@ public record MarketGroups(int version, Map<MarketType, Group> groups) {
         MAIN,
         DERIVATIVES,
         GAME_PROPS,
-        PLAYER_PROPS
+        PLAYER_PROPS,
+        OTHER
     }
 
     public MarketGroups {
         groups = Map.copyOf(groups);
-        if (groups.containsValue(Group.DERIVATIVES)) {
-            throw new IllegalArgumentException("A derivative is told by its main line and is never configured");
-        }
     }
 
-    /** Null for a market in no group. */
     public Group of(OfferRow offer) {
-        if (offer.mainMarketId() != null) {
-            return Group.DERIVATIVES;
-        }
-        return offer.type() == null ? null : groups.get(offer.type());
+        return offer.type() == null ? Group.OTHER : groups.getOrDefault(offer.type(), Group.OTHER);
     }
 }

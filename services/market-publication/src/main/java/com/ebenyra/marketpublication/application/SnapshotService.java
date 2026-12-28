@@ -72,6 +72,7 @@ public class SnapshotService {
             List<Selection> selections,
             String line,
             UUID mainMarketId,
+            UUID sportId,
             UUID templateId,
             Integer templateRevision,
             String periodCode) {
@@ -134,6 +135,7 @@ public class SnapshotService {
                         .toList(),
                 price.line(),
                 price.mainMarketId(),
+                price.typing() == null ? null : price.typing().sportId(),
                 price.typing() == null ? null : price.typing().templateId(),
                 price.typing() == null ? null : price.typing().templateRevision(),
                 price.typing() == null ? null : price.typing().periodCode());

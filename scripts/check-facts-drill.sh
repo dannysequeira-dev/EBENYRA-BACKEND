@@ -165,8 +165,19 @@ send "$EVENTS/$EVENT/status" "drill-resume-$STAMP" ",\"expectedRevision\":$statu
 eventually "the fixture is live again" IN_PROGRESS view sporting_status
 eventually "the publication service knows it" IN_PROGRESS sql db_market_publication \
   "SELECT sporting_status FROM event_board WHERE event_id = '$EVENT'"
+# Publication is interrupted: the broker is down, so what is stated now is still to be sent when the backup is made.
+pending() { sql db_market_publication "SELECT count(*) FROM outbox_pending"; }
+eventually "nothing is left to send before the interruption" 0 pending
+compose stop fact-broker >/dev/null 2>&1
+board ON_BOARD unsent-at-backup
+board OFF_BOARD unsent-at-backup-off
+[ "$(pending)" -gt 0 ] || fail "nothing was waiting while the broker was down"
 compose exec -T catalog-postgres pg_dump -U market_publication_backup --format=custom --file=/tmp/board.dump \
   db_market_publication || fail "the board could not be backed up"
+compose start fact-broker >/dev/null 2>&1
+broker
+eventually "what waited is sent after the interruption" 0 pending
+eventually "the view shows what was stated during the interruption" OFF_BOARD view intent
 kept=$(revision)
 board ON_BOARD after-board-backup
 eventually "the view moves on after the board's backup" ON_BOARD view intent
@@ -185,6 +196,8 @@ for owner in $OWNERS; do
 done
 compose up --detach --wait --wait-timeout 180 market-publication >/dev/null 2>&1 \
   || fail "the publication service did not start on its restored database"
+# The restored database still marks what waited at its backup; it is sent again and changes nothing twice.
+eventually "the restored database's unsent facts are sent" 0 pending
 for owner in $OWNERS; do
   eventually "$owner states its invalidations again" 0 sql "db_$owner" "SELECT count(*) FROM outbox_event o
     WHERE o.event_type IN ('ModelVersionRetired', 'FeedDegraded', 'PricingPolicyChanged', 'TradingSuspensionChanged')
@@ -205,6 +218,9 @@ eventually "no fact of before the restore wins" ON_BOARD view intent
 
 unsent="SELECT count(*) FROM outbox_event o WHERE NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.event_id)
      AND NOT EXISTS (SELECT 1 FROM outbox_exclusion x WHERE x.event_id = o.event_id)"
+for owner in event_lifecycle market_catalog pricing_engine market_publication; do
+  eventually "no marker of $owner is left" 0 sql "db_$owner" "SELECT count(*) FROM outbox_pending"
+done
 for owner in event_lifecycle market_catalog pricing_engine market_publication; do
   eventually "no fact of $owner is left unsent" 0 sql "db_$owner" "$unsent"
 done

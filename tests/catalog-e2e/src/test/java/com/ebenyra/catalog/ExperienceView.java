@@ -25,6 +25,8 @@ final class ExperienceView {
     /** A template that the tests' grouping puts in MAIN for the full game and in GAME_PROPS for a half. */
     static final UUID GROUPED = UUID.fromString("00000000-0000-4000-8000-00000000000b");
 
+    static final UUID GROUPED_SPORT = UUID.fromString("00000000-0000-4000-8000-00000000000c");
+
     static ConfigurableApplicationContext start(CatalogStack stack, String... extra) {
         String[] base = CatalogStack.arguments(
                 "experience_query",
@@ -42,14 +44,21 @@ final class ExperienceView {
                 "--EBENYRA_PROJECTION_SCOPES=" + stack.tenant + "/" + stack.book,
                 "--EBENYRA_PROJECTION_MAIN_PROFILES=" + stack.tenant + "/" + stack.book + "/" + MAIN,
                 "--ebenyra.experience.grouping.version=3",
+                "--ebenyra.experience.grouping.markets[0].sport-id=" + GROUPED_SPORT,
                 "--ebenyra.experience.grouping.markets[0].template-id=" + GROUPED,
                 "--ebenyra.experience.grouping.markets[0].template-revision=1",
                 "--ebenyra.experience.grouping.markets[0].period-code=REGULATION",
                 "--ebenyra.experience.grouping.markets[0].group=MAIN",
+                "--ebenyra.experience.grouping.markets[1].sport-id=" + GROUPED_SPORT,
                 "--ebenyra.experience.grouping.markets[1].template-id=" + GROUPED,
                 "--ebenyra.experience.grouping.markets[1].template-revision=1",
                 "--ebenyra.experience.grouping.markets[1].period-code=HALF_1",
-                "--ebenyra.experience.grouping.markets[1].group=GAME_PROPS");
+                "--ebenyra.experience.grouping.markets[1].group=GAME_PROPS",
+                "--ebenyra.experience.grouping.markets[2].sport-id=" + GROUPED_SPORT,
+                "--ebenyra.experience.grouping.markets[2].template-id=" + GROUPED,
+                "--ebenyra.experience.grouping.markets[2].template-revision=1",
+                "--ebenyra.experience.grouping.markets[2].period-code=QUARTER_1",
+                "--ebenyra.experience.grouping.markets[2].group=DERIVATIVES");
         // Given twice, an argument is read as both values joined, so the unreachable owner is only a default.
         var given = new java.util.ArrayList<>(java.util.Arrays.asList(extra));
         if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_BOARD_URL="))) {

@@ -83,6 +83,7 @@ public final class OutboxBoardFacts implements BoardFacts {
             payload.put("mainMarketId", price.mainMarketId().toString());
         }
         if (price.typing() != null) {
+            payload.put("sportId", price.typing().sportId().toString());
             payload.put("templateId", price.typing().templateId().toString());
             payload.put("templateRevision", price.typing().templateRevision());
             payload.put("periodCode", price.typing().periodCode());

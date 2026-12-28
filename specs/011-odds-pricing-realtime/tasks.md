@@ -200,7 +200,7 @@ channel, the other scenarios of T507, and a load test with slow readers before a
 
 ## ADR-028 enablement (owner conditions 2026-12-26)
 - [ ] K01 Legacy cutover: exclusions recorded apart from deliveries; bounded relay scan (condition 4).
-  Exclusion record and cutover test done; the relay scan is still unbounded.
+  Exclusion record and cutover test done. The relay reads a pending-marker table (owner approval of 2026-12-28).
 - [ ] K02 Broker image lock, scan, SBOM, retention and resource bounds (2, 7).
   Locks, drift failure, scan, SBOM and bounds built for the gate broker. Open: the sandbox broker service (K11).
 - [ ] K03 S35 projection generations and rebuild from the S14 snapshot (3).

@@ -450,6 +450,7 @@
           "optional": {
             "line": "string",
             "mainMarketId": "uuid",
+            "sportId": "uuid",
             "templateId": "uuid",
             "templateRevision": "integer",
             "periodCode": "string"
@@ -475,6 +476,7 @@
           "optional": {
             "line": "string",
             "mainMarketId": "uuid",
+            "sportId": "uuid",
             "templateId": "uuid",
             "templateRevision": "integer",
             "periodCode": "string"
@@ -500,6 +502,7 @@
           "optional": {
             "line": "string",
             "mainMarketId": "uuid",
+            "sportId": "uuid",
             "templateId": "uuid",
             "templateRevision": "integer",
             "periodCode": "string"
@@ -525,6 +528,7 @@
           "optional": {
             "line": "string",
             "mainMarketId": "uuid",
+            "sportId": "uuid",
             "templateId": "uuid",
             "templateRevision": "integer",
             "periodCode": "string"

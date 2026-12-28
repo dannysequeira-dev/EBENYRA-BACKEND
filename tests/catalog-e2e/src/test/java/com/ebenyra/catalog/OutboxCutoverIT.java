@@ -1,6 +1,7 @@
 package com.ebenyra.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.infrastructure.outbox.OutboxRelay;
 import java.util.ArrayList;
@@ -71,6 +72,58 @@ class OutboxCutoverIT {
         assertThat(relay.relay(10)).isEqualTo(2);
         assertThat(relay.relay(10)).isZero();
         assertThat(sent).containsExactly(defined, later);
+    }
+
+    @Test
+    void anInterruptedPublicationKeepsItsMarkerAndSendsTheSameFactAgain() throws Exception {
+        String schema = "cutover_" + UUID.randomUUID().toString().substring(0, 8);
+        String url = CatalogStack.jdbcUrl("market_publication");
+        var database = new DriverManagerDataSource(url + "?currentSchema=" + schema, OWNER, PASSWORD);
+        migrate(url, schema, "latest");
+        JdbcClient jdbc = JdbcClient.create(database);
+        List<String> sent = new ArrayList<>();
+        UUID first;
+        UUID second;
+        // A lower sequence that commits after a higher one is still sent.
+        try (var open = database.getConnection()) {
+            open.setAutoCommit(false);
+            JdbcClient late =
+                    JdbcClient.create(new org.springframework.jdbc.datasource.SingleConnectionDataSource(open, true));
+            first = fact(late, "MarketOpened", "{\"n\":1}");
+            second = fact(jdbc, "MarketOpened", "{\"n\":2}");
+            var relay =
+                    new OutboxRelay(jdbc, CatalogStack.JSON, (fact, record) -> sent.add(fact.eventId() + " " + record));
+            assertThat(relay.relay(10)).isEqualTo(1);
+            open.commit();
+        }
+        assertThat(ids(jdbc, "SELECT event_id FROM outbox_pending")).containsExactly(first);
+
+        // The sink took it and the process stopped before the record was written.
+        List<String> attempts = new ArrayList<>();
+        var broken = new OutboxRelay(jdbc, CatalogStack.JSON, (fact, record) -> {
+            attempts.add(fact.eventId() + " " + record);
+            throw new IllegalStateException("stopped");
+        });
+        assertThatThrownBy(() -> broken.relay(10)).hasMessage("stopped");
+        assertThat(ids(jdbc, "SELECT event_id FROM outbox_pending")).containsExactly(first);
+        assertThat(ids(jdbc, "SELECT event_id FROM outbox_delivery")).containsExactly(second);
+
+        sent.clear();
+        new OutboxRelay(jdbc, CatalogStack.JSON, (fact, record) -> sent.add(fact.eventId() + " " + record)).relay(10);
+        // The same identity and content, hash included.
+        assertThat(sent).isEqualTo(attempts);
+        assertThat(ids(jdbc, "SELECT event_id FROM outbox_pending")).isEmpty();
+
+        // A write that is rolled back leaves no marker.
+        try (var open = database.getConnection()) {
+            open.setAutoCommit(false);
+            fact(
+                    JdbcClient.create(new org.springframework.jdbc.datasource.SingleConnectionDataSource(open, true)),
+                    "MarketOpened",
+                    "{\"n\":3}");
+            open.rollback();
+        }
+        assertThat(ids(jdbc, "SELECT event_id FROM outbox_pending")).isEmpty();
     }
 
     private static UUID marketFact(JdbcClient jdbc, String type, String aggregate, UUID id, String subject) {

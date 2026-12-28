@@ -154,8 +154,9 @@ public class BoardFactListener implements FactHandler {
                 payload.path("mainMarketId").isString()
                         ? UUID.fromString(payload.path("mainMarketId").asString())
                         : null,
-                payload.path("templateId").isString()
+                payload.path("sportId").isString() && payload.path("templateId").isString()
                         ? new MarketType(
+                                uuid(payload, "sportId"),
                                 uuid(payload, "templateId"),
                                 Math.toIntExact(number(payload, "templateRevision")),
                                 text(payload, "periodCode"))

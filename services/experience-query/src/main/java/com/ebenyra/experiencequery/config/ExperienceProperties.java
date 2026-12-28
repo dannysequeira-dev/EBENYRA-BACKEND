@@ -25,7 +25,8 @@ public record ExperienceProperties(
 
     /** The market groups of the books. Which templates and periods are which is a product decision. */
     public record Grouping(int version, List<Entry> markets) {
-        public record Entry(UUID templateId, int templateRevision, String periodCode, MarketGroups.Group group) {}
+        public record Entry(
+                UUID sportId, UUID templateId, int templateRevision, String periodCode, MarketGroups.Group group) {}
 
         public Grouping {
             markets = markets == null ? List.of() : List.copyOf(markets);

@@ -103,11 +103,11 @@ public class QueryController {
         caller.require("experience:read");
         Scope scope = caller.scope(tenantId, bookId);
         var page = queries.markets(scope, eventId, group(group), cursor, limit);
-        // A market that the configuration does not name shows under ALL only; it is counted, never guessed.
+        // How often a market that no entry places elsewhere is served: a sign of a template still to be configured.
         page.data().stream()
-                .filter(market -> market.group() == null)
+                .filter(market -> market.group() == MarketGroups.Group.OTHER)
                 .forEach(market ->
-                        meters.counter("ebenyra.experience.markets.ungrouped").increment());
+                        meters.counter("ebenyra.experience.markets.other").increment());
         return new MarketsPage(
                 page.eventId(),
                 page.boardRevision(),

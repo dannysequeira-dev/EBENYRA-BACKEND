@@ -87,10 +87,11 @@ read again. After a restore of `db_experience_query`, ask for a rebuild.
 ## Market groups
 
 The board query service groups a book's markets for display from `ebenyra.experience.grouping`: a `version` and a list
-of `markets`, each with `template-id`, `template-revision`, `period-code` and `group` (`MAIN`, `GAME_PROPS` or
-`PLAYER_PROPS`). Derived lines are `DERIVATIVES` without configuration. The default configuration is empty, so until
-an operator states one only derived lines have a group. Which templates and periods count as main is a product choice.
-Raise `version` with every change. A market named twice stops the service from starting. A new template revision is in
-no group until it is named; `ebenyra.experience.markets.ungrouped` counts how often such a market is served. Offers published
-before the publication service stated templates get their group when they are published again. Upgrade the board query
-service before the publication service.
+of `markets`, each with `sport-id`, `template-id`, `template-revision`, `period-code` and `group` (`MAIN`,
+`DERIVATIVES`, `GAME_PROPS`, `PLAYER_PROPS` or `OTHER`). Nothing is built in: until an operator states entries, every
+market is `OTHER`. The current main line of a family does not change a market's group; alternate lines carry the group
+of their template and name their main market. Raise `version` with every change. A market named twice or an incomplete
+entry stops the service from starting. A new template revision is `OTHER` until it is named, and
+`ebenyra.experience.markets.other` counts how often an `OTHER` market is served. Offers published before the publication
+service stated the type get their group when they are published again. Upgrade the board query service before the
+publication service.

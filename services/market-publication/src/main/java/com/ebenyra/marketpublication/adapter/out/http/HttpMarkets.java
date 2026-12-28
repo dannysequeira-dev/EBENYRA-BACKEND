@@ -72,12 +72,15 @@ public final class HttpMarkets implements Markets {
     private static PricedMarket.Typing typing(JsonNode answer) {
         JsonNode template = answer.path("template");
         String period = answer.path("periodCode").asString("");
+        String sport = answer.path("sport").path("id").asString("");
         if (!template.path("revision").isInt()
+                || sport.isEmpty()
                 || template.path("id").asString("").isEmpty()
                 || period.isEmpty()) {
             return null;
         }
         return new PricedMarket.Typing(
+                UUID.fromString(sport),
                 UUID.fromString(template.path("id").asString()),
                 template.path("revision").asInt(),
                 period);

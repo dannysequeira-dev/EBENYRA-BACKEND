@@ -7,9 +7,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Sends the facts of this producer that have neither a delivery nor an exclusion record, in the order in which they were written, and
- * records each one after the sink accepted it (ADR-028). A crash between the two sends a fact again. Rows are chosen
- * by the missing record and not by a cursor, because a lower sequence can commit after a higher one.
+ * Sends the facts of this producer that are still marked as pending, in the order in which they were written, and
+ * records each one after the sink accepted it (ADR-028). A crash between the two sends a fact again. The database
+ * writes the marker with the fact and takes it away with the record, so that a fact of a lower sequence that commits
+ * late is found on the next pass and the delivered history is not read again.
  */
 public class OutboxRelay {
 
@@ -21,11 +22,10 @@ public class OutboxRelay {
 
     private static final String PENDING = """
             SELECT (to_jsonb(o) - 'payload')::text AS record, o.payload::text AS payload
-            FROM outbox_event o
-            WHERE NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.event_id)
-                AND NOT EXISTS (SELECT 1 FROM outbox_exclusion x WHERE x.event_id = o.event_id)
-            AND o.sequence > :after
-            ORDER BY o.sequence LIMIT :limit""";
+            FROM outbox_pending p
+            JOIN outbox_event o ON o.event_id = p.event_id
+            WHERE p.sequence > :after
+            ORDER BY p.sequence LIMIT :limit""";
 
     public OutboxRelay(JdbcClient jdbc, JsonMapper json, FactSink sink) {
         this(

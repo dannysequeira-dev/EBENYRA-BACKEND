@@ -83,12 +83,21 @@ public class SessionService {
         return transaction.snapshot(() -> authorized(sessions.find(id).orElseThrow(Problem::notFound), now));
     }
 
-    public void revoke(UUID id, Scope scope, String caller) {
+    public void revoke(UUID id, Scope scope, String caller, RealtimeSession.Audience audience) {
         transaction.run(() -> {
-            if (!sessions.revoke(id, scope, caller, clock.instant())) {
+            if (!sessions.revoke(id, scope, caller, audience, clock.instant())) {
                 throw Problem.notFound();
             }
         });
+    }
+
+    /** The session, if it may still be used and is for that audience. */
+    public RealtimeSession require(UUID id, RealtimeSession.Audience audience) {
+        var session = require(id);
+        if (session.audience() != audience) {
+            throw Problem.notFound();
+        }
+        return session;
     }
 
     /** Which of these are live staff sessions of the book, within the caller's transaction. */

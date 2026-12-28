@@ -18,9 +18,11 @@ public class TickerPoller {
 
     private final TickerService ticker;
     private final List<Scope> scopes;
+    private final boolean following;
 
     public TickerPoller(TickerService ticker, ExperienceProperties properties) {
         this.ticker = ticker;
+        this.following = properties.trading() != null;
         this.scopes = properties.scopes().stream()
                 .map(scope -> scope.split("/", 2))
                 .map(parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])))
@@ -31,7 +33,12 @@ public class TickerPoller {
     public void read() {
         for (Scope scope : scopes) {
             try {
-                ticker.read(scope);
+                // Without a feed nothing is read, and no read is claimed.
+                if (following) {
+                    ticker.read(scope);
+                } else {
+                    ticker.prune(scope);
+                }
             } catch (RuntimeException failed) {
                 LOG.warn("Reading trading for book {} failed and is tried again", scope.bookId(), failed);
             }

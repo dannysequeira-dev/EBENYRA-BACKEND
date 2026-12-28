@@ -21,7 +21,7 @@ public interface SessionStore {
     Optional<RealtimeSession> find(UUID id);
 
     /** Whether the caller had such a session in that book; revoking again changes nothing. */
-    boolean revoke(UUID id, Scope scope, String caller, Instant now);
+    boolean revoke(UUID id, Scope scope, String caller, RealtimeSession.Audience audience, Instant now);
 
     void removeEnded(Instant now);
 }

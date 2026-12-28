@@ -46,6 +46,7 @@ class LiveServiceTest {
 
     private int asked;
     private final List<List<UUID>> tickerReads = new ArrayList<>();
+    private final List<String> tickerCursors = new ArrayList<>();
     private final java.util.Set<UUID> revoked = new java.util.HashSet<>();
 
     private final LiveViews views = new LiveViews() {
@@ -63,6 +64,7 @@ class LiveServiceTest {
         @Override
         public TickerPage ticker(UUID tenantId, UUID bookId, List<UUID> sessions, String cursor) {
             tickerReads.add(sessions);
+            tickerCursors.add(cursor);
             return new TickerPage(
                     false,
                     sessions.stream().filter(id -> !revoked.contains(id)).toList(),
@@ -167,5 +169,36 @@ class LiveServiceTest {
                 new Filter(Filter.NAVIGATION, null, null, null, null, null, null, null),
                 "c");
         assertThat(told.get(1).getLast()).isEqualTo(new Message.Refused("p", null, "FORBIDDEN"));
+    }
+
+    @Test
+    void aRefusedOrOverlongTickerCursorIsRemovedAndCannotHoldBackTheOthers() {
+        UUID tenant = UUID.randomUUID();
+        UUID book = UUID.randomUUID();
+        var staff = new LiveService(views, clock, Runnable::run, 20, 20);
+        var ticker = new Filter(Filter.TICKER, null, null, null, null, null, null, null);
+        List<Message> heard = new ArrayList<>();
+        var client = new Client() {
+            @Override
+            public void send(Message message) {
+                heard.add(message);
+            }
+
+            @Override
+            public void close(Closing why) {
+                // Not expected.
+            }
+        };
+        staff.connected("s", new LiveSession(UUID.randomUUID(), tenant, book, now.plusSeconds(300), true), client);
+        staff.subscribe("s", "long", tenant, book, null, ticker, "x".repeat(129));
+        assertThat(heard.getLast()).isEqualTo(new Message.Refused("long", null, "INVALID_CURSOR"));
+
+        // Four old positions and one at the head: the head is read in the first round.
+        for (int i = 1; i <= 5; i++) {
+            staff.subscribe("s", "r" + i, tenant, book, null, ticker, "book.1." + (i * 10));
+        }
+        staff.tick();
+
+        assertThat(tickerCursors).hasSize(4).contains("book.1.50", "book.1.10");
     }
 }

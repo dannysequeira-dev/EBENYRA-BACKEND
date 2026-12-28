@@ -14,6 +14,8 @@ import java.util.UUID;
 public class TickerReadService {
 
     private static final int PAGE = 200;
+    // The newest entries are one answer through the public gateway.
+    private static final int NEWEST = 50;
 
     private final TickerStore ticker;
     private final ProjectionStore view;
@@ -58,7 +60,7 @@ public class TickerReadService {
     public Latest latest(Scope scope) {
         return transaction.snapshot(() -> {
             var stream = ticker.stream(scope);
-            var entries = ticker.newest(scope, PAGE);
+            var entries = ticker.newest(scope, NEWEST);
             long at = entries.isEmpty()
                     ? stream.prunedThrough()
                     : entries.getLast().sequence();
@@ -77,6 +79,11 @@ public class TickerReadService {
             List<UUID> live = sessions.liveStaff(scope, staffSessions, now);
             var stream = ticker.stream(scope);
             long after = after(scope, stream, cursor);
+            var head = ticker.newest(scope, 1);
+            if (after
+                    > (head.isEmpty() ? stream.prunedThrough() : head.getFirst().sequence())) {
+                after = -1;
+            }
             if (live.isEmpty() || after < 0) {
                 return new Page(after < 0, live, List.of(), cursor);
             }

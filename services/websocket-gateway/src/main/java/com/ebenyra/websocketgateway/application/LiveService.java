@@ -21,6 +21,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Keeps connected clients informed of their book. It holds nothing durable: a client that reconnects reads its view and
@@ -31,6 +32,8 @@ public final class LiveService {
     private static final int MAX_SUBSCRIPTIONS = 8;
     // Subscribers at one position share a read; a book's others wait for a later round.
     private static final int TICKER_READS_PER_ROUND = 4;
+    // What S35 accepts.
+    private static final int TICKER_CURSOR = 128;
     private static final int MESSAGES_PER_SECOND = 10;
     private static final Duration HEARTBEAT = Duration.ofSeconds(15);
     // Handshakes are not authenticated before S35 has judged the ticket, so only so many reach it.
@@ -117,7 +120,8 @@ public final class LiveService {
                     .count();
             // A tenth of a book's places is kept for staff.
             int places = session.staff() ? maxPerBook : maxPerBook - maxPerBook / 10;
-            if (connections.size() < maxConnections && ofBook < places) {
+            int total = session.staff() ? maxConnections : maxConnections - maxConnections / 10;
+            if (connections.size() < total && ofBook < places) {
                 connections.put(connection, new Connection(session, client, clock.instant()));
                 return;
             }
@@ -164,7 +168,9 @@ public final class LiveService {
                 || profileId != null && !"MAIN".equals(profileId)
                 || Filter.TICKER.equals(filter.channel()) != one.session.staff()) {
             one.client.send(new Message.Refused(requestId, null, "FORBIDDEN"));
-        } else if (cursor == null || cursor.isEmpty() || cursor.length() > 256) {
+        } else if (cursor == null
+                || cursor.isEmpty()
+                || cursor.length() > (Filter.TICKER.equals(filter.channel()) ? TICKER_CURSOR : 256)) {
             one.client.send(new Message.Refused(requestId, null, "INVALID_CURSOR"));
         } else if (one.subscriptions.size() >= MAX_SUBSCRIPTIONS) {
             one.client.send(new Message.Refused(requestId, null, "TOO_MANY_SUBSCRIPTIONS"));
@@ -299,11 +305,16 @@ public final class LiveService {
                 .flatMap(entry -> entry.getValue().subscriptions.entrySet().stream()
                         .map(one -> new Watcher(entry.getKey(), entry.getValue(), one.getKey(), one.getValue())))
                 .collect(Collectors.groupingBy(watcher -> watcher.subscription().cursor()));
-        // The furthest behind first, so that none waits for ever.
-        positions.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey(LiveService::older))
-                .limit(TICKER_READS_PER_ROUND)
-                .forEach(position -> tickTo(book, position.getKey(), position.getValue()));
+        // The newest position, where those that are caught up stand, is always read, so that nobody's old cursors
+        // hold them back; the rest of the reads go to the furthest behind.
+        var oldestFirst = positions.keySet().stream().sorted(LiveService::older).toList();
+        if (oldestFirst.isEmpty()) {
+            return;
+        }
+        Stream.concat(
+                        Stream.of(oldestFirst.getLast()),
+                        oldestFirst.stream().limit(oldestFirst.size() - 1L).limit(TICKER_READS_PER_ROUND - 1L))
+                .forEach(position -> tickTo(book, position, positions.get(position)));
     }
 
     /** Cursors end in their place in the stream; one that does not is read first and judged by S35. */
@@ -323,8 +334,17 @@ public final class LiveService {
                 .toList();
         TickerPage page;
         try {
-            page = views.ticker(book.tenantId(), book.bookId(), sessions, cursor);
+            page = readTicker(book, sessions, cursor);
         } catch (Problem problem) {
+            if (problem.kind() == ErrorKind.INVALID) {
+                // A position that S35 refuses is not asked again.
+                watchers.forEach(watcher -> {
+                    if (watcher.one().subscriptions.remove(watcher.subscriptionId()) != null) {
+                        watcher.one().client.send(new Message.Refused(null, watcher.subscriptionId(), problem.code()));
+                    }
+                });
+                return;
+            }
             watchers.stream().map(Watcher::one).distinct().forEach(one -> {
                 if (!one.stale) {
                     one.stale = true;
@@ -355,6 +375,25 @@ public final class LiveService {
                             held.filter().ticks(page.entries())));
                 }
             }
+        }
+    }
+
+    /** Takes a turn like every other read, so that the ticker cannot take all of S35's connections. */
+    private TickerPage readTicker(Book book, List<UUID> sessions, String cursor) {
+        boolean turn;
+        try {
+            turn = reads.tryAcquire(READ_WAIT.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            turn = false;
+        }
+        if (!turn) {
+            throw new Problem(ErrorKind.UNAVAILABLE, "BUSY", "No turn to read; try again", true);
+        }
+        try {
+            return views.ticker(book.tenantId(), book.bookId(), sessions, cursor);
+        } finally {
+            reads.release();
         }
     }
 

@@ -87,7 +87,7 @@ public class RealtimeSessionController {
 
     private void revoked(Caller caller, UUID id, Book book, RealtimeSession.Audience audience) {
         caller.require(audience.permission());
-        sessions.revoke(id, caller.scope(book.tenantId(), book.bookId()), caller.name());
+        sessions.revoke(id, caller.scope(book.tenantId(), book.bookId()), caller.name(), audience);
         LOG.info("Live session {} revoked by {}", id, caller.name());
     }
 

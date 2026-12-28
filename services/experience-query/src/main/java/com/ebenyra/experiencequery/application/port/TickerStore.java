@@ -62,7 +62,8 @@ public interface TickerStore {
     /** The newest entries, oldest first. */
     List<TickerEntry> newest(Scope scope, int limit);
 
-    void prune(Scope scope, int keep);
+    /** Keeps the newest entries, and forgets the keys and origins recorded before the time. */
+    void prune(Scope scope, int keep, Instant remembered);
 
     /** Starts a new epoch and takes what the view now offers as what was last published, without entries. */
     void restart(Scope scope);
@@ -73,4 +74,7 @@ public interface TickerStore {
     Optional<Instant> readFrom(Scope scope);
 
     void readUpTo(Scope scope, Instant from, Instant succeededAt);
+
+    /** A read that succeeded, also one that found nothing. */
+    void succeeded(Scope scope, Instant at);
 }

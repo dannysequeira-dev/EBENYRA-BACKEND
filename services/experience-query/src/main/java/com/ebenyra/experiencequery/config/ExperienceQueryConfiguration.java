@@ -41,6 +41,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -116,6 +117,15 @@ public class ExperienceQueryConfiguration {
                 scopes(properties),
                 environment.containsProperty("ebenyra.broker.bootstrap"),
                 ticker);
+    }
+
+    /** More than one thread, so that a slow read of trading holds up neither the sweep nor the cards. */
+    @Bean
+    ThreadPoolTaskScheduler taskScheduler() {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(3);
+        scheduler.setThreadNamePrefix("experience-");
+        return scheduler;
     }
 
     @Bean

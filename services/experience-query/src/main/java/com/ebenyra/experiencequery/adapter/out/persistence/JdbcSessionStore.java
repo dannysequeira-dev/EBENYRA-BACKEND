@@ -78,11 +78,12 @@ public class JdbcSessionStore implements SessionStore {
     }
 
     @Override
-    public boolean revoke(UUID id, Scope scope, String caller, Instant now) {
+    public boolean revoke(UUID id, Scope scope, String caller, RealtimeSession.Audience audience, Instant now) {
         return jdbc.sql("""
                         UPDATE realtime_session SET revoked_at = coalesce(revoked_at, ?)
-                        WHERE id = ? AND tenant_id = ? AND book_id = ? AND caller = ?""")
-                        .params(Timestamp.from(now), id, scope.tenantId(), scope.bookId(), caller)
+                        WHERE id = ? AND tenant_id = ? AND book_id = ? AND caller = ?
+                          AND audience = ?""")
+                        .params(Timestamp.from(now), id, scope.tenantId(), scope.bookId(), caller, audience.name())
                         .update()
                 == 1;
     }

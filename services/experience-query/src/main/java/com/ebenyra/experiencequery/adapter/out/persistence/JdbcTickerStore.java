@@ -16,6 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class JdbcTickerStore implements TickerStore {
 
+    private static final int MAX_PAGE_BYTES = 524_288;
+
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
@@ -147,7 +149,10 @@ public class JdbcTickerStore implements TickerStore {
                 .param("after", sequence)
                 .param("limit", limit)
                 .query((row, n) -> entry(row))
-                .list();
+                .list()
+                .stream()
+                .limit(fitting(scope, sequence, limit))
+                .toList();
     }
 
     @Override
@@ -164,7 +169,15 @@ public class JdbcTickerStore implements TickerStore {
     }
 
     @Override
-    public void prune(Scope scope, int keep) {
+    public void prune(Scope scope, int keep, Instant remembered) {
+        for (String table : List.of("ticker_taken", "ticker_origin", "ticker_awaiting")) {
+            statement(
+                            scope,
+                            "DELETE FROM " + table
+                                    + " WHERE tenant_id = :tenant AND book_id = :book AND recorded_at < :before")
+                    .param("before", Timestamp.from(remembered), Types.TIMESTAMP)
+                    .update();
+        }
         Optional<Long> last =
                 statement(scope, """
                         SELECT sequence FROM ticker_entry WHERE tenant_id = :tenant AND book_id = :book
@@ -185,8 +198,11 @@ public class JdbcTickerStore implements TickerStore {
     public void restart(Scope scope) {
         statement(scope, """
                         INSERT INTO ticker_stream (tenant_id, book_id, epoch, pruned_through)
-                        VALUES (:tenant, :book, 2, 0)
-                        ON CONFLICT (tenant_id, book_id) DO UPDATE SET epoch = ticker_stream.epoch + 1""").update();
+                        VALUES (:tenant, :book, :epoch, 0)
+                        ON CONFLICT (tenant_id, book_id) DO UPDATE SET epoch = :epoch""")
+                // Never one used before, also not after a restore.
+                .param("epoch", java.util.concurrent.ThreadLocalRandom.current().nextLong(2, Long.MAX_VALUE))
+                .update();
         statement(scope, "DELETE FROM ticker_published WHERE tenant_id = :tenant AND book_id = :book")
                 .update();
         statement(scope, """
@@ -202,6 +218,21 @@ public class JdbcTickerStore implements TickerStore {
                         SELECT succeeded_at FROM ticker_position WHERE tenant_id = :tenant AND book_id = :book""")
                 .query((row, n) -> row.getTimestamp("succeeded_at").toInstant())
                 .optional();
+    }
+
+    /** How many entries after the sequence stay within what the gateway takes, at least one. */
+    private long fitting(Scope scope, long sequence, int limit) {
+        return statement(scope, """
+                        SELECT greatest(1, count(*) FILTER (WHERE total <= :bytes)) FROM (
+                            SELECT sum(octet_length(content::text)) OVER (ORDER BY sequence) AS total FROM (
+                                SELECT sequence, content FROM ticker_entry
+                                WHERE tenant_id = :tenant AND book_id = :book AND sequence > :after
+                                ORDER BY sequence LIMIT :limit) page) sizes""")
+                .param("bytes", MAX_PAGE_BYTES)
+                .param("after", sequence)
+                .param("limit", limit)
+                .query(Long.class)
+                .single();
     }
 
     private TickerEntry entry(java.sql.ResultSet row) throws java.sql.SQLException {
@@ -225,6 +256,18 @@ public class JdbcTickerStore implements TickerStore {
                             DO UPDATE SET read_from = :from, succeeded_at = :succeeded""")
                 .param("from", Timestamp.from(from), Types.TIMESTAMP)
                 .param("succeeded", Timestamp.from(succeededAt), Types.TIMESTAMP)
+                .update();
+    }
+
+    @Override
+    public void succeeded(Scope scope, Instant at) {
+        // Before anything was read, the next read starts a day back again.
+        statement(scope, """
+                        INSERT INTO ticker_position (tenant_id, book_id, read_from, succeeded_at)
+                        VALUES (:tenant, :book, :from, :succeeded)
+                        ON CONFLICT (tenant_id, book_id) DO UPDATE SET succeeded_at = :succeeded""")
+                .param("from", Timestamp.from(at.minus(java.time.Duration.ofDays(1))), Types.TIMESTAMP)
+                .param("succeeded", Timestamp.from(at), Types.TIMESTAMP)
                 .update();
     }
 

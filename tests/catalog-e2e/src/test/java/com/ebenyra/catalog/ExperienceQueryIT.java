@@ -135,6 +135,12 @@ class ExperienceQueryIT {
         told.add(calculated(2, profile, market, event, late, "trader-two", "-120"));
         ticker.read(scope);
         ticker.read(scope);
+        // A backlog of more than one page and one transaction is worked off.
+        for (int i = 3; i < 250; i++) {
+            told.add(calculated(i, profile, UUID.randomUUID(), event, UUID.randomUUID(), "trader-three", "+100"));
+        }
+        ticker.read(scope);
+        assertThat(entries(market)).hasSize(5);
         // A hold changes the state and no price version.
         publish(event, profile, market, 3, "SUSPENDED", late, 2, "-120");
 

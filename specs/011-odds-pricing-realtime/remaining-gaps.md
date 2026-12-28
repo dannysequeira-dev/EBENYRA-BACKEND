@@ -7,9 +7,7 @@ confirmed again when it is worked; none is a claim that something was run.
 
 | Item | Gap | Tasks, criteria |
 |---|---|---|
-| Staff odds ticker | No channel; no ticker history. | T502, T505, A11 |
 | Market groups | The view stores line and main market; typed MAIN, DERIVATIVES and prop groups are not served. | T502, T503 |
-| Main and alternate line profiles | No profile registry or assignment. Whether derivative families replace it is an owner decision. | T304, A05 |
 | Player prop pricing | A game proposition is priced by hand and published; no player prop is, and no model covers any prop. | T205, A07 |
 | Partner configuration routes | Only the odds feed is routed for partners. | T504 |
 | S08 interface files and limits | No OpenAPI, schema or samples; no general rate limit, mapping retirement or idle-feed health. | T301 |
@@ -27,6 +25,10 @@ confirmed again when it is worked; none is a claim that something was run.
 - Family membership in realtime frames (A22).
 - Facts: commands in flight against market and price facts, reconciliation, truncation (K04 to K08).
 - No alert has been seen to fire (K11).
+- Staff ticker (`contracts/staff-ticker.md`): a late-committing transition, a feed overlap above 200 rows, two S35
+  instances at once, loss of `trading:ticker` on an open socket, and S35 failure through a real gateway are not tested.
+  The ticker has no metric or alert of its own.
+- Profile registry: retiring a profile does not withdraw what it has published; an instruction in flight can finish.
 
 ## Closing work
 

@@ -25,7 +25,10 @@ public class TickerService {
     private static final Duration OVERLAP = Duration.ofSeconds(10);
 
     private static final Duration FIRST_READ = Duration.ofDays(1);
-    private static final int MOST_PAGES = 50;
+    private static final int MARKETS_PER_STEP = 100;
+    private static final Duration PASS = Duration.ofSeconds(10);
+    // Longer than the life of an offer and than the first read.
+    private static final Duration REMEMBERED = Duration.ofDays(7);
     private static final int KEPT = 10_000;
 
     private final TickerStore ticker;
@@ -54,7 +57,8 @@ public class TickerService {
                 .isPresent()) {
             return;
         }
-        var origin = repriced ? ticker.origin(scope, offer.generationId()).orElse(null) : null;
+        boolean somebodys = repriced && (cause == null || cause.isBlank());
+        var origin = somebodys ? ticker.origin(scope, offer.generationId()).orElse(null) : null;
         var from = origin == null ? null : from(origin, offer.marketId());
         var before = from != null && from.movedFrom() != null
                 ? ticker.published(scope, offer.profileId(), from.movedFrom()).or(() -> last)
@@ -78,14 +82,14 @@ public class TickerService {
                         from == null ? null : from.strategy(),
                         origin == null ? null : origin.actor(),
                         origin == null ? null : origin.reason(),
-                        cause,
+                        cause == null || cause.isBlank() ? null : cause,
                         origin == null ? null : origin.instructionId(),
                         offer.generationId(),
                         offer.priceVersion(),
                         null,
                         clock.instant(),
                         "VIEW"));
-        if (repriced && origin == null) {
+        if (somebodys && origin == null) {
             ticker.await(
                     scope,
                     offer.generationId(),
@@ -125,31 +129,60 @@ public class TickerService {
                         "VIEW"));
     }
 
-    /** Reads the owner's states since shortly before the last read, and writes what it has not taken before. */
+    /**
+     * Reads the owner's states since shortly before the last one seen and writes what has not been taken. It commits in
+     * small steps, each with its position, so that a backlog is worked off and facts are applied between the steps.
+     */
     public void read(Scope scope) {
         Instant started = clock.instant();
         Instant since = transaction.readOnly(() -> ticker.readFrom(scope)).orElseGet(() -> started.minus(FIRST_READ));
-        List<FeedTransition> all = new ArrayList<>();
         long after = 0;
-        for (int page = 0; page < MOST_PAGES; page++) {
+        while (true) {
             // Outside any transaction: a remote read holds no lock.
-            var read = feed.transitions(scope, since, after);
-            all.addAll(read);
-            if (read.size() < TradingFeed.PAGE) {
+            var page = feed.transitions(scope, since, after);
+            for (List<FeedTransition> step : steps(page)) {
+                transaction.run(() -> {
+                    ticker.lock(scope);
+                    step.forEach(transition -> take(scope, transition));
+                    // By the owner's own time, so that the two clocks need not agree.
+                    ticker.readUpTo(scope, step.getLast().recordedAt().minus(OVERLAP), started);
+                });
+            }
+            if (page.size() < TradingFeed.PAGE || clock.instant().isAfter(started.plus(PASS))) {
                 break;
             }
-            after = read.getLast().sequence();
+            after = page.getLast().sequence();
         }
-        // A read that was cut off goes on from the last state it saw.
-        Instant reached = all.size() < MOST_PAGES * TradingFeed.PAGE
-                ? started
-                : all.getLast().recordedAt();
+        transaction.run(() -> ticker.succeeded(scope, started));
+        prune(scope);
+    }
+
+    /** Drops what is older than the ticker keeps. */
+    public void prune(Scope scope) {
         transaction.run(() -> {
             ticker.lock(scope);
-            all.forEach(transition -> take(scope, transition));
-            ticker.prune(scope, KEPT);
-            ticker.readUpTo(scope, reached.minus(OVERLAP), started);
+            ticker.prune(scope, KEPT, clock.instant().minus(REMEMBERED));
         });
+    }
+
+    /** Cuts a page where its markets would make one transaction long. */
+    private static List<List<FeedTransition>> steps(List<FeedTransition> page) {
+        List<List<FeedTransition>> steps = new ArrayList<>();
+        List<FeedTransition> step = new ArrayList<>();
+        int markets = 0;
+        for (FeedTransition transition : page) {
+            if (!step.isEmpty() && markets + transition.markets().size() > MARKETS_PER_STEP) {
+                steps.add(step);
+                step = new ArrayList<>();
+                markets = 0;
+            }
+            step.add(transition);
+            markets += transition.markets().size();
+        }
+        if (!step.isEmpty()) {
+            steps.add(step);
+        }
+        return steps;
     }
 
     private void take(Scope scope, FeedTransition transition) {

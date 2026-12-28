@@ -61,6 +61,23 @@ A rule saved before bounds existed follows nothing until it is saved again.
 `POST /internal/v1/trading/locks` with an actor, reason and expiry. A lock stops following and recalculation for the
 markets it names, also for one already under way. It never holds back a safety takedown.
 
+## Pricing profiles
+
+A profile is registered before anything is priced under it: `POST /staff/v1/trading/line-profiles` with `profileId`,
+`kind` (`MAIN` or `ALTERNATE`), `name`, `active`, `expectedVersion` and `reason`. A book has one `MAIN` profile, which
+is not retired; register it with the identifier that the board query service shows players
+(`EBENYRA_PROJECTION_MAIN_PROFILES`). Nothing checks that the two agree. Retiring an alternate profile refuses new
+instructions, families and follow rules under it. It withdraws nothing: suspend or lock what it has on offer.
+
+## Staff odds ticker
+
+The board query service reads trading once per book and second with its own read-only credential
+(`EBENYRA_TRADING_FEED_URL`, `EBENYRA_TRADING_FEED_TOKEN`) and keeps the newest 10 000 entries per book. Staff open a
+session with `POST /staff/v1/realtime/sessions` (permission `trading:ticker`), read
+`GET /staff/v1/trading/ticker` and subscribe to `trading.odds-ticker` from its cursor. `publishedFollowed: false` or an
+old `tradingReadAt` means that silence says nothing. A rebuild of the view adds a `GAP` entry and asks subscribers to
+read again. After a restore of `db_experience_query`, ask for a rebuild.
+
 ## Known limits
 
 - No metric counts alternates that pricing refused; the pricing generation names them.

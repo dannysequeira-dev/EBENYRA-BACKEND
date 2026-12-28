@@ -3,6 +3,7 @@ package com.ebenyra.experiencequery.adapter.in.web;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.SessionService;
 import com.ebenyra.experiencequery.application.StreamService;
+import com.ebenyra.experiencequery.domain.RealtimeSession;
 import com.ebenyra.infrastructure.platform.Caller;
 import java.time.Instant;
 import java.util.List;
@@ -42,7 +43,7 @@ public class StreamController {
             @RequestParam UUID session,
             @RequestParam String cursor) {
         caller.require("stream:read");
-        var live = sessions.require(session).scope();
+        var live = sessions.require(session, RealtimeSession.Audience.PLAYER).scope();
         Scope scope = caller.scope(live.tenantId(), live.bookId());
         var changes = stream.since(scope, StreamCursor.read(scope, cursor));
         return new Changes(

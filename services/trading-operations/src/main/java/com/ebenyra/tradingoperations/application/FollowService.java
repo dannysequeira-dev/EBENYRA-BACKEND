@@ -5,14 +5,18 @@ import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.application.port.FamilyMarkets;
+import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowReads;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
+import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import com.ebenyra.tradingoperations.domain.FollowOrigin;
 import com.ebenyra.tradingoperations.domain.FollowRule;
 import com.ebenyra.tradingoperations.domain.Instruction;
+import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
 import com.ebenyra.tradingoperations.domain.Observation;
@@ -24,8 +28,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +52,8 @@ public class FollowService {
     private final FollowGuard guard;
     private final FollowReads reads;
     private final MarketDefinitions definitions;
+    private final FamilyMarkets familyMarkets;
+    private final FamilyStore families;
     private final SuspensionStore suspensions;
     private final UnitOfWork transaction;
     private final Clock clock;
@@ -59,6 +67,8 @@ public class FollowService {
             FollowGuard guard,
             FollowReads reads,
             MarketDefinitions definitions,
+            FamilyMarkets familyMarkets,
+            FamilyStore families,
             SuspensionStore suspensions,
             UnitOfWork transaction,
             Clock clock,
@@ -69,6 +79,8 @@ public class FollowService {
         this.guard = guard;
         this.reads = reads;
         this.definitions = definitions;
+        this.familyMarkets = familyMarkets;
+        this.families = families;
         this.suspensions = suspensions;
         this.transaction = transaction;
         this.clock = clock;
@@ -177,14 +189,22 @@ public class FollowService {
     private InstructionService.Command command(
             Scope scope, FollowRule rule, String key, Map<UUID, Observation> observed) {
         List<MarketChange> changes = new ArrayList<>();
+        List<Instruction.Move> moves = new ArrayList<>();
+        Set<UUID> withdrawn = new LinkedHashSet<>();
         for (var market : rule.markets()) {
             MarketDefinition definition =
                     definitions.find(scope, market.marketId()).orElseThrow(() -> new Skipped("MARKET_CHANGED"));
             if (definition.revision() != market.marketRevision()) {
                 throw new Skipped("MARKET_CHANGED");
             }
-            long version = reads.priceVersion(scope, rule.profileId(), market.marketId());
             Observation seen = observed.get(market.marketId());
+            Target target = market.following()
+                    ? follow(scope, rule, market, definition, seen.mainLine(), moves, withdrawn)
+                    : new Target(
+                            market.marketId(),
+                            market.marketRevision(),
+                            definition.specifiers().get("line"));
+            long version = reads.priceVersion(scope, rule.profileId(), target.marketId());
             UUID model = market.modelled() ? market.modelId() : seen.modelId();
             Integer modelVersion = market.modelled() ? market.modelVersion() : seen.modelVersion();
             List<MarketChange.Odds> selections = market.modelled()
@@ -195,8 +215,8 @@ public class FollowService {
             changes.add(
                     model != null
                             ? new MarketChange(
-                                    market.marketId(),
-                                    market.marketRevision(),
+                                    target.marketId(),
+                                    target.revision(),
                                     MarketChange.Strategy.MODEL,
                                     selections,
                                     version,
@@ -208,8 +228,8 @@ public class FollowService {
                                     null,
                                     null)
                             : new MarketChange(
-                                    market.marketId(),
-                                    market.marketRevision(),
+                                    target.marketId(),
+                                    target.revision(),
                                     MarketChange.Strategy.REFERENCE,
                                     selections,
                                     version,
@@ -217,7 +237,7 @@ public class FollowService {
                                     null,
                                     seen.source(),
                                     seen.quotedAt(),
-                                    definition.specifiers().get("line"),
+                                    target.line(),
                                     null,
                                     null));
         }
@@ -231,7 +251,62 @@ public class FollowService {
                 rule.policyVersion(),
                 changes,
                 new Instruction.Publication(
-                        rule.eventId(), reads.boardRevision(scope, rule.eventId()), List.of(), null));
+                        rule.eventId(),
+                        reads.boardRevision(scope, rule.eventId()),
+                        List.copyOf(withdrawn),
+                        null,
+                        moves));
+    }
+
+    private record Target(UUID marketId, int revision, String line) {}
+
+    /**
+     * The market of the line that the provider's main line is at now, made if need be. The main line moves to it, and
+     * in a family that generates no lines the line that was left is taken down.
+     */
+    private Target follow(
+            Scope scope,
+            FollowRule rule,
+            FollowRule.Controlled anchor,
+            MarketDefinition definition,
+            String line,
+            List<Instruction.Move> moves,
+            Set<UUID> withdrawn) {
+        String family = definition.family().orElseThrow(() -> new Skipped("NOT_A_LINE_MARKET"));
+        var market =
+                familyMarkets.lines(scope, anchor.marketId(), List.of(line)).get(line);
+        if (market == null) {
+            throw new Skipped("LINE_UNAVAILABLE");
+        }
+        var pointer = transaction.readOnly(() -> store.mainLine(scope, rule.profileId(), rule.eventId(), family));
+        UUID from = pointer.map(MainLine::marketId).orElse(null);
+        if (!market.marketId().equals(from)) {
+            moves.add(new Instruction.Move(
+                    from, market.marketId(), pointer.map(MainLine::revision).orElse(0L), family));
+        }
+        boolean generated = transaction
+                .readOnly(() -> families.latest(
+                        scope,
+                        rule.profileId(),
+                        definition.eventId(),
+                        definition.templateId(),
+                        definition.periodCode(),
+                        FamilyConfig.conditionsOf(definition.specifiers())))
+                .isPresent();
+        if (!generated) {
+            for (UUID member : transaction.call(
+                    () -> store.control(scope, rule.profileId(), rule.eventId()).members())) {
+                if (!member.equals(market.marketId())
+                        && definitions
+                                .find(scope, member)
+                                .flatMap(MarketDefinition::family)
+                                .filter(family::equals)
+                                .isPresent()) {
+                    withdrawn.add(member);
+                }
+            }
+        }
+        return new Target(market.marketId(), market.revision(), line);
     }
 
     /** Model markets have no observation of their own: they are recalculated when the others move. */
@@ -242,10 +317,13 @@ public class FollowService {
             if (market.modelled()) {
                 continue;
             }
-            var proposals = reads.proposals(scope, market.marketId()).stream()
-                    .filter(proposal -> proposal.providerId().equals(source.providerId())
-                            && proposal.streamId().equals(source.streamId()))
-                    .toList();
+            var proposals = (market.following()
+                            ? reads.lineProposals(scope, market.marketId())
+                            : reads.proposals(scope, market.marketId()))
+                    .stream()
+                            .filter(proposal -> proposal.providerId().equals(source.providerId())
+                                    && proposal.streamId().equals(source.streamId()))
+                            .toList();
             if (proposals.size() != 1) {
                 throw new Skipped(proposals.isEmpty() ? "NO_PROPOSAL" : "AMBIGUOUS_SOURCE");
             }
@@ -270,7 +348,8 @@ public class FollowService {
                             proposal.expiresAt(),
                             source.providerId() + "/" + source.streamId() + "/" + proposal.messageId(),
                             null,
-                            null));
+                            null,
+                            proposal.mainLine()));
         }
         return observed;
     }
@@ -308,7 +387,8 @@ public class FollowService {
                         .isPresent()) {
                     throw new Skipped("SOURCE_SUSPENDED");
                 }
-                if (change.strategy() == MarketChange.Strategy.MANUAL_ONE_SIDE) {
+                if (change.strategy() == MarketChange.Strategy.MANUAL_ONE_SIDE
+                        || change.strategy() == MarketChange.Strategy.CARRIED) {
                     throw new Skipped("UNSUPPORTED_SOURCE");
                 }
                 Instant quoted = change.quotedAt() == null ? last.receivedAt() : change.quotedAt();
@@ -323,7 +403,8 @@ public class FollowService {
                                 null,
                                 last.id().toString(),
                                 change.modelId(),
-                                change.modelVersion()));
+                                change.modelVersion(),
+                                null));
             }
             return observed;
         });

@@ -1356,6 +1356,69 @@ class PricingEngineIT {
         board("OFF_BOARD", null);
     }
 
+    @Test
+    void aFamilyFollowsTheMainLineOfItsProviderWithoutAnyLineBeingMapped() {
+        UUID profile = UUID.randomUUID();
+        board("ON_BOARD", view());
+        familyConfig(profile, 0, true);
+        String scopes = stack.tenant + "/" + stack.book;
+
+        try (var feed = SportsFeedAdapterApplication.builder()
+                        .run(CatalogStack.arguments(
+                                "sports_feed_adapter",
+                                WITHOUT_ORM,
+                                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                                "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-feed-token"),
+                                "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
+                                "--EBENYRA_CALLER_SYNTHETIC_PROVIDER_SHA256=" + sha("synthetic-follow-provider"),
+                                "--EBENYRA_CALLER_SYNTHETIC_PROVIDER_SCOPES=" + scopes,
+                                "--EBENYRA_MARKETS_URL=" + CatalogStack.url(stack.markets),
+                                "--EBENYRA_MARKETS_TOKEN=synthetic-feed-adapter-token"));
+                var trader = trading(CatalogStack.url(pricing), "--EBENYRA_FEED_URL=" + CatalogStack.url(feed))) {
+            var following = trader.getBean(FollowService.class);
+            mapFeed(feed, total25, "moving", "total-moving", true);
+            var rule = rule(profile, 0, total25, movingSource(), null);
+            @SuppressWarnings("unchecked")
+            var controlled = (Map<String, Object>) ((List<?>) rule.get("markets")).getFirst();
+            controlled.put("followsLine", true);
+            ok(post(trader, OPERATIONS, "/internal/v1/trading/follow-rules", rule));
+
+            quote(feed, "moving", "total-moving", 1, "-110", "2.5");
+            following.follow();
+            assertThat(followed(profile)).isEqualTo(1);
+            assertThat(mainLine(profile).get("marketId").asString()).isEqualTo(total25.toString());
+            // A reader of the anchor's own line never sees what moves the main line around it.
+            assertThat(ok(get(
+                                    feed,
+                                    OPERATIONS,
+                                    "/internal/v1/feed/markets/" + total25 + "/proposals" + stack.scopeQuery()))
+                            .body()
+                            .toString())
+                    .doesNotContain("total-moving");
+
+            quote(feed, "moving", "total-moving", 2, "-110", "2");
+            following.follow();
+            assertThat(followed(profile)).isEqualTo(2);
+            UUID moved = UUID.fromString(mainLine(profile).get("marketId").asString());
+            assertThat(line(moved)).isEqualTo("2");
+            assertThat(offer(moved, profile).get("available").asBoolean()).isTrue();
+            assertThat(current(moved, profile).get("strategy").asString()).isEqualTo("REFERENCE");
+            // The line that was the main one is now an alternate of the new one.
+            assertThat(current(total25, profile).get("strategy").asString()).isEqualTo("DERIVED");
+            assertThat(offer(total25, profile).get("available").asBoolean()).isTrue();
+
+            // Around a whole line with these odds no alternate can be calculated: none stays on offer at an old price.
+            quote(feed, "moving", "total-moving", 3, "-110", "3");
+            following.follow();
+            assertThat(line(UUID.fromString(mainLine(profile).get("marketId").asString())))
+                    .isEqualTo("3");
+            assertThat(offer(total25, profile).get("available").asBoolean()).isFalse();
+            assertThat(offer(moved, profile).get("available").asBoolean()).isFalse();
+        }
+        board("OFF_BOARD", null);
+    }
+
     private static JsonNode current(UUID market, UUID profile) {
         return ok(get(
                         pricing,
@@ -1485,11 +1548,17 @@ class PricingEngineIT {
     }
 
     private static void mapFeed(ConfigurableApplicationContext feed, UUID market) {
+        mapFeed(feed, market, "followed", "total-125", false);
+    }
+
+    private static void mapFeed(
+            ConfigurableApplicationContext feed, UUID market, String stream, String external, boolean followsLine) {
         Map<String, Object> mapping = new LinkedHashMap<>();
         mapping.put("providerId", "synthetic-reference-a");
-        mapping.put("streamId", "followed");
+        mapping.put("streamId", stream);
         mapping.put("externalEventId", "fixture-follow");
-        mapping.put("externalMarketId", "total-125");
+        mapping.put("externalMarketId", external);
+        mapping.put("followsLine", followsLine);
         mapping.put("version", 1);
         mapping.put("marketId", market);
         mapping.put("marketRevision", revision(market));
@@ -1504,20 +1573,33 @@ class PricingEngineIT {
     }
 
     private static void quote(ConfigurableApplicationContext feed, long sequence, String over) {
+        quote(feed, "followed", "total-125", sequence, over, null);
+    }
+
+    private static void quote(
+            ConfigurableApplicationContext feed,
+            String stream,
+            String external,
+            long sequence,
+            String over,
+            String mainLine) {
         java.time.Instant now = java.time.Instant.now();
         Map<String, Object> proposal = new LinkedHashMap<>();
-        proposal.put("schemaVersion", 1);
+        proposal.put("schemaVersion", mainLine == null ? 1 : 2);
+        if (mainLine != null) {
+            proposal.put("mainLine", mainLine);
+        }
         proposal.put("providerId", "synthetic-reference-a");
         proposal.put("tenantId", stack.tenant);
         proposal.put("bookId", stack.book);
-        proposal.put("streamId", "followed");
-        proposal.put("messageId", "follow-" + sequence);
+        proposal.put("streamId", stream);
+        proposal.put("messageId", stream + "-" + sequence);
         proposal.put("sequence", sequence);
         proposal.put("cursor", Long.toString(sequence));
         proposal.put("observedAt", now.toString());
         proposal.put("expiresAt", now.plusSeconds(45).toString());
         proposal.put("externalEventId", "fixture-follow");
-        proposal.put("externalMarketId", "total-125");
+        proposal.put("externalMarketId", external);
         proposal.put("oddsFormat", "AMERICAN");
         proposal.put(
                 "selections",
@@ -1526,6 +1608,10 @@ class PricingEngineIT {
                         Map.of("externalSelectionId", "under", "odds", "-105")));
         proposal.put("reason", "synthetic");
         ok(post(feed, "synthetic-follow-provider", "/v1/partner/odds/proposals", proposal));
+    }
+
+    private static Map<String, Object> movingSource() {
+        return Map.of("kind", "PROVIDER", "providerId", "synthetic-reference-a", "streamId", "moving");
     }
 
     private static Map<String, Object> providerSource() {

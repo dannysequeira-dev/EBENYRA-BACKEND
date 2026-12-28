@@ -57,6 +57,16 @@ public class FeedController {
         return new Proposals(feed.current(caller.scope(tenantId, bookId), marketId));
     }
 
+    @GetMapping("/markets/{marketId}/line-proposals")
+    public Proposals currentLines(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @PathVariable UUID marketId,
+            @RequestParam UUID tenantId,
+            @RequestParam UUID bookId) {
+        caller.require("feed:read");
+        return new Proposals(feed.currentLines(caller.scope(tenantId, bookId), marketId));
+    }
+
     @GetMapping("/providers/{providerId}/streams/{streamId}")
     public FeedService.Health health(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,

@@ -21,7 +21,8 @@ public record Observation(
         Instant expiresAt,
         String reference,
         UUID modelId,
-        Integer modelVersion) {
+        Integer modelVersion,
+        String mainLine) {
     public Observation {
         selections = List.copyOf(selections);
     }

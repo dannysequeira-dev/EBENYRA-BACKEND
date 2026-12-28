@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * A trader's instruction and where it stands. It is recorded before any price is asked for. CALCULATED means that the
@@ -37,13 +38,41 @@ public record Instruction(
         Publication publication) {
 
     /** @param withdrawnMarketIds markets published before that this calculation leaves out on purpose */
-    public record Publication(UUID eventId, Long expectedBoardRevision, List<UUID> withdrawnMarketIds, Move move) {
+    public record Publication(
+            UUID eventId,
+            Long expectedBoardRevision,
+            List<UUID> withdrawnMarketIds,
+            Move move,
+            List<Move> followed,
+            List<FamilyUsed> families) {
         public Publication {
             withdrawnMarketIds = withdrawnMarketIds == null ? List.of() : List.copyOf(withdrawnMarketIds);
+            followed = followed == null ? List.of() : List.copyOf(followed);
+            families = families == null ? List.of() : List.copyOf(families);
+        }
+
+        public Publication(
+                UUID eventId,
+                Long expectedBoardRevision,
+                List<UUID> withdrawnMarketIds,
+                Move move,
+                List<Move> followed) {
+            this(eventId, expectedBoardRevision, withdrawnMarketIds, move, followed, List.of());
+        }
+
+        public Publication(UUID eventId, Long expectedBoardRevision, List<UUID> withdrawnMarketIds, Move move) {
+            this(eventId, expectedBoardRevision, withdrawnMarketIds, move, List.of());
+        }
+
+        /** The move that a trader asked for and those of the main lines that a source moved. */
+        public List<Move> moves() {
+            return move == null
+                    ? followed
+                    : Stream.concat(Stream.of(move), followed.stream()).toList();
         }
 
         public Publication with(Move resolved) {
-            return new Publication(eventId, expectedBoardRevision, withdrawnMarketIds, resolved);
+            return new Publication(eventId, expectedBoardRevision, withdrawnMarketIds, resolved, followed, families);
         }
     }
 
@@ -55,6 +84,9 @@ public record Instruction(
      */
     public record Move(UUID fromMarketId, UUID toMarketId, Long expectedRevision, String familyId) {}
 
+    /** The configuration of a family of alternate lines that a calculation was made with, and who made it. */
+    public record FamilyUsed(UUID templateId, String periodCode, String conditions, long version, String author) {}
+
     public enum Type {
         SET_MARKET_PRICES(Set.of(MarketChange.Strategy.MANUAL, MarketChange.Strategy.REFERENCE)),
         ADJUST_SELECTION_ODDS(Set.of(MarketChange.Strategy.MANUAL_ONE_SIDE)),
@@ -64,8 +96,7 @@ public record Instruction(
         /** Made by a follow rule only, never asked for by a caller. */
         FOLLOW_SOURCE(Set.of(MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL)),
         /** Restates the main lines on offer because something their families rest on changed. */
-        RECALCULATION(
-                Set.of(MarketChange.Strategy.CARRIED, MarketChange.Strategy.REFERENCE, MarketChange.Strategy.MODEL));
+        RECALCULATION(Set.of(MarketChange.Strategy.CARRIED, MarketChange.Strategy.MODEL));
 
         private final Set<MarketChange.Strategy> strategies;
 
@@ -94,7 +125,7 @@ public record Instruction(
     /**
      * The same instruction with the lines of its families added. What the caller asked for, and so its hash, stays.
      */
-    public Instruction expanded(List<MarketChange> expanded, List<UUID> withdrawnMarketIds) {
+    public Instruction expanded(List<MarketChange> expanded, List<UUID> withdrawnMarketIds, List<FamilyUsed> families) {
         requireOpen();
         if (expanded.size() > MAX_MARKETS) {
             throw Problem.invalid("FAMILY_TOO_LARGE", "An instruction prices at most " + MAX_MARKETS + " markets");
@@ -119,7 +150,9 @@ public record Instruction(
                         publication.eventId(),
                         publication.expectedBoardRevision(),
                         withdrawnMarketIds,
-                        publication.move()));
+                        publication.move(),
+                        publication.followed(),
+                        families));
     }
 
     public static Instruction received(

@@ -98,12 +98,12 @@ public class JdbcFeedStore implements FeedStore {
     }
 
     @Override
-    public List<Receipt> current(Scope scope, UUID marketId, Instant now, int limit) {
+    public List<Receipt> current(Scope scope, UUID marketId, boolean followsLine, Instant now, int limit) {
         return jdbc.sql("""
                         SELECT r.content FROM feed_receipt r
                         JOIN feed_stream s USING (tenant_id, book_id, provider_id, stream_id)
                         WHERE r.tenant_id = :tenant AND r.book_id = :book AND r.market_id = :market
-                            AND r.expires_at > :now AND s.gap_through <= s.last_sequence
+                            AND r.follows_line = :follows AND r.expires_at > :now AND s.gap_through <= s.last_sequence
                             AND NOT EXISTS (
                                 SELECT 1 FROM feed_receipt later
                                 WHERE later.tenant_id = r.tenant_id AND later.book_id = r.book_id
@@ -115,6 +115,7 @@ public class JdbcFeedStore implements FeedStore {
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("market", marketId)
+                .param("follows", followsLine)
                 .param("now", Timestamp.from(now))
                 .param("limit", limit)
                 .query((row, n) -> receipt(row.getString("content")))
@@ -131,13 +132,13 @@ public class JdbcFeedStore implements FeedStore {
     }
 
     @Override
-    public void insert(Scope scope, Receipt receipt) {
+    public void insert(Scope scope, Receipt receipt, boolean followsLine) {
         Proposal proposal = receipt.proposal();
         statement(scope, proposal.providerId(), proposal.streamId(), """
                         INSERT INTO feed_receipt (id, tenant_id, book_id, provider_id, stream_id, message_id, sequence,
-                            external_event_id, external_market_id, market_id, received_at, expires_at, content)
+                            external_event_id, external_market_id, market_id, received_at, expires_at, content, follows_line)
                         VALUES (:id, :tenant, :book, :provider, :stream, :message, :sequence, :event, :external,
-                            :market, :received, :expires, CAST(:content AS json))""")
+                            :market, :received, :expires, CAST(:content AS json), :follows)""")
                 .param("id", receipt.id())
                 .param("message", proposal.messageId())
                 .param("sequence", proposal.sequence())
@@ -147,6 +148,7 @@ public class JdbcFeedStore implements FeedStore {
                 .param("received", Timestamp.from(receipt.receivedAt()))
                 .param("expires", Timestamp.from(proposal.expiresAt()))
                 .param("content", json.writeValueAsString(receipt))
+                .param("follows", followsLine)
                 .update();
     }
 

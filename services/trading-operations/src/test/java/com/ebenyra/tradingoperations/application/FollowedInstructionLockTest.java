@@ -12,6 +12,7 @@ import com.ebenyra.common.application.ports.AdmissionMode;
 import com.ebenyra.common.application.ports.AdmittedContext;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
@@ -58,7 +59,7 @@ class FollowedInstructionLockTest {
             mock(MarketDefinitions.class),
             new Direct(),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new FollowGuard(locks, follows, (author, scopes) -> true),
+            new FollowGuard(locks, follows, mock(FamilyStore.class), (author, scopes) -> true),
             // No family is configured here, so the instruction stays as it was asked.
             mock(FamilyExpansion.class, call -> call.getArgument(1)));
 

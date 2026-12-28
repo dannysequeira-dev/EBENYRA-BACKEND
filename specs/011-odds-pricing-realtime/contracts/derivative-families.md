@@ -60,7 +60,6 @@ The second column has `q* = 9/13`, overround `13/12`, `x = 3/2` and a shift of `
 
 - Every fixture status change raises the event revision, which market and model pin: a line first created after such a
   change cannot use the main line's model version.
-- A follow rule names fixed markets today. DF-09 requires it to follow a main line that moves to an unmapped line.
 - DF-10 gap, found by reading the code and not yet reproduced: S12 compares a model with the revision the market
   pinned when it was made, and neither S12 nor S14 compares a price with the current fixture revision. A market's
   pinned revision and identity are immutable. The DF-10 slice must require model and price to cover the current fixture
@@ -111,13 +110,17 @@ fixture revision it was made for.
 - Every fixture revision, not only going live, therefore needs its own model version; without one the lines are refused.
   A manual pre-match price is not reused; a trader states it again.
 
-## Design of DF-09 (a main line that moves)
+## DF-09 (a main line that moves, implemented)
 
 - S08 proposal schema version 2 adds `mainLine`; version 1 and its hash are unchanged. A mapping that follows the line
   names an anchor market, which supplies everything but the line. Readers of the anchor's own line never receive these
   receipts; a separate read serves them. S08 creates no market.
 - S13 resolves the canonical S10 market (list, else create), expands the family and records one instruction with the
   new main, its lines and the withdrawn ones. Ordering is keyed by the anchor. Locks are judged over old and new members.
+- A rule marks the anchor with `followsLine` (provider sources, no model). `GET
+  /internal/v1/feed/markets/{id}/line-proposals` serves what moves the line. Without a configured family, the line that
+  was left is withdrawn. A line that cannot be calculated from the new main line is left out, and S14 suspends its
+  earlier offer (`SUPERSEDED_GENERATION`).
 
 ## Order of work
 
@@ -153,18 +156,22 @@ DF-10 pricing and publication checks, then family expansion (slice 4), then DF-0
   next publication; resuming the main line does not reopen it, and it cannot be resumed while the main line is not
   offered.
 
-## Automatic recalculation (implemented)
+## Automatic recalculation
 
-S13 looks, a bounded number of configured events per pass, at what is on offer. It recalculates an event and profile
-when the pricing policy version, the covering model version or a family configuration differs from what its offered
-prices rest on. The instruction type `RECALCULATION` is made only by this worker.
+A worker of S13 calculates the families of an event again when, compared with what was **last published**, the pricing
+policy, the covering model version of a price, or the version of a family configuration differs, or when a model has
+come to cover a family none of whose lines was priced. Draft versions of a model or policy are not seen.
 
-- A publication covers every member of the event and profile, so every main line there is restated.
-- A model main line is calculated again with the covering version. A typed or provider main line is `CARRIED`: same
-  odds, same expiry, new derived lines. A provider quote is restated under a new policy with its original quote time.
-- A typed main line cannot be restated under another policy without renewing it: nothing is recalculated and the
-  trader states it again. The same holds after a fixture revision, which `CARRIED` refuses.
-- It acts only while the author of each family configuration may still publish in the scope, and a lock on any member
-  stops it before recording, before pricing and before publishing.
-- The same change is asked for once (the key covers policy, board revision, price, configuration, hold and model
-  versions).
+It starts only from prices that were published and still stand:
+
+- a main line is restated only if S12 still holds exactly the published version and it has not expired. A preview, a
+  price whose publication was refused, or a lapsed price is left to its trader;
+- a model main line is calculated again with the covering version;
+- any other main line is carried over with its expiry, under the same policy only. A provider quote or a typed price is
+  never stated again, so under another policy it lapses;
+- a derived line whose main line is not restated is withdrawn.
+
+It acts only while the author of each family configuration may still publish, and no member is locked. The
+publication records the configuration version and author used, and both are checked again, with the locks, before
+pricing and before sending. A change is asked for once when it was applied, whatever lines were refused, and at most
+three times when an owner refused it. A pass has a time limit, and the three workers of S13 do not share a thread.

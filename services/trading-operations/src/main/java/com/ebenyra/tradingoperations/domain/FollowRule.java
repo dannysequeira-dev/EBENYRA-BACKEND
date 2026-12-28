@@ -49,13 +49,19 @@ public record FollowRule(
             UUID sourceMarketId,
             UUID modelId,
             Integer modelVersion,
-            List<String> selectionKeys) {
+            List<String> selectionKeys,
+            Boolean followsLine) {
         public Controlled {
             selectionKeys = selectionKeys == null ? List.of() : List.copyOf(selectionKeys);
         }
 
         public boolean modelled() {
             return modelId != null;
+        }
+
+        /** Whether the market is an anchor for a main line that the provider moves. */
+        public boolean following() {
+            return Boolean.TRUE.equals(followsLine);
         }
     }
 
@@ -88,7 +94,8 @@ public record FollowRule(
                     || modelled == market.selectionKeys().isEmpty()
                     || market.selectionKeys().size() > MAX_SELECTIONS
                     || market.selectionKeys().stream().anyMatch(key -> key.length() > 200)
-                    || (market.sourceMarketId() != null) != (book && !modelled)) {
+                    || (market.sourceMarketId() != null) != (book && !modelled)
+                    || market.following() && (book || modelled)) {
                 throw invalid("Each market appears once, with its revision and either the source or a model");
             }
         }

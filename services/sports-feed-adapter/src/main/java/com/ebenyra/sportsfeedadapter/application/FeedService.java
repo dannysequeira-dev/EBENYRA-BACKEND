@@ -168,7 +168,8 @@ public class FeedService {
                 market.revision(),
                 market.eventId(),
                 market.eventRevision(),
-                mapping.selections());
+                mapping.selections(),
+                mapping.following());
         return transaction.call(() -> {
             int latest = store.mapping(
                             scope,
@@ -195,7 +196,12 @@ public class FeedService {
     }
 
     public List<Receipt> current(Scope scope, UUID marketId) {
-        return transaction.readOnly(() -> store.current(scope, marketId, clock.instant(), 20));
+        return transaction.readOnly(() -> store.current(scope, marketId, false, clock.instant(), 20));
+    }
+
+    /** What moves the main line around an anchor market. A reader of the anchor's own line never sees these. */
+    public List<Receipt> currentLines(Scope scope, UUID anchorMarketId) {
+        return transaction.readOnly(() -> store.current(scope, anchorMarketId, true, clock.instant(), 20));
     }
 
     public Health health(Scope scope, String providerId, String streamId) {
@@ -296,6 +302,9 @@ public class FeedService {
                         proposal.externalEventId(),
                         proposal.externalMarketId())
                 .orElseThrow(() -> Problem.conflict("UNMAPPED_MARKET", "No mapping names this market"));
+        if (mapping.following() != (proposal.mainLine() != null)) {
+            throw Problem.conflict("LINE_MISMATCH", "A line is stated exactly for a mapping that follows the line");
+        }
         Receipt receipt = new Receipt(
                 UUID.randomUUID(),
                 proposal,
@@ -305,7 +314,7 @@ public class FeedService {
                 mapping.version(),
                 mapping.map(proposal),
                 now);
-        store.insert(scope, receipt);
+        store.insert(scope, receipt, mapping.following());
         facts.accepted(scope, receipt);
         return new Answer(Kind.ACCEPTED_FOR_PROCESSING, receipt);
     }

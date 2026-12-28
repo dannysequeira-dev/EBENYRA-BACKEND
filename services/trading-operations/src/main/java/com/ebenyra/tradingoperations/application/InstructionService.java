@@ -15,6 +15,7 @@ import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MainLine;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
+import com.ebenyra.tradingoperations.domain.Priced;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -27,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -85,6 +87,10 @@ public class InstructionService {
             Long policyVersion,
             List<MarketChange> markets,
             Instruction.Publication publication) {
+        Command withKey(String key) {
+            return new Command(scope, actor, key, reason, profileId, type, policyVersion, markets, publication);
+        }
+
         public Command {
             if (idempotencyKey == null || !idempotencyKey.matches("[A-Za-z0-9._:-]{1,100}")) {
                 throw Problem.invalid("INVALID_REQUEST", "An idempotency key is required");
@@ -151,12 +157,14 @@ public class InstructionService {
                 if (recorded.publication() != null) {
                     claim(command.scope(), recorded);
                 }
-                if (recorded.type() == Instruction.Type.RECALCULATION && locked(command.scope(), recorded)) {
-                    throw Problem.conflict("LOCKED", "A market of the recalculation is locked");
+                if (recorded.type() == Instruction.Type.RECALCULATION) {
+                    blocked(command.scope(), recorded).ifPresent(code -> {
+                        throw Problem.conflict(code, "What the recalculation rests on does not permit it");
+                    });
                 }
                 if (origin != null) {
                     // Asked while the control row of the claim is held, which a lock takes too.
-                    guard.refusal(command.scope(), origin, marketIds(recorded), now())
+                    guard.refusal(command.scope(), origin, touched(recorded), now())
                             .ifPresent(code -> {
                                 throw Problem.conflict(code, "What was followed has been overtaken");
                             });
@@ -233,8 +241,7 @@ public class InstructionService {
             throw Problem.conflict("INCOMPLETE_FAMILY", "A published market is neither priced nor named as withdrawn");
         }
         // One instruction is in flight for the event, so the pointer seen here is the one that will be replaced.
-        var move = publication.move();
-        if (move != null) {
+        for (var move : publication.moves()) {
             var current = store.mainLine(scope, instruction.profileId(), publication.eventId(), move.familyId());
             long revision = current.map(MainLine::revision).orElse(0L);
             UUID market = current.map(MainLine::marketId).orElse(null);
@@ -257,13 +264,26 @@ public class InstructionService {
         }
         EventControl control = store.control(scope, instruction.profileId(), publication.eventId());
         List<UUID> members = instruction.state() == Instruction.State.APPLIED
-                ? instruction.markets().stream().map(MarketChange::marketId).toList()
+                ? instruction.prices().stream().map(Priced::marketId).toList()
                 : control.members();
         store.control(scope, instruction.profileId(), publication.eventId(), new EventControl(null, members));
     }
 
-    private boolean locked(Scope scope, Instruction instruction) {
-        return guard.locked(scope, instruction.profileId(), marketIds(instruction), now());
+    private Optional<String> blocked(Scope scope, Instruction instruction) {
+        return guard.blocked(scope, instruction, touched(instruction), now());
+    }
+
+    /** The markets that the instruction prices, takes down or moves a main line away from. */
+    private static List<UUID> touched(Instruction instruction) {
+        var publication = instruction.publication();
+        Stream<UUID> others = publication == null
+                ? Stream.empty()
+                : Stream.concat(
+                        publication.withdrawnMarketIds().stream(),
+                        publication.followed().stream()
+                                .map(Instruction.Move::fromMarketId)
+                                .filter(Objects::nonNull));
+        return Stream.concat(marketIds(instruction).stream(), others).distinct().toList();
     }
 
     private static List<UUID> marketIds(Instruction instruction) {
@@ -273,15 +293,17 @@ public class InstructionService {
     private Instruction publish(Scope scope, Instruction instruction, String actor) {
         Optional<String> withdrawn = Optional.empty();
         // Only the publication owner can say whether it was asked before, so a lock takes the request back from it.
-        if (instruction.type() == Instruction.Type.RECALCULATION
-                && transaction.call(() -> {
-                    store.control(
-                            scope,
-                            instruction.profileId(),
-                            instruction.publication().eventId());
-                    return locked(scope, instruction);
-                })) {
-            withdrawn = Optional.of("LOCKED");
+        if (instruction.type() == Instruction.Type.RECALCULATION) {
+            Optional<String> stopped = transaction.call(() -> {
+                store.control(
+                        scope,
+                        instruction.profileId(),
+                        instruction.publication().eventId());
+                return blocked(scope, instruction);
+            });
+            if (stopped.isPresent()) {
+                withdrawn = stopped;
+            }
         }
         if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
             var sending = transaction.call(() -> {
@@ -289,7 +311,7 @@ public class InstructionService {
                         scope,
                         instruction.profileId(),
                         instruction.publication().eventId());
-                return guard.beforeSending(scope, instruction.id(), marketIds(instruction), now());
+                return guard.beforeSending(scope, instruction.id(), touched(instruction), now());
             });
             if (sending.refusal().isPresent()) {
                 if (!sending.again()) {
@@ -329,8 +351,10 @@ public class InstructionService {
         }
         release(scope, settled);
         facts.settled(scope, settled);
-        var move = settled.publication().move();
-        if (move != null && settled.state() == Instruction.State.APPLIED) {
+        var applied = settled.state() == Instruction.State.APPLIED
+                ? settled.publication().moves()
+                : List.<Instruction.Move>of();
+        for (var move : applied) {
             var moved = new MainLine(
                     settled.profileId(),
                     settled.publication().eventId(),
@@ -388,15 +412,17 @@ public class InstructionService {
         if (instruction.publication() != null && instruction.receivedAt().isBefore(now().minus(RESUMABLE_UNPRICED))) {
             return decide(scope, instruction.rejected(EXPIRED, now()), actor);
         }
-        if (instruction.type() == Instruction.Type.RECALCULATION
-                && transaction.call(() -> {
-                    store.control(
-                            scope,
-                            instruction.profileId(),
-                            instruction.publication().eventId());
-                    return locked(scope, instruction);
-                })) {
-            return decide(scope, instruction.rejected("LOCKED", now()), actor, true);
+        if (instruction.type() == Instruction.Type.RECALCULATION) {
+            Optional<String> stopped = transaction.call(() -> {
+                store.control(
+                        scope,
+                        instruction.profileId(),
+                        instruction.publication().eventId());
+                return blocked(scope, instruction);
+            });
+            if (stopped.isPresent()) {
+                return decide(scope, instruction.rejected(stopped.get(), now()), actor, true);
+            }
         }
         if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
             // A lock or a newer decision since the instruction was recorded keeps it from being priced at all.
@@ -405,7 +431,7 @@ public class InstructionService {
                         scope,
                         instruction.profileId(),
                         instruction.publication().eventId());
-                return guard.overtaken(scope, instruction.id(), marketIds(instruction), now());
+                return guard.overtaken(scope, instruction.id(), touched(instruction), now());
             });
             if (refusal.isPresent()) {
                 return decide(scope, instruction.rejected(refusal.get(), now()), actor, true);

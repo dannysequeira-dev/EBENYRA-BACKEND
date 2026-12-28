@@ -82,9 +82,18 @@ public final class HttpFollowReads implements FollowReads, RecalculationReads {
 
     @Override
     public List<Proposal> proposals(Scope scope, UUID marketId) {
+        return proposals("proposals", scope, marketId);
+    }
+
+    @Override
+    public List<Proposal> lineProposals(Scope scope, UUID anchorMarketId) {
+        return proposals("line-proposals", scope, anchorMarketId);
+    }
+
+    private List<Proposal> proposals(String kind, Scope scope, UUID marketId) {
         Answer answer = get(
                 feed,
-                "/internal/v1/feed/markets/{market}/proposals?tenantId={tenant}&bookId={book}",
+                "/internal/v1/feed/markets/{market}/" + kind + "?tenantId={tenant}&bookId={book}",
                 marketId,
                 scope.tenantId(),
                 scope.bookId());
@@ -109,7 +118,8 @@ public final class HttpFollowReads implements FollowReads, RecalculationReads {
                         selections,
                         Instant.parse(proposal.path("observedAt").asString("")),
                         Instant.parse(proposal.path("expiresAt").asString("")),
-                        Instant.parse(receipt.path("receivedAt").asString(""))));
+                        Instant.parse(receipt.path("receivedAt").asString("")),
+                        proposal.path("mainLine").asString(null)));
             }
             return proposals;
         } catch (DateTimeParseException failed) {
@@ -185,7 +195,6 @@ public final class HttpFollowReads implements FollowReads, RecalculationReads {
                 .forEach(selection -> selections.add(new MarketChange.Odds(
                         selection.path("key").asString(""),
                         selection.path("american").asString(""))));
-        String referenced = body.path("referencedAt").asString("");
         try {
             return Optional.of(new Price(
                     version,
@@ -200,8 +209,7 @@ public final class HttpFollowReads implements FollowReads, RecalculationReads {
                     body.path("pricedEventRevision").isInt()
                             ? body.path("pricedEventRevision").asInt()
                             : null,
-                    referenced.isEmpty() ? null : Instant.parse(referenced),
-                    body.path("source").asString(null),
+                    Instant.parse(body.path("validUntil").asString("")),
                     body.path("calibration").isObject(),
                     selections));
         } catch (DateTimeParseException | IllegalArgumentException failed) {

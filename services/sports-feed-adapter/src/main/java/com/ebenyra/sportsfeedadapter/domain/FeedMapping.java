@@ -23,7 +23,16 @@ public record FeedMapping(
         int marketRevision,
         UUID eventId,
         int eventRevision,
-        Map<String, String> selections) {
+        Map<String, String> selections,
+        Boolean followsLine) {
+
+    /**
+     * Whether the market is an anchor: the provider's main line moves, and each message says where it is. The mapped
+     * selections are those of every line.
+     */
+    public boolean following() {
+        return Boolean.TRUE.equals(followsLine);
+    }
 
     public record MappedSelection(String key, String odds) {}
 

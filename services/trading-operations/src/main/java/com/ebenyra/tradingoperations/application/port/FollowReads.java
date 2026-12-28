@@ -18,7 +18,8 @@ public interface FollowReads {
             List<MarketChange.Odds> selections,
             Instant observedAt,
             Instant expiresAt,
-            Instant receivedAt) {
+            Instant receivedAt,
+            String mainLine) {
         public Proposal {
             selections = List.copyOf(selections);
         }
@@ -26,6 +27,9 @@ public interface FollowReads {
 
     /** The unexpired proposals of the feed owner for the market, without any behind a gap. */
     List<Proposal> proposals(Scope scope, UUID marketId);
+
+    /** What moves the main line around an anchor market. */
+    List<Proposal> lineProposals(Scope scope, UUID anchorMarketId);
 
     /** The current price version, 0 when the market was never priced for the profile. */
     long priceVersion(Scope scope, UUID profileId, UUID marketId);

@@ -24,7 +24,8 @@ public record ProviderMessage(
         String externalMarketId,
         String oddsFormat,
         List<Proposal.Selection> selections,
-        String reason) {
+        String reason,
+        String mainLine) {
 
     public ProviderMessage {
         selections = selections == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(selections));
@@ -58,7 +59,8 @@ public record ProviderMessage(
                 externalMarketId,
                 format,
                 selections,
-                reason);
+                reason,
+                mainLine);
     }
 
     public boolean names(Scope scope) {

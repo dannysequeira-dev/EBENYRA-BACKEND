@@ -13,7 +13,7 @@ public interface RecalculationReads {
     /**
      * The current price of a market.
      *
-     * @param referencedAt when the quote behind it was stated, null when it rests on none
+     * @param validUntil when it lapses
      * @param derived whether it was derived from a main line
      */
     record Price(
@@ -23,8 +23,7 @@ public interface RecalculationReads {
             Integer modelVersion,
             long policyVersion,
             Integer pricedEventRevision,
-            Instant referencedAt,
-            String source,
+            Instant validUntil,
             boolean derived,
             List<MarketChange.Odds> selections) {
         public Price {

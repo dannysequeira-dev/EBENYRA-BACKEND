@@ -1,10 +1,12 @@
 package com.ebenyra.tradingoperations.application;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.domain.FollowOrigin;
 import com.ebenyra.tradingoperations.domain.FollowRule;
+import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.Lock;
 import java.time.Instant;
 import java.util.List;
@@ -20,11 +22,14 @@ public class FollowGuard {
 
     private final LockStore locks;
     private final FollowStore follows;
+    private final FamilyStore families;
     private final BiPredicate<String, List<Scope>> authorized;
 
-    public FollowGuard(LockStore locks, FollowStore follows, BiPredicate<String, List<Scope>> authorized) {
+    public FollowGuard(
+            LockStore locks, FollowStore follows, FamilyStore families, BiPredicate<String, List<Scope>> authorized) {
         this.locks = locks;
         this.follows = follows;
+        this.families = families;
         this.authorized = authorized;
     }
 
@@ -34,6 +39,35 @@ public class FollowGuard {
                 .anyMatch(market -> locks.latest(scope, profileId, market)
                         .filter(held -> held.holds(now))
                         .isPresent());
+    }
+
+    /**
+     * Why a recalculation may not go further now: a lock, or a family whose configuration is no longer the one it was
+     * made with or whose author may no longer publish.
+     */
+    Optional<String> blocked(Scope scope, Instruction instruction, List<UUID> marketIds, Instant now) {
+        if (locked(scope, instruction.profileId(), marketIds, now)) {
+            return Optional.of("LOCKED");
+        }
+        var publication = instruction.publication();
+        for (var used : publication.families()) {
+            boolean current = families.latest(
+                            scope,
+                            instruction.profileId(),
+                            publication.eventId(),
+                            used.templateId(),
+                            used.periodCode(),
+                            used.conditions())
+                    .filter(config -> config.version() == used.version())
+                    .isPresent();
+            if (!current) {
+                return Optional.of("FAMILY_CHANGED");
+            }
+            if (!authorized.test(used.author(), List.of(scope))) {
+                return Optional.of("AUTHOR_NOT_AUTHORIZED");
+            }
+        }
+        return Optional.empty();
     }
 
     Optional<String> refusal(Scope scope, FollowOrigin origin, List<UUID> marketIds, Instant now) {

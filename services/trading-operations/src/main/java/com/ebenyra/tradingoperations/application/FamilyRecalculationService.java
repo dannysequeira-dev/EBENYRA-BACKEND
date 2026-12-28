@@ -14,27 +14,38 @@ import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
+import com.ebenyra.tradingoperations.domain.Priced;
 import com.ebenyra.tradingoperations.domain.Suspension;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Restates the main lines on offer for an event and profile when the pricing policy, the covering model version or a
- * family configuration behind them has changed. A typed or quoted main line is carried over with its expiry, so
- * nothing old is made new; what only a trader can state again is left to lapse.
+ * Calculates the families of an event again when the pricing policy, the covering model version or a family
+ * configuration differs from what was last published. It starts only from what was published and still stands: a model
+ * main line is calculated again and any other is carried over with its expiry. What would need a price to be stated
+ * again is left to the trader, and lapses.
  */
 public class FamilyRecalculationService {
 
     private static final Logger LOG = LoggerFactory.getLogger(FamilyRecalculationService.class);
     private static final String ACTOR = "trading-operations:recalculation";
+    private static final int ATTEMPTS = 3;
+    private static final Duration PASS_LIMIT = Duration.ofSeconds(20);
 
     private final InstructionService instructions;
     private final InstructionStore store;
@@ -43,6 +54,8 @@ public class FamilyRecalculationService {
     private final MarketDefinitions definitions;
     private final SuspensionStore suspensions;
     private final UnitOfWork transaction;
+    private final FollowGuard guard;
+    private final Clock clock;
     private final BiPredicate<String, List<Scope>> authorized;
     private final int perPass;
     private int next;
@@ -55,6 +68,8 @@ public class FamilyRecalculationService {
             MarketDefinitions definitions,
             SuspensionStore suspensions,
             UnitOfWork transaction,
+            FollowGuard guard,
+            Clock clock,
             BiPredicate<String, List<Scope>> authorized,
             int perPass) {
         this.instructions = instructions;
@@ -64,16 +79,23 @@ public class FamilyRecalculationService {
         this.definitions = definitions;
         this.suspensions = suspensions;
         this.transaction = transaction;
+        this.guard = guard;
+        this.clock = clock;
         this.authorized = authorized;
         this.perPass = perPass;
     }
 
     /** One bounded pass; a later one goes on where this one stopped. */
     public synchronized void recalculate() {
+        Instant end = now().plus(PASS_LIMIT);
         int from = next;
         List<FamilyStore.Target> targets = transaction.readOnly(() -> families.targets(from, perPass));
-        next = targets.size() < perPass ? 0 : next + targets.size();
+        int taken = 0;
         for (var target : targets) {
+            if (now().isAfter(end)) {
+                break;
+            }
+            taken++;
             try {
                 recalculate(target);
             } catch (Problem problem) {
@@ -87,21 +109,41 @@ public class FamilyRecalculationService {
                 LOG.warn("Recalculation of event {} failed", target.eventId(), failed);
             }
         }
+        next = taken == targets.size() && targets.size() < perPass ? 0 : from + taken;
     }
 
+    /**
+     * A member of what was last published, with the price then written and the price held now.
+     *
+     * @param config the family's current configuration, null when none is configured
+     */
     private record Member(
-            UUID marketId, MarketDefinition definition, RecalculationReads.Price price, FamilyConfig config) {}
+            UUID marketId,
+            MarketDefinition definition,
+            Priced published,
+            RecalculationReads.Price held,
+            FamilyConfig config) {
+
+        String family() {
+            return definition.family().orElse(null);
+        }
+    }
+
+    /** What an event is judged against: everything here is read, nothing is remembered between passes. */
+    private record Now(long policy, RecalculationReads.Board board, Map<UUID, Optional<Integer>> covering) {}
 
     private void recalculate(FamilyStore.Target target) {
         Scope scope = target.scope();
         Optional<Instruction> last =
                 transaction.readOnly(() -> store.lastApplied(scope, target.profileId(), target.eventId()));
         if (last.isEmpty()) {
-            LOG.debug("Nothing of event {} was applied yet", target.eventId());
             return;
         }
+        Map<UUID, Priced> published =
+                last.get().prices().stream().collect(Collectors.toMap(Priced::marketId, Function.identity()));
         List<UUID> memberIds = transaction.call(
                 () -> store.control(scope, target.profileId(), target.eventId()).members());
+        Now current = new Now(reads.policyVersion(scope), reads.board(scope, target.eventId()), new HashMap<>());
         List<Member> members = new ArrayList<>();
         List<UUID> withdrawn = new ArrayList<>();
         for (UUID id : memberIds) {
@@ -111,36 +153,33 @@ public class FamilyRecalculationService {
                 continue;
             }
             var price = reads.price(scope, target.profileId(), id);
-            if (price.isPresent()) {
-                members.add(new Member(id, definition.get(), price.get(), config(target, definition.get())));
+            if (price.isPresent() && published.containsKey(id)) {
+                members.add(new Member(
+                        id, definition.get(), published.get(id), price.get(), config(target, definition.get())));
             }
         }
-        if (members.stream().allMatch(member -> member.config() == null)) {
+        if (members.stream().allMatch(member -> member.config() == null)
+                || members.stream().noneMatch(member -> stale(scope, member, members, last.get(), current))) {
             return;
         }
-        long policy = reads.policyVersion(scope);
-        var board = reads.board(scope, target.eventId());
-        Map<UUID, Optional<Integer>> covering = new HashMap<>();
-        boolean stale = members.stream()
-                .anyMatch(member -> stale(scope, member, last.get().receivedAt(), policy, board, covering));
-        if (!stale) {
-            return;
-        }
-        for (Member member : members) {
-            // Automatic work acts with the authority of whoever configured the family, for as long as they have it.
-            if (member.config() != null && !authorized.test(member.config().actor(), List.of(scope))) {
-                LOG.warn("The author of a family of event {} may no longer publish", target.eventId());
+        command(target, members, withdrawn, current).ifPresent(command -> send(target, command));
+    }
+
+    /** Asks once for a change that was applied, and a bounded number of times for one that the owners refused. */
+    private void send(FamilyStore.Target target, InstructionService.Command command) {
+        for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
+            String key = command.idempotencyKey() + "-" + attempt;
+            Optional<Instruction> asked = transaction.readOnly(() -> store.byKey(command.scope(), key));
+            if (asked.isEmpty()) {
+                var done = instructions.recalculate(command.withKey(key));
+                LOG.info("Recalculation of event {} is {} {}", target.eventId(), done.state(), done.refusalCode());
+                return;
+            }
+            var state = asked.get().state();
+            if (state != Instruction.State.FAILED && state != Instruction.State.REJECTED) {
                 return;
             }
         }
-        command(target, members, withdrawn, policy, board, covering).ifPresent(command -> {
-            if (transaction
-                    .readOnly(() -> store.byKey(scope, command.idempotencyKey()))
-                    .isEmpty()) {
-                var done = instructions.recalculate(command);
-                LOG.info("Recalculation of event {} is {} {}", target.eventId(), done.state(), done.refusalCode());
-            }
-        });
     }
 
     private FamilyConfig config(FamilyStore.Target target, MarketDefinition definition) {
@@ -158,108 +197,143 @@ public class FamilyRecalculationService {
                 .orElse(null);
     }
 
-    private boolean stale(
-            Scope scope,
-            Member member,
-            Instant appliedAt,
-            long policy,
-            RecalculationReads.Board board,
-            Map<UUID, Optional<Integer>> covering) {
-        var price = member.price();
-        var config = member.config();
-        // Both times are this service's own.
-        if (price.policyVersion() != policy
-                || config != null && config.recordedAt().isAfter(appliedAt)) {
+    private boolean stale(Scope scope, Member member, List<Member> members, Instruction last, Now current) {
+        var published = member.published();
+        if (published.policyVersion() != current.policy()) {
             return true;
         }
-        if (price.modelId() == null || !price.derived() && !"MODEL".equals(price.strategy())) {
+        if (published.modelId() != null
+                && !member.held().derived()
+                && "MODEL".equals(member.held().strategy())
+                && covering(scope, published.modelId(), current)
+                        // Without a covering version there is nothing to calculate with; the offer lapses by itself.
+                        .filter(version -> !version.equals(published.modelVersion())
+                                || member.held().pricedEventRevision() == null
+                                || member.held().pricedEventRevision()
+                                        != current.board().eventRevision())
+                        .isPresent()) {
+            return true;
+        }
+        var config = member.config();
+        if (config == null || member.held().derived()) {
             return false;
         }
-        Optional<Integer> version = covering(scope, price.modelId(), board, covering);
-        // Without a covering version there is nothing to recalculate with; the offer lapses by itself.
-        return version.filter(found -> !found.equals(price.modelVersion())
-                        || price.pricedEventRevision() == null
-                        || price.pricedEventRevision() != board.eventRevision())
+        long used = last.publication().families().stream()
+                .filter(family -> family.templateId().equals(config.templateId())
+                        && family.periodCode().equals(config.periodCode())
+                        && family.conditions().equals(config.conditions()))
+                .mapToLong(Instruction.FamilyUsed::version)
+                .findFirst()
+                .orElse(0);
+        if (used != config.version()) {
+            return true;
+        }
+        if (!config.enabled() || config.above() + config.below() == 0) {
+            return false;
+        }
+        // No line was ever priced with the version that covers now, as when the first one has just been approved.
+        return covering(scope, config.modelId(), current)
+                .filter(version -> members.stream()
+                        .noneMatch(line -> line.held().derived()
+                                && member.family().equals(line.family())
+                                && version.equals(line.published().modelVersion())))
                 .isPresent();
     }
 
-    private Optional<Integer> covering(
-            Scope scope, UUID model, RecalculationReads.Board board, Map<UUID, Optional<Integer>> known) {
-        return known.computeIfAbsent(model, id -> reads.covering(scope, id, board.eventRevision()));
+    private Optional<Integer> covering(Scope scope, UUID model, Now current) {
+        return current.covering()
+                .computeIfAbsent(
+                        model, id -> reads.covering(scope, id, current.board().eventRevision()));
     }
 
     /** The main lines as they are restated; empty when one of them cannot be restated honestly. */
     private Optional<InstructionService.Command> command(
-            FamilyStore.Target target,
-            List<Member> members,
-            List<UUID> withdrawn,
-            long policy,
-            RecalculationReads.Board board,
-            Map<UUID, Optional<Integer>> covering) {
+            FamilyStore.Target target, List<Member> members, List<UUID> withdrawn, Now current) {
         Scope scope = target.scope();
         List<MarketChange> changes = new ArrayList<>();
-        List<Object> basis = new ArrayList<>(
-                List.of(target.profileId(), target.eventId(), policy, board.revision(), board.eventRevision()));
+        // Only what comes from outside: what a calculation itself changes must not make it be asked for again.
+        List<Object> basis = new ArrayList<>(List.of(
+                target.profileId(),
+                target.eventId(),
+                current.policy(),
+                current.board().eventRevision()));
+        Set<String> mainFamilies = new HashSet<>();
         for (Member member : members) {
-            var price = member.price();
-            basis.add(member.marketId());
-            basis.add(price.version());
-            basis.add(member.config() == null ? 0 : member.config().version());
+            if (member.config() != null) {
+                // Automatic work acts with the authority of whoever configured the family, for as long as they have it.
+                if (!authorized.test(member.config().actor(), List.of(scope))) {
+                    LOG.warn("The author of a family of event {} may no longer publish", target.eventId());
+                    return Optional.empty();
+                }
+                basis.add(member.config().version());
+                basis.add(covering(scope, member.config().modelId(), current).orElse(0));
+            }
             basis.add(suspensions
                     .find(scope, target.profileId(), member.marketId())
                     .map(Suspension::version)
                     .orElse(0L));
-            if (price.modelId() != null) {
-                basis.add(covering(scope, price.modelId(), board, covering).orElse(0));
-            }
-            if (price.derived()) {
+            var held = member.held();
+            if (held.derived()) {
                 continue;
             }
-            List<MarketChange.Odds> selections = price.selections();
+            // A newer price that was never published, or one that lapsed, is for its trader to decide.
+            if (held.version() != member.published().version()
+                    || !held.validUntil().isAfter(now())) {
+                LOG.debug("Event {} has a main line that was not left as published", target.eventId());
+                return Optional.empty();
+            }
+            List<MarketChange.Odds> selections = held.selections().stream()
+                    .map(odds -> new MarketChange.Odds(odds.key(), null))
+                    .toList();
             UUID model = null;
             Integer version = null;
             MarketChange.Strategy strategy;
-            if ("MODEL".equals(price.strategy())) {
+            if ("MODEL".equals(held.strategy())) {
                 strategy = MarketChange.Strategy.MODEL;
-                selections = selections.stream()
-                        .map(odds -> new MarketChange.Odds(odds.key(), null))
-                        .toList();
-                model = price.modelId();
-                version = covering(scope, model, board, covering).orElse(null);
+                model = held.modelId();
+                version = covering(scope, model, current).orElse(null);
                 if (version == null) {
                     return Optional.empty();
                 }
-            } else if (price.policyVersion() == policy) {
+                basis.add(version);
+            } else if (held.policyVersion() == current.policy()) {
                 // Carried over, so that it is no newer than it was and expires when it would have.
                 strategy = MarketChange.Strategy.CARRIED;
-                selections = selections.stream()
-                        .map(odds -> new MarketChange.Odds(odds.key(), null))
-                        .toList();
-            } else if ("REFERENCE".equals(price.strategy()) && price.referencedAt() != null) {
-                // A quote states when it was made, so under another policy it is no younger than it is.
-                strategy = MarketChange.Strategy.REFERENCE;
             } else {
-                LOG.info("Event {} has a price that only its trader can state again", target.eventId());
+                LOG.debug("Event {} has a price that only its trader can state again", target.eventId());
                 return Optional.empty();
             }
-            boolean quoted = strategy == MarketChange.Strategy.REFERENCE;
+            if (member.family() != null) {
+                mainFamilies.add(member.family());
+            }
             changes.add(new MarketChange(
                     member.marketId(),
                     member.definition().revision(),
                     strategy,
                     selections,
-                    price.version(),
+                    held.version(),
                     model,
                     version,
-                    quoted ? price.source() : null,
-                    quoted ? price.referencedAt() : null,
-                    quoted ? member.definition().specifiers().get("line") : null,
+                    null,
+                    null,
+                    null,
                     null,
                     null));
         }
-        if (changes.isEmpty()) {
+        if (changes.isEmpty()
+                || guard.locked(
+                        scope,
+                        target.profileId(),
+                        members.stream().map(Member::marketId).toList(),
+                        now())) {
             return Optional.empty();
         }
+        // A derived line whose main line is not restated has nothing to be calculated from.
+        List<UUID> gone = new ArrayList<>(withdrawn);
+        members.stream()
+                .filter(member ->
+                        member.held().derived() && (member.family() == null || !mainFamilies.contains(member.family())))
+                .forEach(member -> gone.add(member.marketId()));
         return Optional.of(new InstructionService.Command(
                 scope,
                 ACTOR,
@@ -267,8 +341,12 @@ public class FamilyRecalculationService {
                 "what a family rests on changed",
                 target.profileId(),
                 Instruction.Type.RECALCULATION,
-                policy,
+                current.policy(),
                 changes,
-                new Instruction.Publication(target.eventId(), board.revision(), withdrawn, null)));
+                new Instruction.Publication(target.eventId(), current.board().revision(), gone, null)));
+    }
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 }

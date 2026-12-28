@@ -22,11 +22,11 @@ class FollowTest {
             FollowRule.Kind.BOOK, null, null, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
 
     private static FollowRule.Controlled fed(UUID sourceMarket) {
-        return new FollowRule.Controlled(UUID.randomUUID(), 1, sourceMarket, null, null, null);
+        return new FollowRule.Controlled(UUID.randomUUID(), 1, sourceMarket, null, null, null, null);
     }
 
     private static FollowRule.Controlled modelled(UUID model, int version, List<String> keys) {
-        return new FollowRule.Controlled(UUID.randomUUID(), 1, null, model, version, keys);
+        return new FollowRule.Controlled(UUID.randomUUID(), 1, null, model, version, keys, null);
     }
 
     private static FollowRule rule(FollowRule.Source source, FollowRule.Controlled... markets) {

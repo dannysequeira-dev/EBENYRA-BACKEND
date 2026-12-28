@@ -125,6 +125,9 @@ public class FollowRuleService {
             if (target.revision() != market.marketRevision()) {
                 throw Problem.conflict("MARKET_CHANGED", "A market is not at the named revision");
             }
+            if (market.following() && target.family().isEmpty()) {
+                throw Problem.invalid("INVALID_RULE", "Only a market with a line is followed to other lines");
+            }
             if (market.sourceMarketId() == null) {
                 continue;
             }

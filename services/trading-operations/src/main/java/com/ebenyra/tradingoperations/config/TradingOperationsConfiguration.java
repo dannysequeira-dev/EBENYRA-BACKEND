@@ -94,8 +94,8 @@ public class TradingOperationsConfiguration {
     }
 
     @Bean
-    FollowGuard followGuard(LockStore locks, FollowStore follows, ServiceAuthProperties callers) {
-        return new FollowGuard(locks, follows, (author, scopes) -> authorized(callers, author, scopes));
+    FollowGuard followGuard(LockStore locks, FollowStore follows, FamilyStore families, ServiceAuthProperties callers) {
+        return new FollowGuard(locks, follows, families, (author, scopes) -> authorized(callers, author, scopes));
     }
 
     /** Whether the author is still a configured caller that may put prices on offer in every scope of the rule. */
@@ -171,6 +171,8 @@ public class TradingOperationsConfiguration {
             FollowGuard guard,
             FollowReads reads,
             MarketDefinitions definitions,
+            FamilyMarkets familyMarkets,
+            FamilyStore families,
             SuspensionStore suspensions,
             UnitOfWork transaction,
             FollowingProperties following) {
@@ -181,6 +183,8 @@ public class TradingOperationsConfiguration {
                 guard,
                 reads,
                 definitions,
+                familyMarkets,
+                families,
                 suspensions,
                 transaction,
                 Clock.systemUTC(),
@@ -196,6 +200,7 @@ public class TradingOperationsConfiguration {
             MarketDefinitions definitions,
             SuspensionStore suspensions,
             UnitOfWork transaction,
+            FollowGuard guard,
             ServiceAuthProperties callers,
             FollowingProperties following) {
         return new FamilyRecalculationService(
@@ -206,6 +211,8 @@ public class TradingOperationsConfiguration {
                 definitions,
                 suspensions,
                 transaction,
+                guard,
+                Clock.systemUTC(),
                 (author, scopes) -> authorized(callers, author, scopes),
                 following.rulesPerPass());
     }

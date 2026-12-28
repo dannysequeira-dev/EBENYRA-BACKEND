@@ -13,10 +13,11 @@ import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -75,17 +76,31 @@ public class FamilyExpansion {
                 withdrawn.add(member);
             }
         }
-        return wanted.expanded(expanded, List.copyOf(withdrawn));
+        return wanted.expanded(
+                expanded,
+                List.copyOf(withdrawn),
+                mains.stream()
+                        .map(main -> new Instruction.FamilyUsed(
+                                main.config().templateId(),
+                                main.config().periodCode(),
+                                main.config().conditions(),
+                                main.config().version(),
+                                main.config().actor()))
+                        .toList());
     }
 
     /** The markets of the instruction that are the main line of a configured family, at most one for each. */
     private List<Main> mains(Scope scope, Instruction wanted) {
         List<Main> mains = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        var move = wanted.publication().move();
-        var moved = move == null
-                ? Optional.<String>empty()
-                : definitions.find(scope, move.toMarketId()).flatMap(MarketDefinition::family);
+        // The new main line of each family that is being moved.
+        Map<String, UUID> moved = new HashMap<>();
+        for (var move : wanted.publication().moves()) {
+            definitions
+                    .find(scope, move.toMarketId())
+                    .flatMap(MarketDefinition::family)
+                    .ifPresent(family -> moved.put(family, move.toMarketId()));
+        }
         for (MarketChange change : wanted.markets()) {
             MarketDefinition definition =
                     definitions.find(scope, change.marketId()).orElseThrow(Problem::notFound);
@@ -104,8 +119,8 @@ public class FamilyExpansion {
                 continue;
             }
             // A move states the new main line only; the line it leaves is calculated like every other.
-            boolean moving = moved.filter(family::equals).isPresent();
-            if (moving && !change.marketId().equals(move.toMarketId())) {
+            boolean moving = moved.containsKey(family);
+            if (moving && !change.marketId().equals(moved.get(family))) {
                 throw Problem.conflict("NOT_THE_MAIN_LINE", "Odds are stated for the main line of a family only");
             }
             if (!seen.add(family)) {

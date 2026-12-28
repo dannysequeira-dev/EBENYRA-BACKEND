@@ -27,9 +27,9 @@ public interface FeedStore {
      * The latest accepted proposal of each provider market that is mapped to this market, when it is not expired and its
      * stream has no gap.
      */
-    List<Receipt> current(Scope scope, UUID marketId, Instant now, int limit);
+    List<Receipt> current(Scope scope, UUID marketId, boolean followsLine, Instant now, int limit);
 
-    void insert(Scope scope, Receipt receipt);
+    void insert(Scope scope, Receipt receipt, boolean followsLine);
 
     /** The external markets mapped on a stream, as event and market identifiers joined by a space. */
     Set<String> mappedMarkets(Scope scope, String providerId, String streamId);

@@ -149,3 +149,7 @@ Propose concrete OpenAPI/JSON Schema and versioned sample files during
 implementation. Schema tests (including rejected payloads) must run against
 actual endpoints and local provider adapters. No external vendor chosen,
 no vendor field assumptions, no production connectivity.
+
+Schema version 2 is version 1 with `mainLine`, the line that the provider has its main market at now, for a mapping
+that sets `followsLine`. Its mapped market is an anchor that supplies everything but the line. These receipts are read
+only through `GET /internal/v1/feed/markets/{marketId}/line-proposals`; see `derivative-families.md` (DF-09).

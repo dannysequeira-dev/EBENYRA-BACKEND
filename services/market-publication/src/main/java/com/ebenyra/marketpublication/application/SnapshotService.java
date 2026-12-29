@@ -6,6 +6,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.OfferStore;
 import com.ebenyra.marketpublication.domain.EventBoard;
+import com.ebenyra.marketpublication.domain.FamilyMainLine;
 import com.ebenyra.marketpublication.domain.Offer;
 import java.time.Clock;
 import java.time.Duration;
@@ -52,9 +53,11 @@ public class SnapshotService {
             String sportingStatus,
             int ownerRevision,
             Instant authorityUntil,
-            List<Market> offers) {
+            List<Market> offers,
+            List<FamilyMainLine> mainLines) {
         public Board {
             offers = List.copyOf(offers);
+            mainLines = List.copyOf(mainLines);
         }
     }
 
@@ -93,16 +96,22 @@ public class SnapshotService {
             Map<UUID, EventBoard> found = boards.page(scope, after == null ? new UUID(0, 0) : after, limit);
             List<UUID> events = List.copyOf(found.keySet());
             List<OfferStore.Published> published = events.isEmpty() ? List.of() : offers.ofEvents(scope, events);
+            List<FamilyMainLine> lines = events.isEmpty() ? List.of() : offers.mainLines(scope, events);
             Instant now = clock.instant();
             return new Page(
                     events.stream()
-                            .map(event -> board(event, found.get(event), published, now))
+                            .map(event -> board(event, found.get(event), published, lines, now))
                             .toList(),
                     events.size() < limit ? null : events.getLast());
         });
     }
 
-    private Board board(UUID event, EventBoard board, List<OfferStore.Published> published, Instant now) {
+    private Board board(
+            UUID event,
+            EventBoard board,
+            List<OfferStore.Published> published,
+            List<FamilyMainLine> lines,
+            Instant now) {
         return new Board(
                 event,
                 board.intent(),
@@ -113,7 +122,8 @@ public class SnapshotService {
                 published.stream()
                         .filter(entry -> entry.price().eventId().equals(event))
                         .map(SnapshotService::market)
-                        .toList());
+                        .toList(),
+                lines.stream().filter(line -> line.eventId().equals(event)).toList());
     }
 
     private static Market market(OfferStore.Published entry) {

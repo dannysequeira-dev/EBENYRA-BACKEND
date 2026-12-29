@@ -160,7 +160,8 @@ public class InstructionService {
                 ? moved
                 : families.expand(command.scope(), moved);
         Instruction current = transaction.call(() -> {
-            if (store.insert(command.scope(), recorded)) {
+            Instruction assigned = assigned(command.scope(), recorded);
+            if (store.insert(command.scope(), assigned)) {
                 LineProfileService.requireActive(profiles, command.scope(), recorded.profileId());
                 if (recorded.publication() != null) {
                     claim(command.scope(), recorded);
@@ -178,7 +179,7 @@ public class InstructionService {
                             });
                     guard.originated(command.scope(), recorded.id(), origin);
                 }
-                return recorded;
+                return assigned;
             }
             Instruction known =
                     store.byKey(command.scope(), command.idempotencyKey()).orElseThrow(Problem::notFound);
@@ -232,6 +233,49 @@ public class InstructionService {
 
     private MarketDefinition definition(Scope scope, UUID marketId) {
         return definitions.find(scope, marketId).orElseThrow(Problem::notFound);
+    }
+
+    /**
+     * The main line of each family that the instruction prices, as this publication will leave it: the target of a move,
+     * else the line that the pointer names, else for a configured family the line that the odds are stated for. A family
+     * with none of these states nothing. Runs in the transaction that records the instruction, under the event's control
+     * row, so that no pointer changes meanwhile.
+     */
+    private Instruction assigned(Scope scope, Instruction instruction) {
+        var publication = instruction.publication();
+        if (publication == null || publication.mainLines().isEmpty()) {
+            return instruction;
+        }
+        store.control(scope, instruction.profileId(), publication.eventId());
+        List<Instruction.MainAssignment> assigned = new ArrayList<>();
+        for (var family : publication.mainLines()) {
+            var pointer = store.mainLine(scope, instruction.profileId(), publication.eventId(), family.familyId());
+            var move = publication.moves().stream()
+                    .filter(one -> family.familyId().equals(one.familyId()))
+                    .findFirst();
+            // The stated line was judged before this transaction; a pointer recorded since decides.
+            if (move.isEmpty()
+                    && family.marketId() != null
+                    && pointer.filter(one -> !one.marketId().equals(family.marketId()))
+                            .isPresent()) {
+                throw Problem.conflict("NOT_THE_MAIN_LINE", "Odds are stated for the main line of a family only");
+            }
+            UUID market = move.map(Instruction.Move::toMarketId)
+                    .orElseGet(() -> pointer.map(MainLine::marketId).orElse(family.marketId()));
+            if (market == null) {
+                continue;
+            }
+            long revision = move.map(one -> one.expectedRevision() + 1)
+                    .orElseGet(() -> pointer.map(MainLine::revision).orElse(1L));
+            // The line that a move leaves belongs to the family even when it is not priced again.
+            List<UUID> members = Stream.concat(
+                            family.marketIds().stream(),
+                            Stream.concat(Stream.of(market), move.map(Instruction.Move::fromMarketId).stream()))
+                    .distinct()
+                    .toList();
+            assigned.add(new Instruction.MainAssignment(family.familyId(), market, revision, members));
+        }
+        return instruction.assigning(assigned);
     }
 
     /** Holds the event for the instruction, in the transaction that records it. */
@@ -380,7 +424,30 @@ public class InstructionService {
             store.add(scope, moved);
             facts.mainLineMoved(scope, moved);
         }
+        if (settled.state() == Instruction.State.APPLIED) {
+            assignFirst(scope, settled);
+        }
         return settled;
+    }
+
+    /** The first publication of a configured family is what gives it a main line. */
+    private void assignFirst(Scope scope, Instruction published) {
+        var publication = published.publication();
+        for (var family : publication.mainLines()) {
+            if (family.revision() == 1
+                    && store.mainLine(scope, published.profileId(), publication.eventId(), family.familyId())
+                            .isEmpty()) {
+                var first = new MainLine(
+                        published.profileId(),
+                        publication.eventId(),
+                        family.familyId(),
+                        1,
+                        family.marketId(),
+                        published.id());
+                store.add(scope, first);
+                facts.mainLineMoved(scope, first);
+            }
+        }
     }
 
     /** @param open how many are still unsettled, and how long the oldest of them has waited */

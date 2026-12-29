@@ -6,6 +6,7 @@ import com.ebenyra.experiencequery.application.RebuildService;
 import com.ebenyra.experiencequery.application.port.FeedPosition;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Delivery;
+import com.ebenyra.experiencequery.domain.MainLine;
 import com.ebenyra.experiencequery.domain.MarketType;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.infrastructure.messaging.FactHandler;
@@ -110,6 +111,26 @@ public class BoardFactListener implements FactHandler {
                 require(fact, "EventBoardAuthority", true);
                 projection.authorityRenewed(
                         delivery, event, number(payload, "boardRevision"), instant(payload, "authorityUntil"));
+            }
+            case "MainLineAssigned" -> {
+                require(
+                        fact,
+                        "FamilyMainLine",
+                        number(payload, "revision") == fact.aggregateVersion()
+                                && payload.path("marketIds").isArray());
+                projection.assigned(
+                        delivery,
+                        new MainLine(
+                                event,
+                                uuid(payload, "profileId"),
+                                text(payload, "familyId"),
+                                uuid(payload, "marketId"),
+                                number(payload, "pointerRevision"),
+                                payload.path("marketIds")
+                                        .valueStream()
+                                        .map(one -> UUID.fromString(one.asString()))
+                                        .toList(),
+                                fact.aggregateVersion()));
             }
             case "MarketOpened", "MarketResumed" ->
                 projection.offered(

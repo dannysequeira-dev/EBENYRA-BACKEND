@@ -102,12 +102,23 @@ A cursor belongs to the group and grouping version that gave it.
 One shape describes an offer in `/v1/events/{id}/markets`, `/v1/markets/{id}/prices`, the event card and every live
 frame (`$defs/Market` and `$defs/EventCard` of [realtime.v1.schema.json](realtime.v1.schema.json)).
 
-- `lineRole` is `NOT_APPLICABLE` for a market without a line or one that the current publication no longer covers,
-  `DERIVED` when the publication names a main line for the price (`mainMarketId`), and `PRIMARY` for any other line. It
-  never depends on which other lines are offered. A market is no longer covered when S14 states it as superseded, or
-  when it is not open and names another calculation than the open offers of the profile. Known limits: the view does not
-  receive S13's main-line pointer, so two lines of a family that was never configured, both priced directly, both read
-  `PRIMARY`; and while nothing of the event is open, a line left behind earlier cannot be told from a current one.
+- `lineRole` comes from the main-line assignment of the family, never from which lines exist, their prices, their
+  generation, their availability or their order:
+  - `NOT_APPLICABLE` for a market that the current publication no longer covers;
+  - otherwise `PRIMARY` for the market that the assignment of its family names, and `DERIVED` for every other market of
+    that family, with `mainMarketId` naming the primary one;
+  - otherwise `DERIVED` for a price that names a main line, and `NOT_APPLICABLE` for anything else: a market without a
+    line, or a line that no assignment covers.
+- The assignment belongs to S13. It states it in the request that publishes the prices: the target of a move, else the
+  line its pointer names, else, for a configured family, the line the odds are stated for, which the successful
+  publication records as revision 1. S14 keeps it in the transaction of the offers, refuses an earlier revision
+  (`STALE_MAIN_LINE`) or a second main line of one revision (`MAIN_LINE_CONFLICT`), and states it as `MainLineAssigned`
+  and in its snapshot. Only S13 may state main lines (`main-lines:write`), and each member is a market of the published
+  event (at most 500 known per family). A refused publication changes nothing; taking offers down changes nothing.
+- A market is no longer covered when S14 states it as superseded, or when it is not open and names another calculation
+  than the open offers of the profile. Known limit: while nothing of an event is open, a line left behind earlier reads
+  `DERIVED` of the current primary again. The assignment and the offers are separate facts, so for a moment a reader can
+  see the new assignment before the new prices.
 - `locked` and `availability` (`OPEN`, `SUSPENDED`, `CLOSED`; never `OPEN` while locked) say whether it is on offer.
   `freshness` is `CURRENT` only for a price on offer: one that is not open, expired, belongs to another board revision
   or to a view between two calculations is `STALE`, whoever or whatever took it down. A view being rebuilt is not read

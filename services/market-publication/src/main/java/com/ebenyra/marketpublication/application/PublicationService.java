@@ -13,17 +13,20 @@ import com.ebenyra.marketpublication.application.port.Markets;
 import com.ebenyra.marketpublication.application.port.OfferStore;
 import com.ebenyra.marketpublication.application.port.Prices;
 import com.ebenyra.marketpublication.domain.EventBoard;
+import com.ebenyra.marketpublication.domain.FamilyMainLine;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -73,13 +76,46 @@ public class PublicationService {
             Long expectedBoardRevision,
             String actor,
             String idempotencyKey,
-            String reason) {
+            String reason,
+            List<Assignment> mainLines) {
         public Command {
             if (reason == null || reason.isBlank() || reason.length() > 500 || reason.indexOf(0) >= 0) {
                 throw Problem.invalid("REASON_REQUIRED", "A reason of at most 500 characters is required");
             }
             if (generationId == null || expectedBoardRevision == null) {
                 throw Problem.invalid("INVALID_REQUEST", "Name the generation and the board revision that was seen");
+            }
+            mainLines = mainLines == null ? List.of() : List.copyOf(mainLines);
+            if (mainLines.size() > MAX_FAMILIES
+                    || mainLines.stream().map(Assignment::familyId).distinct().count() != mainLines.size()) {
+                throw Problem.invalid("INVALID_REQUEST", "Each family is named once");
+            }
+        }
+    }
+
+    private static final int MAX_FAMILIES = 50;
+    private static final int MAX_MEMBERS = 100;
+    private static final int MAX_KNOWN_MEMBERS = 500;
+
+    /**
+     * The main line of a family as trading states it for this publication.
+     *
+     * @param revision of trading's main-line pointer once the publication is applied
+     */
+    public record Assignment(String familyId, UUID marketId, long revision, List<UUID> marketIds) {
+        public Assignment {
+            marketIds = marketIds == null
+                    ? List.of()
+                    : List.copyOf(marketIds.stream().distinct().sorted().toList());
+            if (familyId == null
+                    || familyId.isBlank()
+                    || familyId.length() > 100
+                    || familyId.indexOf(0) >= 0
+                    || revision < 1
+                    || marketIds.size() > MAX_MEMBERS
+                    || marketId == null
+                    || !marketIds.contains(marketId)) {
+                throw Problem.invalid("INVALID_REQUEST", "A main line names its family, market and revision");
             }
         }
     }
@@ -124,7 +160,7 @@ public class PublicationService {
      * earlier attempt that is still on its way cannot succeed after the key was answered with a refusal.
      */
     public Receipt publish(Command command) {
-        String hash = RequestHash.of(command.generationId(), command.expectedBoardRevision(), command.reason());
+        String hash = hash(command);
         try {
             return attempt(command, hash).orThrow();
         } catch (Problem problem) {
@@ -148,7 +184,7 @@ public class PublicationService {
      * already did, or with a refusal that no attempt still on its way can undo.
      */
     public Receipt withdraw(Command command) {
-        String hash = RequestHash.of(command.generationId(), command.expectedBoardRevision(), command.reason());
+        String hash = hash(command);
         Problem withdrawn = Problem.conflict("WITHDRAWN", "The publication was withdrawn by its author");
         return transaction
                 .call(() -> commands.execute(
@@ -158,6 +194,20 @@ public class PublicationService {
                         Receipt.class,
                         () -> Receipt.refused(command.generationId(), withdrawn)))
                 .orThrow();
+    }
+
+    /** Main lines are part of the request only when it names any, so that earlier keys keep their hash. */
+    private static String hash(Command command) {
+        List<Object> fields =
+                new ArrayList<>(List.of(command.generationId(), command.expectedBoardRevision(), command.reason()));
+        for (Assignment line : command.mainLines()) {
+            fields.add(line.familyId());
+            fields.add(line.marketId());
+            fields.add(line.revision());
+            fields.add(line.marketIds().size());
+            fields.addAll(line.marketIds());
+        }
+        return RequestHash.of(fields.toArray());
     }
 
     private Receipt attempt(Command command, String hash) {
@@ -188,6 +238,7 @@ public class PublicationService {
                 throw Problem.conflict("PRICE_SUPERSEDED", "A price of the generation is not the current one");
             }
         }
+        requireMembersOfTheEvent(scope, event, generation, command.mainLines());
         Instant asked = now();
         EventBoard.Sporting sporting =
                 fixtures.find(scope.tenantId(), scope.bookId(), event).orElseThrow(Problem::notFound);
@@ -289,6 +340,10 @@ public class PublicationService {
         if (board.visibility(now, maxAuthorityAge) == EventBoard.Visibility.NONE) {
             throw Problem.conflict("EVENT_NOT_OFFERED", "The event is not on the board");
         }
+        // Under the lock of the board, and before the offers, so that their reader knows the roles they have.
+        for (Assignment line : command.mainLines()) {
+            assign(scope, profile, event, line, generation);
+        }
         List<UUID> members = generation.stream().map(PricedMarket::marketId).toList();
         var earlierOpen = offers.open(scope, profile, event);
         Set<UUID> heldMains = generation.stream()
@@ -338,6 +393,62 @@ public class PublicationService {
             }
         }
         return new Receipt(command.generationId(), event, members.size() - held, suspended, held, null);
+    }
+
+    /**
+     * A main line names markets of the event it is published for, so that it says nothing about another. Asks the market
+     * owner, outside any transaction, about those that the calculation does not itself price.
+     */
+    private void requireMembersOfTheEvent(
+            Scope scope, UUID event, List<PricedMarket> generation, List<Assignment> lines) {
+        Set<UUID> priced = generation.stream().map(PricedMarket::marketId).collect(Collectors.toSet());
+        for (Assignment line : lines) {
+            for (UUID member : line.marketIds()) {
+                if (!priced.contains(member)
+                        && !markets.find(scope.tenantId(), scope.bookId(), member)
+                                .map(market -> event.equals(market.eventId()))
+                                .orElse(false)) {
+                    throw Problem.conflict("MAIN_LINE_CONFLICT", "A main line names markets of the published event");
+                }
+            }
+        }
+    }
+
+    private void assign(Scope scope, UUID profile, UUID event, Assignment line, List<PricedMarket> generation) {
+        boolean otherMain = generation.stream()
+                .anyMatch(price -> price.main() != null
+                        && line.marketIds().contains(price.marketId())
+                        && !price.main().marketId().equals(line.marketId()));
+        var held = offers.mainLine(scope, profile, event, line.familyId());
+        if (held.isPresent() && held.get().pointerRevision() > line.revision()) {
+            throw Problem.conflict("STALE_MAIN_LINE", "A later main line of the family is published");
+        }
+        if (otherMain
+                || held.isPresent()
+                        && held.get().pointerRevision() == line.revision()
+                        && !held.get().marketId().equals(line.marketId())) {
+            throw Problem.conflict("MAIN_LINE_CONFLICT", "The publication states two main lines of one family");
+        }
+        Set<UUID> known = new TreeSet<>(line.marketIds());
+        held.ifPresent(earlier -> known.addAll(earlier.marketIds()));
+        if (held.isPresent()
+                && held.get().pointerRevision() == line.revision()
+                && held.get().marketIds().size() == known.size()) {
+            return;
+        }
+        if (known.size() > MAX_KNOWN_MEMBERS) {
+            throw Problem.conflict("FAMILY_TOO_LARGE", "A family has at most " + MAX_KNOWN_MEMBERS + " markets");
+        }
+        var next = new FamilyMainLine(
+                profile,
+                event,
+                line.familyId(),
+                line.marketId(),
+                line.revision(),
+                List.copyOf(known),
+                held.map(FamilyMainLine::revision).orElse(0L) + 1);
+        offers.saveMainLine(scope, next);
+        facts.mainLine(scope, next);
     }
 
     private Instant now() {

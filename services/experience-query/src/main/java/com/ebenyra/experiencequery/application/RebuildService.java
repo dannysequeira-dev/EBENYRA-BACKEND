@@ -113,6 +113,7 @@ public class RebuildService {
                 store.authority(scope, board.eventId(), board.revision(), board.authorityUntil());
             }
         });
+        page.mainLines().forEach(line -> store.mainLine(scope, line));
         page.offers().forEach(offer -> store.offer(scope, offer));
     }
 

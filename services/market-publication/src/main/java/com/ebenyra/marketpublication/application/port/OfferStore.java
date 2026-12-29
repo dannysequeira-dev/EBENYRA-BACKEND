@@ -1,6 +1,7 @@
 package com.ebenyra.marketpublication.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.marketpublication.domain.FamilyMainLine;
 import com.ebenyra.marketpublication.domain.Invalidation;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
@@ -22,6 +23,15 @@ public interface OfferStore {
     List<Published> ofEvents(Scope scope, List<UUID> eventIds);
 
     record Published(Offer offer, PricedMarket price) {}
+
+    /** The main line of a family as last published for the profile. */
+    Optional<FamilyMainLine> mainLine(Scope scope, UUID profileId, UUID eventId, String familyId);
+
+    /** Keeps it in place of the earlier one of its family. */
+    void saveMainLine(Scope scope, FamilyMainLine line);
+
+    /** Those of the given events in any profile, in a fixed order. */
+    List<FamilyMainLine> mainLines(Scope scope, List<UUID> eventIds);
 
     /** Every open offer of an event in a profile. */
     Map<UUID, Offer> open(Scope scope, UUID profileId, UUID eventId);

@@ -4,6 +4,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Calculation;
 import com.ebenyra.experiencequery.domain.ListedEvent;
+import com.ebenyra.experiencequery.domain.MainLine;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.experiencequery.domain.Offering;
 import java.time.Instant;
@@ -47,6 +48,12 @@ public interface ProjectionStore {
 
     /** Keeps the offer unless a later or the same revision is held; says whether it was kept. */
     boolean offer(Scope scope, OfferRow row);
+
+    /** Keeps the main line of a family unless a later or the same revision of it is held. */
+    void mainLine(Scope scope, MainLine line);
+
+    /** Those of one profile, of all the events at once. */
+    List<MainLine> mainLines(Scope scope, List<UUID> eventIds, UUID profileId);
 
     /** Hides the event for good in this projection: its facts contradict each other. */
     void distrust(Scope scope, UUID eventId);

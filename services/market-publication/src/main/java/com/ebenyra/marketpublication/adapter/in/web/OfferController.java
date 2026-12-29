@@ -4,6 +4,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.PublicationService;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -59,12 +60,24 @@ public class OfferController {
             UUID generationId,
             Long expectedBoardRevision,
             String idempotencyKey,
-            String reason) {}
+            String reason,
+            List<PublicationService.Assignment> mainLines) {
+        public PublicationRequest {
+            mainLines = mainLines == null ? List.of() : List.copyOf(mainLines);
+        }
+    }
+
+    private static void requireOwnerOfMainLines(Caller caller, PublicationRequest request) {
+        if (!request.mainLines().isEmpty()) {
+            caller.require("main-lines:write");
+        }
+    }
 
     @PostMapping("/publications")
     public PublicationService.Receipt publish(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody PublicationRequest request) {
         caller.require("publications:write");
+        requireOwnerOfMainLines(caller, request);
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         return publications.publish(new PublicationService.Command(
                 scope,
@@ -72,13 +85,15 @@ public class OfferController {
                 request.expectedBoardRevision(),
                 caller.name(),
                 request.idempotencyKey(),
-                request.reason()));
+                request.reason(),
+                request.mainLines()));
     }
 
     @PostMapping("/publications/withdrawals")
     public PublicationService.Receipt withdraw(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody PublicationRequest request) {
         caller.require("publications:write");
+        requireOwnerOfMainLines(caller, request);
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         return publications.withdraw(new PublicationService.Command(
                 scope,
@@ -86,7 +101,8 @@ public class OfferController {
                 request.expectedBoardRevision(),
                 caller.name(),
                 request.idempotencyKey(),
-                request.reason()));
+                request.reason(),
+                request.mainLines()));
     }
 
     @GetMapping("/offers/{marketId}")

@@ -23,7 +23,8 @@ public class JdbcDeliveries implements Deliveries {
                     "MarketOpened", "offer",
                     "MarketResumed", "offer",
                     "MarketSuspended", "offer",
-                    "MarketClosed", "offer")));
+                    "MarketClosed", "offer",
+                    "MainLineAssigned", "main-line")));
 
     private final JdbcClient jdbc;
     private final JsonMapper json;

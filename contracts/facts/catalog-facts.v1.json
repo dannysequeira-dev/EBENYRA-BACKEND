@@ -430,6 +430,22 @@
             "authorityUntil": "instant"
           }
         },
+        "MainLineAssigned": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "FamilyMainLine"
+          ],
+          "required": {
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "familyId": "string",
+            "marketId": "uuid",
+            "pointerRevision": "integer",
+            "marketIds": "uuids",
+            "revision": "integer"
+          },
+          "optional": {}
+        },
         "MarketOpened": {
           "schemaVersion": 1,
           "aggregateTypes": [

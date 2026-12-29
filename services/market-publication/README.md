@@ -18,7 +18,7 @@ Private logical DB: `db_market_publication`. Own credentials, migrations, backup
 ## Semantic contracts
 Commands/queries: PublishMarketSnapshot; SuspendMarket; ResumeMarket; CloseMarket; ValidateAcceptableVersion; SetLiveDelay.
 
-Published events: MarketOpened; MarketSuspended; MarketResumed; MarketClosed; MarketVersionPublished.
+Published events: MainLineAssigned; MarketOpened; MarketSuspended; MarketResumed; MarketClosed; MarketVersionPublished.
 
 Collaborators: event-lifecycle; sports-feed-adapter; trading-operations; pricing-engine; market-catalog; operational-limits; bet-quote; wager-order. These are contractual relationships, not direct database links or a finalized dependency graph.
 

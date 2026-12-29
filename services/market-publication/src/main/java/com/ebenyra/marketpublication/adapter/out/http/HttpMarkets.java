@@ -62,11 +62,17 @@ public final class HttpMarkets implements Markets {
                     return new Definition(
                             answer.path("state").asString(""),
                             answer.path("revision").asInt(),
-                            typing(answer));
+                            typing(answer),
+                            event(answer));
                 },
                 marketId,
                 tenantId,
                 bookId);
+    }
+
+    private static UUID event(JsonNode answer) {
+        String id = answer.path("event").path("id").asString("");
+        return id.isEmpty() ? null : UUID.fromString(id);
     }
 
     private static PricedMarket.Typing typing(JsonNode answer) {

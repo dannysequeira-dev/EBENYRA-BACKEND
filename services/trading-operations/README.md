@@ -64,9 +64,11 @@ publication made directly in S14, the remembered markets can be out of date, so 
 Main line: a `MOVE_MAIN_LINE` instruction names the market moved from, the target and the pointer revision seen. Both
 must be lines of one family (event, template, period and every specifier but `line`), the target is priced and published
 by the same instruction, and the pointer moves only when that succeeds (`MainLineChanged`). `GET
-/internal/v1/trading/main-lines` reads it. S14 and the player view do not yet know which line is the main one.
+/internal/v1/trading/main-lines` reads it. The first publication of a configured family records its stated line as
+revision 1, so a later move names it. The request that publishes prices states the main line of each family it prices;
+S14 keeps it with the offers and the player view takes line roles from it.
 
-Limits of the pointer, to settle before anything reads it: a later instruction can withdraw the main-line market, and a
+Limits of the pointer: a later instruction can withdraw the main-line market, and a
 target held by a trader is published suspended, so a reader must check the offer's state. Prices written for an
 instruction that ends as `EXPIRED_UNPRICED` after an answer was lost stay current in pricing.
 

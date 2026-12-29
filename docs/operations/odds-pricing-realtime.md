@@ -148,6 +148,24 @@ Migration `V16` of the board query service records why an offer is not open. Off
 cause: a withdrawn line among them reads as a current one, and a held offer reads as stale, until the view is rebuilt.
 Rebuild the view after this upgrade (`POST /internal/v1/projection/rebuild`).
 
+## Main lines
+
+Migration `V18` of market publication and `V17` of the board query service keep the main line of each family. Upgrade
+S35 before S14 sends the new fact, or with it: an S35 without it cannot read `MainLineAssigned`. Upgrade S14 before
+S13, which names the main lines in its publication request.
+
+Nothing is filled in from earlier data. A family published before this upgrade has no assignment, so its main line reads
+`NOT_APPLICABLE` until S13 publishes the family again (an instruction for its main line, or a move); a rebuild cannot
+supply what S14 never received. After an S14 upgrade or restore, publish each family that is on offer again, then rebuild
+the view (`POST /internal/v1/projection/rebuild`).
+
+An instruction recorded before the upgrade and still waiting for its publication states no main line.
+
+**After a restore of the trading service** its pointer can be older than what S14 holds. S14 then refuses every
+publication of that family as `STALE_MAIN_LINE` or `MAIN_LINE_CONFLICT`: nothing wrong is offered, and the family's
+prices lapse. There is no command that realigns the two. Treat it as an incident and do not edit either database by
+hand without the owner's decision.
+
 ## Market groups
 
 The board query service groups a book's markets for display from `ebenyra.experience.grouping`: a `version` and a list

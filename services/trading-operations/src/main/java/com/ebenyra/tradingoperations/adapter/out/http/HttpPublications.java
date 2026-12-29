@@ -79,6 +79,9 @@ public final class HttpPublications implements Publications {
         body.put("expectedBoardRevision", instruction.publication().expectedBoardRevision());
         body.put("idempotencyKey", "trading-publish-" + instruction.id());
         body.put("reason", instruction.reason());
+        if (!instruction.publication().mainLines().isEmpty()) {
+            body.put("mainLines", instruction.publication().mainLines());
+        }
         try {
             var request = client.post()
                     .uri(path)

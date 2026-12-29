@@ -1432,13 +1432,18 @@ class PricingEngineIT {
 
     /** Forwards to pricing and then answers what a test says instead, as a lost or foreign answer would. */
     private static HttpServer between(AtomicReference<String> instead) throws IOException {
+        return between(pricing, instead);
+    }
+
+    private static HttpServer between(ConfigurableApplicationContext owner, AtomicReference<String> instead)
+            throws IOException {
         HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         HttpClient client = HttpClient.newHttpClient();
         proxy.createContext("/", exchange -> {
             try {
                 byte[] asked = exchange.getRequestBody().readAllBytes();
                 var forwarded = client.send(
-                        HttpRequest.newBuilder(URI.create(CatalogStack.url(pricing) + exchange.getRequestURI()))
+                        HttpRequest.newBuilder(URI.create(CatalogStack.url(owner) + exchange.getRequestURI()))
                                 .header(
                                         "Authorization",
                                         exchange.getRequestHeaders().getFirst("Authorization"))
@@ -1869,7 +1874,8 @@ class PricingEngineIT {
         assertThat(offer(alternate, profile).get("available").asBoolean()).isFalse();
 
         // Moving the main line recalculates the line that was left and takes down the one now out of reach.
-        var set = move(profile, board, null, total25, 0, typed(total25, 2));
+        assertThat(mainLine(profile).get("marketId").asString()).isEqualTo(total25.toString());
+        var set = publishedPrice(profile, board, total25, 2);
         assertThat(ok(instruct(trading, set)).body().get("state").asString()).isEqualTo("APPLIED");
         UUID below = lines.stream()
                 .filter(line -> line(line).equals("2"))
@@ -2802,7 +2808,7 @@ class PricingEngineIT {
         UUID lowest;
         // The view shows the book's MAIN profile only.
         UUID profile = ExperienceView.MAIN;
-        ok(post(trading, OPERATIONS, PROFILES, lineProfile(profile, "ALTERNATE", true, 0)));
+        mainProfile();
         configure(profile, on, 0, 1, 1);
 
         try (var events = stack.startEvents(CatalogStack.url(stack.catalog), bootstrap, "--ebenyra.broker.relay=true");
@@ -2869,9 +2875,9 @@ class PricingEngineIT {
                                 typed(below, Math.toIntExact(currentVersion(below, profile)))),
                         board);
                 var line = new java.util.HashMap<String, Object>();
-                line.put("fromMarketId", null);
+                line.put("fromMarketId", on.total());
                 line.put("toMarketId", below);
-                line.put("expectedRevision", 0);
+                line.put("expectedRevision", 1);
                 move.put("mainLine", line);
                 var moved = ok(instruct(trading, move)).body();
                 assertThat(moved.get("state").asString()).isEqualTo("APPLIED");
@@ -2966,6 +2972,286 @@ class PricingEngineIT {
             assertThat(offer(below, profile).get("available").asBoolean()).isFalse();
             assertThat(offer(lowest, profile).get("available").asBoolean()).isFalse();
         }
+    }
+
+    @Test
+    void theMainLineIsTheOneTradingPublishedWhateverIsOpenRefusedOrRepeated() throws Exception {
+        String broker = System.getenv("EBENYRA_TEST_BROKER");
+        assertThat(broker).as("the gate runs a broker").isNotNull();
+        String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
+        var on = fixture();
+        var fixtures = new MarketFixtures(stack);
+        UUID other = UUID.fromString(ok(fixtures.market(fixtures.marketBody(
+                        on.event(), totalTemplate, "REGULATION", List.of(specifier("line", "3.5")), overUnder(), true)))
+                .body()
+                .get("id")
+                .asString());
+        UUID profile = ExperienceView.MAIN;
+        mainProfile();
+        var instead = new AtomicReference<String>();
+        HttpServer proxy = between(publication, instead);
+
+        try (var events = stack.startEvents(CatalogStack.url(stack.catalog), bootstrap, "--ebenyra.broker.relay=true");
+                var relaying = MarketPublicationApplication.builder()
+                        .run(with(publicationArguments, bootstrap, "--ebenyra.broker.relay=true"));
+                var experience = ExperienceView.start(
+                        stack,
+                        bootstrap,
+                        "--EBENYRA_BOARD_URL=" + CatalogStack.url(publication),
+                        "--ebenyra.experience.grouping.markets[3].sport-id=" + totalsSport,
+                        "--ebenyra.experience.grouping.markets[3].template-id=" + totalTemplate,
+                        "--ebenyra.experience.grouping.markets[3].template-revision=1",
+                        "--ebenyra.experience.grouping.markets[3].period-code=REGULATION",
+                        "--ebenyra.experience.grouping.markets[3].group=MAIN");
+                var through = trading(
+                        CatalogStack.url(pricing),
+                        "--EBENYRA_PUBLICATION_URL=http://127.0.0.1:"
+                                + proxy.getAddress().getPort());
+                var live = LiveClient.gateway(CatalogStack.url(experience))) {
+            assertThat(events.isRunning() && relaying.isRunning()).isTrue();
+            int board = ok(boardOf(on.event(), "ON_BOARD", 0))
+                    .body()
+                    .get("revision")
+                    .asInt();
+            String markets = "/v1/events/" + on.event() + "/markets" + stack.scopeQuery();
+
+            // Two lines priced directly, and nothing has said which of them is the main one.
+            var direct = ok(instruct(
+                            trading,
+                            publishedOn(
+                                    on,
+                                    instruction(profile, "SET_MARKET_PRICES", typed(on.total(), 0), typed(other, 0)),
+                                    board)))
+                    .body();
+            assertThat(direct.get("state").asString()).isEqualTo("APPLIED");
+            roles(experience, markets, Map.of(on.total(), "NOT_APPLICABLE", other, "NOT_APPLICABLE"));
+            assertThat(pointers(profile, on)).isEmpty();
+
+            // The first publication of the configured family is its initial assignment.
+            configure(profile, on, 0, 1, 1);
+            var first = ok(instruct(
+                            trading,
+                            publishedOn(on, instruction(profile, "SET_MARKET_PRICES", typed(on.total(), 1)), board)))
+                    .body();
+            assertThat(first.get("state").asString()).isEqualTo("APPLIED");
+            UUID below = lineOf(first, "2");
+            UUID above = lineOf(first, "3");
+            var initial = Map.of(on.total(), "PRIMARY", below, "DERIVED", above, "DERIVED", other, "NOT_APPLICABLE");
+            var read = roles(experience, markets, initial);
+            assertPointer(profile, on, on.total(), 1);
+
+            // A publication that is refused changes neither owner's answer.
+            var refused = moveOn(on, profile, board + 9, on.total(), below, 1);
+            assertThat(ok(instruct(trading, refused)).body().get("state").asString())
+                    .isEqualTo("FAILED");
+            assertPointer(profile, on, on.total(), 1);
+            roles(experience, markets, initial);
+
+            try (var client = new LiveClient(
+                    live,
+                    experience,
+                    stack,
+                    "event.markets",
+                    "{\"eventId\":\"" + on.event() + "\"}",
+                    read.get("streamCursor").asString())) {
+                client.next("SUBSCRIBED");
+
+                // The previous primary is suspended when the line moves, and the publisher's answer is lost.
+                ok(control(on.total(), profile, "SUSPEND", null));
+                var move = moveOn(on, profile, board, on.total(), below, 1);
+                instead.set("{}");
+                var waiting = ok(instruct(through, move)).body();
+                assertThat(waiting.get("state").asString()).isEqualTo("PUBLICATION_PENDING");
+                assertPointer(profile, on, on.total(), 1);
+                until(
+                        client,
+                        data -> "PRIMARY"
+                                .equals(byMarket(data)
+                                        .get(below.toString())
+                                        .get("lineRole")
+                                        .asString()));
+                UUID lowest = lineOf(waiting, "1.5");
+
+                var moved = Map.of(
+                        on.total(),
+                        "DERIVED",
+                        below,
+                        "PRIMARY",
+                        lowest,
+                        "DERIVED",
+                        above,
+                        "NOT_APPLICABLE",
+                        other,
+                        "NOT_APPLICABLE");
+                var shown = roles(experience, markets, moved).get("data");
+                assertThat(byMarket(shown)
+                                .get(on.total().toString())
+                                .get("mainMarketId")
+                                .asString())
+                        .isEqualTo(below.toString());
+
+                // Asked again under its key, the publication answers what it did and states nothing anew.
+                long stated = mainLineRevision(on);
+                instead.set(null);
+                assertThat(ok(instruct(through, move)).body().get("state").asString())
+                        .isEqualTo("APPLIED");
+                assertPointer(profile, on, below, 2);
+                assertThat(mainLineRevision(on)).isEqualTo(stated);
+                read = roles(experience, markets, moved);
+
+                // Everything goes down and comes back: the main line stays the main line.
+                ok(control(below, profile, "SUSPEND", null));
+                offered(experience, markets, Set.of());
+                // The main line is still the main line. With nothing open, the lines that were left behind before can
+                // no longer be told from the others of the family, and none of them reads as primary. A line that no
+                // publication ever named as one of the family has no role.
+                roles(
+                        experience,
+                        markets,
+                        Map.of(
+                                on.total(),
+                                "DERIVED",
+                                below,
+                                "PRIMARY",
+                                lowest,
+                                "DERIVED",
+                                above,
+                                "DERIVED",
+                                other,
+                                "NOT_APPLICABLE"));
+                ok(control(
+                        below,
+                        profile,
+                        "RESUME",
+                        offer(below, profile).get("revision").asLong()));
+                offered(experience, markets, Set.of(below));
+                roles(experience, markets, moved);
+                var seen = until(client, data -> open(data).equals(Set.of(below)));
+                agreesWithTheRead(experience, markets, seen);
+                var card = player(experience, "/v1/events/" + on.event() + stack.scopeQuery())
+                        .body()
+                        .get("mainMarkets");
+                assertThat(byMarket(card)).containsOnlyKeys(below.toString());
+                assertThat(card.get(0)).isEqualTo(byMarket(seen).get(below.toString()));
+            }
+
+            // A view built again from the publication owner's snapshot says the same.
+            var before = player(experience, markets).body().get("data");
+            experience
+                    .getBean(com.ebenyra.experiencequery.application.RebuildService.class)
+                    .rebuild();
+            assertThat(player(experience, markets).body().get("data")).isEqualTo(before);
+
+            // The publication owner takes no earlier or second main line.
+            var calculated = ok(instruct(
+                            trading,
+                            instruction(
+                                    profile,
+                                    "SET_MARKET_PRICES",
+                                    typed(below, Math.toIntExact(currentVersion(below, profile))))))
+                    .body();
+            String family = pointers(profile, on).get(0).get("familyId").asString();
+            var expected = Map.of("STALE_MAIN_LINE", 1, "MAIN_LINE_CONFLICT", 2);
+            String owner = "synthetic-trading-invalidation-token";
+            expected.forEach((code, revision) -> {
+                var command = stating(calculated, board, family, on.total(), revision, on.total());
+                assertThat(post(publication, owner, "/internal/v1/publications", command)
+                                .code())
+                        .isEqualTo(code);
+            });
+            // Only trading states main lines, and only of markets of the event it publishes.
+            var forged = stating(calculated, board, family, below, 9, below);
+            assertThat(post(publication, OPERATIONS, "/internal/v1/publications", forged)
+                            .status())
+                    .isEqualTo(403);
+            var foreign = stating(calculated, board, family, below, 9, below, total25);
+            assertThat(post(publication, owner, "/internal/v1/publications", foreign)
+                            .code())
+                    .isEqualTo("MAIN_LINE_CONFLICT");
+            assertThat(player(experience, markets).body().get("data")).isEqualTo(before);
+        } finally {
+            proxy.stop(0);
+        }
+    }
+
+    private static Map<String, Object> stating(
+            JsonNode calculated, int board, String family, UUID main, int revision, UUID... members) {
+        Map<String, Object> command = stack.command(
+                "generationId", calculated.get("generationId").asString(), "expectedBoardRevision", board);
+        command.put(
+                "mainLines",
+                List.of(Map.of(
+                        "familyId", family, "marketId", main, "revision", revision, "marketIds", List.of(members))));
+        return command;
+    }
+
+    private static Map<String, Object> moveOn(Fixture on, UUID profile, int board, UUID from, UUID to, int expected) {
+        var move = publishedOn(
+                on,
+                instruction(profile, "MOVE_MAIN_LINE", typed(to, Math.toIntExact(currentVersion(to, profile)))),
+                board);
+        move.put("mainLine", Map.of("fromMarketId", from, "toMarketId", to, "expectedRevision", expected));
+        return move;
+    }
+
+    private static JsonNode pointers(UUID profile, Fixture on) {
+        return ok(get(
+                        trading,
+                        OPERATIONS,
+                        "/internal/v1/trading/main-lines" + stack.scopeQuery() + "&profileId=" + profile + "&eventId="
+                                + on.event()))
+                .body()
+                .get("data");
+    }
+
+    private static void assertPointer(UUID profile, Fixture on, UUID market, int revision) {
+        var pointers = pointers(profile, on);
+        assertThat(pointers).hasSize(1);
+        assertThat(pointers.get(0).get("marketId").asString()).isEqualTo(market.toString());
+        assertThat(pointers.get(0).get("revision").asInt()).isEqualTo(revision);
+    }
+
+    private static long mainLineRevision(Fixture on) {
+        return CatalogStack.count(
+                "market_publication", "SELECT revision FROM main_line WHERE event_id = ?", on.event());
+    }
+
+    private static void offered(ConfigurableApplicationContext experience, String path, Set<UUID> wanted) {
+        org.awaitility.Awaitility.await()
+                .atMost(java.time.Duration.ofSeconds(60))
+                .untilAsserted(
+                        () -> assertThat(open(player(experience, path).body().path("data")))
+                                .isEqualTo(wanted));
+    }
+
+    /** Waits for the view to give each market its role, and answers that read. */
+    private static JsonNode roles(ConfigurableApplicationContext experience, String path, Map<UUID, String> wanted) {
+        var read = new AtomicReference<JsonNode>();
+        org.awaitility.Awaitility.await()
+                .atMost(java.time.Duration.ofSeconds(60))
+                .untilAsserted(() -> {
+                    var body = player(experience, path).body();
+                    var found = byMarket(body.path("data"));
+                    assertThat(found.keySet())
+                            .containsExactlyInAnyOrderElementsOf(
+                                    wanted.keySet().stream().map(UUID::toString).toList());
+                    wanted.forEach((market, role) -> assertThat(
+                                    found.get(market.toString()).get("lineRole").asString())
+                            .as(market + " " + body)
+                            .isEqualTo(role));
+                    read.set(body);
+                });
+        return read.get();
+    }
+
+    /** The profile that the view shows, registered by whichever test needs it first. */
+    private static void mainProfile() {
+        var registered = post(trading, OPERATIONS, PROFILES, lineProfile(ExperienceView.MAIN, "ALTERNATE", true, 0));
+        assertThat(registered.status()).as(registered.body().toString()).isIn(200, 409);
+    }
+
+    private static Map<String, Object> publishedPrice(UUID profile, int board, UUID market, int expected) {
+        return published(instruction(profile, "SET_MARKET_PRICES", typed(market, expected)), board);
     }
 
     private static void configure(UUID profile, Fixture on, int expected, int above, int below) {

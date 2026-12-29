@@ -6,6 +6,7 @@ import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Calculation;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.ListedEvent;
+import com.ebenyra.experiencequery.domain.MainLine;
 import com.ebenyra.experiencequery.domain.MarketType;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.experiencequery.domain.Offering;
@@ -102,6 +103,7 @@ public class JdbcProjectionStore implements ProjectionStore {
         jdbc.sql("DELETE FROM board").update();
         jdbc.sql("DELETE FROM board_authority").update();
         jdbc.sql("DELETE FROM offer").update();
+        jdbc.sql("DELETE FROM main_line").update();
     }
 
     @Override
@@ -201,6 +203,55 @@ public class JdbcProjectionStore implements ProjectionStore {
             log.append(scope, row.eventId(), before);
         }
         return changed > 0;
+    }
+
+    @Override
+    public void mainLine(Scope scope, MainLine line) {
+        boolean before = wasShown(scope, line.eventId());
+        int changed = statement(scope, line.eventId(), """
+                        INSERT INTO main_line AS held (tenant_id, book_id, profile_id, event_id, family_id,
+                            main_market_id, pointer_revision, members, revision)
+                        VALUES (:tenant, :book, :profile, :event, :family, :market, :pointer, CAST(:members AS json),
+                            :revision)
+                        ON CONFLICT (tenant_id, book_id, profile_id, event_id, family_id) DO UPDATE SET
+                            main_market_id = :market, pointer_revision = :pointer, members = CAST(:members AS json),
+                            revision = :revision
+                        WHERE held.revision < :revision""")
+                .param("profile", line.profileId())
+                .param("family", line.familyId())
+                .param("market", line.marketId())
+                .param("pointer", line.pointerRevision())
+                .param("members", json.writeValueAsString(line.marketIds()))
+                .param("revision", line.revision())
+                .update();
+        if (changed > 0) {
+            log.append(scope, line.eventId(), before);
+        }
+    }
+
+    @Override
+    public List<MainLine> mainLines(Scope scope, List<UUID> eventIds, UUID profileId) {
+        if (eventIds.isEmpty() || profileId == null) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                        SELECT event_id, family_id, main_market_id, pointer_revision, members, revision
+                        FROM main_line
+                        WHERE tenant_id = :tenant AND book_id = :book AND event_id IN (:events)
+                            AND profile_id = :profile""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("events", eventIds)
+                .param("profile", profileId)
+                .query((row, n) -> new MainLine(
+                        row.getObject("event_id", UUID.class),
+                        profileId,
+                        row.getString("family_id"),
+                        row.getObject("main_market_id", UUID.class),
+                        row.getLong("pointer_revision"),
+                        List.of(json.readValue(row.getString("members"), UUID[].class)),
+                        row.getLong("revision")))
+                .list();
     }
 
     @Override

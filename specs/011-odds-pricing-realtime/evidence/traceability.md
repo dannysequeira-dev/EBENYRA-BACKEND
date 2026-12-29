@@ -1,6 +1,8 @@
 # Spec 011 acceptance traceability
 
-State of the closure of 2026-12-28 (classification, line role, card summaries, single-market price, freshness). The
+State of the closure of 2026-12-28 (classification, line role, card summaries, single-market price, freshness) and of the
+main-line correction of 2026-12-29, which `PricingEngineIT.theMainLineIsTheOneTradingPublished…` and
+`ExperienceQueryIT.onlyTheAssignmentOfItsFamilyAndProfile…` cover. The
 focused suite (catalog end to end, unit and architecture tests) passed on that content, and the gateway modules passed
 before the review fixes, which did not touch them; both sandbox drills (`scripts/catalog-smoke.sh`, `scripts/check-facts-drill.sh`) passed at 589603e, the
 last commit that changed what they exercise apart from the live gateway. The full Local Quality and Image gates are

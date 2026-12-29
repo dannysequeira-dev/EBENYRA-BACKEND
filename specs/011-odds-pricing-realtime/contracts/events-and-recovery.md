@@ -115,7 +115,8 @@ Minimum fact inventory (exact names may align with existing service cards):
   PricingRejected, DerivedMarketsRepriced / coherent generation ready.
 - S13 TradingInstructionCreated/status evidence, LineProfileChanged,
   MainLineChanged, TradingSuspensionRequested, follow/lock change.
-- S14 EventBoardChanged, offer opened/suspended/resumed/closed and
+- S14 MainLineAssigned (as built: the main line of a family for a profile, with its pointer revision and the markets
+  known to be of the family), EventBoardChanged, offer opened/suspended/resumed/closed and
   MarketVersionPublished / generation committed, with complete snapshot
   or authoritative reference + version.
 - S35 scoped read projection update/replay stream and lag indicators.

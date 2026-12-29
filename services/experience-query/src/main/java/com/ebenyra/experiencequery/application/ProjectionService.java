@@ -6,6 +6,7 @@ import com.ebenyra.experiencequery.application.port.Deliveries;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.domain.BoardRow;
 import com.ebenyra.experiencequery.domain.Delivery;
+import com.ebenyra.experiencequery.domain.MainLine;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Instant;
 import java.util.UUID;
@@ -45,6 +46,10 @@ public class ProjectionService {
                 ticker.published(scope, row, cause);
             }
         });
+    }
+
+    public void assigned(Delivery delivery, MainLine line) {
+        apply(delivery, line.eventId(), scope -> store.mainLine(scope, line));
     }
 
     /** Hides an event of which a fact could not be applied. */

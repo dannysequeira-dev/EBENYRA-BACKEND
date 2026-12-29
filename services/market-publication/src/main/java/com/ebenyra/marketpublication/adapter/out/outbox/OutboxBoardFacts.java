@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.identity.DerivedId;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.domain.EventBoard;
+import com.ebenyra.marketpublication.domain.FamilyMainLine;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.time.Duration;
@@ -100,6 +101,31 @@ public final class OutboxBoardFacts implements BoardFacts {
                 DerivedId.of("market-offer", scope.tenantId(), scope.bookId(), price.profileId(), price.marketId()),
                 offer.revision(),
                 payload);
+    }
+
+    @Override
+    public void mainLine(Scope scope, FamilyMainLine line) {
+        outbox.append(
+                scope,
+                "MainLineAssigned",
+                "FamilyMainLine",
+                DerivedId.of(
+                        "family-main-line",
+                        scope.tenantId(),
+                        scope.bookId(),
+                        line.profileId(),
+                        line.eventId(),
+                        line.familyId()),
+                line.revision(),
+                Map.of(
+                        "profileId", line.profileId().toString(),
+                        "eventId", line.eventId().toString(),
+                        "familyId", line.familyId(),
+                        "marketId", line.marketId().toString(),
+                        "pointerRevision", line.pointerRevision(),
+                        "marketIds",
+                                line.marketIds().stream().map(UUID::toString).toList(),
+                        "revision", line.revision()));
     }
 
     /** Only what is shown of a selection: never the inputs of its price. */

@@ -15,6 +15,7 @@ import com.ebenyra.tradingoperations.domain.MarketDefinition;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -57,9 +58,10 @@ public class FamilyExpansion {
         if (publication == null) {
             return wanted;
         }
-        List<Main> mains = mains(scope, wanted);
+        Map<String, Set<UUID>> inFamilies = new LinkedHashMap<>();
+        List<Main> mains = mains(scope, wanted, inFamilies);
         if (mains.isEmpty()) {
-            return wanted;
+            return assigning(wanted, inFamilies, mains);
         }
         List<MarketChange> expanded = new ArrayList<>(wanted.markets());
         Set<UUID> priced = new HashSet<>();
@@ -76,7 +78,7 @@ public class FamilyExpansion {
                 withdrawn.add(member);
             }
         }
-        return wanted.expanded(
+        var instruction = wanted.expanded(
                 expanded,
                 List.copyOf(withdrawn),
                 mains.stream()
@@ -87,10 +89,34 @@ public class FamilyExpansion {
                                 main.config().version(),
                                 main.config().actor()))
                         .toList());
+        for (MarketChange change : expanded) {
+            if (change.mainMarketId() != null) {
+                mains.stream()
+                        .filter(main -> main.change().marketId().equals(change.mainMarketId()))
+                        .forEach(main -> inFamilies
+                                .get(main.definition().family().orElseThrow())
+                                .add(change.marketId()));
+            }
+        }
+        return assigning(instruction, inFamilies, mains);
+    }
+
+    /**
+     * Names the families that the instruction prices, and for a configured one the line that it states odds for. Which
+     * line is the main one is settled with the pointer, when the instruction is recorded.
+     */
+    private static Instruction assigning(Instruction instruction, Map<String, Set<UUID>> families, List<Main> mains) {
+        Map<String, UUID> stated = new HashMap<>();
+        mains.forEach(main -> stated.put(
+                main.definition().family().orElseThrow(), main.change().marketId()));
+        return instruction.assigning(families.entrySet().stream()
+                .map(family -> new Instruction.MainAssignment(
+                        family.getKey(), stated.get(family.getKey()), 0, List.copyOf(family.getValue())))
+                .toList());
     }
 
     /** The markets of the instruction that are the main line of a configured family, at most one for each. */
-    private List<Main> mains(Scope scope, Instruction wanted) {
+    private List<Main> mains(Scope scope, Instruction wanted, Map<String, Set<UUID>> inFamilies) {
         List<Main> mains = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         // The new main line of each family that is being moved.
@@ -108,6 +134,7 @@ public class FamilyExpansion {
             if (family == null) {
                 continue;
             }
+            inFamilies.computeIfAbsent(family, unused -> new LinkedHashSet<>()).add(change.marketId());
             var config = transaction.readOnly(() -> families.latest(
                     scope,
                     wanted.profileId(),

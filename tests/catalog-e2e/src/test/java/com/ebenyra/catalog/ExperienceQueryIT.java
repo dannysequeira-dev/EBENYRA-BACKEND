@@ -1231,6 +1231,68 @@ class ExperienceQueryIT {
                 null);
     }
 
+    /** What the publication owner states about the main line of a family. */
+    private void assigned(UUID event, UUID profile, String family, long revision, UUID main, UUID... members) {
+        UUID aggregate =
+                UUID.nameUUIDFromBytes((event + family + profile).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        projection.assigned(
+                delivery("MainLineAssigned", aggregate, revision, "assigned" + main + revision),
+                new com.ebenyra.experiencequery.domain.MainLine(
+                        event, profile, family, main, revision, List.of(members), revision));
+    }
+
+    private Map<String, String> roles(UUID event) {
+        Map<String, String> roles = new HashMap<>();
+        ExperienceView.markets(experience, stack, event)
+                .body()
+                .get("data")
+                .forEach(market -> roles.put(
+                        market.get("marketId").asString(),
+                        market.get("lineRole").asString()));
+        return roles;
+    }
+
+    @Test
+    void onlyTheAssignmentOfItsFamilyAndProfileMakesALinePrimary() {
+        UUID event = UUID.randomUUID();
+        UUID generation = UUID.randomUUID();
+        UUID one = UUID.randomUUID();
+        UUID two = UUID.randomUUID();
+        UUID total = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+        stated(event, one, 1, generation, "OPEN", "2.5", null, null, soon);
+        stated(event, two, 1, generation, "OPEN", "3", null, null, soon);
+        stated(event, total, 1, generation, "OPEN", "9", null, null, soon);
+        assertThat(roles(event).values()).containsOnly("NOT_APPLICABLE");
+
+        // Another profile's assignment and another family's say nothing about these two.
+        assigned(event, UUID.randomUUID(), "family", 1, one, one, two);
+        assigned(event, ExperienceView.MAIN, "another", 1, total, total);
+        assertThat(roles(event))
+                .containsEntry(one.toString(), "NOT_APPLICABLE")
+                .containsEntry(two.toString(), "NOT_APPLICABLE")
+                .containsEntry(total.toString(), "PRIMARY");
+
+        assigned(event, ExperienceView.MAIN, "family", 1, one, one, two);
+        assigned(event, ExperienceView.MAIN, "family", 2, two, one, two);
+        // An earlier statement that arrives late changes nothing.
+        assigned(event, ExperienceView.MAIN, "family", 1, one, one, two);
+        assertThat(roles(event))
+                .containsEntry(one.toString(), "DERIVED")
+                .containsEntry(two.toString(), "PRIMARY")
+                .containsEntry(total.toString(), "PRIMARY");
+        var moved =
+                byMarket(ExperienceView.markets(experience, stack, event).body().get("data"));
+        assertThat(moved.get(one.toString()).get("mainMarketId").asString()).isEqualTo(two.toString());
+        assertThat(moved.get(two.toString()).get("mainMarketId").isNull()).isTrue();
+        assertThat(byMarket(card(event).get("mainMarkets"))).containsOnlyKeys(two.toString(), total.toString());
+
+        // Another book is told nothing of this one.
+        assertThat(view("/v1/markets/" + two + "/prices?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID())
+                        .status())
+                .isEqualTo(403);
+    }
+
     private JsonNode card(UUID event) {
         return view("/v1/events/" + event + stack.scopeQuery()).body();
     }
@@ -1267,6 +1329,7 @@ class ExperienceQueryIT {
         stated(event, derived, 1, generation, "OPEN", "3", main, null, soon);
         stated(event, moneyline, 1, generation, "OPEN", null, null, null, soon);
         stated(event, left, 1, generation, "SUSPENDED", "2", null, "SUPERSEDED_GENERATION", soon);
+        assigned(event, ExperienceView.MAIN, "total", 1, main, main, derived, left);
 
         var card = card(event);
         published(card, "EventCard");

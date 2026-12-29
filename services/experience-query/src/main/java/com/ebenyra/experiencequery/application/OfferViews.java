@@ -5,7 +5,9 @@ import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.domain.Calculation;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.Freshness;
+import com.ebenyra.experiencequery.domain.LineRole;
 import com.ebenyra.experiencequery.domain.ListedEvent;
+import com.ebenyra.experiencequery.domain.MainLine;
 import com.ebenyra.experiencequery.domain.MarketGroups;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Instant;
@@ -47,7 +49,8 @@ public class OfferViews {
         return mainProfiles.get(scope);
     }
 
-    QueryService.Market market(OfferRow offer, long shownBoardRevision, boolean mixed, Instant now) {
+    /** @param assigned the main market of the family of this market, null when none is stated */
+    QueryService.Market market(OfferRow offer, UUID assigned, long shownBoardRevision, boolean mixed, Instant now) {
         boolean locked = mixed || offer.locked(shownBoardRevision, now);
         var type = offer.type();
         return new QueryService.Market(
@@ -57,9 +60,9 @@ public class OfferViews {
                 type == null ? null : type.templateRevision(),
                 type == null ? null : type.periodCode(),
                 groups.of(offer),
-                offer.lineRole(),
+                offer.lineRole(assigned),
                 offer.line(),
-                offer.mainMarketId(),
+                offer.shownMain(assigned),
                 locked,
                 "CLOSED".equals(offer.state()) ? "CLOSED" : locked ? "SUSPENDED" : "OPEN",
                 offer.stale(shownBoardRevision, now, mixed) ? Freshness.STALE : Freshness.CURRENT,
@@ -72,7 +75,7 @@ public class OfferViews {
 
     /**
      * The cards of events that may be shown, each with its current main markets. Derived lines are left to the markets
-     * of the event, as is a line that the publication no longer covers. Two reads for a whole page.
+     * of the event, as is a line that the publication no longer covers. Three reads for a whole page.
      */
     List<QueryService.Event> cards(Scope scope, List<ListedEvent> listed, Instant now) {
         List<UUID> events = listed.stream().map(one -> one.card().eventId()).toList();
@@ -89,17 +92,26 @@ public class OfferViews {
                 ? store.calculations(scope, events, profile).stream()
                         .collect(Collectors.groupingBy(Calculation::eventId))
                 : Map.of();
+        // By event, so that what is stated for one says nothing about another.
+        Map<UUID, List<MainLine>> lines = priced
+                ? store.mainLines(scope, events, profile).stream().collect(Collectors.groupingBy(MainLine::eventId))
+                : Map.of();
         return listed.stream()
                 .map(one -> card(
                         one,
                         offers.getOrDefault(one.card().eventId(), List.of()),
                         calculations.getOrDefault(one.card().eventId(), List.of()),
+                        MainLine.byMarket(lines.getOrDefault(one.card().eventId(), List.of())),
                         now))
                 .toList();
     }
 
     private QueryService.Event card(
-            ListedEvent listed, List<OfferRow> offers, List<Calculation> calculations, Instant now) {
+            ListedEvent listed,
+            List<OfferRow> offers,
+            List<Calculation> calculations,
+            Map<UUID, UUID> assigned,
+            Instant now) {
         var card = listed.card();
         long revision = listed.board().revision();
         boolean mixed = Calculation.mixed(calculations, revision, now);
@@ -107,6 +119,7 @@ public class OfferViews {
         List<OfferRow> wanted = offers.stream()
                 .map(offer -> offer.covered(current))
                 .filter(offer -> offer.line() == null || !offer.superseded())
+                .filter(offer -> offer.lineRole(assigned.get(offer.marketId())) != LineRole.DERIVED)
                 .sorted(Comparator.<OfferRow, String>comparing(
                                 offer -> offer.type().periodCode())
                         .thenComparing(offer -> offer.type().templateId().toString())
@@ -118,7 +131,7 @@ public class OfferViews {
             if (summaries.size() < MAX_SUMMARIES
                     && selections + offer.selections().size() <= MAX_SUMMARY_SELECTIONS) {
                 selections += offer.selections().size();
-                summaries.add(market(offer, revision, mixed, now));
+                summaries.add(market(offer, assigned.get(offer.marketId()), revision, mixed, now));
             }
         }
         return new QueryService.Event(

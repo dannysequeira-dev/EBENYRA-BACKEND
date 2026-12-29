@@ -2,6 +2,7 @@ package com.ebenyra.marketpublication.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.OfferStore;
+import com.ebenyra.marketpublication.domain.FamilyMainLine;
 import com.ebenyra.marketpublication.domain.Invalidation;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
@@ -69,6 +70,63 @@ public class JdbcOfferStore implements OfferStore {
                 .query((row, n) ->
                         new Published(offer(row), json.readValue(row.getString("content"), PricedMarket.class)))
                 .list();
+    }
+
+    private static final String MAIN_LINES = """
+            SELECT profile_id, event_id, family_id, main_market_id, pointer_revision, members, revision
+            FROM main_line WHERE tenant_id = :tenant AND book_id = :book
+            """;
+
+    @Override
+    public Optional<FamilyMainLine> mainLine(Scope scope, UUID profileId, UUID eventId, String familyId) {
+        return statement(
+                        scope,
+                        profileId,
+                        MAIN_LINES + " AND profile_id = :profile AND event_id = :event AND family_id = :family")
+                .param("event", eventId)
+                .param("family", familyId)
+                .query((row, n) -> mainLine(row))
+                .optional();
+    }
+
+    @Override
+    public void saveMainLine(Scope scope, FamilyMainLine line) {
+        statement(scope, line.profileId(), """
+                        INSERT INTO main_line (tenant_id, book_id, profile_id, event_id, family_id, main_market_id,
+                            pointer_revision, members, revision)
+                        VALUES (:tenant, :book, :profile, :event, :family, :market, :pointer, CAST(:members AS json),
+                            :revision)
+                        ON CONFLICT (tenant_id, book_id, profile_id, event_id, family_id) DO UPDATE SET
+                            main_market_id = :market, pointer_revision = :pointer, members = CAST(:members AS json),
+                            revision = :revision""")
+                .param("event", line.eventId())
+                .param("family", line.familyId())
+                .param("market", line.marketId())
+                .param("pointer", line.pointerRevision())
+                .param("members", json.writeValueAsString(line.marketIds()))
+                .param("revision", line.revision())
+                .update();
+    }
+
+    @Override
+    public List<FamilyMainLine> mainLines(Scope scope, List<UUID> eventIds) {
+        return jdbc.sql(MAIN_LINES + " AND event_id IN (:events) ORDER BY event_id, profile_id, family_id")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("events", eventIds)
+                .query((row, n) -> mainLine(row))
+                .list();
+    }
+
+    private FamilyMainLine mainLine(ResultSet row) throws SQLException {
+        return new FamilyMainLine(
+                row.getObject("profile_id", UUID.class),
+                row.getObject("event_id", UUID.class),
+                row.getString("family_id"),
+                row.getObject("main_market_id", UUID.class),
+                row.getLong("pointer_revision"),
+                List.of(json.readValue(row.getString("members"), UUID[].class)),
+                row.getLong("revision"));
     }
 
     @Override

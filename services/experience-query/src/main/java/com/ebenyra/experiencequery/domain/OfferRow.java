@@ -63,17 +63,28 @@ public record OfferRow(
     }
 
     /**
-     * From what the publication states, never from which other lines are offered. A derived price names its main line;
-     * any other line is taken as primary, as odds are stated for the main line of a configured family only.
+     * From what the publication states, never from which other lines are offered. Only the assignment of the family makes
+     * a line primary; a price that names a main line is derived; anything else has no role.
+     *
+     * @param assigned the main market of the family of this market, null when none is stated
      */
-    public LineRole lineRole() {
+    public LineRole lineRole(UUID assigned) {
         if (superseded()) {
             return LineRole.NOT_APPLICABLE;
         }
-        if (mainMarketId != null) {
-            return LineRole.DERIVED;
+        if (assigned != null) {
+            return assigned.equals(marketId) ? LineRole.PRIMARY : LineRole.DERIVED;
         }
-        return line == null ? LineRole.NOT_APPLICABLE : LineRole.PRIMARY;
+        return mainMarketId != null ? LineRole.DERIVED : LineRole.NOT_APPLICABLE;
+    }
+
+    /** The main market that this one is shown beside: none for the main line itself. */
+    public UUID shownMain(UUID assigned) {
+        return switch (lineRole(assigned)) {
+            case PRIMARY -> null;
+            case DERIVED -> assigned != null ? assigned : mainMarketId;
+            case NOT_APPLICABLE -> mainMarketId;
+        };
     }
 
     /**

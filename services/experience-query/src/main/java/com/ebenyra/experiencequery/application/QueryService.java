@@ -11,6 +11,7 @@ import com.ebenyra.experiencequery.domain.Calculation;
 import com.ebenyra.experiencequery.domain.Freshness;
 import com.ebenyra.experiencequery.domain.LineRole;
 import com.ebenyra.experiencequery.domain.ListedEvent;
+import com.ebenyra.experiencequery.domain.MainLine;
 import com.ebenyra.experiencequery.domain.MarketGroups;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Clock;
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -218,7 +220,7 @@ public class QueryService {
         if (limit < 1 || limit > MAX_MARKETS) {
             throw Problem.invalid("INVALID_REQUEST", "A page holds 1 to " + MAX_MARKETS + " markets");
         }
-        Predicate<OfferRow> wanted = wanted(group);
+        requireGroup(group);
         String prefix = "ALL".equals(group) ? "" : group + "." + views.groups().version() + ".";
         UUID after = after(prefix, cursor);
         // One snapshot, so that the offers are judged against the board they are shown with.
@@ -233,6 +235,8 @@ public class QueryService {
             var calculations = store.calculations(scope, List.of(eventId), main);
             boolean mixed = Calculation.mixed(calculations, board.revision(), now);
             UUID current = Calculation.current(calculations, board.revision(), now);
+            Map<UUID, UUID> assigned = MainLine.byMarket(store.mainLines(scope, List.of(eventId), main));
+            Predicate<OfferRow> wanted = wanted(group, assigned);
             // By market identifier, as their text sorts, so that a page can say where the next one starts.
             List<OfferRow> page = store.offers(scope, eventId).stream()
                     .filter(offer -> offer.profileId().equals(main))
@@ -248,7 +252,8 @@ public class QueryService {
                     eventId,
                     board.revision(),
                     shown.stream()
-                            .map(offer -> views.market(offer, board.revision(), mixed, now))
+                            .map(offer ->
+                                    views.market(offer, assigned.get(offer.marketId()), board.revision(), mixed, now))
                             .toList(),
                     page.size() > limit ? prefix + shown.getLast().marketId() : null,
                     position(scope),
@@ -274,6 +279,8 @@ public class QueryService {
             var calculations = store.calculations(scope, List.of(eventId), main);
             var market = views.market(
                     offer.covered(Calculation.current(calculations, board.revision(), now)),
+                    MainLine.byMarket(store.mainLines(scope, List.of(eventId), main))
+                            .get(marketId),
                     board.revision(),
                     Calculation.mixed(calculations, board.revision(), now),
                     now);
@@ -281,12 +288,17 @@ public class QueryService {
         });
     }
 
-    private Predicate<OfferRow> wanted(String group) {
+    /** Refuses an unknown group before anything is read. */
+    private void requireGroup(String group) {
+        wanted(group, Map.of());
+    }
+
+    private Predicate<OfferRow> wanted(String group, Map<UUID, UUID> assigned) {
         if ("ALL".equals(group)) {
             return offer -> true;
         }
         if ("DERIVATIVES".equals(group)) {
-            return offer -> offer.lineRole() == LineRole.DERIVED;
+            return offer -> offer.lineRole(assigned.get(offer.marketId())) == LineRole.DERIVED;
         }
         var classification = Arrays.stream(MarketGroups.Group.values())
                 .filter(one -> one.name().equals(group))

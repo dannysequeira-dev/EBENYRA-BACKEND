@@ -44,11 +44,23 @@ public record Instruction(
             List<UUID> withdrawnMarketIds,
             Move move,
             List<Move> followed,
-            List<FamilyUsed> families) {
+            List<FamilyUsed> families,
+            List<MainAssignment> mainLines) {
         public Publication {
             withdrawnMarketIds = withdrawnMarketIds == null ? List.of() : List.copyOf(withdrawnMarketIds);
             followed = followed == null ? List.of() : List.copyOf(followed);
             families = families == null ? List.of() : List.copyOf(families);
+            mainLines = mainLines == null ? List.of() : List.copyOf(mainLines);
+        }
+
+        public Publication(
+                UUID eventId,
+                Long expectedBoardRevision,
+                List<UUID> withdrawnMarketIds,
+                Move move,
+                List<Move> followed,
+                List<FamilyUsed> families) {
+            this(eventId, expectedBoardRevision, withdrawnMarketIds, move, followed, families, List.of());
         }
 
         public Publication(
@@ -72,7 +84,13 @@ public record Instruction(
         }
 
         public Publication with(Move resolved) {
-            return new Publication(eventId, expectedBoardRevision, withdrawnMarketIds, resolved, followed, families);
+            return new Publication(
+                    eventId, expectedBoardRevision, withdrawnMarketIds, resolved, followed, families, mainLines);
+        }
+
+        public Publication assigning(List<MainAssignment> assigned) {
+            return new Publication(
+                    eventId, expectedBoardRevision, withdrawnMarketIds, move, followed, families, assigned);
         }
     }
 
@@ -83,6 +101,19 @@ public record Instruction(
      * @param familyId derived from the market owner's definitions, never taken from the caller
      */
     public record Move(UUID fromMarketId, UUID toMarketId, Long expectedRevision, String familyId) {}
+
+    /**
+     * Which market is the main line of a family, stated with the publication so that it takes effect with the prices.
+     *
+     * @param marketId null until the pointer has been read, and for a family without a configuration or a pointer
+     * @param revision of the main-line pointer once this publication is applied
+     * @param marketIds markets of the family that the instruction prices, and the main line
+     */
+    public record MainAssignment(String familyId, UUID marketId, long revision, List<UUID> marketIds) {
+        public MainAssignment {
+            marketIds = List.copyOf(marketIds);
+        }
+    }
 
     /** The configuration of a family of alternate lines that a calculation was made with, and who made it. */
     public record FamilyUsed(UUID templateId, String periodCode, String conditions, long version, String author) {}
@@ -152,7 +183,30 @@ public record Instruction(
                         withdrawnMarketIds,
                         publication.move(),
                         publication.followed(),
-                        families));
+                        families,
+                        publication.mainLines()));
+    }
+
+    /** The same instruction with what it states about the main lines; what the caller asked for stays. */
+    public Instruction assigning(List<MainAssignment> assigned) {
+        requireOpen();
+        return new Instruction(
+                id,
+                idempotencyKey,
+                profileId,
+                type,
+                state,
+                actor,
+                reason,
+                policyVersion,
+                markets,
+                requestHash,
+                refusalCode,
+                generationId,
+                prices,
+                receivedAt,
+                decidedAt,
+                publication.assigning(assigned));
     }
 
     public static Instruction received(

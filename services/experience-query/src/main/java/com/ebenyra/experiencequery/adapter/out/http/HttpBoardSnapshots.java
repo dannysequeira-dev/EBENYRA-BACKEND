@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.BoardSnapshots;
 import com.ebenyra.experiencequery.domain.BoardRow;
+import com.ebenyra.experiencequery.domain.MainLine;
 import com.ebenyra.experiencequery.domain.MarketType;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
@@ -77,6 +78,7 @@ public final class HttpBoardSnapshots implements BoardSnapshots {
         }
         List<BoardRow> boards = new ArrayList<>();
         List<OfferRow> offers = new ArrayList<>();
+        List<MainLine> mainLines = new ArrayList<>();
         for (JsonNode event : body.path("events")) {
             UUID id = uuid(event, "eventId");
             boards.add(new BoardRow(
@@ -88,6 +90,26 @@ public final class HttpBoardSnapshots implements BoardSnapshots {
                     event.path("authorityUntil").isString() ? instant(event, "authorityUntil") : null));
             if (!event.path("offers").isArray()) {
                 throw unavailable();
+            }
+            // A publication owner from before main lines states none, which gives no line a role.
+            if (event.has("mainLines") && !event.path("mainLines").isArray()) {
+                throw unavailable();
+            }
+            for (JsonNode line : event.path("mainLines")) {
+                if (!line.path("marketIds").isArray()) {
+                    throw unavailable();
+                }
+                mainLines.add(new MainLine(
+                        id,
+                        uuid(line, "profileId"),
+                        text(line, "familyId"),
+                        uuid(line, "marketId"),
+                        number(line, "pointerRevision"),
+                        line.path("marketIds")
+                                .valueStream()
+                                .map(one -> UUID.fromString(one.asString()))
+                                .toList(),
+                        number(line, "revision")));
             }
             for (JsonNode offer : event.path("offers")) {
                 offers.add(new OfferRow(
@@ -121,7 +143,7 @@ public final class HttpBoardSnapshots implements BoardSnapshots {
                         offer.path("cause").asString(null)));
             }
         }
-        return new Page(boards, offers, body.path("next").isString() ? uuid(body, "next") : null);
+        return new Page(boards, offers, mainLines, body.path("next").isString() ? uuid(body, "next") : null);
     }
 
     private static String text(JsonNode node, String field) {

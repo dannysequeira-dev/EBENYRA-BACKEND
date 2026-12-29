@@ -58,9 +58,13 @@ final class ExperienceView {
                 "--ebenyra.experience.grouping.markets[2].template-id=" + GROUPED,
                 "--ebenyra.experience.grouping.markets[2].template-revision=1",
                 "--ebenyra.experience.grouping.markets[2].period-code=QUARTER_1",
-                "--ebenyra.experience.grouping.markets[2].group=DERIVATIVES");
+                "--ebenyra.experience.grouping.markets[2].group=PLAYER_PROPS");
         // Given twice, an argument is read as both values joined, so the unreachable owner is only a default.
         var given = new java.util.ArrayList<>(java.util.Arrays.asList(extra));
+        boolean ownPort = given.stream().anyMatch(argument -> argument.startsWith("--server.port="));
+        String[] kept = java.util.Arrays.stream(base)
+                .filter(argument -> !ownPort || !argument.startsWith("--server.port="))
+                .toArray(String[]::new);
         if (given.stream().noneMatch(argument -> argument.startsWith("--EBENYRA_BOARD_URL="))) {
             given.add("--EBENYRA_BOARD_URL=http://127.0.0.1:1");
         }
@@ -72,7 +76,7 @@ final class ExperienceView {
             }
         }
         return ExperienceQueryApplication.builder()
-                .run(java.util.stream.Stream.concat(java.util.Arrays.stream(base), given.stream())
+                .run(java.util.stream.Stream.concat(java.util.Arrays.stream(kept), given.stream())
                         .toArray(String[]::new));
     }
 

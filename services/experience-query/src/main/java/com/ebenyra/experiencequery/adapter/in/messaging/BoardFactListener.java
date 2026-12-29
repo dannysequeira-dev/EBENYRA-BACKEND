@@ -160,7 +160,8 @@ public class BoardFactListener implements FactHandler {
                                 uuid(payload, "templateId"),
                                 Math.toIntExact(number(payload, "templateRevision")),
                                 text(payload, "periodCode"))
-                        : null);
+                        : null,
+                "OPEN".equals(state) ? null : payload.path("cause").asString(null));
     }
 
     /** A fact whose envelope does not match what it states is not applied. */

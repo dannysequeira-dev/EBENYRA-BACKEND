@@ -3,11 +3,11 @@ package com.ebenyra.experiencequery.adapter.in.web;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.QueryService;
+import com.ebenyra.experiencequery.domain.Freshness;
 import com.ebenyra.experiencequery.domain.MarketGroups;
 import com.ebenyra.infrastructure.platform.Caller;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +31,8 @@ public class QueryController {
             String nextCursor,
             long projectionGeneration,
             String streamCursor,
-            Instant asOf) {
+            Instant asOf,
+            Freshness freshness) {
         public Page {
             data = List.copyOf(data);
         }
@@ -39,7 +40,13 @@ public class QueryController {
 
     /** @param streamCursor from where changes are followed; of several pages, follow from the first one's */
     public record MarketsPage(
-            UUID eventId, long boardRevision, List<QueryService.Market> data, String nextCursor, String streamCursor) {
+            UUID eventId,
+            long boardRevision,
+            List<QueryService.Market> data,
+            String nextCursor,
+            String streamCursor,
+            Instant asOf,
+            Freshness freshness) {
         public MarketsPage {
             data = List.copyOf(data);
         }
@@ -78,7 +85,8 @@ public class QueryController {
                 Cursor.write(query, events.next()),
                 events.projectionGeneration(),
                 StreamCursor.write(scope, events.position()),
-                events.asOf());
+                events.asOf(),
+                Freshness.CURRENT);
     }
 
     @GetMapping("/{eventId}")
@@ -102,7 +110,7 @@ public class QueryController {
             @RequestParam(defaultValue = "50") int limit) {
         caller.require("experience:read");
         Scope scope = caller.scope(tenantId, bookId);
-        var page = queries.markets(scope, eventId, group(group), cursor, limit);
+        var page = queries.markets(scope, eventId, group, cursor, limit);
         // How often a market that no entry places elsewhere is served: a sign of a template still to be configured.
         page.data().stream()
                 .filter(market -> market.group() == MarketGroups.Group.OTHER)
@@ -113,17 +121,8 @@ public class QueryController {
                 page.boardRevision(),
                 page.data(),
                 page.nextCursor(),
-                StreamCursor.write(scope, page.position()));
-    }
-
-    /** Null stands for ALL. */
-    private static MarketGroups.Group group(String name) {
-        if ("ALL".equals(name)) {
-            return null;
-        }
-        return Arrays.stream(MarketGroups.Group.values())
-                .filter(group -> group.name().equals(name))
-                .findFirst()
-                .orElseThrow(() -> Problem.invalid("INVALID_REQUEST", "There is no such market group"));
+                StreamCursor.write(scope, page.position()),
+                page.asOf(),
+                page.freshness());
     }
 }

@@ -15,6 +15,7 @@ import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.experiencequery.domain.TickerEntry;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ConfigurableApplicationContext;
+import tools.jackson.databind.JsonNode;
 
 /** What S35 shows for facts that arrive late, early, between two others or contradicting. Facts are applied directly. */
 class ExperienceQueryIT {
@@ -107,6 +109,7 @@ class ExperienceQueryIT {
                         1,
                         soon,
                         List.of(new OfferRow.Selection("HOME", "+100", "2.00")),
+                        null,
                         null,
                         null,
                         null),
@@ -219,6 +222,7 @@ class ExperienceQueryIT {
                         1,
                         soon,
                         List.of(new OfferRow.Selection("HOME", american, "2.00")),
+                        null,
                         null,
                         null,
                         null),
@@ -1105,7 +1109,7 @@ class ExperienceQueryIT {
 
         String path = "/v1/events/" + event + "/markets" + stack.scopeQuery();
         assertThat(view(path).body().get("data")).hasSize(5);
-        for (var expected : java.util.Map.of("GAME_PROPS", half, "DERIVATIVES", quarter, "OTHER", unnamed)
+        for (var expected : java.util.Map.of("GAME_PROPS", half, "PLAYER_PROPS", quarter, "OTHER", unnamed)
                 .entrySet()) {
             var data = view(path + "&group=" + expected.getKey()).body().get("data");
             assertThat(data).hasSize(1);
@@ -1113,7 +1117,12 @@ class ExperienceQueryIT {
                     .isEqualTo(expected.getValue().toString());
             assertThat(data.get(0).get("group").asString()).isEqualTo(expected.getKey());
         }
-        assertThat(view(path + "&group=PLAYER_PROPS").body().get("data")).isEmpty();
+        // Derived lines are a role, not a classification; the earlier filter still lists them.
+        var lines = view(path + "&group=DERIVATIVES").body().get("data");
+        assertThat(lines).hasSize(1);
+        assertThat(lines.get(0).get("marketId").asString()).isEqualTo(derived.toString());
+        assertThat(lines.get(0).get("group").asString()).isEqualTo("MAIN");
+        assertThat(lines.get(0).get("lineRole").asString()).isEqualTo("DERIVED");
         // The line of a family names its main market; a market of no family names none.
         assertThat(view(path).body().get("data")).allSatisfy(market -> {
             boolean ofFamily = derived.toString().equals(market.get("marketId").asString());
@@ -1159,7 +1168,8 @@ class ExperienceQueryIT {
                         java.util.List.of(new OfferRow.Selection("OUTCOME:OVER", "-110", "1.9090")),
                         null,
                         mainMarket,
-                        type),
+                        type,
+                        null),
                 null);
     }
 
@@ -1185,5 +1195,221 @@ class ExperienceQueryIT {
         assertThat(shown(contradicted)).isFalse();
         board(contradicted, 2, "ON_BOARD", soon);
         assertThat(shown(contradicted)).isFalse();
+    }
+
+    private static final MarketType MAIN_TYPE =
+            new MarketType(ExperienceView.GROUPED_SPORT, ExperienceView.GROUPED, 1, "REGULATION");
+
+    private void stated(
+            UUID event,
+            UUID market,
+            long revision,
+            UUID generation,
+            String state,
+            String line,
+            UUID mainMarket,
+            String cause,
+            Instant until) {
+        projection.offered(
+                delivery("MarketOpened", market, revision, "stated" + state + generation + line + cause),
+                new OfferRow(
+                        event,
+                        ExperienceView.MAIN,
+                        market,
+                        revision,
+                        state,
+                        1,
+                        generation,
+                        revision,
+                        1,
+                        until,
+                        List.of(new OfferRow.Selection("OUTCOME:OVER", "-110", "1.9090")),
+                        line,
+                        mainMarket,
+                        MAIN_TYPE,
+                        cause),
+                null);
+    }
+
+    private JsonNode card(UUID event) {
+        return view("/v1/events/" + event + stack.scopeQuery()).body();
+    }
+
+    private static Map<String, JsonNode> byMarket(JsonNode markets) {
+        Map<String, JsonNode> found = new HashMap<>();
+        markets.forEach(market -> found.put(market.get("marketId").asString(), market));
+        return found;
+    }
+
+    private static void published(JsonNode value, String definition) throws java.io.IOException {
+        var required = CatalogStack.JSON
+                .readTree(java.nio.file.Path.of(
+                        "../../specs/011-odds-pricing-realtime/contracts/realtime.v1.schema.json"))
+                .get("$defs")
+                .get(definition)
+                .get("required")
+                .valueStream()
+                .map(JsonNode::asString)
+                .toList();
+        assertThat(value.propertyNames()).containsExactlyInAnyOrderElementsOf(required);
+    }
+
+    @Test
+    void aCardCarriesTheMainMarketsWithTheirLineRoleAndNoDerivedOrWithdrawnLine() throws Exception {
+        UUID event = UUID.randomUUID();
+        UUID generation = UUID.randomUUID();
+        UUID main = UUID.randomUUID();
+        UUID derived = UUID.randomUUID();
+        UUID moneyline = UUID.randomUUID();
+        UUID left = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+        stated(event, main, 1, generation, "OPEN", "2.5", null, null, soon);
+        stated(event, derived, 1, generation, "OPEN", "3", main, null, soon);
+        stated(event, moneyline, 1, generation, "OPEN", null, null, null, soon);
+        stated(event, left, 1, generation, "SUSPENDED", "2", null, "SUPERSEDED_GENERATION", soon);
+
+        var card = card(event);
+        published(card, "EventCard");
+        var summaries = byMarket(card.get("mainMarkets"));
+        assertThat(summaries).containsOnlyKeys(main.toString(), moneyline.toString());
+        published(summaries.get(main.toString()), "Market");
+        assertThat(summaries.get(main.toString()).get("lineRole").asString()).isEqualTo("PRIMARY");
+        assertThat(summaries.get(main.toString()).get("line").asString()).isEqualTo("2.5");
+        assertThat(summaries.get(moneyline.toString()).get("lineRole").asString())
+                .isEqualTo("NOT_APPLICABLE");
+        assertThat(card.get("moreMainMarkets").asBoolean()).isFalse();
+        assertThat(view("/v1/events" + stack.scopeQuery() + "&limit=50").body().get("data"))
+                .filteredOn(
+                        listed -> event.toString().equals(listed.get("eventId").asString()))
+                .containsExactly(card);
+
+        // The same offer on the card, among the markets of the event and read alone.
+        var markets =
+                byMarket(ExperienceView.markets(experience, stack, event).body().get("data"));
+        assertThat(markets).hasSize(4);
+        assertThat(markets.get(main.toString())).isEqualTo(summaries.get(main.toString()));
+        assertThat(markets.get(derived.toString()).get("lineRole").asString()).isEqualTo("DERIVED");
+        assertThat(markets.get(left.toString()).get("lineRole").asString()).isEqualTo("NOT_APPLICABLE");
+        assertThat(markets.get(left.toString()).get("freshness").asString()).isEqualTo("STALE");
+        assertThat(markets.get(left.toString()).get("locked").asBoolean()).isTrue();
+        for (UUID market : List.of(main, derived, moneyline, left)) {
+            var alone = view("/v1/markets/" + market + "/prices" + stack.scopeQuery())
+                    .body();
+            assertThat(alone.get("eventId").asString()).isEqualTo(event.toString());
+            assertThat(alone.get("data")).isEqualTo(markets.get(market.toString()));
+            assertThat(alone.get("freshness")).isEqualTo(alone.get("data").get("freshness"));
+        }
+
+        // A trader's hold keeps the price current and takes it off offer.
+        stated(event, moneyline, 2, generation, "SUSPENDED", null, null, "TRADER_SUSPENDED", soon);
+        var held = view("/v1/markets/" + moneyline + "/prices" + stack.scopeQuery())
+                .body()
+                .get("data");
+        assertThat(held.get("freshness").asString()).isEqualTo("CURRENT");
+        assertThat(held.get("availability").asString()).isEqualTo("SUSPENDED");
+
+        // An expired price is neither current nor on offer, wherever it is read.
+        stated(event, main, 2, generation, "OPEN", "2.5", null, null, past);
+        var expired = byMarket(card(event).get("mainMarkets")).get(main.toString());
+        assertThat(expired.get("freshness").asString()).isEqualTo("STALE");
+        assertThat(expired.get("availability").asString()).isEqualTo("SUSPENDED");
+        assertThat(expired.get("locked").asBoolean()).isTrue();
+
+        // A card is bounded and says that there is more.
+        for (int i = 0; i < 8; i++) {
+            stated(event, UUID.randomUUID(), 1, generation, "OPEN", null, null, null, soon);
+        }
+        assertThat(card(event).get("mainMarkets")).hasSize(8);
+        assertThat(card(event).get("moreMainMarkets").asBoolean()).isTrue();
+
+        // Off the board the market is answered like an unknown one.
+        board(event, 2, "OFF_BOARD", null);
+        assertThat(view("/v1/markets/" + main + "/prices" + stack.scopeQuery()).status())
+                .isEqualTo(404);
+        assertThat(view("/v1/markets/" + UUID.randomUUID() + "/prices" + stack.scopeQuery())
+                        .status())
+                .isEqualTo(404);
+        assertThat(view("/v1/markets/" + main + "/prices?tenantId=" + stack.tenant + "&bookId=" + UUID.randomUUID())
+                        .status())
+                .isEqualTo(403);
+        assertThat(view("/v1/markets/not-a-market/prices" + stack.scopeQuery()).status())
+                .isEqualTo(400);
+    }
+
+    @Test
+    void lateAndRepeatedFactsNeverTakeAConnectedClientBackAndAReplayEndsInTheSameState() throws Exception {
+        UUID event = UUID.randomUUID();
+        UUID market = UUID.randomUUID();
+        UUID generation = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+        stated(event, market, 1, generation, "OPEN", "2.5", null, null, soon);
+        String from = streamCursor();
+        String watch = "{\"eventId\":\"" + event + "\"}";
+        try (var live = LiveClient.gateway(CatalogStack.url(experience));
+                var client = new LiveClient(live, experience, stack, "event.markets", watch, from)) {
+            client.next("SUBSCRIBED");
+            String cursor = from;
+            stated(event, market, 3, generation, "OPEN", "2.5", null, null, soon);
+            var first = client.next("DELTA");
+            assertThat(first.get("previousCursor").asString()).isEqualTo(cursor);
+            cursor = first.get("cursor").asString();
+            assertThat(version(first)).isEqualTo(3);
+
+            // An older fact after a newer one and the newer one again: neither is a change.
+            stated(event, market, 2, generation, "OPEN", "2.5", null, null, soon);
+            stated(event, market, 3, generation, "OPEN", "2.5", null, null, soon);
+            stated(event, market, 4, generation, "OPEN", "2.5", null, null, soon);
+            var second = client.next("DELTA");
+            // Each frame applies on the one before, so a client sees a lost, repeated or reordered one.
+            assertThat(second.get("previousCursor").asString()).isEqualTo(cursor);
+            assertThat(version(second)).isEqualTo(4);
+
+            // A client that goes back to an older position is told the same state again, not the states between.
+            try (var again = new LiveClient(live, experience, stack, "event.markets", watch, from)) {
+                again.next("SUBSCRIBED");
+                var replayed = again.next("DELTA");
+                assertThat(replayed.get("previousCursor").asString()).isEqualTo(from);
+                assertThat(replayed.get("cursor")).isEqualTo(second.get("cursor"));
+                assertThat(version(replayed)).isEqualTo(4);
+            }
+        }
+    }
+
+    private static long version(JsonNode delta) {
+        return delta.get("changes")
+                .get(0)
+                .get("markets")
+                .get("data")
+                .get(0)
+                .get("publicationVersion")
+                .asLong();
+    }
+
+    @Test
+    void aClientConnectedWhileTheViewRestartsIsLockedAndToldToReadAgain() throws Exception {
+        UUID event = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+        int port;
+        try (var socket = new java.net.ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        var first = restartable(port);
+        try (var live = LiveClient.gateway("http://localhost:" + port);
+                var client = new LiveClient(live, first, stack, "events.board", "{\"view\":\"ALL\"}", streamCursor())) {
+            client.next("SUBSCRIBED");
+            first.close();
+            client.next("STALE");
+            try (var second = restartable(port)) {
+                assertThat(second.isRunning()).isTrue();
+                var told = client.next("RESNAPSHOT_REQUIRED");
+                assertThat(told.get("subscriptionId").asString()).isNotEmpty();
+            }
+        } finally {
+            first.close();
+        }
+    }
+
+    private static ConfigurableApplicationContext restartable(int port) {
+        return ExperienceView.start(stack, "--server.port=" + port);
     }
 }

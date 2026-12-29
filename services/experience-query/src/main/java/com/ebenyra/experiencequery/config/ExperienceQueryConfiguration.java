@@ -9,6 +9,7 @@ import com.ebenyra.experiencequery.adapter.out.http.HttpEventCards;
 import com.ebenyra.experiencequery.adapter.out.http.HttpTradingFeed;
 import com.ebenyra.experiencequery.application.CardService;
 import com.ebenyra.experiencequery.application.NavigationService;
+import com.ebenyra.experiencequery.application.OfferViews;
 import com.ebenyra.experiencequery.application.ProjectionService;
 import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.RebuildService;
@@ -91,8 +92,12 @@ public class ExperienceQueryConfiguration {
 
     @Bean
     StreamService streamService(
-            StreamStore stream, ProjectionStore store, UnitOfWork transaction, ExperienceProperties properties) {
-        return new StreamService(stream, store, transaction, Clock.systemUTC(), scopes(properties));
+            StreamStore stream,
+            ProjectionStore store,
+            UnitOfWork transaction,
+            ExperienceProperties properties,
+            OfferViews views) {
+        return new StreamService(stream, store, transaction, Clock.systemUTC(), scopes(properties), views);
     }
 
     @Bean
@@ -168,21 +173,26 @@ public class ExperienceQueryConfiguration {
     }
 
     @Bean
-    QueryService queryService(
-            ProjectionStore store,
-            StreamStore stream,
-            UnitOfWork transaction,
-            ServiceAuthProperties callers,
-            ExperienceProperties properties) {
-        CallerPolicy.requireExplicitScopes(
-                callers,
-                Set.of("experience:read", "experience:rebuild", "stream:read", "trading:ticker", "ticker:read"));
+    OfferViews offerViews(ProjectionStore store, ExperienceProperties properties) {
         Map<Scope, UUID> mainProfiles = properties.mainProfiles().stream()
                 .map(entry -> entry.split("/", 3))
                 .collect(Collectors.toMap(
                         parts -> new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1])),
                         parts -> UUID.fromString(parts[2])));
-        return new QueryService(store, stream, transaction, Clock.systemUTC(), mainProfiles, groups(properties));
+        return new OfferViews(store, mainProfiles, groups(properties));
+    }
+
+    @Bean
+    QueryService queryService(
+            ProjectionStore store,
+            StreamStore stream,
+            UnitOfWork transaction,
+            ServiceAuthProperties callers,
+            OfferViews views) {
+        CallerPolicy.requireExplicitScopes(
+                callers,
+                Set.of("experience:read", "experience:rebuild", "stream:read", "trading:ticker", "ticker:read"));
+        return new QueryService(store, stream, transaction, Clock.systemUTC(), views);
     }
 
     /** A market named twice stops the service: which entry holds would be an accident of order. */

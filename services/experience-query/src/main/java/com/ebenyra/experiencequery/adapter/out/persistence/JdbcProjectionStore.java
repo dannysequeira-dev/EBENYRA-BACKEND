@@ -3,6 +3,7 @@ package com.ebenyra.experiencequery.adapter.out.persistence;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.domain.BoardRow;
+import com.ebenyra.experiencequery.domain.Calculation;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.ListedEvent;
 import com.ebenyra.experiencequery.domain.MarketType;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -163,15 +165,16 @@ public class JdbcProjectionStore implements ProjectionStore {
         int changed = statement(scope, row.eventId(), """
                         INSERT INTO offer (tenant_id, book_id, profile_id, market_id, event_id, revision, state,
                             board_revision, generation_id, price_version, market_revision, valid_until, selections, line, main_market_id,
-                            sport_id, template_id, template_revision, period_code)
+                            sport_id, template_id, template_revision, period_code, cause)
                         VALUES (:tenant, :book, :profile, :market, :event, :revision, :state, :boardRevision,
                             :generation, :priceVersion, :marketRevision, :until, CAST(:selections AS json), :line, :main,
-                            :sport, :template, :templateRevision, :period)
+                            :sport, :template, :templateRevision, :period, :cause)
                         ON CONFLICT (tenant_id, book_id, profile_id, market_id) DO UPDATE SET revision = :revision,
                             state = :state, board_revision = :boardRevision, generation_id = :generation,
                             price_version = :priceVersion, market_revision = :marketRevision, valid_until = :until,
                             selections = CAST(:selections AS json), line = :line, main_market_id = :main,
-                            sport_id = :sport, template_id = :template, template_revision = :templateRevision, period_code = :period
+                            sport_id = :sport, template_id = :template, template_revision = :templateRevision,
+                            period_code = :period, cause = :cause
                         WHERE offer.revision < :revision""")
                 .param("profile", row.profileId())
                 .param("market", row.marketId())
@@ -192,6 +195,7 @@ public class JdbcProjectionStore implements ProjectionStore {
                         row.type() == null ? null : row.type().templateRevision(),
                         Types.INTEGER)
                 .param("period", row.type() == null ? null : row.type().periodCode(), Types.VARCHAR)
+                .param("cause", row.cause(), Types.VARCHAR)
                 .update();
         if (changed > 0) {
             log.append(scope, row.eventId(), before);
@@ -383,36 +387,96 @@ public class JdbcProjectionStore implements ProjectionStore {
                 .single();
     }
 
+    private static final String OFFERS = """
+            SELECT event_id, profile_id, market_id, revision, state, board_revision, generation_id,
+                price_version, market_revision, valid_until, selections, line, main_market_id,
+                sport_id, template_id, template_revision, period_code, cause
+            FROM offer WHERE tenant_id = :tenant AND book_id = :book
+            """;
+
     @Override
     public List<OfferRow> offers(Scope scope, UUID eventId) {
-        return statement(scope, eventId, """
-                        SELECT event_id, profile_id, market_id, revision, state, board_revision, generation_id,
-                            price_version, market_revision, valid_until, selections, line, main_market_id,
-                            sport_id, template_id, template_revision, period_code
-                        FROM offer WHERE tenant_id = :tenant AND book_id = :book AND event_id = :event
-                        ORDER BY profile_id, market_id""")
-                .query((row, n) -> new OfferRow(
+        return statement(scope, eventId, OFFERS + " AND event_id = :event ORDER BY profile_id, market_id")
+                .query((row, n) -> offer(row))
+                .list();
+    }
+
+    @Override
+    public List<OfferRow> offers(Scope scope, List<UUID> eventIds, UUID profileId, Set<UUID> templateIds) {
+        if (eventIds.isEmpty() || profileId == null || templateIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql(OFFERS + " AND event_id IN (:events) AND profile_id = :profile AND template_id IN (:templates)")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("events", eventIds)
+                .param("profile", profileId)
+                .param("templates", templateIds)
+                .query((row, n) -> offer(row))
+                .list();
+    }
+
+    @Override
+    public List<Calculation> calculations(Scope scope, List<UUID> eventIds, UUID profileId) {
+        if (eventIds.isEmpty() || profileId == null) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                        SELECT event_id, state, board_revision, generation_id, max(valid_until) AS until
+                        FROM offer
+                        WHERE tenant_id = :tenant AND book_id = :book AND event_id IN (:events)
+                            AND profile_id = :profile
+                        GROUP BY event_id, state, board_revision, generation_id""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("events", eventIds)
+                .param("profile", profileId)
+                .query((row, n) -> new Calculation(
                         row.getObject("event_id", UUID.class),
-                        row.getObject("profile_id", UUID.class),
-                        row.getObject("market_id", UUID.class),
-                        row.getLong("revision"),
                         row.getString("state"),
                         row.getLong("board_revision"),
                         row.getObject("generation_id", UUID.class),
-                        row.getLong("price_version"),
-                        row.getLong("market_revision"),
-                        row.getTimestamp("valid_until").toInstant(),
-                        json.readValue(row.getString("selections"), new TypeReference<List<OfferRow.Selection>>() {}),
-                        row.getString("line"),
-                        row.getObject("main_market_id", UUID.class),
-                        row.getObject("sport_id", UUID.class) == null
-                                ? null
-                                : new MarketType(
-                                        row.getObject("sport_id", UUID.class),
-                                        row.getObject("template_id", UUID.class),
-                                        row.getInt("template_revision"),
-                                        row.getString("period_code"))))
+                        row.getTimestamp("until").toInstant()))
                 .list();
+    }
+
+    @Override
+    public Optional<UUID> eventOf(Scope scope, UUID profileId, UUID marketId) {
+        return jdbc.sql("""
+                        SELECT event_id FROM offer
+                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
+                            AND market_id = :market""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("profile", profileId)
+                .param("market", marketId)
+                .query(UUID.class)
+                .optional();
+    }
+
+    private OfferRow offer(ResultSet row) throws SQLException {
+        return new OfferRow(
+                row.getObject("event_id", UUID.class),
+                row.getObject("profile_id", UUID.class),
+                row.getObject("market_id", UUID.class),
+                row.getLong("revision"),
+                row.getString("state"),
+                row.getLong("board_revision"),
+                row.getObject("generation_id", UUID.class),
+                row.getLong("price_version"),
+                row.getLong("market_revision"),
+                row.getTimestamp("valid_until").toInstant(),
+                json.readValue(row.getString("selections"), new TypeReference<List<OfferRow.Selection>>() {}),
+                row.getString("line"),
+                row.getObject("main_market_id", UUID.class),
+                row.getObject("sport_id", UUID.class) == null
+                        ? null
+                        : new MarketType(
+                                row.getObject("sport_id", UUID.class),
+                                row.getObject("template_id", UUID.class),
+                                row.getInt("template_revision"),
+                                row.getString("period_code")),
+                row.getString("cause"));
     }
 
     /**

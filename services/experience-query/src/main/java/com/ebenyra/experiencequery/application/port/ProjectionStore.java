@@ -2,12 +2,14 @@ package com.ebenyra.experiencequery.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.domain.BoardRow;
+import com.ebenyra.experiencequery.domain.Calculation;
 import com.ebenyra.experiencequery.domain.ListedEvent;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import com.ebenyra.experiencequery.domain.Offering;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** The rows of the projection. Every write is guarded by the revision it carries, so that order does not matter. */
@@ -78,4 +80,13 @@ public interface ProjectionStore {
     long generation();
 
     List<OfferRow> offers(Scope scope, UUID eventId);
+
+    /** The offers of one profile for markets of those templates, of all the events at once. */
+    List<OfferRow> offers(Scope scope, List<UUID> eventIds, UUID profileId, Set<UUID> templateIds);
+
+    /** The calculations that the offers of one profile name, of all the events at once. */
+    List<Calculation> calculations(Scope scope, List<UUID> eventIds, UUID profileId);
+
+    /** The event for which the profile offers the market, or offered it. */
+    Optional<UUID> eventOf(Scope scope, UUID profileId, UUID marketId);
 }

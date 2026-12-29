@@ -51,14 +51,16 @@ public class StreamController {
         caller.require("stream:read");
         var live = sessions.require(session, RealtimeSession.Audience.PLAYER).scope();
         Scope scope = caller.scope(live.tenantId(), live.bookId());
-        var markets = queries.markets(scope, eventId, null, null, MAX_WATCHED_MARKETS);
+        var markets = queries.markets(scope, eventId, "ALL", null, MAX_WATCHED_MARKETS);
         // Of more markets than one page holds, the rest is read over HTTP from nextCursor.
         return new QueryController.MarketsPage(
                 markets.eventId(),
                 markets.boardRevision(),
                 markets.data(),
                 markets.nextCursor(),
-                markets.position() == null ? null : StreamCursor.write(scope, markets.position()));
+                markets.position() == null ? null : StreamCursor.write(scope, markets.position()),
+                markets.asOf(),
+                markets.freshness());
     }
 
     @GetMapping

@@ -35,6 +35,7 @@ public final class Routes {
             new Route("GET", "/player/v1/events", PLAYER, EXPERIENCE, "/v1/events"),
             new Route("GET", "/player/v1/events/{id}", PLAYER, EXPERIENCE, "/v1/events/{id}"),
             new Route("GET", "/player/v1/events/{id}/markets", PLAYER, EXPERIENCE, "/v1/events/{id}/markets"),
+            new Route("GET", "/player/v1/markets/{id}/prices", PLAYER, EXPERIENCE, "/v1/markets/{id}/prices"),
             new Route("GET", "/player/v1/sports/navigation", PLAYER, EXPERIENCE, "/v1/sports/navigation"),
             new Route("GET", "/player/v1/sports/{id}/competitions", PLAYER, EXPERIENCE, "/v1/sports/{id}/competitions"),
             new Route(

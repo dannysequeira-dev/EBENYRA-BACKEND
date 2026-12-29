@@ -7,16 +7,18 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.application.port.StreamStore;
 import com.ebenyra.experiencequery.domain.BoardRow;
-import com.ebenyra.experiencequery.domain.EventCard;
+import com.ebenyra.experiencequery.domain.Freshness;
+import com.ebenyra.experiencequery.domain.LineRole;
 import com.ebenyra.experiencequery.domain.ListedEvent;
 import com.ebenyra.experiencequery.domain.MarketGroups;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** What a player of a book may see now. An event that may not be shown is answered like an unknown one. */
 public class QueryService {
@@ -28,18 +30,11 @@ public class QueryService {
     private final StreamStore stream;
     private final UnitOfWork transaction;
     private final Clock clock;
-    private final Map<Scope, UUID> mainProfiles;
-    private final MarketGroups groups;
+    private final OfferViews views;
 
     public QueryService(
-            ProjectionStore store,
-            StreamStore stream,
-            UnitOfWork transaction,
-            Clock clock,
-            Map<Scope, UUID> mainProfiles,
-            MarketGroups groups) {
-        this.mainProfiles = Map.copyOf(mainProfiles);
-        this.groups = groups;
+            ProjectionStore store, StreamStore stream, UnitOfWork transaction, Clock clock, OfferViews views) {
+        this.views = views;
         this.store = store;
         this.stream = stream;
         this.transaction = transaction;
@@ -80,9 +75,13 @@ public class QueryService {
             Named sport,
             Named competition,
             Named season,
-            List<Competitor> participants) {
+            List<Competitor> participants,
+            Freshness freshness,
+            List<Market> mainMarkets,
+            boolean moreMainMarkets) {
         public Event {
             participants = List.copyOf(participants);
+            mainMarkets = List.copyOf(mainMarkets);
         }
     }
 
@@ -99,19 +98,30 @@ public class QueryService {
         }
     }
 
+    /**
+     * One offer as a player sees it.
+     *
+     * @param locked no price of it may be taken as on offer
+     * @param availability OPEN, SUSPENDED or CLOSED; never OPEN while locked
+     */
     public record Market(
             UUID marketId,
             UUID profileId,
+            UUID templateId,
+            Integer templateRevision,
+            String periodCode,
+            MarketGroups.Group group,
+            LineRole lineRole,
+            String line,
+            UUID mainMarketId,
             boolean locked,
+            String availability,
+            Freshness freshness,
             UUID generationId,
             long priceVersion,
             long publicationVersion,
             Instant validUntil,
-            List<OfferRow.Selection> selections,
-            String line,
-            UUID mainMarketId,
-            MarketGroups.Group group,
-            String periodCode) {
+            List<OfferRow.Selection> selections) {
         public Market {
             selections = List.copyOf(selections);
         }
@@ -119,11 +129,26 @@ public class QueryService {
 
     /** @param nextCursor the market to continue after, null on the last page */
     public record Markets(
-            UUID eventId, long boardRevision, List<Market> data, String nextCursor, StreamService.Position position) {
+            UUID eventId,
+            long boardRevision,
+            List<Market> data,
+            String nextCursor,
+            StreamService.Position position,
+            Instant asOf,
+            Freshness freshness) {
         public Markets {
             data = List.copyOf(data);
         }
     }
+
+    /** The current offer of one market. */
+    public record Price(
+            UUID eventId,
+            long boardRevision,
+            Market data,
+            StreamService.Position position,
+            Instant asOf,
+            Freshness freshness) {}
 
     public Events events(Scope scope, View view, Narrowing narrowing, After after, int limit) {
         if (limit < 1 || limit > MAX_PAGE) {
@@ -150,34 +175,17 @@ public class QueryService {
                             generation,
                             found.getLast().card().scheduledStart(),
                             found.getLast().card().eventId());
-            return new Events(found.stream().map(QueryService::event).toList(), next, generation, position(scope), now);
+            return new Events(views.cards(scope, found, now), next, generation, position(scope), now);
         });
     }
 
     public Event event(Scope scope, UUID eventId) {
         return transaction.snapshot(() -> {
             requireReadable();
-            return store.shown(scope, eventId, View.ALL.statuses, clock.instant())
-                    .map(QueryService::event)
-                    .orElseThrow(Problem::notFound);
+            Instant now = clock.instant();
+            var listed = store.shown(scope, eventId, View.ALL.statuses, now).orElseThrow(Problem::notFound);
+            return views.cards(scope, List.of(listed), now).getFirst();
         });
-    }
-
-    static Event event(ListedEvent listed) {
-        var card = listed.card();
-        return new Event(
-                card.eventId(),
-                listed.board().sportingStatus(),
-                listed.board().revision(),
-                listed.board().authorityUntil(),
-                card.scheduledStart(),
-                named(listed, card.sport()),
-                named(listed, card.competition()),
-                named(listed, card.season()),
-                card.participants().stream()
-                        .map(one -> new Competitor(
-                                one.participant().id(), listed.names().get(one.participant()), one.role()))
-                        .toList());
     }
 
     /** Read in the snapshot of what is shown; null for a book whose changes are not followed. */
@@ -185,10 +193,6 @@ public class QueryService {
         return stream.head(scope)
                 .map(head -> new StreamService.Position(head.epoch(), head.lastSequence()))
                 .orElse(null);
-    }
-
-    private static Named named(ListedEvent listed, EventCard.Ref ref) {
-        return ref == null ? null : new Named(ref.id(), listed.names().get(ref));
     }
 
     private static UUID after(String prefix, String cursor) {
@@ -205,12 +209,16 @@ public class QueryService {
         throw Problem.invalid("INVALID_CURSOR", "The cursor is not of this list");
     }
 
-    /** @param group null for every market; a cursor belongs to the group and grouping version that gave it */
-    public Markets markets(Scope scope, UUID eventId, MarketGroups.Group group, String cursor, int limit) {
+    /**
+     * @param group ALL, a classification, or DERIVATIVES for the derived lines of every classification; a cursor belongs
+     *     to the group and grouping version that gave it
+     */
+    public Markets markets(Scope scope, UUID eventId, String group, String cursor, int limit) {
         if (limit < 1 || limit > MAX_MARKETS) {
             throw Problem.invalid("INVALID_REQUEST", "A page holds 1 to " + MAX_MARKETS + " markets");
         }
-        String prefix = group == null ? "" : group.name() + "." + groups.version() + ".";
+        Predicate<OfferRow> wanted = wanted(group);
+        String prefix = "ALL".equals(group) ? "" : group + "." + views.groups().version() + ".";
         UUID after = after(prefix, cursor);
         // One snapshot, so that the offers are judged against the board they are shown with.
         return transaction.snapshot(() -> {
@@ -222,12 +230,11 @@ public class QueryService {
                     .orElseThrow(Problem::notFound);
             List<OfferRow> offers = store.offers(scope, eventId);
             var mixed = OfferRow.mixedProfiles(offers, board.revision(), now);
-            // A player is offered the book's MAIN profile and chooses no other; a book without one offers no price.
-            UUID main = mainProfiles.get(scope);
+            UUID main = views.mainProfile(scope);
             // By market identifier, as their text sorts, so that a page can say where the next one starts.
             List<OfferRow> page = offers.stream()
                     .filter(offer -> offer.profileId().equals(main))
-                    .filter(offer -> group == null || groups.of(offer) == group)
+                    .filter(wanted)
                     .filter(offer ->
                             after == null || offer.marketId().toString().compareTo(after.toString()) > 0)
                     .sorted(Comparator.comparing(offer -> offer.marketId().toString()))
@@ -238,23 +245,52 @@ public class QueryService {
                     eventId,
                     board.revision(),
                     shown.stream()
-                            .map(offer -> new Market(
-                                    offer.marketId(),
-                                    offer.profileId(),
-                                    mixed.contains(offer.profileId()) || offer.locked(board.revision(), now),
-                                    offer.generationId(),
-                                    offer.priceVersion(),
-                                    offer.revision(),
-                                    offer.validUntil(),
-                                    offer.selections(),
-                                    offer.line(),
-                                    offer.mainMarketId(),
-                                    groups.of(offer),
-                                    offer.type() == null ? null : offer.type().periodCode()))
+                            .map(offer -> views.market(offer, board.revision(), mixed.contains(main), now))
                             .toList(),
                     page.size() > limit ? prefix + shown.getLast().marketId() : null,
-                    position(scope));
+                    position(scope),
+                    now,
+                    Freshness.CURRENT);
         });
+    }
+
+    /** The current offer of a market of an event that may be shown; anything else is answered like an unknown one. */
+    public Price price(Scope scope, UUID marketId) {
+        return transaction.snapshot(() -> {
+            requireReadable();
+            Instant now = clock.instant();
+            UUID main = views.mainProfile(scope);
+            if (main == null) {
+                throw Problem.notFound();
+            }
+            UUID eventId = store.eventOf(scope, main, marketId).orElseThrow(Problem::notFound);
+            BoardRow board = store.shown(scope, eventId, View.ALL.statuses, now)
+                    .map(ListedEvent::board)
+                    .orElseThrow(Problem::notFound);
+            List<OfferRow> offers = store.offers(scope, eventId);
+            var mixed = OfferRow.mixedProfiles(offers, board.revision(), now);
+            var market = offers.stream()
+                    .filter(offer ->
+                            offer.profileId().equals(main) && offer.marketId().equals(marketId))
+                    .findFirst()
+                    .map(offer -> views.market(offer, board.revision(), mixed.contains(main), now))
+                    .orElseThrow(Problem::notFound);
+            return new Price(eventId, board.revision(), market, position(scope), now, market.freshness());
+        });
+    }
+
+    private Predicate<OfferRow> wanted(String group) {
+        if ("ALL".equals(group)) {
+            return offer -> true;
+        }
+        if ("DERIVATIVES".equals(group)) {
+            return offer -> offer.lineRole() == LineRole.DERIVED;
+        }
+        var classification = Arrays.stream(MarketGroups.Group.values())
+                .filter(one -> one.name().equals(group))
+                .findFirst()
+                .orElseThrow(() -> Problem.invalid("INVALID_REQUEST", "There is no such market group"));
+        return offer -> views.groups().of(offer) == classification;
     }
 
     private void requireReadable() {

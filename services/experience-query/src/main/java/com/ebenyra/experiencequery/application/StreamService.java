@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
 public class StreamService {
 
     private static final int MAX_ENTRIES = 200;
+    // Each change carries a card with its main markets; this keeps one answer within what the gateway reads and sends.
+    private static final int MAX_CHANGED_EVENTS = 50;
     private static final List<String> VISIBLE = List.of("SCHEDULED", "IN_PROGRESS");
 
     private final StreamStore stream;
@@ -30,9 +32,16 @@ public class StreamService {
     private final UnitOfWork transaction;
     private final Clock clock;
     private final List<Scope> scopes;
+    private final OfferViews views;
 
     public StreamService(
-            StreamStore stream, ProjectionStore store, UnitOfWork transaction, Clock clock, List<Scope> scopes) {
+            StreamStore stream,
+            ProjectionStore store,
+            UnitOfWork transaction,
+            Clock clock,
+            List<Scope> scopes,
+            OfferViews views) {
+        this.views = views;
         this.stream = stream;
         this.store = store;
         this.transaction = transaction;
@@ -90,7 +99,7 @@ public class StreamService {
                     || from.sequence() > head.lastSequence()) {
                 return new Changes(true, List.of(), new Position(head.epoch(), head.lastSequence()), now);
             }
-            var entries = stream.after(scope, from.sequence(), MAX_ENTRIES);
+            var entries = within(stream.after(scope, from.sequence(), MAX_ENTRIES));
             // One change for each event, at its last entry, as it is now.
             Map<UUID, Long> last = new LinkedHashMap<>();
             Set<UUID> heard = new HashSet<>();
@@ -101,9 +110,9 @@ public class StreamService {
                     heard.add(entry.eventId());
                 }
             }
-            Map<UUID, QueryService.Event> shown = store.shown(scope, List.copyOf(last.keySet()), VISIBLE, now).stream()
-                    .map(QueryService::event)
-                    .collect(Collectors.toMap(QueryService.Event::eventId, event -> event));
+            Map<UUID, QueryService.Event> shown =
+                    views.cards(scope, store.shown(scope, List.copyOf(last.keySet()), VISIBLE, now), now).stream()
+                            .collect(Collectors.toMap(QueryService.Event::eventId, event -> event));
             var changes = last.entrySet().stream()
                     .filter(one -> shown.containsKey(one.getKey()) || heard.contains(one.getKey()))
                     .map(one -> new Change(one.getValue(), one.getKey(), shown.get(one.getKey())))
@@ -111,5 +120,16 @@ public class StreamService {
             long read = entries.isEmpty() ? from.sequence() : entries.getLast().sequence();
             return new Changes(false, changes, new Position(head.epoch(), read), now);
         });
+    }
+
+    /** The leading entries that name no more events than one answer carries; the rest are read next. */
+    private static List<StreamStore.Entry> within(List<StreamStore.Entry> entries) {
+        Set<UUID> events = new HashSet<>();
+        int taken = 0;
+        while (taken < entries.size()
+                && (events.contains(entries.get(taken).eventId()) || events.size() < MAX_CHANGED_EVENTS)) {
+            events.add(entries.get(taken++).eventId());
+        }
+        return entries.subList(0, taken);
     }
 }

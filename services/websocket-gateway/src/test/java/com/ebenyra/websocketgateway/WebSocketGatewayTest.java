@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -14,6 +18,7 @@ import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -35,6 +40,9 @@ class WebSocketGatewayTest {
 
     private static final String SPORT = UUID.randomUUID().toString();
 
+    /** The session of a client that takes nothing; its view changes on every read and is large. */
+    private static final String SLOW_SESSION = UUID.randomUUID().toString();
+
     private static volatile boolean revoked;
     private static HttpServer stub;
     private static ConfigurableApplicationContext gateway;
@@ -53,15 +61,25 @@ class WebSocketGatewayTest {
             String answer;
             if (path.endsWith("redemptions")) {
                 status = asked.contains("spent") ? 404 : 200;
-                answer = "{\"sessionId\":\"" + UUID.randomUUID() + "\",\"tenantId\":\"" + TENANT
+                String session = asked.contains("slow-")
+                        ? SLOW_SESSION
+                        : UUID.randomUUID().toString();
+                answer = "{\"sessionId\":\"" + session + "\",\"tenantId\":\"" + TENANT
                         + "\",\"bookId\":\"" + BOOK + "\",\"expiresAt\":\""
                         + Instant.now().plusSeconds(120) + "\"}";
             } else if (revoked) {
                 status = 404;
                 answer = "{}";
+            } else if (path.endsWith("/markets") && query.contains(SLOW_SESSION)) {
+                answer = "{\"eventId\":\"" + EVENT + "\",\"data\":\"" + "x".repeat(400_000) + "\"}";
+            } else if (query.contains(SLOW_SESSION)) {
+                long next = Long.parseLong(query.replaceAll(".*cursor=c(\\d+).*", "$1")) + 1;
+                answer = "{\"resnapshot\":false,\"cursor\":\"c" + next
+                        + "\",\"asOf\":\"now\",\"changes\":[{\"sequence\":" + next + ",\"eventId\":\"" + EVENT
+                        + "\",\"event\":{}}]}";
             } else if (path.endsWith("/markets")) {
                 answer = "{\"eventId\":\"" + EVENT + "\",\"boardRevision\":1,\"data\":[],\"nextCursor\":null,"
-                        + "\"streamCursor\":\"c2\"}";
+                        + "\"streamCursor\":\"c2\",\"asOf\":\"2026-01-01T00:00:00Z\",\"freshness\":\"CURRENT\"}";
             } else if (query.contains("cursor=c1")) {
                 answer = "{\"resnapshot\":false,\"cursor\":\"c2\",\"asOf\":\"now\",\"changes\":[{\"sequence\":2,"
                         + "\"eventId\":\"" + EVENT
@@ -223,5 +241,67 @@ class WebSocketGatewayTest {
         assertThat(frames.next()).contains("SUBSCRIBED");
         assertThat(frames.next()).contains(EVENT, "\"sportingStatus\":\"IN_PROGRESS\"");
         socket.abort();
+    }
+
+    /** Opens a socket by hand, so that nothing on this side ever takes what the gateway sends. */
+    private static Socket deaf() throws IOException {
+        var socket = new Socket();
+        socket.setReceiveBufferSize(4096);
+        socket.setSoTimeout(5_000);
+        socket.connect(new InetSocketAddress("127.0.0.1", port), 5_000);
+        // Any sixteen bytes: the protocol only asks to have them answered.
+        String nonce = Base64.getEncoder().encodeToString("sixteen bytes ok".getBytes(StandardCharsets.US_ASCII));
+        String handshake = "GET /v1/realtime HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + nonce
+                + "\r\nSec-WebSocket-Version: 13\r\nOrigin: " + ORIGIN
+                + "\r\nSec-WebSocket-Protocol: ebenyra.realtime.v1, ticket.slow-" + "a".repeat(38) + "\r\n\r\n";
+        socket.getOutputStream().write(handshake.getBytes(StandardCharsets.US_ASCII));
+        byte[] text = subscribe(BOOK, "event.markets", "{\"eventId\":\"" + EVENT + "\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        var frame = new ByteArrayOutputStream();
+        // A final text frame, masked with a zero key, of a length that takes two bytes.
+        frame.write(0x81);
+        frame.write(0x80 | 126);
+        frame.write(text.length >> 8);
+        frame.write(text.length & 0xff);
+        frame.write(new byte[4]);
+        frame.write(text);
+        socket.getOutputStream().write(frame.toByteArray());
+        return socket;
+    }
+
+    @Test
+    void aClientThatTakesNothingIsEndedAndHoldsUpNoOtherClient() throws Exception {
+        revoked = false;
+        try (var slow = deaf()) {
+            // The connection is left unread while the gateway fills it and then waits on it.
+            var frames = new Frames();
+            for (int i = 0; i < 3; i++) {
+                Thread.sleep(2_000);
+                WebSocket healthy = connect(frames, ORIGIN, "e".repeat(43));
+                healthy.sendText(subscribe(BOOK, "events.board", "{\"view\":\"ALL\"}"), true)
+                        .join();
+                assertThat(frames.next()).contains("SUBSCRIBED");
+                assertThat(frames.next()).contains("\"DELTA\"");
+                healthy.abort();
+            }
+            // Past the longest the gateway waits on one write.
+            Thread.sleep(40_000);
+
+            Instant end = Instant.now().plusSeconds(60);
+            byte[] taken = new byte[65_536];
+            boolean ended = false;
+            try {
+                while (!ended && Instant.now().isBefore(end)) {
+                    ended = slow.getInputStream().read(taken) < 0;
+                }
+            } catch (SocketTimeoutException silent) {
+                // Still open and only quiet: not ended.
+                ended = false;
+            } catch (SocketException reset) {
+                ended = true;
+            }
+            assertThat(ended).as("the gateway ended the connection").isTrue();
+        }
     }
 }

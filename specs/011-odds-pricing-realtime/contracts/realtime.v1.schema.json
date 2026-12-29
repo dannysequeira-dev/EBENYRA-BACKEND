@@ -314,9 +314,13 @@
           "format": "uuid"
         },
         "event": {
-          "type": [
-            "object",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventCard"
+            },
+            {
+              "type": "null"
+            }
           ],
           "description": "The event card of the player reads, or null when the event is not in the view"
         },
@@ -332,7 +336,9 @@
       "required": [
         "eventId",
         "boardRevision",
-        "data"
+        "data",
+        "asOf",
+        "freshness"
       ],
       "properties": {
         "eventId": {
@@ -346,7 +352,7 @@
           "type": "array",
           "maxItems": 100,
           "items": {
-            "type": "object"
+            "$ref": "#/$defs/Market"
           }
         },
         "nextCursor": {
@@ -359,6 +365,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "freshness": {
+          "enum": [
+            "CURRENT",
+            "STALE"
           ]
         }
       }
@@ -538,6 +554,218 @@
           }
         }
       }
+    },
+    "Market": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "marketId",
+        "profileId",
+        "templateId",
+        "templateRevision",
+        "periodCode",
+        "group",
+        "lineRole",
+        "line",
+        "mainMarketId",
+        "locked",
+        "availability",
+        "freshness",
+        "generationId",
+        "priceVersion",
+        "publicationVersion",
+        "validUntil",
+        "selections"
+      ],
+      "properties": {
+        "marketId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "profileId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "templateId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "templateRevision": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "periodCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "enum": [
+            "MAIN",
+            "GAME_PROPS",
+            "PLAYER_PROPS",
+            "OTHER"
+          ]
+        },
+        "lineRole": {
+          "enum": [
+            "PRIMARY",
+            "DERIVED",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "line": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mainMarketId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "availability": {
+          "enum": [
+            "OPEN",
+            "SUSPENDED",
+            "CLOSED"
+          ]
+        },
+        "freshness": {
+          "enum": [
+            "CURRENT",
+            "STALE"
+          ]
+        },
+        "generationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "priceVersion": {
+          "type": "integer"
+        },
+        "publicationVersion": {
+          "type": "integer"
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "selections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "american",
+              "decimal"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "american": {
+                "type": "string"
+              },
+              "decimal": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "description": "One offer as a player sees it, the same in every read and frame."
+    },
+    "EventCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eventId",
+        "sportingStatus",
+        "boardRevision",
+        "authorityUntil",
+        "scheduledStart",
+        "sport",
+        "competition",
+        "season",
+        "participants",
+        "freshness",
+        "mainMarkets",
+        "moreMainMarkets"
+      ],
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sportingStatus": {
+          "type": "string"
+        },
+        "boardRevision": {
+          "type": "integer"
+        },
+        "authorityUntil": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scheduledStart": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sport": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "competition": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "season": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "participants": {
+          "type": "array"
+        },
+        "freshness": {
+          "enum": [
+            "CURRENT",
+            "STALE"
+          ]
+        },
+        "mainMarkets": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/Market"
+          }
+        },
+        "moreMainMarkets": {
+          "type": "boolean"
+        }
+      },
+      "description": "The event card of the player reads, with its current main markets and no derived line."
     }
   },
   "oneOf": [

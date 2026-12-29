@@ -117,7 +117,8 @@ public final class HttpBoardSnapshots implements BoardSnapshots {
                                         uuid(offer, "templateId"),
                                         Math.toIntExact(number(offer, "templateRevision")),
                                         text(offer, "periodCode"))
-                                : null));
+                                : null,
+                        offer.path("cause").asString(null)));
             }
         }
         return new Page(boards, offers, body.path("next").isString() ? uuid(body, "next") : null);

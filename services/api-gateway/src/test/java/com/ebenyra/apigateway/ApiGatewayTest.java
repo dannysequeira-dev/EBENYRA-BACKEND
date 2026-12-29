@@ -171,6 +171,20 @@ class ApiGatewayTest {
     }
 
     @Test
+    void thePriceOfOneMarketIsForPlayersOnly() {
+        UUID market = UUID.randomUUID();
+        String path = "/player/v1/markets/" + market + "/prices?tenantId=" + TENANT + "&bookId=" + BOOK;
+
+        assertThat(send("GET", path, STAFF, null).statusCode()).isEqualTo(403);
+        assertThat(send("GET", path, PLAYER, null).statusCode()).isEqualTo(200);
+
+        assertThat(RECEIVED)
+                .singleElement()
+                .satisfies(received -> assertThat(received.uri())
+                        .isEqualTo("/v1/markets/" + market + "/prices?tenantId=" + TENANT + "&bookId=" + BOOK));
+    }
+
+    @Test
     void aWriteKeepsItsBodyAndTheRefusalOfTheServiceComesBack() {
         UUID event = UUID.randomUUID();
 

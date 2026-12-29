@@ -33,6 +33,7 @@ final class PublishedProtocol {
             fields(change, DEFINITIONS.get("Change"));
             if (change.has("markets")) {
                 fields(change.get("markets"), DEFINITIONS.get("EventMarkets"));
+                change.get("markets").path("data").forEach(market -> fields(market, DEFINITIONS.get("Market")));
             }
         });
     }

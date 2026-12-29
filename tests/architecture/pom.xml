@@ -56,6 +56,46 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-probability-model</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-pricing-engine</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-sports-feed-adapter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-trading-operations</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-market-publication</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-experience-query</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-api-gateway</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-websocket-gateway</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.tngtech.archunit</groupId>
       <artifactId>archunit</artifactId>
       <version>${archunit.version}</version>

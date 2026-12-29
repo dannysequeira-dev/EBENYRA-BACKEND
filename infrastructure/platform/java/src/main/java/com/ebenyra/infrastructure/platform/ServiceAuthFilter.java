@@ -29,9 +29,16 @@ public final class ServiceAuthFilter extends OncePerRequestFilter {
     private record Registered(byte[] digest, Caller caller, Instant expiresAt) {}
 
     private final List<Registered> registered = new ArrayList<>();
+    private final Set<String> selfAuthenticated;
 
     public ServiceAuthFilter(ServiceAuthProperties properties) {
-        if (properties.callers().isEmpty()) {
+        this(properties, Set.of());
+    }
+
+    /** @param selfAuthenticated exact raw paths that the service authenticates itself */
+    ServiceAuthFilter(ServiceAuthProperties properties, Set<String> selfAuthenticated) {
+        this.selfAuthenticated = Set.copyOf(selfAuthenticated);
+        if (properties.callers().isEmpty() && this.selfAuthenticated.isEmpty()) {
             throw new IllegalStateException("No service callers configured; refusing to start");
         }
         Set<String> digests = new HashSet<>();
@@ -70,6 +77,12 @@ public final class ServiceAuthFilter extends OncePerRequestFilter {
             throw new IllegalStateException("Caller " + name + " scopes must be tenantId/bookId");
         }
         return new Scope(UUID.fromString(parts[0]), UUID.fromString(parts[1]));
+    }
+
+    /** The raw path as received, so that an encoded or decorated form of it is authenticated like anything else. */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return selfAuthenticated.contains(request.getRequestURI());
     }
 
     @Override

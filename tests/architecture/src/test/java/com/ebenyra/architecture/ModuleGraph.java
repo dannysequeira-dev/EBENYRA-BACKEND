@@ -18,6 +18,10 @@ final class ModuleGraph {
 
     static final String GROUP = "com.ebenyra";
     static final String SERVICE_PARENT = "ebenyra-service-parent";
+    /** For executables that the registry makes stateless: it brings no database. */
+    static final String STATELESS_PARENT = "ebenyra-stateless-service-parent";
+
+    private static final Set<String> PARENT_DIRECTORIES = Set.of("services/parent", "services/stateless-parent");
     static final String PURE_PARENT = "ebenyra-pure-parent";
 
     private static final String HEADER = "The following files have been resolved:";
@@ -29,6 +33,8 @@ final class ModuleGraph {
             "infrastructure-platform", Set.of("common-domain", "common-application"),
             "infrastructure-dataaccess", Set.of("common-domain", "common-application"),
             "infrastructure-outbox", Set.of("common-domain", "common-application", "infrastructure-platform"),
+            "infrastructure-messaging",
+                    Set.of("common-domain", "common-application", "infrastructure-platform", "infrastructure-outbox"),
             "infrastructure-recovery-admission",
                     Set.of("common-domain", "common-application", "common-recovery-trust", "infrastructure-platform"));
 
@@ -49,11 +55,18 @@ final class ModuleGraph {
                     "org.postgresql:postgresql",
                     "org.springframework.boot:spring-boot-starter-actuator",
                     "org.springframework.boot:spring-boot-starter-opentelemetry",
+                    "io.micrometer:micrometer-registry-prometheus"),
+            STATELESS_PARENT,
+            Set.of(
+                    "org.springframework.boot:spring-boot-starter-webmvc",
+                    "org.springframework.boot:spring-boot-starter-actuator",
+                    "org.springframework.boot:spring-boot-starter-opentelemetry",
                     "io.micrometer:micrometer-registry-prometheus"));
 
     private static final String PLATFORM = "ebenyra-infrastructure-platform";
     private static final String DATAACCESS = "ebenyra-infrastructure-dataaccess";
     private static final String OUTBOX = "ebenyra-infrastructure-outbox";
+    private static final String MESSAGING = "ebenyra-infrastructure-messaging";
     private static final String ADMISSION = "ebenyra-infrastructure-recovery-admission";
 
     /**
@@ -65,15 +78,23 @@ final class ModuleGraph {
      * leases), so it takes neither. A service that is not listed may declare none, which forces its first
      * infrastructure dependency to be justified here.
      */
-    static final Map<String, Set<String>> EXECUTABLE_INFRASTRUCTURE = Map.of(
-            "wallet", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
-            "ledger", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
-            "transactions", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
-            "reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION),
-            "recovery-control", Set.of(PLATFORM, DATAACCESS),
-            "sports-catalog", Set.of(PLATFORM, DATAACCESS),
-            "event-lifecycle", Set.of(PLATFORM, DATAACCESS),
-            "market-catalog", Set.of(PLATFORM, DATAACCESS));
+    static final Map<String, Set<String>> EXECUTABLE_INFRASTRUCTURE = Map.ofEntries(
+            Map.entry("wallet", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
+            Map.entry("ledger", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
+            Map.entry("transactions", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
+            Map.entry("reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
+            Map.entry("recovery-control", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("sports-catalog", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("event-lifecycle", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
+            Map.entry("market-catalog", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
+            Map.entry("probability-model", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
+            Map.entry("pricing-engine", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
+            Map.entry("sports-feed-adapter", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
+            Map.entry("trading-operations", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
+            Map.entry("market-publication", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
+            Map.entry("experience-query", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
+            Map.entry("api-gateway", Set.of(PLATFORM)),
+            Map.entry("websocket-gateway", Set.of(PLATFORM)));
 
     /** The kinds that are libraries of an executable: a starter belongs to the executable that wires it. */
     private static final Set<String> STARTER_FREE_KINDS =
@@ -163,6 +184,9 @@ final class ModuleGraph {
             } else if (dependency.production() && !allowedExternal(kind, dependency)) {
                 violations.add(module.path() + " may not use " + dependency);
             }
+            if (dependency.production() && stateless(service) && persists(dependency)) {
+                violations.add(module.path() + " is stateless and may not use " + dependency);
+            }
             if (dependency.production() && orm(dependency) && !ormAllowed(service, kind)) {
                 violations.add(module.path() + " takes ORM against the persistence registry (ADR-027): " + dependency);
             }
@@ -194,7 +218,9 @@ final class ModuleGraph {
                 "domain-core".equals(to)
                         || "domain-service".equals(to)
                         || COMMONS.contains(to)
-                        || INFRASTRUCTURE_EDGES.containsKey(to);
+                        || INFRASTRUCTURE_EDGES.containsKey(to)
+                                // Only the messaging of a service reaches the broker transport.
+                                && (!"infrastructure-messaging".equals(to) || "messaging".equals(kind));
             // Another service was refused above: what remains is its own modules and the shared ones.
             case "container", "service" -> true;
             default -> false;
@@ -212,6 +238,19 @@ final class ModuleGraph {
                         && !group.startsWith("org.hibernate");
             default -> true;
         };
+    }
+
+    private static boolean stateless(Registry.Service service) {
+        return service != null && "none-stateless".equals(service.persistence());
+    }
+
+    /** What a database is reached or migrated with. */
+    private static boolean persists(Dependency dependency) {
+        return dependency.groupId().startsWith("org.postgresql")
+                || dependency.groupId().startsWith("org.flywaydb")
+                || "spring-jdbc".equals(dependency.artifactId())
+                || "ebenyra-infrastructure-dataaccess".equals(dependency.artifactId())
+                || "ebenyra-infrastructure-outbox".equals(dependency.artifactId());
     }
 
     private static boolean orm(Dependency dependency) {
@@ -245,8 +284,9 @@ final class ModuleGraph {
             }
             if ("container".equals(module.kind()) || "service".equals(module.kind())) {
                 executable.add(module.path());
-                if (!SERVICE_PARENT.equals(pom.parentArtifactId())) {
-                    violations.add(module.path() + " is an executable and must have the parent " + SERVICE_PARENT);
+                String wanted = stateless(module.service()) ? STATELESS_PARENT : SERVICE_PARENT;
+                if (!wanted.equals(pom.parentArtifactId())) {
+                    violations.add(module.path() + " is an executable and must have the parent " + wanted);
                 }
             }
             if (PURE_KINDS.contains(module.kind()) && !PURE_PARENT.equals(pom.parentArtifactId())) {
@@ -254,15 +294,15 @@ final class ModuleGraph {
             }
         }
         for (Reactor.Pom pom : reactor.values()) {
-            if (executable.contains(pom.path()) || "services/parent".equals(pom.path())) {
+            if (executable.contains(pom.path()) || PARENT_DIRECTORIES.contains(pom.path())) {
                 continue;
             }
             if (pom.namesBootPlugin()) {
                 violations.add(pom.path() + " names the Spring Boot plugin, which only executables use");
             }
             for (Reactor.Pom up = pom; up != null; up = byArtifact.get(up.parentArtifactId())) {
-                if (SERVICE_PARENT.equals(up.parentArtifactId())) {
-                    violations.add(pom.path() + " takes " + SERVICE_PARENT + " and is not an executable");
+                if (SERVICE_PARENT.equals(up.parentArtifactId()) || STATELESS_PARENT.equals(up.parentArtifactId())) {
+                    violations.add(pom.path() + " takes " + up.parentArtifactId() + " and is not an executable");
                     break;
                 }
             }

@@ -1,0 +1,6 @@
+# Only for scripts/check-facts-drill.sh: the board's authority is not renewed while it runs, so that what the drill
+# sees arrived as a fact and not by the publication service asking the fixture owner again.
+services:
+  market-publication:
+    environment:
+      EBENYRA_MAX_AUTHORITY_AGE: 5m

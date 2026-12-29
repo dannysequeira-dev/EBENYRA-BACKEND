@@ -1,0 +1,803 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EBENYRA realtime protocol v1 (subprotocol ebenyra.realtime.v1, sandbox)",
+  "$defs": {
+    "Subscribed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "requestId",
+        "subscriptionId",
+        "cursor"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "SUBSCRIBED"
+        },
+        "requestId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subscriptionId": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string"
+        }
+      }
+    },
+    "Delta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "subscriptionId",
+        "previousCursor",
+        "cursor",
+        "asOf",
+        "changes"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "DELTA"
+        },
+        "subscriptionId": {
+          "type": "string"
+        },
+        "previousCursor": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "asOf": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Change"
+          }
+        }
+      }
+    },
+    "ResnapshotRequired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "subscriptionId"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "RESNAPSHOT_REQUIRED"
+        },
+        "subscriptionId": {
+          "type": "string"
+        }
+      }
+    },
+    "Unsubscribed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "requestId",
+        "subscriptionId"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "UNSUBSCRIBED"
+        },
+        "requestId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subscriptionId": {
+          "type": "string"
+        }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "requestId",
+        "subscriptionId",
+        "code"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "ERROR"
+        },
+        "requestId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subscriptionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "type": "string"
+        }
+      }
+    },
+    "Stale": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "STALE"
+        }
+      }
+    },
+    "Heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "at"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "HEARTBEAT"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "Subscribe": {
+      "type": "object",
+      "required": [
+        "type",
+        "requestId",
+        "channel",
+        "scope",
+        "afterCursor"
+      ],
+      "properties": {
+        "type": {
+          "const": "SUBSCRIBE"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "channel": {
+          "enum": [
+            "sports.navigation",
+            "events.board",
+            "event.markets",
+            "trading.odds-ticker"
+          ]
+        },
+        "scope": {
+          "type": "object",
+          "required": [
+            "tenantId",
+            "bookId"
+          ],
+          "properties": {
+            "tenantId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "bookId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "profileId": {
+              "const": "MAIN"
+            }
+          }
+        },
+        "filter": {
+          "type": "object",
+          "properties": {
+            "view": {
+              "enum": [
+                "ALL",
+                "UPCOMING",
+                "LIVE"
+              ]
+            },
+            "sportId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "competitionId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "seasonId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "eventId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "marketId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "profileId": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "afterCursor": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "Unsubscribe": {
+      "type": "object",
+      "required": [
+        "type",
+        "requestId",
+        "subscriptionId"
+      ],
+      "properties": {
+        "type": {
+          "const": "UNSUBSCRIBE"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "subscriptionId": {
+          "type": "string"
+        }
+      }
+    },
+    "Change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence",
+        "eventId",
+        "event"
+      ],
+      "properties": {
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "event": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventCard"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The event card of the player reads, or null when the event is not in the view"
+        },
+        "markets": {
+          "$ref": "#/$defs/EventMarkets"
+        }
+      }
+    },
+    "EventMarkets": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Only on event.markets, while the event is shown: the page that GET /v1/events/{id}/markets gives, read after the change. Without it for a shown event, the client locks its prices and reads again. Its streamCursor may be ahead of the frame's cursor, from which the client continues.",
+      "required": [
+        "eventId",
+        "boardRevision",
+        "data",
+        "asOf",
+        "freshness"
+      ],
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "boardRevision": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Market"
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "streamCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "freshness": {
+          "enum": [
+            "CURRENT",
+            "STALE"
+          ]
+        }
+      }
+    },
+    "TickerEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence",
+        "kind",
+        "at",
+        "timeSource"
+      ],
+      "properties": {
+        "eventId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profileId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "marketId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "oldLine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "newLine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offerState": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instructionState": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strategy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instructionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "INSTRUCTION",
+            "CALCULATED",
+            "PUBLISHED",
+            "ATTRIBUTION",
+            "GAP"
+          ]
+        },
+        "oldOdds": {
+          "type": "array"
+        },
+        "newOdds": {
+          "type": "array"
+        },
+        "priceVersion": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "refersTo": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "string"
+        },
+        "timeSource": {
+          "enum": [
+            "OWNER",
+            "VIEW"
+          ]
+        }
+      }
+    },
+    "Ticker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "subscriptionId",
+        "previousCursor",
+        "cursor",
+        "entries"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "const": "TICKER"
+        },
+        "subscriptionId": {
+          "type": "string"
+        },
+        "previousCursor": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TickerEntry"
+          }
+        }
+      }
+    },
+    "Market": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "marketId",
+        "profileId",
+        "templateId",
+        "templateRevision",
+        "periodCode",
+        "group",
+        "lineRole",
+        "line",
+        "mainMarketId",
+        "locked",
+        "availability",
+        "freshness",
+        "generationId",
+        "priceVersion",
+        "publicationVersion",
+        "validUntil",
+        "selections"
+      ],
+      "properties": {
+        "marketId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "profileId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "templateId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "templateRevision": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "periodCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "enum": [
+            "MAIN",
+            "GAME_PROPS",
+            "PLAYER_PROPS",
+            "OTHER"
+          ]
+        },
+        "lineRole": {
+          "enum": [
+            "PRIMARY",
+            "DERIVED",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "line": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mainMarketId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "availability": {
+          "enum": [
+            "OPEN",
+            "SUSPENDED",
+            "CLOSED"
+          ]
+        },
+        "freshness": {
+          "enum": [
+            "CURRENT",
+            "STALE"
+          ]
+        },
+        "generationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "priceVersion": {
+          "type": "integer"
+        },
+        "publicationVersion": {
+          "type": "integer"
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "selections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "american",
+              "decimal"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "american": {
+                "type": "string"
+              },
+              "decimal": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "description": "One offer as a player sees it, the same in every read and frame."
+    },
+    "EventCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eventId",
+        "sportingStatus",
+        "boardRevision",
+        "authorityUntil",
+        "scheduledStart",
+        "sport",
+        "competition",
+        "season",
+        "participants",
+        "freshness",
+        "mainMarkets",
+        "moreMainMarkets"
+      ],
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sportingStatus": {
+          "type": "string"
+        },
+        "boardRevision": {
+          "type": "integer"
+        },
+        "authorityUntil": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scheduledStart": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sport": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "competition": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "season": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "participants": {
+          "type": "array"
+        },
+        "freshness": {
+          "enum": [
+            "CURRENT",
+            "STALE"
+          ]
+        },
+        "mainMarkets": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/Market"
+          }
+        },
+        "moreMainMarkets": {
+          "type": "boolean"
+        }
+      },
+      "description": "The event card of the player reads, with its current main markets and no derived line."
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Subscribed"
+    },
+    {
+      "$ref": "#/$defs/Delta"
+    },
+    {
+      "$ref": "#/$defs/ResnapshotRequired"
+    },
+    {
+      "$ref": "#/$defs/Unsubscribed"
+    },
+    {
+      "$ref": "#/$defs/Error"
+    },
+    {
+      "$ref": "#/$defs/Stale"
+    },
+    {
+      "$ref": "#/$defs/Heartbeat"
+    },
+    {
+      "$ref": "#/$defs/Subscribe"
+    },
+    {
+      "$ref": "#/$defs/Unsubscribe"
+    },
+    {
+      "$ref": "#/$defs/Ticker"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+spring:
+  application:
+    name: market-publication
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: market_publication_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: market_publication_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/market_publication
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  auth:
+    callers:
+      operations:
+        token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
+        permissions: ["board:read", "board:write", "publications:write"]
+        scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      experience-query:
+        token-sha256: ${EBENYRA_CALLER_EXPERIENCE_SHA256}
+        permissions: ["board:read"]
+        scopes: ${EBENYRA_CALLER_EXPERIENCE_SCOPES}
+      # probability-model takes down what depends on it (ADR-028).
+      probability-model:
+        token-sha256: ${EBENYRA_CALLER_PROBABILITY_MODEL_SHA256}
+        permissions: ["invalidations:write"]
+        scopes: ${EBENYRA_CALLER_PROBABILITY_MODEL_SCOPES}
+      # sports-feed-adapter takes down what depends on it (ADR-028).
+      sports-feed-adapter:
+        token-sha256: ${EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256}
+        permissions: ["invalidations:write"]
+        scopes: ${EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SCOPES}
+      # pricing-engine takes down what depends on it (ADR-028).
+      pricing-engine:
+        token-sha256: ${EBENYRA_CALLER_PRICING_ENGINE_SHA256}
+        permissions: ["invalidations:write"]
+        scopes: ${EBENYRA_CALLER_PRICING_ENGINE_SCOPES}
+      # trading-operations publishes what a trader instructs, and takes down what a trader holds suspended (ADR-028).
+      trading-operations:
+        token-sha256: ${EBENYRA_CALLER_TRADING_OPERATIONS_SHA256}
+        # Only trading decides main lines, so only it may state them with a publication.
+        permissions: ["publications:write", "main-lines:write", "invalidations:write", "board:read"]
+        scopes: ${EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES}
+  publication:
+    # Synthetic sandbox bound: how long a statement of an owner counts.
+    max-authority-age: ${EBENYRA_MAX_AUTHORITY_AGE:60s}
+    # The event owner is read with this service's own read-only credential.
+    events:
+      url: ${EBENYRA_EVENTS_URL}
+      token: ${EBENYRA_EVENTS_TOKEN}
+    prices:
+      url: ${EBENYRA_PRICING_URL}
+      token: ${EBENYRA_PRICING_TOKEN}
+    markets:
+      url: ${EBENYRA_MARKETS_URL}
+      token: ${EBENYRA_MARKETS_TOKEN}

@@ -67,11 +67,13 @@ final class ArchitectureRules {
             "org.springframework.web.client.RestTemplate",
             "org.springframework.web.reactive.function.client.WebClient",
             "java.net.http.HttpClient",
-            "java.net.Socket");
+            "java.net.Socket",
+            "org.apache.kafka.clients.producer.KafkaProducer");
 
     /** The shared classes that carry out persistence, publication and transactions. */
     static final List<String> SHARED_MECHANISMS = List.of(
             "com.ebenyra.infrastructure.outbox.Outbox",
+            "com.ebenyra.infrastructure.outbox.Inbox",
             "com.ebenyra.infrastructure.dataaccess.CommandReceipts",
             "com.ebenyra.infrastructure.dataaccess.SpringUnitOfWork",
             "com.ebenyra.infrastructure.recoveryadmission.FenceMonitor",
@@ -876,6 +878,32 @@ final class ArchitectureRules {
                 .dependOnClassesThat()
                 .resideInAnyPackage(services.stream().map(s -> s + "..").toArray(String[]::new))
                 .as(shared + " depends on no service");
+    }
+
+    /** Broker client classes live in the transport module and nowhere else (ADR-028). */
+    static ArchRule brokerClientsStayInTransport(String root, String transport) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + "..")
+                .and()
+                .resideOutsideOfPackage(transport + "..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage("org.apache.kafka..", "org.springframework.kafka..")
+                .as("broker client classes of " + root + " live only in " + transport);
+    }
+
+    /** A path that is exempt from bearer authentication is declared by the live gateway and by nobody else. */
+    static ArchRule selfAuthenticatedPathsAreDeclaredOnlyBy(String root, String... owners) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + "..")
+                .and()
+                .resideOutsideOfPackages(owners)
+                .should()
+                .dependOnClassesThat()
+                .haveFullyQualifiedName("com.ebenyra.infrastructure.platform.SelfAuthenticatedPath")
+                .as("only the live gateway of " + root + " exempts a path from bearer authentication");
     }
 
     static ArchRule sharedCodeOwnsNoBusinessConcept(String shared) {

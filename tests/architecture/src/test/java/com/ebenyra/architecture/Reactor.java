@@ -211,6 +211,7 @@ final class Reactor {
                     boolean exempt = pom.path().startsWith("tests/")
                             || pom.path().startsWith("build/")
                             || "services/parent".equals(pom.path())
+                            || "services/stateless-parent".equals(pom.path())
                             || pom.aggregator();
                     if (!exempt) {
                         violations.add("unregistered module in the reactor: " + pom.path());

@@ -1,0 +1,92 @@
+spring:
+  application:
+    name: trading-operations
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: trading_operations_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: trading_operations_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/trading_operations
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  # Where offers that depend on this owner are taken down; unset, nothing is sent (ADR-028).
+  invalidation:
+    types: ["TradingSuspensionChanged"]
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  auth:
+    callers:
+      operations:
+        token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
+        permissions: ["trading:instruct", "trading:publish", "trading:read"]
+        scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      # The board query service, which reads the feed for the staff ticker and does nothing else.
+      experience-query:
+        token-sha256: ${EBENYRA_CALLER_EXPERIENCE_SHA256}
+        permissions: ["trading:read"]
+        scopes: ${EBENYRA_CALLER_EXPERIENCE_SCOPES}
+  # The pricing owner is asked with this service's own credential.
+  pricing:
+    url: ${EBENYRA_PRICING_URL}
+    token: ${EBENYRA_PRICING_TOKEN}
+  # The market owner, read for what a main-line move connects.
+  markets:
+    url: ${EBENYRA_MARKETS_URL}
+    token: ${EBENYRA_MARKETS_TOKEN}
+  # The model registry, read for the version that covers an event when a family is recalculated.
+  models:
+    url: ${EBENYRA_MODELS_URL}
+    token: ${EBENYRA_MODELS_TOKEN}
+  # Following (spec 011): the feed owner is polled, a bounded number of rules per pass.
+  following:
+    feed-url: ${EBENYRA_FEED_URL}
+    feed-token: ${EBENYRA_FEED_TOKEN}
+    poll-delay: ${EBENYRA_FOLLOW_POLL_DELAY:2s}
+    rules-per-pass: ${EBENYRA_FOLLOW_RULES_PER_PASS:50}
+  # The publication owner, asked with this service's own credential.
+  publication:
+    url: ${EBENYRA_PUBLICATION_URL}
+    token: ${EBENYRA_PUBLICATION_TOKEN}

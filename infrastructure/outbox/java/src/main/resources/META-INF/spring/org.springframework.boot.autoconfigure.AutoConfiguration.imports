@@ -1,1 +1,2 @@
 com.ebenyra.infrastructure.outbox.OutboxAutoConfiguration
+com.ebenyra.infrastructure.outbox.InvalidationAutoConfiguration

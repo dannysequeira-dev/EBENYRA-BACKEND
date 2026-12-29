@@ -131,6 +131,11 @@ class RuleDetectionTest {
                         "controlleroutbox",
                         "PublishingEndpoint"),
                 violation(
+                        "controller receives through shared code",
+                        ArchitectureRules.inboundAdaptersOnlyCallUseCases(VIOLATIONS + "controllerinbox"),
+                        "controllerinbox",
+                        "ReceivingEndpoint"),
+                violation(
                         "hidden outbound adapter without a port",
                         ArchitectureRules.outboundAdaptersImplementPorts(VIOLATIONS + "hiddenadapter"),
                         "hiddenadapter",
@@ -346,6 +351,18 @@ class RuleDetectionTest {
                         ArchitectureRules.reachesNoJdkEscape(VIOLATIONS + "escapingcharset"),
                         "escapingcharset",
                         "CharsetChoosingVerifier"),
+                violation(
+                        "broker client outside the transport module",
+                        ArchitectureRules.brokerClientsStayInTransport(
+                                VIOLATIONS + "brokerclient", VIOLATIONS + "brokerclient.transport"),
+                        "brokerclient",
+                        "DirectPublisher"),
+                violation(
+                        "path exempted from authentication outside the live gateway",
+                        ArchitectureRules.selfAuthenticatedPathsAreDeclaredOnlyBy(
+                                VIOLATIONS + "openpath", VIOLATIONS + "openpath.gateway.."),
+                        "openpath",
+                        "SideDoor"),
                 violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),

@@ -72,3 +72,45 @@ groups:
         expr: max by (participant) (ebenyra_recovery_watermark_regression_active) == 1
         labels: {severity: critical}
         annotations: {summary: "The watermark of {{ $labels.participant }} is behind its floor in the same epoch: its database was probably restored without a declared recovery, and the service stays fenced. See docs/operations/disaster-recovery.md"}
+      # Facts and invalidations (ADR-028). See docs/operations/facts-transport.md.
+      - alert: FactsStalled
+        expr: ebenyra_facts_stalled > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} is not reading the facts of {{ $labels.producer }}"}
+      - alert: FactsBlocked
+        expr: ebenyra_facts_blocked > 0
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} stopped at facts of {{ $labels.producer }} until an operator releases it"}
+      - alert: FactsQuarantined
+        expr: increase(ebenyra_facts_quarantined_total[15m]) > 0
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} quarantined a fact of {{ $labels.producer }}; what it names stays blocked"}
+      - alert: FactsUnsent
+        expr: ebenyra_facts_unsent > 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} cannot send its facts"}
+      - alert: InvalidationsUnacknowledged
+        expr: ebenyra_invalidations_unacknowledged > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} could not take down offers that depend on it"}
+      - alert: TradingPublicationStuck
+        expr: ebenyra_trading_publications_oldest_seconds > 300
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} holds an event for an instruction that no owner answers"}
+      - alert: EventCardsMissing
+        expr: ebenyra_experience_cards_unresolved > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} cannot name events of the board; players do not see them"}
+      - alert: TradingLineOutOfBounds
+        expr: increase(ebenyra_trading_follow_skips_total{code="LINE_OUT_OF_BOUNDS"}[10m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} did not follow a provider's line; the old main line is still offered"}
+      - alert: TradingRecalculationRefused
+        expr: increase(ebenyra_trading_recalculations_total{state=~"FAILED|REJECTED"}[10m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} could not recalculate a family; its offers may be down"}

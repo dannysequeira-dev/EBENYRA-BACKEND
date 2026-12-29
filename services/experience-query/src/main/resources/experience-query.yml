@@ -1,0 +1,90 @@
+spring:
+  application:
+    name: experience-query
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: experience_query_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: experience_query_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/experience_query
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  auth:
+    callers:
+      player:
+        token-sha256: ${EBENYRA_CALLER_PLAYER_SHA256}
+        permissions: ["experience:read"]
+        scopes: ${EBENYRA_CALLER_PLAYER_SCOPES}
+      operations:
+        token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
+        permissions: ["experience:rebuild", "trading:ticker"]
+        scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      realtime:
+        token-sha256: ${EBENYRA_CALLER_REALTIME_SHA256}
+        permissions: ["stream:read", "ticker:read"]
+        scopes: ${EBENYRA_CALLER_REALTIME_SCOPES}
+  experience:
+    board:
+      url: ${EBENYRA_BOARD_URL}
+      token: ${EBENYRA_BOARD_TOKEN}
+    # Read-only credentials of the owners of what a card names.
+    events:
+      url: ${EBENYRA_EVENTS_URL}
+      token: ${EBENYRA_EVENTS_TOKEN}
+    catalog:
+      url: ${EBENYRA_CATALOG_URL}
+      token: ${EBENYRA_CATALOG_TOKEN}
+    scopes: ${EBENYRA_PROJECTION_SCOPES}
+    # S13, read once per book and cycle for the staff ticker with a credential that may only read trading.
+    trading:
+      url: ${EBENYRA_TRADING_FEED_URL:}
+      token: ${EBENYRA_TRADING_FEED_TOKEN:}
+    # tenant/book/profile of each book's MAIN pricing profile; a book without one shows no price to players.
+    main-profiles: ${EBENYRA_PROJECTION_MAIN_PROFILES:}
+    # Sport identifiers in the order navigation lists them; the rest follow by identifier.
+    sport-order: ${EBENYRA_PROJECTION_SPORT_ORDER:}

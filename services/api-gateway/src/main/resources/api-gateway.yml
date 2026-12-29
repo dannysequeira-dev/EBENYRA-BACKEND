@@ -1,0 +1,76 @@
+spring:
+  application:
+    name: api-gateway
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 50s
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+  tomcat:
+    max-connections: 512
+    accept-count: 100
+    # Also how long one read of a request or one write of an answer may stall.
+    connection-timeout: 10s
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  # A permission here states that the caller's token is meant for the services behind those routes. Each of them
+  # authenticates the same token and judges permission and scope again.
+  auth:
+    callers:
+      player:
+        token-sha256: ${EBENYRA_CALLER_PLAYER_SHA256}
+        permissions: ["gateway:player"]
+        scopes: ${EBENYRA_CALLER_PLAYER_SCOPES}
+      operations:
+        token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
+        permissions: ["gateway:staff"]
+        scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      synthetic-reference-a:
+        token-sha256: ${EBENYRA_CALLER_SYNTHETIC_PROVIDER_SHA256}
+        permissions: ["gateway:partner"]
+        scopes: ${EBENYRA_CALLER_SYNTHETIC_PROVIDER_SCOPES}
+  gateway:
+    upstreams:
+      experience: ${EBENYRA_EXPERIENCE_URL}
+      trading: ${EBENYRA_TRADING_URL}
+      publication: ${EBENYRA_PUBLICATION_URL}
+      feed: ${EBENYRA_FEED_URL}
+    # The whole exchange with a service. A move of a main line can take 40 s there, with four owner calls in turn.
+    deadline: ${EBENYRA_GATEWAY_DEADLINE:45s}
+    per-second: ${EBENYRA_GATEWAY_PER_SECOND:50}
+    # Player and partner together stay below the total, so that staff always find places. Each request in flight holds up to 256 KiB of body and 2 MiB of answer, copied a few times: 32 fit the heap.
+    in-flight: ${EBENYRA_GATEWAY_IN_FLIGHT:32}
+    per-caller: ${EBENYRA_GATEWAY_PER_CALLER:12}
+    per-upstream: ${EBENYRA_GATEWAY_PER_UPSTREAM:16}

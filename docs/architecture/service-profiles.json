@@ -19,6 +19,7 @@
     {"path": "infrastructure/platform/java", "kind": "infrastructure-platform", "package": "com.ebenyra.infrastructure.platform"},
     {"path": "infrastructure/dataaccess/java", "kind": "infrastructure-dataaccess", "package": "com.ebenyra.infrastructure.dataaccess"},
     {"path": "infrastructure/outbox/java", "kind": "infrastructure-outbox", "package": "com.ebenyra.infrastructure.outbox"},
+    {"path": "infrastructure/messaging/java", "kind": "infrastructure-messaging", "package": "com.ebenyra.infrastructure.messaging"},
     {"path": "infrastructure/recovery-admission/java", "kind": "infrastructure-recovery-admission", "package": "com.ebenyra.infrastructure.recoveryadmission"}
   ],
   "services": [
@@ -80,7 +81,9 @@
       "id": "S08",
       "name": "sports-feed-adapter",
       "profile": "functional-core-adapters",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/sports-feed-adapter", "kind": "service"}]
     },
     {
       "id": "S09",
@@ -107,25 +110,40 @@
       "id": "S11",
       "name": "probability-model",
       "profile": "functional-core-adapters",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/probability-model", "kind": "service"}]
     },
     {
       "id": "S12",
       "name": "pricing-engine",
       "profile": "rich-ddd-hexagonal",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "modular",
+      "modules": [
+        {"path": "services/pricing-engine/pricing-engine-domain/pricing-engine-domain-core", "kind": "domain-core"},
+        {"path": "services/pricing-engine/pricing-engine-domain/pricing-engine-domain-service", "kind": "domain-service"},
+        {"path": "services/pricing-engine/pricing-engine-application", "kind": "application"},
+        {"path": "services/pricing-engine/pricing-engine-dataaccess", "kind": "dataaccess"},
+        {"path": "services/pricing-engine/pricing-engine-integration", "kind": "integration"},
+        {"path": "services/pricing-engine/pricing-engine-container", "kind": "container"}
+      ]
     },
     {
       "id": "S13",
       "name": "trading-operations",
       "profile": "moderate-or-light-ddd-hexagonal",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/trading-operations", "kind": "service"}]
     },
     {
       "id": "S14",
       "name": "market-publication",
       "profile": "simplified-cqrs-orchestration",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/market-publication", "kind": "service"}]
     },
     {
       "id": "S15",
@@ -278,7 +296,9 @@
       "id": "S35",
       "name": "experience-query",
       "profile": "simplified-cqrs-orchestration",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/experience-query", "kind": "service"}]
     }
   ],
   "technical_deployables": [
@@ -294,12 +314,16 @@
     {
       "name": "api-gateway",
       "profile": "infrastructure-oriented",
-      "persistence": "none-stateless"
+      "persistence": "none-stateless",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/api-gateway", "kind": "service"}]
     },
     {
       "name": "websocket-gateway",
       "profile": "infrastructure-oriented",
-      "persistence": "none-stateless"
+      "persistence": "none-stateless",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/websocket-gateway", "kind": "service"}]
     }
   ],
   "persistence_policy": {

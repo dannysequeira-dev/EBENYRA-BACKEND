@@ -6,7 +6,7 @@ top=$(git rev-parse --show-toplevel) || { echo "Not inside a git work tree." >&2
 cd "$top" || { echo "Cannot enter $top." >&2; exit 1; }
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-SERVICES="wallet ledger transactions reconciliation recovery-control sports-catalog event-lifecycle market-catalog"
+SERVICES="wallet ledger transactions reconciliation recovery-control sports-catalog event-lifecycle market-catalog probability-model pricing-engine sports-feed-adapter trading-operations market-publication experience-query api-gateway websocket-gateway"
 # The sandbox is opened with keys that are generated here, each run, and never committed. They live
 # in this directory until the run ends.
 RECOVERY=.artifacts/recovery
@@ -154,6 +154,19 @@ out=$(call "http://ledger:8080/internal/v1/journals/00000000-0000-4000-8000-0000
 echo "$out" | grep -q ' 401' || fail "unauthenticated ledger call was not refused: $out"
 pass "unauthenticated calls are refused"
 
+# The gateways are the services with published ports. The API gateway: it admits listed routes of the caller's audience and nothing else.
+edge() { curl -s -o /dev/null -w '%{http_code}' --max-time 40 "$@" || :; }
+player="Authorization: Bearer synthetic-sandbox-player-token"
+events="http://127.0.0.1:8085/player/v1/events?tenantId=00000000-0000-4000-8000-000000000001&bookId=00000000-0000-4000-8000-000000000002"
+[ "$(edge "$events")" = "401" ] || fail "the gateway answered an unauthenticated request"
+[ "$(edge -H "$player" "$events")" = "200" ] || fail "a player read did not pass the gateway"
+[ "$(edge -H "$player" http://127.0.0.1:8085/staff/v1/trading/history)" = "403" ] || fail "a player reached a staff route"
+[ "$(edge -H "$player" http://127.0.0.1:8085/internal/v1/stream)" = "404" ] || fail "an unlisted path passed the gateway"
+pass "the gateway forwards a listed player read and refuses other audiences and paths"
+[ "$(edge http://127.0.0.1:8086/v1/realtime)" = "403" ] || fail "the live gateway took a handshake without origin or ticket"
+[ "$(edge http://127.0.0.1:8086/internal/v1/stream)" = "401" ] || fail "the live gateway served an unauthenticated path"
+pass "the live gateway refuses a handshake without ticket and serves no other path"
+
 out=$(call --header "Authorization: Bearer synthetic-sandbox-player-account-token" \
   --header "Content-Type: application/json" --header "X-Correlation-Id: smoke-correlation-1" \
   --post-data "{$SCOPE,\"playerRef\":\"00000000-0000-4000-8000-000000000004\",\"currency\":\"XTS\"}" \
@@ -233,10 +246,12 @@ wait_for() {
   done
   fail "$description"
 }
+# Every service of the list, counted so that adding one cannot leave it unscraped.
 prometheus_targets_up() {
+  expected=$(echo "$SERVICES" | wc -w | tr -d ' ')
   compose exec -T prometheus wget -q -O - \
     'http://127.0.0.1:9090/api/v1/query?query=count(up%7Bjob%3D%22ebenyra%22%7D%3D%3D1)' \
-    | grep -q '"8"'
+    | grep -q "\"$expected\""
 }
 money_metrics_present() {
   compose exec -T prometheus wget -q -O - \
@@ -271,7 +286,7 @@ wait_for "the recovery fence alerts are loaded" recovery_alerts_loaded
 wait_for "the recovery fence panel is provisioned" recovery_panel_provisioned
 
 compose logs wallet 2>/dev/null | grep -q '"ecs"' || fail "logs are not structured"
-if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|-(app|owner)-synthetic'; then
+if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|synthetic-[a-z-]+-(invalidation-token|secret)|-(app|owner)-synthetic'; then
   fail "a credential appears in service logs"
 fi
 pass "logs are structured and carry no credential"
@@ -319,10 +334,13 @@ pass "every database restored with identical data and isolation; services and re
 
 # Sports, events and markets: one manual workflow over the shipped images, then the restore of each database.
 sh scripts/catalog-smoke.sh ebenyra-smoke
-if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|-(app|owner)-synthetic'; then
+if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|synthetic-[a-z-]+-(invalidation-token|secret)|-(app|owner)-synthetic'; then
   fail "a credential appears in service logs after traffic"
 fi
 pass "logs carry no credential after the catalog workflow"
+
+# The broker drill over the same images and data (ADR-028).
+sh scripts/check-facts-drill.sh ebenyra-smoke || fail "the facts drill failed"
 
 # Check only the final shutdown, not an earlier stop during a restore drill.
 for s in $SERVICES; do
@@ -340,8 +358,10 @@ for s in $SERVICES; do
 done
 pass "services drain and stop on SIGTERM"
 
+# The broker is not part of the sandbox yet; its image is built and held to the same scan.
+docker compose build --quiet test-broker
 mkdir -p .artifacts/sbom
-for s in $SERVICES; do
+for s in $SERVICES kafka; do
   docker save --output ".artifacts/$s.tar" "ebenyra/$s:local"
   MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd)/.artifacts:/artifacts" \
     -v ebenyra-trivy-cache:/root/.cache "$TRIVY" image --quiet --input "/artifacts/$s.tar" \
@@ -352,5 +372,6 @@ for s in $SERVICES; do
     --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
   rm -f ".artifacts/$s.tar"
 done
+sh scripts/check-facts-access.sh || fail "the broker access lists are not as declared"
 pass "no fixable HIGH or CRITICAL finding; SBOMs written to .artifacts/sbom"
 echo "Image gate passed."

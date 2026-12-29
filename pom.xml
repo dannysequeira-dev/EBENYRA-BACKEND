@@ -25,8 +25,10 @@
     <module>infrastructure/platform/java</module>
     <module>infrastructure/dataaccess/java</module>
     <module>infrastructure/outbox/java</module>
+    <module>infrastructure/messaging/java</module>
     <module>infrastructure/recovery-admission/java</module>
     <module>services/parent</module>
+    <module>services/stateless-parent</module>
     <module>services/wallet</module>
     <module>services/ledger</module>
     <module>services/transactions</module>
@@ -35,6 +37,14 @@
     <module>services/sports-catalog</module>
     <module>services/event-lifecycle</module>
     <module>services/market-catalog</module>
+    <module>services/probability-model</module>
+    <module>services/pricing-engine</module>
+    <module>services/sports-feed-adapter</module>
+    <module>services/trading-operations</module>
+    <module>services/market-publication</module>
+    <module>services/experience-query</module>
+    <module>services/api-gateway</module>
+    <module>services/websocket-gateway</module>
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
     <module>tests/catalog-e2e</module>
@@ -245,6 +255,76 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-market-catalog</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-probability-model</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-domain-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-domain-service</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-application</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-dataaccess</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine-integration</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-pricing-engine</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-sports-feed-adapter</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-trading-operations</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-market-publication</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-experience-query</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-api-gateway</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-websocket-gateway</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-messaging</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

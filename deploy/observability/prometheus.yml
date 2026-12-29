@@ -12,5 +12,13 @@ scrape_configs:
       - {targets: ["reconciliation:9090"], labels: {service: reconciliation}}
       - {targets: ["recovery-control:9090"], labels: {service: recovery-control}}
       - {targets: ["sports-catalog:9090"], labels: {service: sports-catalog}}
+      - {targets: ["probability-model:9090"], labels: {service: probability-model}}
+      - {targets: ["pricing-engine:9090"], labels: {service: pricing-engine}}
+      - {targets: ["sports-feed-adapter:9090"], labels: {service: sports-feed-adapter}}
+      - {targets: ["trading-operations:9090"], labels: {service: trading-operations}}
+      - {targets: ["market-publication:9090"], labels: {service: market-publication}}
+      - {targets: ["experience-query:9090"], labels: {service: experience-query}}
+      - {targets: ["api-gateway:9090"], labels: {service: api-gateway}}
+      - {targets: ["websocket-gateway:9090"], labels: {service: websocket-gateway}}
       - {targets: ["event-lifecycle:9090"], labels: {service: event-lifecycle}}
       - {targets: ["market-catalog:9090"], labels: {service: market-catalog}}

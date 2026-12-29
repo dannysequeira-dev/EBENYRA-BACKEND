@@ -70,7 +70,14 @@ Written to the service's `outbox_event` in the transaction of the change; no rel
 | --- | --- | --- |
 | `MarketTemplateChanged` | `MarketTemplate` | activation or archive of a template |
 | `MarketDefined` | `Market` | a market becomes `DEFINED` |
-| `SelectionDefined` | `Market`, `subject` = selection key | once per selection, with `MarketDefined` |
+| `SelectionDefined` (schema 2) | `MarketSelection`, `subject` = selection key | once per selection, with `MarketDefined` |
+| `MarketArchived` | `Market` | a market is archived, also a draft with no earlier `MarketDefined` |
+
+Changed by Spec 011 (T101). A selection is its own aggregate, derived from tenant, market and selection key; its payload
+names `marketId` and `marketRevision`. New facts are unique on `(aggregate_id, event_type, aggregate_version)`
+(migration `V2`). Earlier `SelectionDefined` rows (aggregate `Market`, schema 1) are kept unchanged and are never to be
+relayed: a consumer starts from a snapshot of this service. Markets archived before this change have no fact. The
+previous binary cannot define a market once `V2` is applied, so roll forward. This does not close RB-7.
 
 The identity of a fact derives from tenant, aggregate, type, aggregate version and subject. The envelope is the one of
 S07 (`contracts/event-lifecycle.md`).

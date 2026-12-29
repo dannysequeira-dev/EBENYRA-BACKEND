@@ -68,8 +68,10 @@ public class MarketController {
 
     @PostMapping
     public MarketView create(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody CreateRequest request) {
-        CommandContext context =
-                context(caller, request.tenantId(), request.bookId(), request.idempotencyKey(), request.reason());
+        // Creating needs its own permission or the right to write; every other change needs the right to write.
+        String permission = caller.has(MarketPermissions.CREATE) ? MarketPermissions.CREATE : MarketPermissions.WRITE;
+        CommandContext context = context(
+                caller, permission, request.tenantId(), request.bookId(), request.idempotencyKey(), request.reason());
         return markets.create(
                 context,
                 new CreateMarket(
@@ -151,11 +153,18 @@ public class MarketController {
     }
 
     private static CommandContext context(Caller caller, ChangeRequest request) {
-        return context(caller, request.tenantId(), request.bookId(), request.idempotencyKey(), request.reason());
+        return context(
+                caller,
+                MarketPermissions.WRITE,
+                request.tenantId(),
+                request.bookId(),
+                request.idempotencyKey(),
+                request.reason());
     }
 
-    private static CommandContext context(Caller caller, UUID tenantId, UUID bookId, String key, String reason) {
-        caller.require(MarketPermissions.WRITE);
+    private static CommandContext context(
+            Caller caller, String permission, UUID tenantId, UUID bookId, String key, String reason) {
+        caller.require(permission);
         var scope = caller.scope(tenantId, bookId);
         return new CommandContext(scope.tenantId(), scope.bookId(), caller.name(), key, reason);
     }

@@ -1,6 +1,6 @@
 # S11 — probability-model
 
-**Design only** | Markets and pricing | P0
+**Built for development use (Spec 011 T201): synthetic models only** | Markets and pricing | P0
 
 Source: Backend Architecture and Microservices v0.1 (03), §5, S11; functional mapping [D12](../../docs/domains/d12.md). See [constitution](../../.specify/memory/constitution.md) and [ADR register](../../docs/adr/README.md).
 
@@ -32,3 +32,17 @@ Use explicitly authorized manual/reference strategy or suspend dependent offers 
 - Specify authorization, redacted audit, correlation, idempotency where applicable, failure states and telemetry.
 - Add service-specific acceptance tests from the mapped domain cards, plus relevant concurrency, replay, recovery and contract tests.
 - No production implementation or external integration before scoped approval. No fabricated implementation or test evidence.
+
+## Implemented (Spec 011)
+
+One finite joint distribution of two counts per version, stated as integer weights over a denominator (evaluator
+`joint-count/1`), for one pinned event revision, period and statistic, with an expiry. Weights and the denominator are
+JSON strings. States move DRAFT, VALIDATED, APPROVED, RETIRED; content, history and facts never change. A snapshot is
+given only for an approved, unexpired version and the event revision it covers. Endpoints under `/internal/v1/models`:
+create, `{id}/versions`, `{id}/versions/{n}/validate|approve|retire`, and reads of a version, its `snapshot` and its
+`history`. Permissions `models:read`, `models:write`, `models:approve`, bound to explicit scopes.
+
+Not built: calibration or backtest evidence, other statistics shapes, participant condition scenarios, a check of the
+pinned identifiers against S06/S07 (the caller states them), maker-checker separation, and any relay of its facts.
+Validation is structural only and claims nothing about predictive quality.
+

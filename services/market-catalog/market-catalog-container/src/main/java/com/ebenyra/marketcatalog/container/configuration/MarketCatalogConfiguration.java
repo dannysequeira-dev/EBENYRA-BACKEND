@@ -44,8 +44,8 @@ public class MarketCatalogConfiguration {
     /** A grant for markets without explicit scopes stops the service. */
     @Bean
     InitializingBean marketCallerPolicy(ServiceAuthProperties callers) {
-        return () ->
-                CallerPolicy.requireExplicitScopes(callers, Set.of(MarketPermissions.READ, MarketPermissions.WRITE));
+        return () -> CallerPolicy.requireExplicitScopes(
+                callers, Set.of(MarketPermissions.READ, MarketPermissions.CREATE, MarketPermissions.WRITE));
     }
 
     @Bean

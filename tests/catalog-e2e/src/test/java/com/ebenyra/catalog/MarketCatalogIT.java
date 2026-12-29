@@ -95,6 +95,22 @@ class MarketCatalogIT {
                 type);
     }
 
+    private static long selectionFacts(UUID market) {
+        return count(
+                "market_catalog",
+                "SELECT count(*) FROM outbox_event WHERE event_type = 'SelectionDefined' AND payload ->> 'marketId' = ?",
+                market.toString());
+    }
+
+    /** The facts of a market and of its selections. */
+    private static long allFacts(UUID market) {
+        return count(
+                "market_catalog",
+                "SELECT count(*) FROM outbox_event WHERE aggregate_id = ? OR payload ->> 'marketId' = ?",
+                market,
+                market.toString());
+    }
+
     @Test
     void aDefinedMarketStatesItsConditionsSelectionsAndPinnedRevisions() {
         var body = markets.marketBody(
@@ -117,11 +133,11 @@ class MarketCatalogIT {
         assertThat(made.get("sport").get("id").asString()).isEqualTo(sport.toString());
         assertThat(ok(markets.read(market)).body()).isEqualTo(made);
         assertThat(facts(market, "MarketDefined")).isOne();
-        assertThat(facts(market, "SelectionDefined")).isEqualTo(3);
+        assertThat(selectionFacts(market)).isEqualTo(3);
         assertThat(facts(windows, "MarketTemplateChanged")).isOne();
         // The same command answers the same and writes nothing again.
         assertThat(ok(markets.market(body)).body()).isEqualTo(made);
-        assertThat(facts(market, "SelectionDefined")).isEqualTo(3);
+        assertThat(selectionFacts(market)).isEqualTo(3);
         assertThat(count("market_catalog", "SELECT count(*) FROM market WHERE event_id = ?", game.event()))
                 .isOne();
     }
@@ -218,7 +234,7 @@ class MarketCatalogIT {
                         .code())
                 .isEqualTo("NOT_DRAFT");
         assertThat(facts(market, "MarketDefined")).isOne();
-        assertThat(facts(market, "SelectionDefined")).isEqualTo(2);
+        assertThat(selectionFacts(market)).isEqualTo(2);
         assertThat(ok(markets.change(market, "archive", 3)).body().get("state").asString())
                 .isEqualTo("ARCHIVED");
 
@@ -586,12 +602,11 @@ class MarketCatalogIT {
         for (var step : List.of(
                 Map.entry("/selections", select), Map.entry("/definition", define), Map.entry("/archive", archive))) {
             var done = ok(post(stack.markets, OPERATIONS, path + step.getKey(), step.getValue()));
-            long written = count("market_catalog", "SELECT count(*) FROM outbox_event WHERE aggregate_id = ?", market);
+            long written = allFacts(market);
             assertThat(ok(post(stack.markets, OPERATIONS, path + step.getKey(), step.getValue()))
                             .body())
                     .isEqualTo(done.body());
-            assertThat(count("market_catalog", "SELECT count(*) FROM outbox_event WHERE aggregate_id = ?", market))
-                    .isEqualTo(written);
+            assertThat(allFacts(market)).isEqualTo(written);
             var changed = new java.util.LinkedHashMap<>(step.getValue());
             changed.put("reason", "another reason");
             assertThat(post(stack.markets, OPERATIONS, path + step.getKey(), changed)
@@ -638,6 +653,88 @@ class MarketCatalogIT {
                             template))
                     .isZero();
         }
+    }
+
+    @Test
+    void everySelectionFactIsItsOwnAggregateAndAnArchiveIsStatedOnce() {
+        UUID market = id(markets.market(total("40.5", true)));
+        int defined = ok(markets.read(market)).body().get("revision").asInt();
+
+        assertThat(count(
+                        "market_catalog",
+                        "SELECT count(DISTINCT aggregate_id) FROM outbox_event WHERE event_type = 'SelectionDefined'"
+                                + " AND aggregate_type = 'MarketSelection' AND schema_version = 2 AND aggregate_id <> ?"
+                                + " AND payload ->> 'marketId' = ? AND payload ->> 'id' = aggregate_id::text"
+                                + " AND payload ->> 'marketRevision' = aggregate_version::text",
+                        market,
+                        market.toString()))
+                .isEqualTo(2);
+        assertThat(facts(market, "MarketArchived")).isZero();
+
+        ok(post(
+                stack.markets,
+                OPERATIONS,
+                MARKETS_API + "/" + market + "/archive",
+                stack.command("expectedRevision", defined)));
+
+        assertThat(count(
+                        "market_catalog",
+                        "SELECT count(*) FROM outbox_event WHERE aggregate_id = ? AND event_type = 'MarketArchived'"
+                                + " AND aggregate_type = 'Market' AND aggregate_version = ?",
+                        market,
+                        defined + 1))
+                .isOne();
+    }
+
+    @Test
+    void theNaturalKeyMigrationKeepsEarlierFactsAndRefusesTheirFormAndARepeatedKey() throws java.sql.SQLException {
+        String schema = "history_" + UUID.randomUUID().toString().replace("-", "");
+        var flyway = org.flywaydb.core.Flyway.configure()
+                .dataSource(
+                        CatalogStack.jdbcUrl("market_catalog"),
+                        "market_catalog_owner",
+                        "market_catalog-owner-synthetic")
+                .schemas(schema)
+                .defaultSchema(schema)
+                .locations("classpath:db/market_catalog");
+        try (var connection = CatalogStack.connect("market_catalog", "owner");
+                var statement = connection.createStatement()) {
+            try {
+                flyway.target("1").load().migrate();
+                statement.execute("SET search_path TO " + schema);
+                UUID market = UUID.randomUUID();
+                statement.execute(factRow("Market", market, "SelectionDefined", "OVER"));
+                statement.execute(factRow("Market", market, "SelectionDefined", "UNDER"));
+
+                flyway.target("latest").load().migrate();
+
+                try (var rows = statement.executeQuery("SELECT count(*) FROM outbox_event")) {
+                    rows.next();
+                    assertThat(rows.getLong(1)).isEqualTo(2);
+                }
+                assertThatThrownBy(() -> statement.execute(factRow("Market", market, "SelectionDefined", "DRAW")))
+                        .hasMessageContaining("selection_fact_has_own_aggregate");
+                statement.execute(factRow("Market", market, "MarketDefined", ""));
+                // Another subject no longer makes the same key another fact.
+                assertThatThrownBy(() -> statement.execute(factRow("Market", market, "MarketDefined", "x")))
+                        .hasMessageContaining("outbox_event_natural_key");
+                UUID selection = UUID.randomUUID();
+                statement.execute(factRow("MarketSelection", selection, "SelectionDefined", "OVER"));
+                assertThatThrownBy(() ->
+                                statement.execute(factRow("MarketSelection", selection, "SelectionDefined", "UNDER")))
+                        .hasMessageContaining("outbox_event_natural_key");
+            } finally {
+                statement.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+            }
+        }
+    }
+
+    private static String factRow(String aggregateType, UUID aggregate, String type, String subject) {
+        return "INSERT INTO outbox_event (event_id, event_type, schema_version, aggregate_type, aggregate_id,"
+                + " aggregate_version, subject, tenant_id, occurred_at, causation_id, actor, producer,"
+                + " idempotency_key, payload, payload_hash) VALUES ('" + UUID.randomUUID() + "', '" + type + "', 1, '"
+                + aggregateType + "', '" + aggregate + "', 1, '" + subject + "', '" + UUID.randomUUID()
+                + "', now(), 'c', 'a', 'market-catalog', 'k', '{}', repeat('0', 64))";
     }
 
     @Test

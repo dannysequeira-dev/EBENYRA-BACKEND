@@ -1,0 +1,761 @@
+{
+  "description": "Wire contracts of the catalog facts (Spec 011 T105). A payload has every required field, any of the optional ones and no other. An absent value is omitted, except where null is named. Types of one 'exclusive' list never occur together at one version of an aggregate. SelectionDefined rows written before schema version 2 name the market as their aggregate and are not relayed. An offer of market-publication counts only while its boardRevision is the revision of the latest EventBoardChanged and before validUntil; offers that stopped counting may be recorded as suspended later or not yet. The aggregate version of an offer fact is the offer revision. An EventBoardChanged without authorityUntil carries no authority; with it, the authority stated at that change, which a later refresh may extend without a fact; from that instant a consumer treats the event as not visible unless a later fact or an owner read says otherwise. Offer facts stored before marketRevision and selections existed are not relayed. A selections value is a list of objects with exactly the strings key, american and decimal. EventBoardAuthorityRenewed extends the authority of the board revision it names and of no other; one that names a revision not yet seen is not applied before that revision is.",
+  "producers": {
+    "sports-catalog": {
+      "exclusive": [
+        [
+          "SportRegistered",
+          "CatalogSchemaUpdated",
+          "CompetitionPublished",
+          "ParticipantChanged"
+        ]
+      ],
+      "facts": {
+        "SportRegistered": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "SPORT"
+          ],
+          "required": {
+            "kind": "string",
+            "id": "uuid",
+            "code": "string",
+            "revision": "integer",
+            "archived": "boolean"
+          },
+          "optional": {
+            "parentId": "uuid|null"
+          }
+        },
+        "CatalogSchemaUpdated": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "SPORT"
+          ],
+          "required": {
+            "kind": "string",
+            "id": "uuid",
+            "code": "string",
+            "revision": "integer",
+            "archived": "boolean"
+          },
+          "optional": {
+            "parentId": "uuid|null"
+          }
+        },
+        "CompetitionPublished": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "COMPETITION"
+          ],
+          "required": {
+            "kind": "string",
+            "id": "uuid",
+            "code": "string",
+            "revision": "integer",
+            "archived": "boolean"
+          },
+          "optional": {
+            "parentId": "uuid|null"
+          }
+        },
+        "ParticipantChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "PARTICIPANT"
+          ],
+          "required": {
+            "kind": "string",
+            "id": "uuid",
+            "code": "string",
+            "revision": "integer",
+            "archived": "boolean"
+          },
+          "optional": {
+            "parentId": "uuid|null"
+          }
+        }
+      }
+    },
+    "event-lifecycle": {
+      "exclusive": [
+        [
+          "EventCreated",
+          "EventScheduled",
+          "EventInProgress",
+          "EventSuspended",
+          "EventPostponed",
+          "EventEnded",
+          "EventCancelled",
+          "EventAbandoned"
+        ]
+      ],
+      "facts": {
+        "EventCreated": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventRescheduled": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventFamilyChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventScheduled": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventInProgress": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventSuspended": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventPostponed": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventEnded": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventCancelled": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        },
+        "EventAbandoned": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Event"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "revision": "integer"
+          },
+          "optional": {
+            "sportId": "uuid",
+            "competitionId": "uuid",
+            "seasonId": "uuid",
+            "previousStatus": "string",
+            "status": "string",
+            "previousScheduledStart": "instant",
+            "scheduledStart": "instant",
+            "statusChangedAt": "instant",
+            "relationshipId": "uuid",
+            "relationshipType": "string",
+            "sourceEventId": "uuid",
+            "targetEventId": "uuid"
+          }
+        }
+      }
+    },
+    "market-catalog": {
+      "exclusive": [
+        [
+          "MarketDefined",
+          "MarketArchived"
+        ]
+      ],
+      "facts": {
+        "MarketDefined": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Market"
+          ],
+          "required": {
+            "id": "uuid",
+            "version": "integer",
+            "eventId": "uuid",
+            "marketTypeId": "uuid",
+            "periodCode": "string",
+            "specifierKey": "string"
+          },
+          "optional": {}
+        },
+        "MarketArchived": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "Market"
+          ],
+          "required": {
+            "id": "uuid",
+            "version": "integer",
+            "eventId": "uuid",
+            "marketTypeId": "uuid",
+            "periodCode": "string",
+            "specifierKey": "string"
+          },
+          "optional": {}
+        },
+        "SelectionDefined": {
+          "schemaVersion": 2,
+          "aggregateTypes": [
+            "MarketSelection"
+          ],
+          "required": {
+            "id": "uuid",
+            "version": "integer",
+            "eventId": "uuid",
+            "marketTypeId": "uuid",
+            "periodCode": "string",
+            "specifierKey": "string",
+            "selectionKey": "string",
+            "marketId": "uuid",
+            "marketRevision": "integer"
+          },
+          "optional": {}
+        },
+        "MarketTemplateChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketTemplate"
+          ],
+          "required": {
+            "id": "uuid",
+            "version": "integer",
+            "activeRevision": "integer",
+            "archived": "boolean"
+          },
+          "optional": {}
+        }
+      }
+    },
+    "market-publication": {
+      "exclusive": [
+        [
+          "MarketOpened",
+          "MarketResumed",
+          "MarketSuspended",
+          "MarketClosed"
+        ]
+      ],
+      "facts": {
+        "EventBoardChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "EventBoard"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "intent": "string",
+            "revision": "integer",
+            "sportingStatus": "string",
+            "ownerRevision": "integer"
+          },
+          "optional": {
+            "authorityUntil": "instant"
+          }
+        },
+        "MainLineAssigned": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "FamilyMainLine"
+          ],
+          "required": {
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "familyId": "string",
+            "marketId": "uuid",
+            "pointerRevision": "integer",
+            "marketIds": "uuids",
+            "revision": "integer"
+          },
+          "optional": {}
+        },
+        "MarketOpened": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketOffer"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "generationId": "uuid",
+            "priceVersion": "integer",
+            "boardRevision": "integer",
+            "validUntil": "instant",
+            "cause": "string",
+            "marketRevision": "integer",
+            "selections": "selections"
+          },
+          "optional": {
+            "line": "string",
+            "mainMarketId": "uuid",
+            "sportId": "uuid",
+            "templateId": "uuid",
+            "templateRevision": "integer",
+            "periodCode": "string"
+          }
+        },
+        "MarketResumed": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketOffer"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "generationId": "uuid",
+            "priceVersion": "integer",
+            "boardRevision": "integer",
+            "validUntil": "instant",
+            "cause": "string",
+            "marketRevision": "integer",
+            "selections": "selections"
+          },
+          "optional": {
+            "line": "string",
+            "mainMarketId": "uuid",
+            "sportId": "uuid",
+            "templateId": "uuid",
+            "templateRevision": "integer",
+            "periodCode": "string"
+          }
+        },
+        "MarketSuspended": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketOffer"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "generationId": "uuid",
+            "priceVersion": "integer",
+            "boardRevision": "integer",
+            "validUntil": "instant",
+            "cause": "string",
+            "marketRevision": "integer",
+            "selections": "selections"
+          },
+          "optional": {
+            "line": "string",
+            "mainMarketId": "uuid",
+            "sportId": "uuid",
+            "templateId": "uuid",
+            "templateRevision": "integer",
+            "periodCode": "string"
+          }
+        },
+        "MarketClosed": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketOffer"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "generationId": "uuid",
+            "priceVersion": "integer",
+            "boardRevision": "integer",
+            "validUntil": "instant",
+            "cause": "string",
+            "marketRevision": "integer",
+            "selections": "selections"
+          },
+          "optional": {
+            "line": "string",
+            "mainMarketId": "uuid",
+            "sportId": "uuid",
+            "templateId": "uuid",
+            "templateRevision": "integer",
+            "periodCode": "string"
+          }
+        },
+        "EventBoardAuthorityRenewed": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "EventBoardAuthority"
+          ],
+          "required": {
+            "eventId": "uuid",
+            "boardRevision": "integer",
+            "authorityUntil": "instant"
+          },
+          "optional": {}
+        }
+      }
+    },
+    "sports-feed-adapter": {
+      "exclusive": [
+        [
+          "FeedDegraded",
+          "FeedRecovered"
+        ]
+      ],
+      "facts": {
+        "OddsProposalAccepted": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "OddsProposal"
+          ],
+          "required": {
+            "receiptId": "uuid",
+            "providerId": "string",
+            "marketId": "uuid",
+            "marketRevision": "integer",
+            "sequence": "integer",
+            "expiresAt": "instant"
+          }
+        },
+        "FeedDegraded": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "FeedStream"
+          ],
+          "required": {
+            "providerId": "string",
+            "streamId": "string",
+            "lastSequence": "integer"
+          }
+        },
+        "FeedRecovered": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "FeedStream"
+          ],
+          "required": {
+            "providerId": "string",
+            "streamId": "string",
+            "lastSequence": "integer"
+          }
+        }
+      }
+    },
+    "probability-model": {
+      "exclusive": [
+        [
+          "ModelVersionApproved",
+          "ModelVersionRetired"
+        ]
+      ],
+      "facts": {
+        "ModelVersionApproved": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "ModelVersion"
+          ],
+          "required": {
+            "modelId": "uuid",
+            "version": "integer",
+            "eventId": "uuid",
+            "eventRevision": "integer",
+            "artifactHash": "string"
+          }
+        },
+        "ModelVersionRetired": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "ModelVersion"
+          ],
+          "required": {
+            "modelId": "uuid",
+            "version": "integer",
+            "eventId": "uuid",
+            "eventRevision": "integer",
+            "artifactHash": "string"
+          }
+        }
+      }
+    },
+    "pricing-engine": {
+      "exclusive": [],
+      "facts": {
+        "PriceVersionPublished": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "MarketPrice"
+          ],
+          "required": {
+            "marketId": "uuid",
+            "profileId": "uuid",
+            "priceVersion": "integer",
+            "generationId": "uuid",
+            "generationMarkets": "uuids",
+            "eventId": "uuid",
+            "eventRevision": "integer",
+            "marketRevision": "integer",
+            "policyVersion": "integer",
+            "validUntil": "instant"
+          }
+        },
+        "PricingRejected": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "PriceRefusal"
+          ],
+          "required": {
+            "code": "string",
+            "profileId": "uuid",
+            "commandKey": "string"
+          },
+          "optional": {
+            "marketId": "uuid"
+          }
+        },
+        "PricingPolicyChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "PricingPolicy"
+          ],
+          "required": {
+            "policyVersion": "integer"
+          }
+        }
+      }
+    },
+    "trading-operations": {
+      "exclusive": [],
+      "facts": {
+        "TradingInstructionDecided": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "TradingInstruction"
+          ],
+          "required": {
+            "instructionId": "uuid",
+            "type": "string",
+            "profileId": "uuid",
+            "marketIds": "uuids",
+            "state": "string"
+          },
+          "optional": {
+            "generationId": "uuid",
+            "refusalCode": "string"
+          }
+        },
+        "TradingInstructionSettled": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "TradingInstruction"
+          ],
+          "required": {
+            "instructionId": "uuid",
+            "state": "string",
+            "eventId": "uuid",
+            "generationId": "uuid"
+          },
+          "optional": {
+            "refusalCode": "string"
+          }
+        },
+        "MainLineChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "TradingMainLine"
+          ],
+          "required": {
+            "profileId": "uuid",
+            "eventId": "uuid",
+            "familyId": "string",
+            "marketId": "uuid",
+            "instructionId": "uuid",
+            "revision": "integer"
+          }
+        },
+        "TradingSuspensionChanged": {
+          "schemaVersion": 1,
+          "aggregateTypes": [
+            "TradingSuspension"
+          ],
+          "required": {
+            "profileId": "uuid",
+            "marketId": "uuid",
+            "suspended": "boolean",
+            "version": "integer",
+            "actor": "string",
+            "reason": "string"
+          }
+        }
+      }
+    }
+  }
+}

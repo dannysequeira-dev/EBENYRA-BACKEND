@@ -197,7 +197,7 @@ services:
     environment:
       POSTGRES_USER: catalog_admin
       POSTGRES_PASSWORD: catalog-admin-synthetic
-      EBENYRA_SERVICES: "sports_catalog event_lifecycle market_catalog"
+      EBENYRA_SERVICES: "sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query"
       EBENYRA_APP_TRANSACTION_TIMEOUT: "5s"
     volumes:
       - ./postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
@@ -228,7 +228,213 @@ services:
       EBENYRA_CALLER_EVENT_LIFECYCLE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_CALLER_MARKET_CATALOG_SHA256: 0d1242f3cfded95c5521c8fd871188b876c5a65eebbe95b70d06383be951cdec
       EBENYRA_CALLER_MARKET_CATALOG_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_EXPERIENCE_SHA256: f22e7d311d08ec3c6ce0f5c457a5395c30bda5605aad4dfdf856bb1799d996e8
+      EBENYRA_CALLER_EXPERIENCE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
     networks: [catalog-data, catalog-api, observability]
+
+  probability-model:
+    <<: *service
+    image: ebenyra/probability-model:local
+    build: {context: .., dockerfile: services/probability-model/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      EBENYRA_INVALIDATION_URL: http://market-publication:8080
+      EBENYRA_INVALIDATION_TOKEN: synthetic-probability-model-invalidation-token
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_probability_model
+      EBENYRA_DB_APP_PASSWORD: probability_model-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: probability_model-owner-synthetic
+      EBENYRA_CALLER_TRADING_OPERATIONS_SHA256: a613e85fe43be4506a8d3d8ea79f623b7502f1c069a6b4c784cb27dea864760a
+      EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_PRICING_ENGINE_SHA256: 8cb37ae3a21a9875539cfb0d8030ecf0afd081d104dfc46446209a43dec42a1a
+      EBENYRA_CALLER_PRICING_ENGINE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+    networks: [catalog-data, catalog-api, observability]
+
+  pricing-engine:
+    <<: *service
+    image: ebenyra/pricing-engine:local
+    build: {context: .., dockerfile: services/pricing-engine/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      EBENYRA_INVALIDATION_URL: http://market-publication:8080
+      EBENYRA_INVALIDATION_TOKEN: synthetic-pricing-engine-invalidation-token
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_pricing_engine
+      EBENYRA_DB_APP_PASSWORD: pricing_engine-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: pricing_engine-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_MARKET_PUBLICATION_SHA256: 8c4724e531e4d1a7f51b55307470a57c7a442f7688b62792bc2c52f7eb31536b
+      EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_TRADING_OPERATIONS_SHA256: 40d7c48614312c22b1079a7017edd2b48af02d44d186c6c8e020aeef0a3019d2
+      EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_MARKETS_URL: http://market-catalog:8080
+      EBENYRA_MARKETS_TOKEN: synthetic-sandbox-pricing-engine-token
+      EBENYRA_MODELS_URL: http://probability-model:8080
+      EBENYRA_MODELS_TOKEN: synthetic-sandbox-pricing-engine-token
+      EBENYRA_EVENTS_URL: http://event-lifecycle:8080
+      EBENYRA_EVENTS_TOKEN: synthetic-sandbox-pricing-engine-token
+    networks: [catalog-data, catalog-api, observability]
+
+  sports-feed-adapter:
+    <<: *service
+    image: ebenyra/sports-feed-adapter:local
+    build: {context: .., dockerfile: services/sports-feed-adapter/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      EBENYRA_INVALIDATION_URL: http://market-publication:8080
+      EBENYRA_INVALIDATION_TOKEN: synthetic-sports-feed-adapter-invalidation-token
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_sports_feed_adapter
+      EBENYRA_DB_APP_PASSWORD: sports_feed_adapter-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: sports_feed_adapter-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_TRADING_OPERATIONS_SHA256: 844e2e46cd1034d7c2f9d21baf700aec319b071f6534fe7986006a06decdec84
+      EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_SYNTHETIC_PROVIDER_SHA256: 310c5093fa72f2936ea54e186d3c3b6745e2b2fe6d96d115ded7f8be715bceaa
+      EBENYRA_CALLER_SYNTHETIC_PROVIDER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_MARKETS_URL: http://market-catalog:8080
+      EBENYRA_MARKETS_TOKEN: synthetic-sandbox-sports-feed-adapter-token
+    networks: [catalog-data, catalog-api, observability]
+
+  trading-operations:
+    <<: *service
+    image: ebenyra/trading-operations:local
+    build: {context: .., dockerfile: services/trading-operations/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_trading_operations
+      EBENYRA_DB_APP_PASSWORD: trading_operations-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: trading_operations-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_MODELS_URL: http://probability-model:8080
+      EBENYRA_CALLER_EXPERIENCE_SHA256: 4c4fa9a0dea9a5ab00192d72be7f1a6e02b33aa139d00c8f78912bdc0a4aced9
+      EBENYRA_CALLER_EXPERIENCE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_MODELS_TOKEN: synthetic-sandbox-trading-models-token
+      EBENYRA_PRICING_URL: http://pricing-engine:8080
+      EBENYRA_PRICING_TOKEN: synthetic-sandbox-trading-operations-token
+      EBENYRA_PUBLICATION_URL: http://market-publication:8080
+      EBENYRA_PUBLICATION_TOKEN: synthetic-trading-operations-invalidation-token
+      EBENYRA_MARKETS_URL: http://market-catalog:8080
+      EBENYRA_MARKETS_TOKEN: synthetic-sandbox-trading-markets-token
+      EBENYRA_FEED_URL: http://sports-feed-adapter:8080
+      EBENYRA_FEED_TOKEN: synthetic-sandbox-trading-feed-token
+      EBENYRA_INVALIDATION_URL: http://market-publication:8080
+      EBENYRA_INVALIDATION_TOKEN: synthetic-trading-operations-invalidation-token
+    networks: [catalog-data, catalog-api, observability]
+
+  market-publication:
+    <<: *service
+    image: ebenyra/market-publication:local
+    build: {context: .., dockerfile: services/market-publication/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_market_publication
+      EBENYRA_DB_APP_PASSWORD: market_publication-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: market_publication-owner-synthetic
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_EVENTS_URL: http://event-lifecycle:8080
+      EBENYRA_EVENTS_TOKEN: synthetic-sandbox-market-publication-token
+      EBENYRA_PRICING_URL: http://pricing-engine:8080
+      EBENYRA_PRICING_TOKEN: synthetic-sandbox-market-publication-token
+      EBENYRA_MARKETS_URL: http://market-catalog:8080
+      EBENYRA_MARKETS_TOKEN: synthetic-sandbox-market-publication-token
+      EBENYRA_CALLER_PROBABILITY_MODEL_SHA256: ab8643c30f863d9f093dc441dbcf973c326410c34e87bea9eb7db9de8b45fd7d
+      EBENYRA_CALLER_PROBABILITY_MODEL_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256: eccdea25e9465d92ffe3698ce8cf623f86f67969c315dfc43278aa9477363af7
+      EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_PRICING_ENGINE_SHA256: f2703b819ca52abae094fa2e396c8f2f0b02d095b5d5e8f3c41eb573b76b45f7
+      EBENYRA_CALLER_PRICING_ENGINE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_TRADING_OPERATIONS_SHA256: a3a00dc97cc2a2fdfe002d18e1b0d4e487efaa84d4014aee8ee627b8603217e9
+      EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_EXPERIENCE_SHA256: a72d842a2100fb31306fa647491957d6f543774f511ebc5dcd1998067c57d3b1
+      EBENYRA_CALLER_EXPERIENCE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+    networks: [catalog-data, catalog-api, observability]
+
+  experience-query:
+    <<: *service
+    image: ebenyra/experience-query:local
+    build: {context: .., dockerfile: services/experience-query/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_experience_query
+      EBENYRA_DB_APP_PASSWORD: experience_query-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: experience_query-owner-synthetic
+      EBENYRA_CALLER_PLAYER_SHA256: 2f0af0db63493a64758b21a3ea7542a363f7d1bcfbdd5d4ee1444ce097bc0f54
+      EBENYRA_CALLER_PLAYER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_REALTIME_SHA256: d62b0d84e7c9df621c7bcffb11c08293cc832c69152b66231241cb410bfdf6d2
+      EBENYRA_CALLER_REALTIME_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_BOARD_URL: http://market-publication:8080
+      EBENYRA_BOARD_TOKEN: synthetic-sandbox-experience-token
+      EBENYRA_TRADING_FEED_URL: http://trading-operations:8080
+      EBENYRA_TRADING_FEED_TOKEN: synthetic-sandbox-experience-trading-token
+      EBENYRA_PROJECTION_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_PROJECTION_MAIN_PROFILES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-00000000000a
+      EBENYRA_EVENTS_URL: http://event-lifecycle:8080
+      EBENYRA_EVENTS_TOKEN: synthetic-sandbox-experience-card-token
+      EBENYRA_CATALOG_URL: http://sports-catalog:8080
+      EBENYRA_CATALOG_TOKEN: synthetic-sandbox-experience-card-token
+    networks: [catalog-data, catalog-api, observability]
+
+  api-gateway:
+    <<: *service
+    image: ebenyra/api-gateway:local
+    build: {context: .., dockerfile: services/api-gateway/Dockerfile}
+    # It waits for nothing: an unreachable service is answered as unavailable.
+    depends_on: {}
+    stop_grace_period: 60s
+    environment:
+      <<: *telemetry
+      EBENYRA_TRANSPORT_INSECURE_ALLOWED: "true"
+      EBENYRA_CALLER_PLAYER_SHA256: 2f0af0db63493a64758b21a3ea7542a363f7d1bcfbdd5d4ee1444ce097bc0f54
+      EBENYRA_CALLER_PLAYER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
+      EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_SYNTHETIC_PROVIDER_SHA256: 310c5093fa72f2936ea54e186d3c3b6745e2b2fe6d96d115ded7f8be715bceaa
+      EBENYRA_CALLER_SYNTHETIC_PROVIDER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_EXPERIENCE_URL: http://experience-query:8080
+      EBENYRA_TRADING_URL: http://trading-operations:8080
+      EBENYRA_PUBLICATION_URL: http://market-publication:8080
+      EBENYRA_FEED_URL: http://sports-feed-adapter:8080
+    # Published on the loopback interface, as the live gateway is.
+    ports: ["127.0.0.1:8085:8080"]
+    networks: [edge, catalog-api, observability]
+
+  websocket-gateway:
+    <<: *service
+    image: ebenyra/websocket-gateway:local
+    build: {context: .., dockerfile: services/websocket-gateway/Dockerfile}
+    depends_on: {}
+    environment:
+      <<: *telemetry
+      EBENYRA_TRANSPORT_INSECURE_ALLOWED: "true"
+      EBENYRA_EXPERIENCE_URL: http://experience-query:8080
+      EBENYRA_REALTIME_TOKEN: synthetic-sandbox-realtime-token
+      EBENYRA_ALLOWED_ORIGINS: http://127.0.0.1:5173
+    ports: ["127.0.0.1:8086:8080"]
+    networks: [edge, catalog-api, observability]
 
   event-lifecycle:
     <<: *service
@@ -244,10 +450,16 @@ services:
       EBENYRA_DB_OWNER_PASSWORD: event_lifecycle-owner-synthetic
       EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
       EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_MARKET_PUBLICATION_SHA256: 8c4724e531e4d1a7f51b55307470a57c7a442f7688b62792bc2c52f7eb31536b
+      EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_CALLER_MARKET_CATALOG_SHA256: 0d1242f3cfded95c5521c8fd871188b876c5a65eebbe95b70d06383be951cdec
       EBENYRA_CALLER_MARKET_CATALOG_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_PRICING_ENGINE_SHA256: 8cb37ae3a21a9875539cfb0d8030ecf0afd081d104dfc46446209a43dec42a1a
+      EBENYRA_CALLER_PRICING_ENGINE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_CATALOG_URL: http://sports-catalog:8080
       EBENYRA_CATALOG_TOKEN: synthetic-sandbox-event-lifecycle-token
+      EBENYRA_CALLER_EXPERIENCE_SHA256: f22e7d311d08ec3c6ce0f5c457a5395c30bda5605aad4dfdf856bb1799d996e8
+      EBENYRA_CALLER_EXPERIENCE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
     networks: [catalog-data, catalog-api, observability]
 
   market-catalog:
@@ -264,6 +476,14 @@ services:
       EBENYRA_DB_OWNER_PASSWORD: market_catalog-owner-synthetic
       EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
       EBENYRA_CALLER_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_TRADING_OPERATIONS_SHA256: 260661dbc2757d959221ec3c651b7ee8634b429771bf99840e2ba60a85f15ce4
+      EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_MARKET_PUBLICATION_SHA256: 8c4724e531e4d1a7f51b55307470a57c7a442f7688b62792bc2c52f7eb31536b
+      EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_PRICING_ENGINE_SHA256: 8cb37ae3a21a9875539cfb0d8030ecf0afd081d104dfc46446209a43dec42a1a
+      EBENYRA_CALLER_PRICING_ENGINE_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256: 6a5ce96dfba047355d80afb53bfabb672128526d5208dec968ae7b6fd4920675
+      EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_CATALOG_URL: http://sports-catalog:8080
       EBENYRA_CATALOG_TOKEN: synthetic-sandbox-market-catalog-token
       EBENYRA_EVENTS_URL: http://event-lifecycle:8080

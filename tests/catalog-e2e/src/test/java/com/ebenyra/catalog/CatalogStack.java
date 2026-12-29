@@ -39,6 +39,8 @@ final class CatalogStack implements AutoCloseable {
     static final String OPERATIONS = "synthetic-catalog-operations-token";
     static final String EVENTS = "synthetic-event-lifecycle-token";
     static final String MARKETS = "synthetic-market-catalog-token";
+    static final String CARDS = "synthetic-experience-card-token";
+    static final String PRICING = "synthetic-pricing-engine-token";
     static final String MARKET_READER = "synthetic-market-reader-token";
     static final String EVENT_READER = "synthetic-event-reader-token";
 
@@ -68,6 +70,8 @@ final class CatalogStack implements AutoCloseable {
                         "sports_catalog",
                         "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
                         "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                        "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(CARDS),
+                        "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_EVENT_LIFECYCLE_SHA256=" + sha(EVENTS),
                         "--EBENYRA_CALLER_EVENT_LIFECYCLE_SCOPES=" + scopes,
                         "--EBENYRA_CALLER_MARKET_CATALOG_SHA256=" + sha(MARKETS),
@@ -77,43 +81,61 @@ final class CatalogStack implements AutoCloseable {
     }
 
     /** A market catalog that reads its owners at the given addresses. */
-    ConfigurableApplicationContext startMarkets(String catalogUrl, String eventsUrl) {
+    ConfigurableApplicationContext startMarkets(String catalogUrl, String eventsUrl, String... extra) {
         String scopes = tenant + "/" + book + "," + otherTenant + "/" + book;
+        String[] base = arguments(
+                "market_catalog",
+                "--EBENYRA_CATALOG_URL=" + catalogUrl,
+                "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(PRICING),
+                "--EBENYRA_CALLER_MARKET_PUBLICATION_SHA256=" + sha("synthetic-publication-token"),
+                "--EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SHA256=" + sha("synthetic-feed-adapter-token"),
+                "--EBENYRA_CALLER_SPORTS_FEED_ADAPTER_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_TRADING_OPERATIONS_SHA256=" + sha("synthetic-trading-markets-token"),
+                "--EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES=" + scopes,
+                "--EBENYRA_CATALOG_TOKEN=" + MARKETS,
+                "--EBENYRA_EVENTS_URL=" + eventsUrl,
+                "--EBENYRA_EVENTS_TOKEN=" + MARKETS,
+                // A caller of this test only, to prove that reading is not writing.
+                "--ebenyra.auth.callers.reader.token-sha256=" + sha(MARKET_READER),
+                "--ebenyra.auth.callers.reader.permissions=markets:read",
+                "--ebenyra.auth.callers.reader.scopes=" + scopes,
+                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes);
         return MarketCatalogApplication.builder()
-                .run(arguments(
-                        "market_catalog",
-                        "--EBENYRA_CATALOG_URL=" + catalogUrl,
-                        "--EBENYRA_CATALOG_TOKEN=" + MARKETS,
-                        "--EBENYRA_EVENTS_URL=" + eventsUrl,
-                        "--EBENYRA_EVENTS_TOKEN=" + MARKETS,
-                        // A caller of this test only, to prove that reading is not writing.
-                        "--ebenyra.auth.callers.reader.token-sha256=" + sha(MARKET_READER),
-                        "--ebenyra.auth.callers.reader.permissions=markets:read",
-                        "--ebenyra.auth.callers.reader.scopes=" + scopes,
-                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
-                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes));
+                .run(java.util.stream.Stream.concat(java.util.Arrays.stream(base), java.util.Arrays.stream(extra))
+                        .toArray(String[]::new));
     }
 
     /** An event lifecycle service that reads the catalog at the given address. */
-    ConfigurableApplicationContext startEvents(String catalogUrl) {
+    ConfigurableApplicationContext startEvents(String catalogUrl, String... extra) {
         String scopes = tenant + "/" + book + "," + otherTenant + "/" + book;
+        String[] base = arguments(
+                "event_lifecycle",
+                // The test classpath holds the ORM of the catalog; this service does not ship it.
+                "--spring.autoconfigure.exclude="
+                        + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
+                        + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration",
+                "--EBENYRA_CATALOG_URL=" + catalogUrl,
+                "--EBENYRA_CATALOG_TOKEN=" + EVENTS,
+                "--EBENYRA_CALLER_PRICING_ENGINE_SHA256=" + sha(PRICING),
+                "--EBENYRA_CALLER_PRICING_ENGINE_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_MARKET_PUBLICATION_SHA256=" + sha("synthetic-publication-token"),
+                "--EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES=" + scopes,
+                // A caller of this test only, to prove that reading is not writing.
+                "--ebenyra.auth.callers.reader.token-sha256=" + sha(EVENT_READER),
+                "--ebenyra.auth.callers.reader.permissions=events:read",
+                "--ebenyra.auth.callers.reader.scopes=" + scopes,
+                "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
+                "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_EXPERIENCE_SHA256=" + sha(CARDS),
+                "--EBENYRA_CALLER_EXPERIENCE_SCOPES=" + scopes,
+                "--EBENYRA_CALLER_MARKET_CATALOG_SHA256=" + sha(MARKETS),
+                "--EBENYRA_CALLER_MARKET_CATALOG_SCOPES=" + scopes);
         return EventLifecycleApplication.builder()
-                .run(arguments(
-                        "event_lifecycle",
-                        // The test classpath holds the ORM of the catalog; this service does not ship it.
-                        "--spring.autoconfigure.exclude="
-                                + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
-                                + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration",
-                        "--EBENYRA_CATALOG_URL=" + catalogUrl,
-                        "--EBENYRA_CATALOG_TOKEN=" + EVENTS,
-                        // A caller of this test only, to prove that reading is not writing.
-                        "--ebenyra.auth.callers.reader.token-sha256=" + sha(EVENT_READER),
-                        "--ebenyra.auth.callers.reader.permissions=events:read",
-                        "--ebenyra.auth.callers.reader.scopes=" + scopes,
-                        "--EBENYRA_CALLER_OPERATIONS_SHA256=" + sha(OPERATIONS),
-                        "--EBENYRA_CALLER_OPERATIONS_SCOPES=" + scopes,
-                        "--EBENYRA_CALLER_MARKET_CATALOG_SHA256=" + sha(MARKETS),
-                        "--EBENYRA_CALLER_MARKET_CATALOG_SCOPES=" + scopes));
+                .run(java.util.stream.Stream.concat(java.util.Arrays.stream(base), java.util.Arrays.stream(extra))
+                        .toArray(String[]::new));
     }
 
     void restartEvents() {
@@ -121,7 +143,7 @@ final class CatalogStack implements AutoCloseable {
         events = startEvents(url(catalog));
     }
 
-    private static String[] arguments(String service, String... extra) {
+    static String[] arguments(String service, String... extra) {
         List<String> args = new ArrayList<>(List.of(
                 "--server.port=0",
                 "--management.server.port=0",

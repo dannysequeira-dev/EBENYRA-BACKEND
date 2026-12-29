@@ -1,11 +1,11 @@
 #!/bin/sh
-# Smoke and restore drill of sports, events and markets in a running sandbox. Called by check-images.sh.
+# Smoke and restore drill of sports, events, markets and the board in a running sandbox. Called by check-images.sh.
 # One manual workflow from a sport to a defined market over the shipped images, network isolation, a logical
-# dump, drop and restore of each of the three databases, and the same answers afterwards: the replayed commands,
+# dump, drop and restore of each of the catalog cluster databases, the pricing ones included, and the same answers afterwards: the replayed commands,
 # the live list, the market and the identities of the facts. Usage: sh scripts/catalog-smoke.sh <compose project>
 #
 # This proves the logical procedure on synthetic data, one database at a time. It claims no consistency across
-# the three databases, point-in-time recovery or RPO/RTO (gate G6).
+# the four databases, point-in-time recovery or RPO/RTO (gate G6).
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 project=${1:?compose project name}
@@ -20,7 +20,7 @@ compose() {
 fail() { echo "CATALOG SMOKE FAILURE: $*" >&2; exit 1; }
 pass() { echo "ok - $*"; }
 
-SERVICES="sports-catalog event-lifecycle market-catalog"
+SERVICES="sports-catalog event-lifecycle market-catalog market-publication"
 TENANT=00000000-0000-4000-8000-000000000001
 BOOK=00000000-0000-4000-8000-000000000002
 QUERY="tenantId=$TENANT&bookId=$BOOK"
@@ -78,6 +78,10 @@ created "$MARKETS/market-templates/$TEMPLATE/revisions/1/activation" smoke-templ
 MARKET_BODY=",\"eventId\":\"$EVENT\",\"templateId\":\"$TEMPLATE\",\"periodCode\":\"REGULATION\",\"specifiers\":[],\"selections\":[{\"participantId\":\"$HOME_\"},{\"participantId\":\"$AWAY\"},{\"outcome\":\"DRAW\"}],\"define\":true"
 MARKET=$(created "$MARKETS/markets" smoke-market "$MARKET_BODY")
 
+BOARD=http://market-publication:8080/internal/v1/board/events
+send "$BOARD/$EVENT" smoke-board ',"intent":"ON_BOARD","expectedRevision":0' | grep -q ' 200' \
+  || fail "the event could not be put on the board"
+board() { read_ "$BOARD/$EVENT?$QUERY" | tail -n 1 | grep -o '"intent":"[A-Z_]*","revision":[0-9]*'; }
 body() { echo "$1" | tail -n 1; }
 live() { body "$(read_ "$EVENTS?$QUERY&view=LIVE&sportId=$SPORT")"; }
 market() { body "$(read_ "$MARKETS/markets/$MARKET?$QUERY")"; }
@@ -101,8 +105,9 @@ pass "the catalog cluster and the financial and control clusters do not reach ea
 live_before=$(live)
 market_before=$(market)
 history_before=$(history_)
+board_before=$(board)
 
-DATABASES="sports_catalog event_lifecycle market_catalog"
+DATABASES="sports_catalog event_lifecycle market_catalog market_publication"
 psql_admin() {
   database=$1
   shift
@@ -144,6 +149,7 @@ compose up --detach --wait --wait-timeout 180 $SERVICES >/dev/null 2>&1 \
 [ "$(live)" = "$live_before" ] || fail "the live list differs after restore"
 [ "$(market)" = "$market_before" ] || fail "the market differs after restore"
 [ "$(history_)" = "$history_before" ] || fail "the history differs after restore"
+[ "$(board)" = "$board_before" ] || fail "the board differs after restore"
 # The receipts survived: the same commands answer as before and write nothing.
 facts() { psql_admin "$1" -c 'SELECT count(*) FROM outbox_event'; }
 events_facts=$(facts db_event_lifecycle)
@@ -152,7 +158,7 @@ market_facts=$(facts db_market_catalog)
 [ "$(created "$MARKETS/markets" smoke-market "$MARKET_BODY")" = "$MARKET" ] || fail "the market command was not replayed"
 [ "$(facts db_event_lifecycle)" = "$events_facts" ] || fail "a replay wrote a fixture fact"
 [ "$(facts db_market_catalog)" = "$market_facts" ] || fail "a replay wrote a market fact"
-pass "each catalog database restored with identical data; history, live list, market and receipts answer as before"
+pass "each database of the catalog cluster restored with identical data; history, live list, market and receipts answer as before"
 
 # Replaying receipts proves persistence, not restored write access, constraints or sequences.
 # Execute fresh commands with new keys through each actual service, then check their committed facts.
@@ -177,3 +183,85 @@ body "$(read_ "$MARKETS/markets/$RESTORED_MARKET?$QUERY")" | grep -q '"state":"D
 [ "$(facts db_event_lifecycle)" -eq "$((events_facts + 3))" ] || fail "new fixture facts not committed after restore"
 [ "$(facts db_market_catalog)" -eq "$((market_facts + 4))" ] || fail "new market facts not committed after restore"
 pass "each restored catalog database accepts fresh commands and commits new facts"
+
+# The pricing, model, feed and trading databases (ADR-028 owners' own data): one write through each service, the same
+# dump, drop and restore, the same content, and a further write through each restored service.
+PRICING_SERVICES="probability-model pricing-engine sports-feed-adapter trading-operations"
+# $1 url, $2 idempotency key or "-" for a command that takes a version instead, $3 the other members of the body
+write() {
+  key=""
+  [ "$2" = - ] || key="\"idempotencyKey\":\"$2\","
+  answer=$(call --header "Authorization: Bearer $TOKEN" --header "Content-Type: application/json" \
+    --post-data "{\"tenantId\":\"$TENANT\",\"bookId\":\"$BOOK\",$key\"reason\":\"drill\"$3}" "$1")
+  echo "$answer" | grep -q ' 200' || fail "$1 was refused: $answer"
+}
+model() { write http://probability-model:8080/internal/v1/models "drill-model-$1" ",\"name\":\"drill-$1\""; }
+policy() {
+  write http://pricing-engine:8080/internal/v1/pricing-policies - ",\"expectedVersion\":$1,\"policy\":{\
+\"margin\":\"1/20\",\"minOverround\":\"0/1\",\"maxOverround\":\"1/10\",\"minFactor\":\"101/100\",\
+\"maxFactor\":\"101/1\",\"maxMove\":\"1/2\",\"maxReferenceOverround\":\"3/20\",\"maxAgeSeconds\":300,\
+\"ladderVersion\":\"synthetic-american/1\",\"rounding\":\"DOWN\",\"maxLine\":\"100/1\",\"strategies\":[\"MANUAL\"],\
+\"maxCalibrationShift\":\"1/5\",\"markets\":[{\"templateId\":\"$TEMPLATE\",\"templateRevision\":1,\"rule\":\"THREE_WAY\"}]}"
+}
+mapping() {
+  write http://sports-feed-adapter:8080/internal/v1/feed/mappings - ",\"mapping\":{\
+\"providerId\":\"synthetic-reference-a\",\"streamId\":\"drill\",\"externalEventId\":\"e\",\"externalMarketId\":\"m\",\
+\"version\":$1,\"marketId\":\"$MARKET\",\"marketRevision\":2,\"eventId\":\"$EVENT\",\"eventRevision\":3,\
+\"selections\":{\"h\":\"PARTICIPANT:$HOME_\",\"a\":\"PARTICIPANT:$AWAY\",\"d\":\"OUTCOME:DRAW\"}}"
+}
+profile() {
+  write http://trading-operations:8080/internal/v1/trading/line-profiles - \
+    ",\"profileId\":\"$1\",\"kind\":\"$2\",\"name\":\"drill-$2\",\"active\":true,\"expectedVersion\":0"
+}
+
+compose up --detach --wait --wait-timeout 180 $PRICING_SERVICES >/dev/null 2>&1 \
+  || fail "the pricing services did not become ready"
+model before
+policy 0
+mapping 1
+profile 00000000-0000-4000-8000-0000000000a1 MAIN
+# Each database with the table that shows the write above.
+PRICING_DATABASES="probability_model:model pricing_engine:pricing_policy sports_feed_adapter:feed_mapping trading_operations:trading_line_profile"
+rows() { psql_admin "db_$1" -c "SELECT count(*) FROM $2"; }
+
+compose stop --timeout 30 $PRICING_SERVICES >/dev/null 2>&1
+for pair in $PRICING_DATABASES; do
+  name=${pair%:*}
+  db="db_$name"
+  [ "$(rows "$name" "${pair#*:}")" -gt 0 ] || fail "$db has nothing to restore"
+  before=$(fingerprint "$db")
+  compose exec -T catalog-postgres pg_dump -U "${name}_backup" --format=custom --file="/tmp/$db.dump" "$db"
+  psql_admin postgres -c "DROP DATABASE $db WITH (FORCE)" >/dev/null
+  psql_admin postgres -c "CREATE DATABASE $db OWNER ${name}_owner" >/dev/null
+  psql_admin postgres -c "REVOKE CONNECT, TEMPORARY ON DATABASE $db FROM PUBLIC" \
+    -c "GRANT CONNECT ON DATABASE $db TO ${name}_app, ${name}_backup, ${name}_ro" >/dev/null
+  compose exec -T catalog-postgres pg_restore -U catalog_admin --exit-on-error --dbname="$db" "/tmp/$db.dump"
+  compose exec -T catalog-postgres rm -f "/tmp/$db.dump"
+  [ "$before" = "$(fingerprint "$db")" ] || fail "$db differs after restore"
+  for other in $DATABASES $PRICING_DATABASES; do
+    other=${other%:*}
+    [ "$other" = "$name" ] && continue
+    allowed=$(psql_admin postgres -c "SELECT has_database_privilege('${name}_app', 'db_$other', 'CONNECT')")
+    [ "$allowed" = f ] || fail "${name}_app can reach db_$other after restore"
+  done
+  echo "restored $db"
+done
+compose up --detach --wait --wait-timeout 180 $PRICING_SERVICES >/dev/null 2>&1 \
+  || fail "the pricing services did not become ready on the restored databases"
+
+models_before=$(rows probability_model model)
+policies_before=$(rows pricing_engine pricing_policy)
+mappings_before=$(rows sports_feed_adapter feed_mapping)
+profiles_before=$(rows trading_operations trading_line_profile)
+# The key of before the dump is answered again and adds nothing.
+model before
+[ "$(rows probability_model model)" -eq "$models_before" ] || fail "a replayed model command added a model"
+model after
+policy 1
+mapping 2
+profile 00000000-0000-4000-8000-0000000000a2 ALTERNATE
+[ "$(rows probability_model model)" -eq "$((models_before + 1))" ] || fail "no new model after restore"
+[ "$(rows pricing_engine pricing_policy)" -eq "$((policies_before + 1))" ] || fail "no new policy version after restore"
+[ "$(rows sports_feed_adapter feed_mapping)" -eq "$((mappings_before + 1))" ] || fail "no new mapping after restore"
+[ "$(rows trading_operations trading_line_profile)" -eq "$((profiles_before + 1))" ] || fail "no new profile after restore"
+pass "the pricing, model, feed and trading databases restored with identical data and accept new writes"

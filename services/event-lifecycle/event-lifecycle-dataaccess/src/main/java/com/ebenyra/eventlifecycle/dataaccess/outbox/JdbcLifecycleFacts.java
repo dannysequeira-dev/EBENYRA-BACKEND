@@ -15,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The outbox of this service: the durable envelope of a fact, written in the transaction of the change. The fact is
- * tenant scoped, so it carries no book. Nothing relays it yet.
+ * tenant scoped, so it carries no book. The relay of ADR-028 reads it.
  */
 public final class JdbcLifecycleFacts implements LifecycleFacts {
 

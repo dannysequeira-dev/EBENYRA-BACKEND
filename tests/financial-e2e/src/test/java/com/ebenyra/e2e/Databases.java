@@ -85,11 +85,11 @@ final class Databases {
     }
 
     /** Runs a command on the database server, as an operator would. A non-zero exit fails it. */
-    private static void onServer(String command) {
+    static void onServer(String command) {
         administer("COPY (SELECT 1) TO PROGRAM '" + command + "'");
     }
 
-    private static void administer(String statement) {
+    static void administer(String statement) {
         try (Connection connection = Kernel.administrator();
                 Statement query = connection.createStatement()) {
             query.execute(statement);

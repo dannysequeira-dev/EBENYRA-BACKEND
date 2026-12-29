@@ -15,6 +15,10 @@
   <dependencies>
     <dependency>
       <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-messaging</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-market-catalog-domain-service</artifactId>
     </dependency>
     <dependency>

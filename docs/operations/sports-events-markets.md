@@ -63,6 +63,10 @@ by the procedure, as `scripts/catalog-smoke.sh` does. There is no consistency ac
 restoring one to an earlier point, a market or fixture can name a revision that another database no longer has, and
 only new commands notice it. These databases are not part of the coordinated financial backup set.
 
+Restore the market catalog from a full dump, schema and data together. A data-only restore into a `V2` schema fails on
+`SelectionDefined` rows written before `V2`, because `selection_fact_has_own_aggregate` refuses their form on insert. The
+previous binary cannot define markets once `V2` is applied: roll forward.
+
 ## Accepted limits
 
 The limits of each API are in its contract. Across services: a reference read before a write can change before the
@@ -91,5 +95,5 @@ S07 provides persisted, versioned fixture snapshots, internal filters and one du
 - RT-05: the end-to-end Argentina vs Germany scenario of `specs/010-sports-events-markets/spec.md` is a later
   acceptance test. Spec 010 proves only its S07 part.
 
-RB-7 (`docs/delivery/release-blockers.md`) stays open: it must be resolved and tested before the first real publisher
-or consumer. No later spec is numbered or approved by this document.
+RB-7 (`docs/delivery/release-blockers.md`) is met at development level for the producer side and the generic inbox
+(Spec 011 D011-15); each new consumer still has to prove its own inbox. No later spec is numbered or approved by this document.

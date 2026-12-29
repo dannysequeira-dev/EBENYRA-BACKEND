@@ -406,7 +406,9 @@ public class JdbcProjectionStore implements ProjectionStore {
         if (eventIds.isEmpty() || profileId == null || templateIds.isEmpty()) {
             return List.of();
         }
-        return jdbc.sql(OFFERS + " AND event_id IN (:events) AND profile_id = :profile AND template_id IN (:templates)")
+        return jdbc.sql(OFFERS
+                        + " AND event_id IN (:events) AND profile_id = :profile AND template_id IN (:templates)"
+                        + " AND main_market_id IS NULL")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("events", eventIds)
@@ -441,16 +443,13 @@ public class JdbcProjectionStore implements ProjectionStore {
     }
 
     @Override
-    public Optional<UUID> eventOf(Scope scope, UUID profileId, UUID marketId) {
-        return jdbc.sql("""
-                        SELECT event_id FROM offer
-                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
-                            AND market_id = :market""")
+    public Optional<OfferRow> offer(Scope scope, UUID profileId, UUID marketId) {
+        return jdbc.sql(OFFERS + " AND profile_id = :profile AND market_id = :market")
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("profile", profileId)
                 .param("market", marketId)
-                .query(UUID.class)
+                .query((row, n) -> offer(row))
                 .optional();
     }
 

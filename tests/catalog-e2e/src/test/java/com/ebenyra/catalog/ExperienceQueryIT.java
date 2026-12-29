@@ -1300,12 +1300,12 @@ class ExperienceQueryIT {
             assertThat(alone.get("freshness")).isEqualTo(alone.get("data").get("freshness"));
         }
 
-        // A trader's hold keeps the price current and takes it off offer.
+        // What is not on offer is not vouched for as current, whoever holds it.
         stated(event, moneyline, 2, generation, "SUSPENDED", null, null, "TRADER_SUSPENDED", soon);
         var held = view("/v1/markets/" + moneyline + "/prices" + stack.scopeQuery())
                 .body()
                 .get("data");
-        assertThat(held.get("freshness").asString()).isEqualTo("CURRENT");
+        assertThat(held.get("freshness").asString()).isEqualTo("STALE");
         assertThat(held.get("availability").asString()).isEqualTo("SUSPENDED");
 
         // An expired price is neither current nor on offer, wherever it is read.
@@ -1321,6 +1321,34 @@ class ExperienceQueryIT {
         }
         assertThat(card(event).get("mainMarkets")).hasSize(8);
         assertThat(card(event).get("moreMainMarkets").asBoolean()).isTrue();
+
+        // A market of many selections is left off the card, which says that there is more.
+        UUID crowded = UUID.randomUUID();
+        UUID busy = UUID.randomUUID();
+        board(crowded, 1, "ON_BOARD", soon);
+        projection.offered(
+                delivery("MarketOpened", busy, 1, "crowded"),
+                new OfferRow(
+                        crowded,
+                        ExperienceView.MAIN,
+                        busy,
+                        1,
+                        "OPEN",
+                        1,
+                        generation,
+                        1,
+                        1,
+                        soon,
+                        java.util.stream.IntStream.range(0, 33)
+                                .mapToObj(i -> new OfferRow.Selection("OUTCOME:" + i, "+100", "2.00"))
+                                .toList(),
+                        null,
+                        null,
+                        MAIN_TYPE,
+                        null),
+                null);
+        assertThat(card(crowded).get("mainMarkets")).isEmpty();
+        assertThat(card(crowded).get("moreMainMarkets").asBoolean()).isTrue();
 
         // Off the board the market is answered like an unknown one.
         board(event, 2, "OFF_BOARD", null);
@@ -1356,8 +1384,17 @@ class ExperienceQueryIT {
             assertThat(version(first)).isEqualTo(3);
 
             // An older fact after a newer one and the newer one again: neither is a change.
+            String stood = streamCursor();
             stated(event, market, 2, generation, "OPEN", "2.5", null, null, soon);
             stated(event, market, 3, generation, "OPEN", "2.5", null, null, soon);
+            assertThat(streamCursor()).isEqualTo(stood);
+            assertThat(ExperienceView.markets(experience, stack, event)
+                            .body()
+                            .get("data")
+                            .get(0)
+                            .get("publicationVersion")
+                            .asLong())
+                    .isEqualTo(3);
             stated(event, market, 4, generation, "OPEN", "2.5", null, null, soon);
             var second = client.next("DELTA");
             // Each frame applies on the one before, so a client sees a lost, repeated or reordered one.
@@ -1372,6 +1409,36 @@ class ExperienceQueryIT {
                 assertThat(replayed.get("cursor")).isEqualTo(second.get("cursor"));
                 assertThat(version(replayed)).isEqualTo(4);
             }
+        }
+    }
+
+    @Test
+    void aLineThatWasAlreadyDownWhenANewerCalculationLeftItOutIsNoLongerThePrimaryLine() {
+        UUID event = UUID.randomUUID();
+        UUID earlier = UUID.randomUUID();
+        UUID later = UUID.randomUUID();
+        UUID next = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+        List<UUID> left = new java.util.ArrayList<>();
+        for (String cause : List.of("EXPIRED", "BOARD_CHANGED", "TRADER_SUSPENDED", "TRADING_SUSPENDED")) {
+            UUID line = UUID.randomUUID();
+            left.add(line);
+            stated(event, line, 1, earlier, "SUSPENDED", "2.5", null, cause, soon);
+        }
+        // Nothing is open yet, so there is nothing to tell the old calculation from: they keep their role.
+        assertThat(card(event).get("mainMarkets")).hasSize(4);
+
+        stated(event, next, 1, later, "OPEN", "3.5", null, null, soon);
+
+        assertThat(byMarket(card(event).get("mainMarkets"))).containsOnlyKeys(next.toString());
+        var markets =
+                byMarket(ExperienceView.markets(experience, stack, event).body().get("data"));
+        for (UUID line : left) {
+            assertThat(markets.get(line.toString()).get("lineRole").asString()).isEqualTo("NOT_APPLICABLE");
+            assertThat(view("/v1/markets/" + line + "/prices" + stack.scopeQuery())
+                            .body()
+                            .get("data"))
+                    .isEqualTo(markets.get(line.toString()));
         }
     }
 

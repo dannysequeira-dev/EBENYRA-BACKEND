@@ -2799,6 +2799,7 @@ class PricingEngineIT {
         assertThat(broker).as("the gate runs a broker").isNotNull();
         String bootstrap = "--ebenyra.broker.bootstrap=" + broker;
         var on = fixture();
+        UUID lowest;
         // The view shows the book's MAIN profile only.
         UUID profile = ExperienceView.MAIN;
         ok(post(trading, OPERATIONS, PROFILES, lineProfile(profile, "ALTERNATE", true, 0)));
@@ -2874,7 +2875,7 @@ class PricingEngineIT {
                 move.put("mainLine", line);
                 var moved = ok(instruct(trading, move)).body();
                 assertThat(moved.get("state").asString()).isEqualTo("APPLIED");
-                UUID lowest = lineOf(moved, "1.5");
+                lowest = lineOf(moved, "1.5");
 
                 var told = until(client, data -> {
                     var found = byMarket(data);
@@ -2885,6 +2886,9 @@ class PricingEngineIT {
                 assertThat(left.get("locked").asBoolean()).isTrue();
                 assertThat(left.get("freshness").asString()).isEqualTo("STALE");
                 agreesWithTheRead(experience, markets, told);
+
+                // A trader holds the line above the new main line before the family loses it.
+                ok(control(on.total(), profile, "SUSPEND", null));
 
                 // The family loses its lines above: the line there is withdrawn and the rest stays one family.
                 configure(profile, on, 1, 0, 1);
@@ -2900,7 +2904,18 @@ class PricingEngineIT {
                         .body();
                 assertThat(shrunk.get("state").asString()).isEqualTo("APPLIED");
                 assertThat(shrunk.get("prices").size()).isEqualTo(2);
-                told = until(client, data -> open(data).equals(Set.of(below, lowest)));
+                told = until(
+                        client,
+                        data -> open(data).equals(Set.of(below, lowest))
+                                && "NOT_APPLICABLE"
+                                        .equals(byMarket(data)
+                                                .get(on.total().toString())
+                                                .get("lineRole")
+                                                .asString()));
+                var summaries = player(experience, "/v1/events/" + on.event() + stack.scopeQuery())
+                        .body()
+                        .get("mainMarkets");
+                assertThat(byMarket(summaries)).containsOnlyKeys(below.toString());
                 assertFamily(openOnly(told), below, Set.of(lowest));
                 agreesWithTheRead(experience, markets, told);
 
@@ -2921,13 +2936,18 @@ class PricingEngineIT {
             }
 
             assertThat(player(experience, markets).status()).isEqualTo(404);
-            for (UUID member : List.of(on.total(), below, above)) {
+            // The main line and the derived line that were on offer, and the two that were withdrawn before.
+            for (UUID member : List.of(below, lowest, on.total(), above)) {
                 assertThat(player(experience, "/v1/markets/" + member + "/prices" + stack.scopeQuery())
                                 .status())
                         .isEqualTo(404);
                 assertThat(offer(member, profile).get("available").asBoolean()).isFalse();
             }
-            // Terminal: no instruction prices it again and the board does not bring it back.
+            // Terminal: with the board's current revision, neither an instruction nor the board brings it back.
+            int now = ok(get(publication, OPERATIONS, "/internal/v1/board/events/" + on.event() + stack.scopeQuery()))
+                    .body()
+                    .get("revision")
+                    .asInt();
             var after = instruct(
                     trading,
                     publishedOn(
@@ -2935,16 +2955,16 @@ class PricingEngineIT {
                             instruction(
                                     profile,
                                     "SET_MARKET_PRICES",
-                                    typed(below, Math.toIntExact(currentVersion(below, profile)))),
-                            board));
-            assertThat(after.status() != 200
-                            || !"APPLIED".equals(after.body().get("state").asString()))
-                    .isTrue();
-            var again = boardOf(on.event(), "ON_BOARD", board);
-            assertThat(again.status() != 200
-                            || "NONE".equals(again.body().get("visibility").asString()))
-                    .isTrue();
+                                    typed(below, Math.toIntExact(currentVersion(below, profile))),
+                                    typed(lowest, Math.toIntExact(currentVersion(lowest, profile)))),
+                            now));
+            assertThat(after.status() == 200
+                            && "APPLIED".equals(after.body().get("state").asString()))
+                    .as(after.body().toString())
+                    .isFalse();
+            assertThat(boardOf(on.event(), "ON_BOARD", now).code()).isEqualTo("EVENT_CLOSED");
             assertThat(offer(below, profile).get("available").asBoolean()).isFalse();
+            assertThat(offer(lowest, profile).get("available").asBoolean()).isFalse();
         }
     }
 

@@ -5,11 +5,11 @@ import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.domain.Calculation;
 import com.ebenyra.experiencequery.domain.EventCard;
 import com.ebenyra.experiencequery.domain.Freshness;
-import com.ebenyra.experiencequery.domain.LineRole;
 import com.ebenyra.experiencequery.domain.ListedEvent;
 import com.ebenyra.experiencequery.domain.MarketGroups;
 import com.ebenyra.experiencequery.domain.OfferRow;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +24,9 @@ public class OfferViews {
 
     /** Main markets on one card; the rest are read from the markets of the event. */
     static final int MAX_SUMMARIES = 8;
+
+    /** Selections of all of them together: a market of many selections would make pages and frames too large. */
+    static final int MAX_SUMMARY_SELECTIONS = 32;
 
     private final ProjectionStore store;
     private final Map<Scope, UUID> mainProfiles;
@@ -79,8 +82,7 @@ public class OfferViews {
         Map<UUID, List<OfferRow>> offers = priced
                 ? store.offers(scope, events, profile, templates).stream()
                         .filter(offer -> groups.of(offer) == MarketGroups.Group.MAIN)
-                        .filter(offer -> offer.lineRole() != LineRole.DERIVED)
-                        .filter(offer -> offer.line() == null || !offer.superseded())
+                        .filter(offer -> offer.mainMarketId() == null)
                         .collect(Collectors.groupingBy(OfferRow::eventId))
                 : Map.of();
         Map<UUID, List<Calculation>> calculations = priced
@@ -101,14 +103,24 @@ public class OfferViews {
         var card = listed.card();
         long revision = listed.board().revision();
         boolean mixed = Calculation.mixed(calculations, revision, now);
-        List<QueryService.Market> summaries = offers.stream()
+        UUID current = Calculation.current(calculations, revision, now);
+        List<OfferRow> wanted = offers.stream()
+                .map(offer -> offer.covered(current))
+                .filter(offer -> offer.line() == null || !offer.superseded())
                 .sorted(Comparator.<OfferRow, String>comparing(
                                 offer -> offer.type().periodCode())
                         .thenComparing(offer -> offer.type().templateId().toString())
                         .thenComparing(offer -> offer.marketId().toString()))
-                .limit(MAX_SUMMARIES)
-                .map(offer -> market(offer, revision, mixed, now))
                 .toList();
+        List<QueryService.Market> summaries = new ArrayList<>();
+        int selections = 0;
+        for (OfferRow offer : wanted) {
+            if (summaries.size() < MAX_SUMMARIES
+                    && selections + offer.selections().size() <= MAX_SUMMARY_SELECTIONS) {
+                selections += offer.selections().size();
+                summaries.add(market(offer, revision, mixed, now));
+            }
+        }
         return new QueryService.Event(
                 card.eventId(),
                 listed.board().sportingStatus(),
@@ -124,7 +136,7 @@ public class OfferViews {
                         .toList(),
                 Freshness.CURRENT,
                 summaries,
-                offers.size() > MAX_SUMMARIES);
+                summaries.size() < wanted.size());
     }
 
     private static QueryService.Named named(ListedEvent listed, EventCard.Ref ref) {

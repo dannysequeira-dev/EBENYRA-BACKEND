@@ -7,6 +7,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.experiencequery.application.port.ProjectionStore;
 import com.ebenyra.experiencequery.application.port.StreamStore;
 import com.ebenyra.experiencequery.domain.BoardRow;
+import com.ebenyra.experiencequery.domain.Calculation;
 import com.ebenyra.experiencequery.domain.Freshness;
 import com.ebenyra.experiencequery.domain.LineRole;
 import com.ebenyra.experiencequery.domain.ListedEvent;
@@ -228,12 +229,14 @@ public class QueryService {
             BoardRow board = store.shown(scope, eventId, View.ALL.statuses, now)
                     .map(ListedEvent::board)
                     .orElseThrow(Problem::notFound);
-            List<OfferRow> offers = store.offers(scope, eventId);
-            var mixed = OfferRow.mixedProfiles(offers, board.revision(), now);
             UUID main = views.mainProfile(scope);
+            var calculations = store.calculations(scope, List.of(eventId), main);
+            boolean mixed = Calculation.mixed(calculations, board.revision(), now);
+            UUID current = Calculation.current(calculations, board.revision(), now);
             // By market identifier, as their text sorts, so that a page can say where the next one starts.
-            List<OfferRow> page = offers.stream()
+            List<OfferRow> page = store.offers(scope, eventId).stream()
                     .filter(offer -> offer.profileId().equals(main))
+                    .map(offer -> offer.covered(current))
                     .filter(wanted)
                     .filter(offer ->
                             after == null || offer.marketId().toString().compareTo(after.toString()) > 0)
@@ -245,7 +248,7 @@ public class QueryService {
                     eventId,
                     board.revision(),
                     shown.stream()
-                            .map(offer -> views.market(offer, board.revision(), mixed.contains(main), now))
+                            .map(offer -> views.market(offer, board.revision(), mixed, now))
                             .toList(),
                     page.size() > limit ? prefix + shown.getLast().marketId() : null,
                     position(scope),
@@ -263,18 +266,17 @@ public class QueryService {
             if (main == null) {
                 throw Problem.notFound();
             }
-            UUID eventId = store.eventOf(scope, main, marketId).orElseThrow(Problem::notFound);
+            OfferRow offer = store.offer(scope, main, marketId).orElseThrow(Problem::notFound);
+            UUID eventId = offer.eventId();
             BoardRow board = store.shown(scope, eventId, View.ALL.statuses, now)
                     .map(ListedEvent::board)
                     .orElseThrow(Problem::notFound);
-            List<OfferRow> offers = store.offers(scope, eventId);
-            var mixed = OfferRow.mixedProfiles(offers, board.revision(), now);
-            var market = offers.stream()
-                    .filter(offer ->
-                            offer.profileId().equals(main) && offer.marketId().equals(marketId))
-                    .findFirst()
-                    .map(offer -> views.market(offer, board.revision(), mixed.contains(main), now))
-                    .orElseThrow(Problem::notFound);
+            var calculations = store.calculations(scope, List.of(eventId), main);
+            var market = views.market(
+                    offer.covered(Calculation.current(calculations, board.revision(), now)),
+                    board.revision(),
+                    Calculation.mixed(calculations, board.revision(), now),
+                    now);
             return new Price(eventId, board.revision(), market, position(scope), now, market.freshness());
         });
     }

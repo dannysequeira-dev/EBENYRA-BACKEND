@@ -12,13 +12,22 @@ public record Calculation(UUID eventId, String state, long boardRevision, UUID g
 
     /** Whether the unlocked offers told of here name more than one calculation. */
     public static boolean mixed(List<Calculation> ofEvent, long shownBoardRevision, Instant now) {
+        return unlocked(ofEvent, shownBoardRevision, now).size() > 1;
+    }
+
+    /** The one calculation that the unlocked offers name, null when none or several do. */
+    public static UUID current(List<Calculation> ofEvent, long shownBoardRevision, Instant now) {
+        var named = unlocked(ofEvent, shownBoardRevision, now);
+        return named.size() == 1 ? named.getFirst() : null;
+    }
+
+    private static List<UUID> unlocked(List<Calculation> ofEvent, long shownBoardRevision, Instant now) {
         return ofEvent.stream()
-                        .filter(one -> "OPEN".equals(one.state())
-                                && one.boardRevision() == shownBoardRevision
-                                && now.isBefore(one.validUntil()))
-                        .map(Calculation::generationId)
-                        .distinct()
-                        .count()
-                > 1;
+                .filter(one -> "OPEN".equals(one.state())
+                        && one.boardRevision() == shownBoardRevision
+                        && now.isBefore(one.validUntil()))
+                .map(Calculation::generationId)
+                .distinct()
+                .toList();
     }
 }

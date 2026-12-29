@@ -81,12 +81,12 @@ public interface ProjectionStore {
 
     List<OfferRow> offers(Scope scope, UUID eventId);
 
-    /** The offers of one profile for markets of those templates, of all the events at once. */
+    /** The offers of one profile for markets of those templates, derived ones left out, of all the events at once. */
     List<OfferRow> offers(Scope scope, List<UUID> eventIds, UUID profileId, Set<UUID> templateIds);
 
     /** The calculations that the offers of one profile name, of all the events at once. */
     List<Calculation> calculations(Scope scope, List<UUID> eventIds, UUID profileId);
 
-    /** The event for which the profile offers the market, or offered it. */
-    Optional<UUID> eventOf(Scope scope, UUID profileId, UUID marketId);
+    /** What the profile offers for the market, or offered. */
+    Optional<OfferRow> offer(Scope scope, UUID profileId, UUID marketId);
 }

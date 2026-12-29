@@ -144,13 +144,18 @@ in a feed mapping). An earlier build of the publication or feed service refuses 
 onto an empty or reset sandbox database. Upgrade the board query service before the realtime gateway and before the
 publication service.
 
+Migration `V16` of the board query service records why an offer is not open. Offers held from before it have no
+cause: a withdrawn line among them reads as a current one, and a held offer reads as stale, until the view is rebuilt.
+Rebuild the view after this upgrade (`POST /internal/v1/projection/rebuild`).
+
 ## Market groups
 
 The board query service groups a book's markets for display from `ebenyra.experience.grouping`: a `version` and a list
 of `markets`, each with `sport-id`, `template-id`, `template-revision`, `period-code` and `group` (`MAIN`,
-`DERIVATIVES`, `GAME_PROPS`, `PLAYER_PROPS` or `OTHER`). Nothing is built in: until an operator states entries, every
-market is `OTHER`. The current main line of a family does not change a market's group; alternate lines carry the group
-of their template and name their main market. Raise `version` with every change. A market named twice or an incomplete
+`GAME_PROPS`, `PLAYER_PROPS` or `OTHER`). Nothing is built in: until an operator states entries, every
+market is `OTHER` and event cards carry no main market. The current main line of a family does not change a market's
+group; alternate lines carry the group of their template, have line role `DERIVED` and name their main market. An entry
+with `group: DERIVATIVES`, accepted before, now stops the service from starting: classify the template as what it is. Raise `version` with every change. A market named twice or an incomplete
 entry stops the service from starting. A new template revision is `OTHER` until it is named, and
 `ebenyra.experience.markets.other` counts how often an `OTHER` market is served. Offers published before the publication
 service stated the type get their group when they are published again. Upgrade the board query service before the

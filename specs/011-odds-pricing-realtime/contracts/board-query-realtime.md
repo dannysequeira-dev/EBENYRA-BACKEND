@@ -89,13 +89,35 @@ conditions based on explicit typed mapping. Unsupported group/evaluator
 refused rather than guess from names. All price fields reflect only
 published latest coherent snapshot, not arbitrary S12 calculated batch.
 
-As built: `group` defaults to `ALL`; the groups are `MAIN`, `DERIVATIVES`, `GAME_PROPS`, `PLAYER_PROPS` and `OTHER`.
+As built: `group` defaults to `ALL`; the classifications are `MAIN`, `GAME_PROPS`, `PLAYER_PROPS` and `OTHER`.
+`group=DERIVATIVES` is not a classification: it is kept and lists the derived lines of every classification.
 They come from the versioned deployment configuration `ebenyra.experience.grouping`, keyed by sport, template,
-template revision and period as S14 states them. The classification is independent of a family's current main line: a
-derived line has the group of its template, and `mainMarketId` tells which line it belongs to (owner decision of
-2026-12-28). A market that no entry names is `OTHER` and is counted (`ebenyra.experience.markets.other`). Specifiers are
+template revision and period as S14 states them. The classification is independent of the role of a line (owner
+instruction of 2026-12-28): a derived line has the group of its template. A market that no entry names is `OTHER` and is counted (`ebenyra.experience.markets.other`). Specifiers are
 not part of the key, so one template cannot be split by them. The family, period and participant filters are not built, and the WebSocket channel is not narrowed by group.
 A cursor belongs to the group and grouping version that gave it.
+
+### The offer, the event card and the single market (as built)
+
+One shape describes an offer in `/v1/events/{id}/markets`, `/v1/markets/{id}/prices`, the event card and every live
+frame (`$defs/Market` and `$defs/EventCard` of [realtime.v1.schema.json](realtime.v1.schema.json)).
+
+- `lineRole` is `DERIVED` when the publication names a main line for the price (`mainMarketId`), `NOT_APPLICABLE` for a
+  market without a line or a line that the current publication no longer covers, and `PRIMARY` for any other line. It
+  never depends on which other lines are offered. Known limit: the view does not receive S13's main-line pointer, so two
+  lines of a family that was never configured, both priced directly, both read `PRIMARY`.
+- `locked` and `availability` (`OPEN`, `SUSPENDED`, `CLOSED`; never `OPEN` while locked) say whether it is on offer.
+  `freshness` is `STALE` when the price expired, belongs to another board revision or to a view between two
+  calculations, or was taken down for another reason than a trader's hold; otherwise `CURRENT`. A view being rebuilt is
+  not read at all (`503 PROJECTION_REBUILDING`). The `freshness` of a list or card is that of the event's authority:
+  an event without current authority is not shown.
+- Event cards (`/v1/events`, `/v1/events/{id}`, and `event` of a `DELTA`) carry `mainMarkets`: up to 8 offers of the
+  book's `MAIN` profile classified `MAIN`, without derived and withdrawn lines, and `moreMainMarkets` when there are
+  more. One page costs a fixed number of reads of the projection and no call to an owner.
+- `GET /v1/markets/{id}/prices` answers `eventId`, `boardRevision`, `data` (the offer), `streamCursor`, `asOf` and
+  `freshness`. A market that the book's `MAIN` profile does not offer, or of an event that may not be shown, is unknown.
+- One `DELTA` names at most 50 events; the rest follow in the next. In an `event.markets` frame, `markets` is read after
+  `event`, so where the two differ, `markets` is the newer.
 
 Read response: data, nextCursor, scoped streamCursor, projectionGeneration,
 asOf, freshness (CURRENT/STALE/REBUILDING or equivalent), query metadata.
@@ -131,7 +153,7 @@ No arbitrary topics/broker exposure or authoritative commands over WS.
 As built: a `DELTA` of `event.markets` carries, for the watched event while it is shown, `markets`: the same page as
 `GET /v1/events/{id}/markets` gives a player of the book (up to 100 markets; `nextCursor` says that there are more),
 read after the change. When it cannot be read, the client is told `STALE`, the position is kept and it is asked again.
-The other player channels carry the event card and no price.
+The other player channels carry the event card with its main markets.
 
 | Channel | Subscription filter |
 | --- | --- |

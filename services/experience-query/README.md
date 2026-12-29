@@ -29,7 +29,9 @@ Mark degraded data and disable unsafe interaction if lag exceeds approved thresh
 
 ## Implemented (Spec 011)
 Consumes the S14 board and offer facts (ADR-028) with its own inbox and serves `GET /v1/events` (view ALL, UPCOMING or
-LIVE) and `GET /v1/events/{eventId}/markets` to a caller of one book. An event that is off, lapsed, finished,
+LIVE), `GET /v1/events/{eventId}/markets` and `GET /v1/markets/{marketId}/prices` to a caller of one book. Event cards
+carry bounded main markets; every offer states its classification, line role and freshness
+([contract](../../specs/011-odds-pricing-realtime/contracts/board-query-realtime.md)). An event that is off, lapsed, finished,
 distrusted or of another book is not listed and is answered as unknown. An offer is locked unless it is open, belongs
 to the shown board revision and has not expired. A profile whose unlocked offers name more than one calculation
 is locked as a whole. A player is offered the book's configured `MAIN` profile only; a book without one offers no

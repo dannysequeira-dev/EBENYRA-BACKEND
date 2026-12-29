@@ -91,8 +91,9 @@ assignment of profiles and permanent identity integration are outside Spec 011.
 
 ### Market classification and pending facts
 
-Markets are classified by configuration keyed by sport and market template as `MAIN`, `DERIVATIVES`, `GAME_PROPS`,
-`PLAYER_PROPS` or `OTHER`, never by a global rule and independently of the current main line of a derivative family. The
+Markets are classified by configuration keyed by sport and market template as `MAIN`, `GAME_PROPS`, `PLAYER_PROPS` or
+`OTHER`, never by a global rule. The role of a line (`PRIMARY`, `DERIVED`, `NOT_APPLICABLE`) is a separate dimension
+(owner instruction of 2026-12-28; it replaces the earlier `DERIVATIVES` classification). The
 four authorized fact publishers may mark what is still to be sent in a table of their own, keeping the immutable outbox
 history, atomicity, stable identity, payload hashes, ordering, idempotency and recovery. The publisher scope does not
 grow.

@@ -2,10 +2,12 @@ package com.ebenyra.websocketgateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.websocketgateway.application.Client;
 import com.ebenyra.websocketgateway.application.LiveService;
 import com.ebenyra.websocketgateway.application.port.LiveViews;
+import com.ebenyra.websocketgateway.domain.Change;
 import com.ebenyra.websocketgateway.domain.Changes;
 import com.ebenyra.websocketgateway.domain.Filter;
 import com.ebenyra.websocketgateway.domain.LiveSession;
@@ -45,6 +47,9 @@ class LiveServiceTest {
     };
 
     private int asked;
+    private Changes changed;
+    private boolean marketsFail;
+    private int marketReads;
     private final List<List<UUID>> tickerReads = new ArrayList<>();
     private final List<String> tickerCursors = new ArrayList<>();
     private final java.util.Set<UUID> revoked = new java.util.HashSet<>();
@@ -58,12 +63,15 @@ class LiveServiceTest {
 
         @Override
         public Optional<Changes> changes(UUID session, String cursor) {
-            return Optional.empty();
+            return Optional.ofNullable(changed);
         }
 
         @Override
         public Optional<String> markets(UUID session, String eventId) {
-            return Optional.empty();
+            if (marketsFail) {
+                throw new Problem(ErrorKind.UNAVAILABLE, "UPSTREAM_UNAVAILABLE", "No answer", true);
+            }
+            return Optional.of("{\"read\":" + ++marketReads + "}");
         }
 
         @Override
@@ -99,6 +107,47 @@ class LiveServiceTest {
         assertThat(asked).isEqualTo(20);
         now = now.plusSeconds(1);
         assertThat(handshake()).isEqualTo("NOT_FOUND");
+    }
+
+    @Test
+    void watchesAtDifferentPositionsEachReadTheMarketsAfterTheirOwnChangesAndAFailureKeepsThePosition() {
+        List<Message> heard = new ArrayList<>();
+        var session =
+                new LiveSession(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), now.plusSeconds(300), false);
+        live.connected("p", session, new Client() {
+            @Override
+            public void send(Message message) {
+                heard.add(message);
+            }
+
+            @Override
+            public void close(Closing why) {
+                throw new AssertionError(why);
+            }
+        });
+        var watch = new Filter(Filter.MARKETS, null, null, null, null, "event", null, null);
+        live.subscribe("p", "a", session.tenantId(), session.bookId(), null, watch, "c1");
+        live.subscribe("p", "b", session.tenantId(), session.bookId(), null, watch, "c2");
+        changed = new Changes(false, List.of(new Change(3, "event", "{}", null, null, null, null, null)), "c3", "now");
+        marketsFail = true;
+        heard.clear();
+
+        live.tick();
+
+        assertThat(heard).containsExactly(new Message.Stale());
+        marketsFail = false;
+        heard.clear();
+        live.tick();
+
+        assertThat(heard)
+                .filteredOn(Message.Delta.class::isInstance)
+                .map(Message.Delta.class::cast)
+                .extracting(delta -> delta.previousCursor() + " "
+                        + delta.changes().getFirst().markets())
+                .hasSize(2)
+                .satisfies(told ->
+                        assertThat(told).anyMatch(one -> one.startsWith("c1 ")).anyMatch(one -> one.startsWith("c2 ")));
+        assertThat(marketReads).isEqualTo(2);
     }
 
     @Test

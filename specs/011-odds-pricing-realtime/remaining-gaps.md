@@ -18,6 +18,8 @@ confirmed again when it is worked; none is a claim that something was run.
 
 ## Proof missing
 
+- Live price reads are made per connection, not shared per book: a change of a watched event costs one read for each
+  watcher, through 8 places. Overload tells clients `STALE`; it is not measured.
 - Concurrency: opposite-order pricing and its version race are tested; publication and instruction races are not (T207, A04).
 - Realtime: partner and trader as separate clients, reconnect, restart, slow consumer, off-board lock (T507, A14).
 - Family membership in realtime frames (A22).

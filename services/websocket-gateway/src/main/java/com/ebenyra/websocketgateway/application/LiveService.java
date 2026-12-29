@@ -248,8 +248,6 @@ public final class LiveService {
                 .map(entry -> Map.entry(entry.getKey(), entry.getValue()))
                 .collect(Collectors.groupingBy(entry -> entry.getValue().cursor()));
         boolean recovered = one.stale;
-        // Watches of one event at different positions share one read of its markets.
-        Map<String, Optional<String>> offered = new HashMap<>();
         for (var position : positions.entrySet()) {
             Optional<Changes> answer;
             try {
@@ -272,6 +270,8 @@ public final class LiveService {
                 drop(id, one, Client.Closing.SESSION_ENDED);
                 return;
             }
+            // Shared by the watches of one position only: markets read before a change must not answer for it.
+            Map<String, Optional<String>> offered = new HashMap<>();
             try {
                 for (var entry : position.getValue()) {
                     tell(one, entry.getKey(), entry.getValue(), answer.get(), recovered, offered);

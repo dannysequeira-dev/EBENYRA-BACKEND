@@ -60,7 +60,7 @@ A rule saved before bounds existed follows nothing until it is saved again.
 
 ### Moving a line the rule refused
 
-1. Lock the market. An active rule otherwise replaces a price typed by hand with the next newer quote.
+1. Lock the rule's anchor market. An active rule otherwise replaces a price typed by hand with the next newer quote.
 2. If the old line must come down at once, suspend it (below), and lift that suspension again before step 3: a
    generation that holds a suspended line is refused whole (`TRADING_SUSPENDED`). Lifting reopens nothing.
 3. Move the main line by hand, naming the old line in `withdrawnMarketIds` so that it is not priced again as an
@@ -74,7 +74,10 @@ There are two separate holds.
 | Hold | Command | What it does | How it ends |
 |---|---|---|---|
 | Trading suspension | `POST /staff/v1/trading/suspensions` with `profileId`, `marketId`, `suspended`, `expectedVersion`, `reason` | Takes the offer down and refuses every publication that holds the market. | State `suspended: false`. It reopens nothing: publish a price again. `RESUME` does not work on it. |
-| Offer suspension | `POST /staff/v1/offers/{marketId}` with `action` `SUSPEND` or `CLOSE` | Holds the offer: later prices are published still suspended. | `action` `RESUME`. |
+| Offer suspension | `POST /staff/v1/offers/{marketId}` with `action` `SUSPEND` | Holds the offer: later prices are published still suspended. | `action` `RESUME`. |
+
+`action` `CLOSE` on the same route is **final**: the offer cannot be resumed, and every later generation that holds the
+market is refused whole (`MARKET_CLOSED`), so leave it out.
 
 A trading suspension does not check that the market and profile exist: confirm with `GET /staff/v1/offers/{marketId}`.
 Who suspended and why is in the fact that was sent, not in the instruction history. A suspended alternate also stops
@@ -82,12 +85,13 @@ every later price and followed quote whose generation holds that line, so the ev
 
 ## Taking an event off the board
 
-`OFF_BOARD` needs no other owner and locks the offers at once. Back `ON_BOARD`, nothing reopens by itself: publish each
-offer again.
+`OFF_BOARD` needs no other owner and locks the offers at once. Back `ON_BOARD`, nothing reopens by itself: publish the
+markets of a profile again in one calculation: a separate publication suspends the others.
 
 ## A degraded provider
 
-`GET /v1/partner/odds/streams/{streamId}` (the provider's own) shows `gap`, `idle` and `lastAcceptedAt`. A gap ends when
+`GET /internal/v1/feed/providers/{providerId}/streams/{streamId}` (staff, `feed:read`; the provider's own read is
+`GET /v1/partner/odds/streams/{streamId}`) shows `gap`, `idle` and `lastAcceptedAt`. A gap ends when
 the missing sequences arrive or the provider sends a full snapshot. `FEED_DEGRADED` takes down every price of the
 **book** that rests on a quote made before it, whichever stream it came from; typed prices stay.
 
@@ -122,9 +126,9 @@ read again. After a restore of `db_experience_query`, ask for a rebuild.
 
 ## Retiring a feed mapping
 
-Stop the partner from sending the market first, suspend what is still on offer, then retire the mapping, then have the partner send a snapshot without
-it. A push for a retired market is refused as unmapped, which marks the stream's gap and takes down the prices that rest
-on that stream. Retiring states no fact: an offer priced from the retired quote stays until it expires or a trader takes
+Stop the partner from sending the market first, suspend what is still on offer, then retire the mapping (post
+its next version to `/internal/v1/feed/mappings` with `retired: true`), then have the partner send a snapshot without
+it. A push for a retired market is refused as unmapped, which marks the stream's gap and takes down the reference prices of the whole book quoted before it. Retiring states no fact: an offer priced from the retired quote stays until it expires or a trader takes
 it down. Afterwards read the stream's health.
 
 ## Facts marked as unsent

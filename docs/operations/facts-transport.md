@@ -88,12 +88,14 @@ detected: what S35 shows of it is bounded by the board authority.
 The restored service is as it was at the backup: locks, follow rules, family versions and main-line pointers too. A lock
 made later is gone and an unexpired rule can follow a market that a trader had locked.
 
-1. Stop the follow rules of the affected events (`active: false`) before anything else, then lock again what was locked.
+1. Before the restored service starts, take the affected events `OFF_BOARD`: its follow worker polls every 2 seconds and
+   can act on a revived rule before anyone stops it. Then stop the rules (`active: false`) and lock again what was locked.
 2. Read the holds in the publication database, there is no API for them:
    `SELECT profile_id, market_id, version, suspended FROM trading_suspension WHERE tenant_id = … AND book_id = …`.
-3. State each held market again until the version that trading answers is above that version. A lower one takes the
-   offer down but is not kept as a hold, and the next publication could reopen it.
-4. Check the family configurations and main lines, then activate the rules again.
+3. For **every row**, lifted ones too, state the market again until the version that trading answers is above that
+   version, ending in the state the trader wants. A lower version is not kept: the next publication could reopen an offer.
+   Restating a lifted market also takes its offer down, so publish it again.
+4. Check the family configurations and main lines, activate the rules, and put the events back.
 
 ## Checks
 

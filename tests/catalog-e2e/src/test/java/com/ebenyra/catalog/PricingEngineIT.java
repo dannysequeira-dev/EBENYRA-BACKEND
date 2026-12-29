@@ -271,6 +271,17 @@ class PricingEngineIT {
                 List.of(specifier("player", game.league().homePlayer().toString())),
                 List.of(outcome("YES"), outcome("NO")));
         playerPropTemplate = playerTemplate;
+        // A player who is on no roster of this fixture takes no market of it.
+        var outsider = new SportFixtures(stack).individual(sport, code + "-OUT");
+        assertThat(markets.market(markets.marketBody(
+                                event,
+                                playerTemplate,
+                                "REGULATION",
+                                List.of(specifier("player", outsider.toString())),
+                                List.of(outcome("YES"), outcome("NO")),
+                                true))
+                        .code())
+                .isEqualTo("INVALID_SPECIFIERS");
 
         // Which side scores first within an interval, or neither.
         UUID firstType = markets.active(
@@ -660,11 +671,11 @@ class PricingEngineIT {
         String awayKey = "PARTICIPANT:" + awayParticipant;
         UUID profile = registeredProfile();
         Map<String, Object> short2 = new LinkedHashMap<>(typed(firstScore, 0));
-        short2.put("selections", List.of(selection(homeKey, "+120"), selection(awayKey, "+150")));
+        short2.put("selections", List.of(selection(homeKey, "-110"), selection(awayKey, "-110")));
         assertThat(calculate(calculation("profileId", profile, "markets", List.of(short2)))
-                        .status())
-                .as("a batch without NONE")
-                .isNotEqualTo(200);
+                        .code())
+                .as("a batch without NONE, inside the margin band")
+                .isEqualTo("INCOMPLETE_BATCH");
 
         Map<String, Object> whole = new LinkedHashMap<>(typed(firstScore, 0));
         whole.put(

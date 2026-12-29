@@ -319,6 +319,47 @@
             "null"
           ],
           "description": "The event card of the player reads, or null when the event is not in the view"
+        },
+        "markets": {
+          "$ref": "#/$defs/EventMarkets"
+        }
+      }
+    },
+    "EventMarkets": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Only on event.markets, while the event is shown: the page that GET /v1/events/{id}/markets gives, read after the change. Without it for a shown event, the client locks its prices and reads again. Its streamCursor may be ahead of the frame's cursor, from which the client continues.",
+      "required": [
+        "eventId",
+        "boardRevision",
+        "data"
+      ],
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "boardRevision": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object"
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "streamCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

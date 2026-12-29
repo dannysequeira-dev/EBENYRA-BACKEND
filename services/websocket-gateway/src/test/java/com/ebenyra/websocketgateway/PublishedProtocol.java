@@ -29,7 +29,12 @@ final class PublishedProtocol {
                 .orElseThrow(() -> new AssertionError("Unpublished frame " + type));
         fields(frame, published);
         frame.path("entries").forEach(entry -> fields(entry, DEFINITIONS.get("TickerEntry")));
-        frame.path("changes").forEach(change -> fields(change, DEFINITIONS.get("Change")));
+        frame.path("changes").forEach(change -> {
+            fields(change, DEFINITIONS.get("Change"));
+            if (change.has("markets")) {
+                fields(change.get("markets"), DEFINITIONS.get("EventMarkets"));
+            }
+        });
     }
 
     private static void fields(JsonNode value, JsonNode published) {

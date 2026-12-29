@@ -59,6 +59,9 @@ class WebSocketGatewayTest {
             } else if (revoked) {
                 status = 404;
                 answer = "{}";
+            } else if (path.endsWith("/markets")) {
+                answer = "{\"eventId\":\"" + EVENT + "\",\"boardRevision\":1,\"data\":[],\"nextCursor\":null,"
+                        + "\"streamCursor\":\"c2\"}";
             } else if (query.contains("cursor=c1")) {
                 answer = "{\"resnapshot\":false,\"cursor\":\"c2\",\"asOf\":\"now\",\"changes\":[{\"sequence\":2,"
                         + "\"eventId\":\"" + EVENT
@@ -157,6 +160,20 @@ class WebSocketGatewayTest {
 
         revoked = true;
         assertThat(frames.closed.poll(5, TimeUnit.SECONDS)).isEqualTo(4401);
+    }
+
+    @Test
+    void aWatchOfAnEventIsSentItsMarketsInAPublishedFrame() throws Exception {
+        revoked = false;
+        var frames = new Frames();
+        WebSocket socket = connect(frames, ORIGIN, "d".repeat(43));
+
+        socket.sendText(subscribe(BOOK, "event.markets", "{\"eventId\":\"" + EVENT + "\"}"), true)
+                .join();
+
+        assertThat(frames.next()).contains("SUBSCRIBED");
+        assertThat(frames.next()).contains("\"markets\":{", "\"boardRevision\":1");
+        socket.abort();
     }
 
     @Test

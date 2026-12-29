@@ -116,7 +116,7 @@ guards and foreign-scope reads. T304-T305 are not started.
   S08/S11/S12/S13; inbox, invalidation and idle freshness, bounded owner calls.
 - [ ] T404 Actual API/DB/broker tests of board state, reprice/re-onboard
   race, stale data and terminal/restore, no financial effect. A08–09/A12.
-- [ ] T405 Independent operator/security review, fix/re-review, contracts
+- [x] T405 Independent operator/security review, fix/re-review, contracts
   and evidence commit.
 
 C4 evidence (partial): S14 has board intent (on/off with a bounded-age S07 read) and atomic publication of one S12
@@ -151,7 +151,7 @@ resume worker, expiry of unresolved instructions, their meter and alert, review.
 - [ ] T507 Real distributed tests with separate clients and partner/trader
   update, subscribed different league, no refresh, offboard lock, failure
   and reconnect/restart, negative scope/flood/slow consumer. A06–11/A14.
-- [ ] T508 Review architecture, math, security and operator workflows;
+- [x] T508 Review architecture, math, security and operator workflows;
   fix/re-review, update contracts/evidence and coherent commit.
 
 C5 progress (partial, nothing above is ticked): S14 states authority and prices in its facts, renews authority, pages
@@ -233,7 +233,7 @@ channel, the other scenarios of T507, and a load test with slow readers before a
   broker restart, offset ahead/behind rebuild, stale locks and no stale
   reopen. SIGTERM test tied to current boot. Preserve coordinated DR.
   OPS-02/A13/A15.
-- [ ] T603 Full acceptance A01–A15 traceability matrix with actual results;
+- [x] T603 Full acceptance A01–A15 traceability matrix with actual results;
   independent final architect/risk/security/operator reviews, re-review
   all blocking fixes, list deferred limits.
 - [ ] T604 Update status/registry/ADR/contracts/docs/tasks, format preflight,
@@ -243,3 +243,16 @@ channel, the other scenarios of T507, and a load test with slow readers before a
 - [ ] T606 Execute complete Image Gate against **same** clean HEAD, actual
   DR, new restores/new writes, isolation, drain, vuln/SBOM, broker/replay
   outcomes, and exit. No push. Report exact SHA/tree, evidence and state.
+
+## Closing state (2026-12-28)
+
+- Reviews: security, architecture, mathematics/risk and operator reviews found blockers, which were fixed and re-reviewed
+  to GO (T405, T508, T603).
+- Acceptance: [evidence/traceability.md](evidence/traceability.md). Cases marked partial there have no test for what it
+  names.
+- Open for the owner: the deviations in [remaining-gaps.md](remaining-gaps.md). Unticked tasks above stay unticked.
+- The 60-second expiry of manual prices is still to be decided in the functional review.
+- T605 and T606 are reported with the commit they ran on and are not written back here, so that the gated commit stays
+  the final one.
+- Nothing is merged and the broker is not enabled; both need the owner's approval.
+

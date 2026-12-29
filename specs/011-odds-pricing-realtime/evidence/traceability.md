@@ -1,9 +1,9 @@
 # Spec 011 acceptance traceability
 
-State of the review fixes after 589603e. The focused suite (catalog end to end, unit and architecture tests) passed on
-that content; both sandbox drills
-(`scripts/catalog-smoke.sh`, `scripts/check-facts-drill.sh`) passed at 589603e. The full Local Quality and Image
-gates have not run on it: see [deferred-validation.md](deferred-validation.md). Synthetic sandbox only.
+State of the review fixes of 2026-12-28. The focused suite (catalog end to end, unit and architecture tests) passed on
+that content; both sandbox drills (`scripts/catalog-smoke.sh`, `scripts/check-facts-drill.sh`) passed at 589603e, the
+last commit that changed what they exercise apart from the live gateway. The full Local Quality and Image gates are
+reported with the commit they ran on. Synthetic sandbox only.
 
 `IT` names are classes of `tests/catalog-e2e`. **Proven** means that a test asserts the case; **partial** names what no
 test asserts.

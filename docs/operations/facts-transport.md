@@ -94,8 +94,9 @@ made later is gone and an unexpired rule can follow a market that a trader had l
    `SELECT profile_id, market_id, version, suspended FROM trading_suspension WHERE tenant_id = … AND book_id = …`.
 3. For **every row**, lifted ones too, state the market again until the version that trading answers is above that
    version, ending in the state the trader wants. A lower version is not kept: the next publication could reopen an offer.
-   Restating a lifted market also takes its offer down, so publish it again.
-4. Check the family configurations and main lines, activate the rules, and put the events back.
+   Restating a lifted market also takes its offer down.
+4. Check the family configurations and main lines, activate the rules, put the events back, and then publish again the
+   markets that should be on offer.
 
 ## Checks
 

@@ -189,6 +189,9 @@ public class LiveSocket extends TextWebSocketHandler implements SubProtocolCapab
                                 .put("sequence", change.sequence())
                                 .put("eventId", change.eventId());
                         node.set("event", change.event() == null ? json.nullNode() : json.readTree(change.event()));
+                        if (change.markets() != null) {
+                            node.set("markets", json.readTree(change.markets()));
+                        }
                     }
                 }
                 case Message.Ticker one -> {

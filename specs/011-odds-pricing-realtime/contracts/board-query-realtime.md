@@ -75,7 +75,7 @@ Provider/staff/player namespaces distinct.
 | /v1/competitions/{id}/seasons | Seasons/editions, pinned catalog metadata; no bracket results. |
 | /v1/events | view=ALL (visible scheduled + live), UPCOMING (SCHEDULED), LIVE (IN_PROGRESS), sportId, competitionId, seasonId, startFrom inclusive/startTo exclusive, limit, opaque cursor. |
 | /v1/events/{id} | Visible event, participants, schedule/lifecycle status, effective board/market summary, current main market IDs and price versions. |
-| /v1/events/{id}/markets | group=MAIN, DERIVATIVES, GAME_PROPS, PLAYER_PROPS or ALL; typed family/filter/period/participant, bounded cursor. |
+| /v1/events/{id}/markets | group=MAIN, DERIVATIVES, GAME_PROPS, PLAYER_PROPS, OTHER or ALL; typed family/filter/period/participant, bounded cursor. |
 | /v1/markets/{id}/prices | Current published price snapshot with selection IDs, exact/display odds, effective state, freshness and publication version. |
 | /v1/staff/trading/history | Authorized audit history, filters/versions; never in player response. The ticker snapshot is in staff-ticker.md. |
 
@@ -127,6 +127,11 @@ subscriptions, frames, outbound queue, replay, rate and heartbeat; require
 max/deadline with tests. TLS/WSS in production intent (not approved for
 deployment); internal isolated sandbox per existing transport policy.
 No arbitrary topics/broker exposure or authoritative commands over WS.
+
+As built: a `DELTA` of `event.markets` carries, for the watched event while it is shown, `markets`: the same page as
+`GET /v1/events/{id}/markets` gives a player of the book (up to 100 markets; `nextCursor` says that there are more),
+read after the change. When it cannot be read, the client is told `STALE`, the position is kept and it is asked again.
+The other player channels carry the event card and no price.
 
 | Channel | Subscription filter |
 | --- | --- |

@@ -194,6 +194,7 @@ OWNERS="probability_model sports_feed_adapter pricing_engine trading_operations"
 for owner in $OWNERS; do
   sql "db_$owner" "DELETE FROM outbox_invalidation" >/dev/null
 done
+[ "$(pending)" -gt 0 ] || fail "the restored database marks nothing as waiting"
 compose up --detach --wait --wait-timeout 180 market-publication >/dev/null 2>&1 \
   || fail "the publication service did not start on its restored database"
 # The restored database still marks what waited at its backup; it is sent again and changes nothing twice.

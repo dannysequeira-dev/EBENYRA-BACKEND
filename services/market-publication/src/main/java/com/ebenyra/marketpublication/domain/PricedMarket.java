@@ -62,5 +62,9 @@ public record PricedMarket(
 
     public PricedMarket {
         selections = List.copyOf(selections);
+        // A type kept by an earlier format names no sport. It is then no type: the offer is still stated and lowered.
+        if (typing != null && typing.sportId() == null) {
+            typing = null;
+        }
     }
 }

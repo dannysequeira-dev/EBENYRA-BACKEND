@@ -3,6 +3,7 @@ package com.ebenyra.websocketgateway.application;
 import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.websocketgateway.application.port.LiveViews;
+import com.ebenyra.websocketgateway.domain.Change;
 import com.ebenyra.websocketgateway.domain.Changes;
 import com.ebenyra.websocketgateway.domain.Filter;
 import com.ebenyra.websocketgateway.domain.LiveSession;
@@ -11,6 +12,7 @@ import com.ebenyra.websocketgateway.domain.TickerPage;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,6 +22,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -245,6 +248,8 @@ public final class LiveService {
                 .map(entry -> Map.entry(entry.getKey(), entry.getValue()))
                 .collect(Collectors.groupingBy(entry -> entry.getValue().cursor()));
         boolean recovered = one.stale;
+        // Watches of one event at different positions share one read of its markets.
+        Map<String, Optional<String>> offered = new HashMap<>();
         for (var position : positions.entrySet()) {
             Optional<Changes> answer;
             try {
@@ -267,11 +272,20 @@ public final class LiveService {
                 drop(id, one, Client.Closing.SESSION_ENDED);
                 return;
             }
+            try {
+                for (var entry : position.getValue()) {
+                    tell(one, entry.getKey(), entry.getValue(), answer.get(), recovered, offered);
+                }
+            } catch (Problem problem) {
+                // The position is kept, so that the prices are asked for again.
+                if (!one.stale) {
+                    one.stale = true;
+                    one.client.send(new Message.Stale());
+                }
+                return;
+            }
             // A later failure of this round is told again.
             one.stale = false;
-            for (var entry : position.getValue()) {
-                tell(one, entry.getKey(), entry.getValue(), answer.get(), recovered);
-            }
         }
         heartbeat(one, now);
     }
@@ -398,6 +412,10 @@ public final class LiveService {
     }
 
     private Optional<Changes> read(UUID session, String cursor) {
+        return inTurn(() -> views.changes(session, cursor));
+    }
+
+    private <T> T inTurn(Supplier<T> reading) {
         boolean turn;
         try {
             turn = reads.tryAcquire(READ_WAIT.toNanos(), TimeUnit.NANOSECONDS);
@@ -409,13 +427,19 @@ public final class LiveService {
             throw new Problem(ErrorKind.UNAVAILABLE, "BUSY", "No turn to read; try again", true);
         }
         try {
-            return views.changes(session, cursor);
+            return reading.get();
         } finally {
             reads.release();
         }
     }
 
-    private void tell(Connection one, String id, Subscription subscription, Changes changes, boolean recovered) {
+    private void tell(
+            Connection one,
+            String id,
+            Subscription subscription,
+            Changes changes,
+            boolean recovered,
+            Map<String, Optional<String>> offered) {
         if (changes.resnapshot()) {
             one.subscriptions.remove(id);
             one.client.send(new Message.ResnapshotRequired(id));
@@ -424,16 +448,25 @@ public final class LiveService {
         if (changes.cursor().equals(subscription.cursor()) && !recovered) {
             return;
         }
+        List<Change> selected = subscription.filter().select(changes.changes());
+        if (Filter.MARKETS.equals(subscription.filter().channel())) {
+            selected = selected.stream()
+                    .map(change -> change.event() == null
+                            ? change
+                            : change.with(
+                                    offered.computeIfAbsent(change.eventId(), event -> markets(one.session.id(), event))
+                                            .orElse(null)))
+                    .toList();
+        }
         // Gone if it was unsubscribed meanwhile.
         if (one.subscriptions.replace(id, subscription, new Subscription(subscription.filter(), changes.cursor()))) {
             // Sent also when nothing matches, so that the cursor moves without a gap.
-            one.client.send(new Message.Delta(
-                    id,
-                    subscription.cursor(),
-                    changes.cursor(),
-                    changes.asOf(),
-                    subscription.filter().select(changes.changes())));
+            one.client.send(new Message.Delta(id, subscription.cursor(), changes.cursor(), changes.asOf(), selected));
         }
+    }
+
+    private Optional<String> markets(UUID session, String eventId) {
+        return inTurn(() -> views.markets(session, eventId));
     }
 
     private void drop(String id, Connection one, Client.Closing why) {

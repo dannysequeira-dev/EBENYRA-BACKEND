@@ -79,8 +79,21 @@ detected: what S35 shows of it is bounded by the board authority.
 | Player view (S35) | Rebuild it. |
 | Event, market or price owner (S07, S10, S12) | Reconcile the board. S14 keeps the newest revision it was told and refuses an older one until the owner reaches it again. A reused number with other content is stopped only if S14 received the original as a fact. |
 | Event owner or sports catalogue (S07, S06) | After the owner is back, rebuild the player view: a reused revision number may stand for other content, and only a rebuild reads names and event cards again. |
-| Trading (S13) | Read the holds in S14 and state each one again; a suspension below a version S14 has passed takes the offer down but is not kept as a hold. |
+| Trading (S13) | Follow *After a restore of the trading service* below. |
+| Feed adapter (S08) | A restore can bring back a retired mapping and an older stream position: retire again, then have each provider send a full snapshot. |
 | Broker | Declare the topics and grants again. Consumers see another topic identity and recover from the owners. |
+
+### After a restore of the trading service
+
+The restored service is as it was at the backup: locks, follow rules, family versions and main-line pointers too. A lock
+made later is gone and an unexpired rule can follow a market that a trader had locked.
+
+1. Stop the follow rules of the affected events (`active: false`) before anything else, then lock again what was locked.
+2. Read the holds in the publication database, there is no API for them:
+   `SELECT profile_id, market_id, version, suspended FROM trading_suspension WHERE tenant_id = … AND book_id = …`.
+3. State each held market again until the version that trading answers is above that version. A lower one takes the
+   offer down but is not kept as a hold, and the next publication could reopen it.
+4. Check the family configurations and main lines, then activate the rules again.
 
 ## Checks
 

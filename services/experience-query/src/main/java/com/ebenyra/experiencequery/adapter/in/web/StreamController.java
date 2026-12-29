@@ -1,6 +1,7 @@
 package com.ebenyra.experiencequery.adapter.in.web;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.experiencequery.application.QueryService;
 import com.ebenyra.experiencequery.application.SessionService;
 import com.ebenyra.experiencequery.application.StreamService;
 import com.ebenyra.experiencequery.domain.RealtimeSession;
@@ -9,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,6 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/internal/v1/stream")
 public class StreamController {
 
+    private static final int MAX_WATCHED_MARKETS = 100;
+
     private final StreamService stream;
     private final SessionService sessions;
 
@@ -32,9 +36,29 @@ public class StreamController {
         }
     }
 
-    public StreamController(StreamService stream, SessionService sessions) {
+    private final QueryService queries;
+
+    public StreamController(StreamService stream, SessionService sessions, QueryService queries) {
+        this.queries = queries;
         this.stream = stream;
         this.sessions = sessions;
+    }
+
+    /** The markets of an event with their prices, as the player of the session reads them, for a live watch. */
+    @GetMapping("/events/{eventId}/markets")
+    public QueryController.MarketsPage markets(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID eventId, @RequestParam UUID session) {
+        caller.require("stream:read");
+        var live = sessions.require(session, RealtimeSession.Audience.PLAYER).scope();
+        Scope scope = caller.scope(live.tenantId(), live.bookId());
+        var markets = queries.markets(scope, eventId, null, null, MAX_WATCHED_MARKETS);
+        // Of more markets than one page holds, the rest is read over HTTP from nextCursor.
+        return new QueryController.MarketsPage(
+                markets.eventId(),
+                markets.boardRevision(),
+                markets.data(),
+                markets.nextCursor(),
+                markets.position() == null ? null : StreamCursor.write(scope, markets.position()));
     }
 
     @GetMapping

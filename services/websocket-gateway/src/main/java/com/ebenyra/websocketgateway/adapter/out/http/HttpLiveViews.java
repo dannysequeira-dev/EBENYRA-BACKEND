@@ -89,6 +89,13 @@ public final class HttpLiveViews implements LiveViews {
     }
 
     @Override
+    public Optional<String> markets(UUID session, String eventId) {
+        var request = request("/internal/v1/stream/events/" + UUID.fromString(eventId) + "/markets?session=" + session)
+                .GET();
+        return read(send(request.build()), JsonNode::toString);
+    }
+
+    @Override
     public TickerPage ticker(UUID tenantId, UUID bookId, List<UUID> sessions, String cursor) {
         var body = json.createObjectNode()
                 .put("tenantId", tenantId.toString())
@@ -138,7 +145,8 @@ public final class HttpLiveViews implements LiveViews {
                 text(event, "sportingStatus"),
                 text(event.path("sport"), "id"),
                 text(event.path("competition"), "id"),
-                text(event.path("season"), "id"));
+                text(event.path("season"), "id"),
+                null);
     }
 
     private static String text(JsonNode node, String field) {

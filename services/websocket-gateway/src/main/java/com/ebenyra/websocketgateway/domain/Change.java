@@ -12,9 +12,15 @@ public record Change(
         String status,
         String sportId,
         String competitionId,
-        String seasonId) {
+        String seasonId,
+        String markets) {
 
     public Change gone() {
-        return new Change(sequence, eventId, null, null, null, null, null);
+        return new Change(sequence, eventId, null, null, null, null, null, null);
+    }
+
+    /** With the markets and prices of the event as they are now, for one who watches that event. */
+    public Change with(String now) {
+        return new Change(sequence, eventId, event, status, sportId, competitionId, seasonId, now);
     }
 }

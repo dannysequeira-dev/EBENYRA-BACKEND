@@ -8,10 +8,13 @@ confirmed again when it is worked; none is a claim that something was run.
 | Item | Gap | Tasks, criteria |
 |---|---|---|
 | Market filters | Groups are served from configuration (empty by default); family and participant filters, specifier-keyed groups and group narrowing of the channel are not built. | T502, T503 |
-| Player prop pricing | A game proposition is priced by hand and published; no player prop is, and no model covers any prop. | T205, A07 |
 | Mapping over the public gateway | Partners have only the odds routes; feed mappings are registered on the internal API. No contract row names a public mapping route. | T504 |
+| Single-market price read | `GET /v1/markets/{id}/prices` of the read contract is not built; a player reads the prices of an event. To be accepted by the owner. | T502 |
+| Freshness field | Reads and frames state `validUntil` and, for lists, `asOf`; there is no `freshness` state. To be accepted by the owner. | READ-02 |
 | Unnoticed restore | A publication database restored without the runbook's rebuild is bounded by board authority, not detected. To be accepted by the owner before enabling the broker. | T501, K03 |
-| Receipts and history | Policy command receipts, refusals before validation, S13 history by event, profile and time. | T206, T303 |
+| Receipts and history | Policy command receipts are not built. A command refused before it is recorded leaves no history. To be accepted by the owner. | T206, T303 |
+| Degradation scope | `FEED_DEGRADED` covers the reference prices of the whole book, wider than the dependent scope of the trading contract. It fails closed. To be accepted by the owner. | A06 |
+| Partner limit answer | The 429 has no problem body and the gateway drops `Retry-After`. | T504 |
 
 ## Proof missing
 

@@ -92,6 +92,54 @@ class PricingMathTest {
     }
 
     @Test
+    void anOverroundExactlyOnALimitIsAllowedAndOneJustBeyondItIsRefused() {
+        var even = List.of(stated("h", Role.HOME, "-110"), stated("a", Role.AWAY, "-110"));
+        // Two times -110 is an overround of exactly 1/21.
+        for (var allowed : List.of(
+                banded(Rational.of(4, 100), Rational.ZERO, Rational.of(1, 21)),
+                banded(Rational.of(5, 100), Rational.of(1, 21), Rational.of(20, 100)))) {
+            assertThat(Pricer.manual(PricingRule.DRAW_NO_BET, even, allowed, down))
+                    .hasSize(2);
+        }
+        for (var refused : List.of(
+                banded(Rational.of(4, 100), Rational.ZERO, Rational.of(1_000, 21_001)),
+                banded(Rational.of(5, 100), Rational.of(1_000, 20_999), Rational.of(20, 100)))) {
+            assertThatThrownBy(() -> Pricer.manual(PricingRule.DRAW_NO_BET, even, refused, down))
+                    .hasMessageContaining("overround");
+        }
+    }
+
+    @Test
+    void aThreeWayMarketKeepsItsMarginAfterRounding() {
+        List<Quote> priced = Pricer.fromShares(
+                PricingRule.THREE_WAY,
+                List.of(
+                        new Pricer.Side("h", Role.HOME, Rational.of(45, 100)),
+                        new Pricer.Side("d", Role.DRAW, Rational.of(30, 100)),
+                        new Pricer.Side("a", Role.AWAY, Rational.of(25, 100))),
+                policy(5),
+                down);
+        // Returns before the ladder of 1.1164, 2.1746 and 2.8095 for each unit staked, each rounded down.
+        assertThat(priced).extracting(quote -> quote.price().americanText()).containsExactly("+111", "+215", "+280");
+        assertThat(Pricer.overround(priced).compareTo(Rational.of(5, 100))).isGreaterThanOrEqualTo(0);
+        assertThat(Pricer.overround(priced).compareTo(Rational.of(20, 100))).isLessThanOrEqualTo(0);
+    }
+
+    private static PricingPolicy banded(Rational margin, Rational lowest, Rational highest) {
+        return new PricingPolicy(
+                margin,
+                lowest,
+                highest,
+                Rational.of(101, 100),
+                Rational.of(101, 1),
+                Rational.of(1, 1),
+                Rational.of(15, 100),
+                Duration.ofMinutes(5),
+                Rational.of(100, 1),
+                java.util.Set.of("MANUAL"));
+    }
+
+    @Test
     void aPushCountsForNeitherSideAndAQuarterLineIsTwoHalves() {
         // 40 percent over, 40 percent under, 20 percent exactly on the line.
         List<Score> push = List.of(new Score(3, 0, 4), new Score(1, 0, 4), new Score(2, 0, 2));

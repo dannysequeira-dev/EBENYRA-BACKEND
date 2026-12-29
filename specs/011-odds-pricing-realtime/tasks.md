@@ -177,8 +177,8 @@ nothing without a visible event is named. Sports with something live come first,
 identifier; competitions and seasons by identifier. Tournament listing is the seasons read. Open: metadata beyond names,
 query plans, the staff ticker history read, review.
 
-T503: the market list of an event is paged (100 at most). Open: typed market groups (main, derivatives, props),
-query plans.
+T503: the market list of an event is paged (100 at most). Typed market groups by sport and template are built.
+Open: query plans.
 
 T506, first part: S35 keeps an ordered log of visible changes per book, appended in the transaction of each change,
 with an epoch that ends old positions after a rebuild, a block or a restart, bounded retention, and entries for what

@@ -61,6 +61,8 @@ class PricingEngineIT {
     private static UUID resultTemplate;
     private static UUID spreadTemplate;
     private static UUID playerProp;
+    private static UUID firstScore;
+    private static UUID firstScoreTemplate;
     private static UUID playerPropTemplate;
     private static UUID homeCovers;
     private static UUID awayCovers;
@@ -270,6 +272,29 @@ class PricingEngineIT {
                 List.of(outcome("YES"), outcome("NO")));
         playerPropTemplate = playerTemplate;
 
+        // Which side scores first within an interval, or neither.
+        UUID firstType = markets.active(
+                TYPES,
+                code + "-F",
+                Map.of(
+                        "type",
+                        Map.of(
+                                "specifiers",
+                                List.of(
+                                        MarketFixtures.rule("event", "EVENT_TYPE"),
+                                        MarketFixtures.rule("window", "ELAPSED_INTERVAL")),
+                                "participants",
+                                "SIDES",
+                                "outcomes",
+                                List.of("NONE"))));
+        firstScoreTemplate = markets.active(
+                TEMPLATES, code + "-F", binding(firstType, sport, List.of("REGULATION"), List.of("GOAL"), List.of()));
+        firstScore = market(
+                markets,
+                firstScoreTemplate,
+                List.of(specifier("event", "GOAL"), specifier("window", "0,1200")),
+                List.of(participant(home), participant(awayParticipant), outcome("NONE")));
+
         model = approvedModel(sport, events.revision(event), game.league().away());
         ok(post(pricing, OPERATIONS, "/internal/v1/pricing-policies", policyCommand()));
     }
@@ -315,7 +340,8 @@ class PricingEngineIT {
                         mapping(spreadTemplate, "SPREAD"),
                         mapping(resultTemplate, "THREE_WAY"),
                         mapping(propTemplate, "MANUAL_PARTITION"),
-                        mapping(playerPropTemplate, "MANUAL_PARTITION")));
+                        mapping(playerPropTemplate, "MANUAL_PARTITION"),
+                        mapping(firstScoreTemplate, "MANUAL_PARTITION")));
         return policy;
     }
 
@@ -628,6 +654,36 @@ class PricingEngineIT {
     }
 
     @Test
+    void theFirstSideToScoreInAnIntervalIsPricedAsAWholeAndNoModelCoversIt() {
+        int board = board("ON_BOARD", view());
+        String homeKey = "PARTICIPANT:" + home;
+        String awayKey = "PARTICIPANT:" + awayParticipant;
+        UUID profile = registeredProfile();
+        Map<String, Object> short2 = new LinkedHashMap<>(typed(firstScore, 0));
+        short2.put("selections", List.of(selection(homeKey, "+120"), selection(awayKey, "+150")));
+        assertThat(calculate(calculation("profileId", profile, "markets", List.of(short2)))
+                        .status())
+                .as("a batch without NONE")
+                .isNotEqualTo(200);
+
+        Map<String, Object> whole = new LinkedHashMap<>(typed(firstScore, 0));
+        whole.put(
+                "selections",
+                List.of(selection(homeKey, "+100"), selection(awayKey, "+180"), selection("OUTCOME:NONE", "+500")));
+        var applied = ok(instruct(trading, published(instruction(profile, "SET_MARKET_PRICES", whole), board)))
+                .body();
+
+        assertThat(applied.get("state").asString()).as(applied.toString()).isEqualTo("APPLIED");
+        assertThat(offer(firstScore, profile).get("available").asBoolean()).isTrue();
+        Map<String, Object> modelled = new LinkedHashMap<>(modelled(firstScore, 1));
+        modelled.put(
+                "selections", List.of(Map.of("key", homeKey), Map.of("key", awayKey), Map.of("key", "OUTCOME:NONE")));
+        var refused = calculate(calculation("profileId", profile, "markets", List.of(modelled)));
+        assertThat(refused.code()).isEqualTo("COVERAGE_MISMATCH");
+        board("OFF_BOARD", null);
+    }
+
+    @Test
     void aPlayerPropositionIsPricedByHandAndPublishedAndNoModelCoversIt() {
         int board = board("ON_BOARD", view());
         Map<String, Object> typed = new LinkedHashMap<>(typed(playerProp, 0));
@@ -643,9 +699,10 @@ class PricingEngineIT {
         // The model states a distribution of the score and nothing about a player.
         Map<String, Object> modelled = new LinkedHashMap<>(modelled(playerProp, 1));
         modelled.put("selections", List.of(Map.of("key", "OUTCOME:YES"), Map.of("key", "OUTCOME:NO")));
-        assertThat(calculate(calculation("profileId", profile, "markets", List.of(modelled)))
-                        .status())
-                .isEqualTo(409);
+        var refused = calculate(calculation("profileId", profile, "markets", List.of(modelled)));
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.code()).isEqualTo("COVERAGE_MISMATCH");
+        assertThat(current(playerProp, profile).get("version").asLong()).isEqualTo(1);
         board("OFF_BOARD", null);
     }
 

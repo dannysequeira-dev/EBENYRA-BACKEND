@@ -42,6 +42,7 @@ import org.slf4j.LoggerFactory;
  */
 public class InstructionService {
 
+    private static final Duration MAX_PERIOD = Duration.ofDays(31);
     private static final Logger LOG = LoggerFactory.getLogger(InstructionService.class);
     private static final int MAX_RESUMED = 200;
     private static final Duration PASS_LIMIT = Duration.ofSeconds(30);
@@ -479,6 +480,9 @@ public class InstructionService {
     public History history(Scope scope, HistoryQuery query, int limit) {
         if (query.marketId() == null && query.from() == null) {
             throw Problem.invalid("INVALID_REQUEST", "A market or a start of the period bounds the history");
+        }
+        if (query.marketId() == null && query.from().isBefore(now().minus(MAX_PERIOD))) {
+            throw Problem.invalid("INVALID_REQUEST", "Without a market the history goes back at most 31 days");
         }
         if (query.source() != null
                 && (query.source().isBlank() || query.source().length() > 200)) {

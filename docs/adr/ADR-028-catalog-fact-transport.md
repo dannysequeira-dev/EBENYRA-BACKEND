@@ -87,7 +87,8 @@ No financial outbox is enrolled. The legacy `SelectionDefined`
 - A broker outage delays facts and loses none: the outbox keeps them. Availability never rises because a fact is
   missing, since authority ages out.
 - Rollback: stop relays and consumers and remove the broker. A relay built before the exclusion record would send
-  excluded rows, so the relay stays off when rolling back below it. Outbox rows and every synchronous read stay.
+  excluded rows, so the relay stays off when rolling back below it. Outbox rows and every synchronous read stay. A relay
+  built before the pending marker still works: the record of a delivery clears the marker.
 
 ## Invalidation
 

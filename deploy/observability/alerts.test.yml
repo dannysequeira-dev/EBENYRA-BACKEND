@@ -1,0 +1,25 @@
+# Rule tests: docker run --rm -v "$PWD/deploy/observability:/o:ro" -w /o --entrypoint promtool <prometheus image> test rules alerts.test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  # The services register these counters at zero, so the first skip or refusal is an increase.
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_trading_follow_skips_total{code="LINE_OUT_OF_BOUNDS",service="trading-operations"}'
+        values: '0 0 1 1 1'
+      - series: 'ebenyra_trading_recalculations_total{state="REJECTED",service="trading-operations"}'
+        values: '0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TradingLineOutOfBounds
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TradingLineOutOfBounds
+        exp_alerts:
+          - exp_labels: {severity: warning, code: LINE_OUT_OF_BOUNDS, service: trading-operations}
+            exp_annotations: {summary: "trading-operations did not follow a provider's line; the old main line is still offered"}
+      - eval_time: 3m
+        alertname: TradingRecalculationRefused
+        exp_alerts:
+          - exp_labels: {severity: warning, state: REJECTED, service: trading-operations}
+            exp_annotations: {summary: "trading-operations could not recalculate a family; its offers may be down"}

@@ -16,6 +16,9 @@ public interface LiveViews {
     /** Changes since a position, on behalf of a session; empty when the session is over. */
     Optional<Changes> changes(UUID session, String cursor);
 
+    /** The markets and prices of an event as a player of the session's book reads them; empty when not shown. */
+    Optional<String> markets(UUID session, String eventId);
+
     /** The ticker of a book for the staff sessions asked about; nothing is read when none of them is live. */
     TickerPage ticker(UUID tenantId, UUID bookId, List<UUID> sessions, String cursor);
 }

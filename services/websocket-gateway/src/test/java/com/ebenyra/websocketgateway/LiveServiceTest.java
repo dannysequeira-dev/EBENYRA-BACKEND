@@ -62,6 +62,11 @@ class LiveServiceTest {
         }
 
         @Override
+        public Optional<String> markets(UUID session, String eventId) {
+            return Optional.empty();
+        }
+
+        @Override
         public TickerPage ticker(UUID tenantId, UUID bookId, List<UUID> sessions, String cursor) {
             tickerReads.add(sessions);
             tickerCursors.add(cursor);

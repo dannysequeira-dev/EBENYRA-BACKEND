@@ -18,7 +18,9 @@ A trader states the main line and its odds. EBENYRA makes and prices the alterna
 
 - Configure: `POST /internal/v1/trading/derivative-families` with the profile, a market of the family, lines above and
   below, increment, optional lowest and highest line, and the model. Each change is a new version; a stale version is
-  refused. Disabling takes the alternates down and keeps their history.
+  refused. Disabling takes the alternates down and keeps their history. The takedown is made by recalculation, which does
+  nothing while a market of the family is locked, after the main price has lapsed or after a policy change: alternates
+  then stay until they expire. When they must come down now, suspend them.
 - Pricing needs an approved model version that covers the fixture's **current** revision. Every fixture status change,
   including going live, needs a new model version. Without one the main line stands alone.
 - A line the model cannot support is refused by itself and is not offered. The pricing generation names the reason.
@@ -49,16 +51,50 @@ Alerts: `TradingLineOutOfBounds` and `TradingRecalculationRefused`.
 
 | Skip | Meaning | Action |
 |---|---|---|
-| `LINE_OUT_OF_BOUNDS` | The provider's line is outside the rule. The old main line stays on offer until it expires. | Suspend the market if the provider is right, then move the line by hand or change the rule. |
+| `LINE_OUT_OF_BOUNDS` | The provider's line is outside the rule. The old main line stays on offer until it expires. | If the provider is right, follow *Moving a line the rule refused* below, or change the rule. |
 | `LOCKED` | A trader lock holds a market of the rule. | Unlock when ready; only data seen after the unlock is used. |
 | `MARKET_CHANGED` | A named market has another revision. | Save the rule and mapping again. |
 | `LINE_UNAVAILABLE` | No market of that line could be made or used. | Read the trading service's log. |
 
 A rule saved before bounds existed follows nothing until it is saved again.
 
+### Moving a line the rule refused
+
+1. Lock the market. An active rule otherwise replaces a price typed by hand with the next newer quote.
+2. If the old line must come down at once, suspend it (below), and lift that suspension again before step 3: a
+   generation that holds a suspended line is refused whole (`TRADING_SUSPENDED`). Lifting reopens nothing.
+3. Move the main line by hand, naming the old line in `withdrawnMarketIds` so that it is not priced again as an
+   alternate.
+4. Change the rule's bounds if needed, then unlock. Following also resumes by itself when a lock expires.
+
+## Suspending, lifting and resuming
+
+There are two separate holds.
+
+| Hold | Command | What it does | How it ends |
+|---|---|---|---|
+| Trading suspension | `POST /staff/v1/trading/suspensions` with `profileId`, `marketId`, `suspended`, `expectedVersion`, `reason` | Takes the offer down and refuses every publication that holds the market. | State `suspended: false`. It reopens nothing: publish a price again. `RESUME` does not work on it. |
+| Offer suspension | `POST /staff/v1/offers/{marketId}` with `action` `SUSPEND` or `CLOSE` | Holds the offer: later prices are published still suspended. | `action` `RESUME`. |
+
+A trading suspension does not check that the market and profile exist: confirm with `GET /staff/v1/offers/{marketId}`.
+Who suspended and why is in the fact that was sent, not in the instruction history. A suspended alternate also stops
+every later price and followed quote whose generation holds that line, so the event's prices lapse.
+
+## Taking an event off the board
+
+`OFF_BOARD` needs no other owner and locks the offers at once. Back `ON_BOARD`, nothing reopens by itself: publish each
+offer again.
+
+## A degraded provider
+
+`GET /v1/partner/odds/streams/{streamId}` (the provider's own) shows `gap`, `idle` and `lastAcceptedAt`. A gap ends when
+the missing sequences arrive or the provider sends a full snapshot. `FEED_DEGRADED` takes down every price of the
+**book** that rests on a quote made before it, whichever stream it came from; typed prices stay.
+
 ## Locks
 
-`POST /internal/v1/trading/locks` with an actor, reason and expiry. A lock stops following and recalculation for the
+`POST /internal/v1/trading/locks` with `locked`, `durationSeconds`, `expectedRevision` and a reason; the actor is that of
+the credential. A lock stops following and recalculation for the
 markets it names, also for one already under way. It never holds back a safety takedown.
 
 ## Pricing profiles
@@ -83,6 +119,26 @@ read again. After a restore of `db_experience_query`, ask for a rebuild.
 - No metric counts alternates that pricing refused; the pricing generation names them.
 - A line that returns while it still has an earlier price is held to that price's move limit, even when it has lapsed.
 - A followed book's derived and carried prices are not copied; the follower needs its own family.
+
+## Retiring a feed mapping
+
+Stop the partner from sending the market first, suspend what is still on offer, then retire the mapping, then have the partner send a snapshot without
+it. A push for a retired market is refused as unmapped, which marks the stream's gap and takes down the prices that rest
+on that stream. Retiring states no fact: an offer priced from the retired quote stays until it expires or a trader takes
+it down. Afterwards read the stream's health.
+
+## Facts marked as unsent
+
+The four fact publishers send what `outbox_pending` marks. Only the database triggers write it. The drill
+`scripts/check-facts-drill.sh` compares the markers with the delivery records; `ebenyra.facts.unsent` counts markers and
+would not notice one that was removed by hand.
+
+## Upgrading and rolling back
+
+Rows written by this version name fields that earlier builds do not know (a market's sport in a publication, `retired`
+in a feed mapping). An earlier build of the publication or feed service refuses to read them: roll those two back only
+onto an empty or reset sandbox database. Upgrade the board query service before the realtime gateway and before the
+publication service.
 
 ## Market groups
 

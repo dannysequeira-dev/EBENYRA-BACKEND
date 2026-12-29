@@ -448,6 +448,40 @@ class FamilyPricingTest {
                         new ModelSnapshot.Score(1, 3, 24)));
     }
 
+    @Test
+    void aDerivedLineOutsideTheCommercialLimitsIsRefusedByItselfAndTheMainLineStands() {
+        policy = limited("101/1", "5/2");
+        var tooHigh = calculate(manual(main, 0, "-110", "-110"), derived(higher, 0, main));
+        assertThat(tooHigh.refused()).containsExactly(new Generation.Refused(higher, "LINE_LIMIT"));
+        assertThat(tooHigh.batches()).extracting(PriceBatch::marketId).containsExactly(main);
+
+        // The main line pays 21 for 11, just under the limit; the harder side of the higher line pays more.
+        policy = limited("191/100", "100/1");
+        var tooLong = calculate(manual(main, 1, "-110", "-110"), derived(higher, 0, main));
+        assertThat(tooLong.refused()).containsExactly(new Generation.Refused(higher, "PRICE_LIMIT"));
+        assertThat(tooLong.batches()).extracting(PriceBatch::marketId).containsExactly(main);
+    }
+
+    private static PolicyView limited(String maxFactor, String maxLine) {
+        var base = policy(1);
+        return new PolicyView(
+                1L,
+                "1/20",
+                "0/1",
+                "1/10",
+                "101/100",
+                maxFactor,
+                "1/2",
+                "3/20",
+                300L,
+                "synthetic-american/1",
+                "DOWN",
+                maxLine,
+                List.of("MODEL", "MANUAL", "DERIVED", "CARRIED"),
+                base.markets(),
+                "1/4");
+    }
+
     private static PolicyView policy(long version) {
         return new PolicyView(
                 version,

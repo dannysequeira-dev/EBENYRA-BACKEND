@@ -39,7 +39,8 @@ keep a correlation id only when the request has one.
 Not tested: overlapping attempts of one key, database guards, foreign-scope reads and the input bounds.
 
 Derivative families are described in `specs/011-odds-pricing-realtime/contracts/derivative-families.md` and operated as in
-`docs/operations/odds-pricing-realtime.md`. Not implemented: line profiles (T304); history by event, profile or time.
+`docs/operations/odds-pricing-realtime.md`. Line profiles and the history by market, event, profile, source and
+period are built.
 
 ## Implementation gates
 - Confirm precise contract, applicable source rules and open ADRs; define local consistency and scope.
@@ -53,8 +54,7 @@ instruction is in flight per profile and event, and a market published before mu
 `withdrawnMarketIds`. While an owner gives no answer the instruction stays open and holds the event; repeating it with
 the same key resumes it, and so does a worker: a priced instruction is published however long it takes, one not yet
 priced only within five minutes of being received and ended as
-`EXPIRED_UNPRICED` afterwards. The alert `TradingPublicationStuck` watches the oldest. Not yet: line
-profiles.
+`EXPIRED_UNPRICED` afterwards. The alert `TradingPublicationStuck` watches the oldest. 
 
 Publishing needs `trading:publish` besides `trading:instruct`. Limits: prices that were written for an instruction that
 is then refused as `EVENT_MISMATCH` or fails stay the current ones in pricing. After a restore of this database, or a

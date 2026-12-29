@@ -878,6 +878,106 @@ class ExperienceQueryIT {
         }
     }
 
+    @Test
+    void aClientThatComesBackAfterTheGatewayRestartsGetsWhatItMissedFromWhereItStood() throws Exception {
+        String origin = "http://allowed.example";
+        UUID event = UUID.randomUUID();
+        String stood;
+        try (var live = gateway(origin)) {
+            var client = connect(live, origin, openSession(), streamCursor());
+            assertThat(next(client.frames())).contains("SUBSCRIBED");
+            board(event, 1, "ON_BOARD", soon);
+            var frame = CatalogStack.JSON.readTree(until(client.frames(), event));
+            stood = frame.get("cursor").asString();
+            client.socket().abort();
+        }
+        // Taken off while nobody was connected.
+        board(event, 2, "OFF_BOARD", null);
+        try (var live = gateway(origin)) {
+            var client = connect(live, origin, openSession(), stood);
+            assertThat(next(client.frames())).contains("SUBSCRIBED");
+            var frame = CatalogStack.JSON.readTree(until(client.frames(), event));
+            assertThat(frame.get("previousCursor").asString()).isEqualTo(stood);
+            assertThat(frame.toString()).contains("\"event\":null").doesNotContain("RESNAPSHOT");
+            client.socket().abort();
+        }
+    }
+
+    @Test
+    void aWatcherOfAnEventIsToldItsPricesAsTheyChange() throws Exception {
+        String origin = "http://allowed.example";
+        UUID event = UUID.randomUUID();
+        UUID market = UUID.randomUUID();
+        board(event, 1, "ON_BOARD", soon);
+        try (var live = gateway(origin)) {
+            var client = connect(
+                    live, origin, openSession(), streamCursor(), "event.markets", "{\"eventId\":\"" + event + "\"}");
+            assertThat(next(client.frames())).contains("SUBSCRIBED");
+
+            offer(event, ExperienceView.MAIN, market, 1, "OPEN", UUID.randomUUID());
+
+            var delta = CatalogStack.JSON.readTree(until(client.frames(), event));
+            var markets = delta.get("changes").get(0).get("markets");
+            var read = view("/v1/events/" + event + "/markets" + stack.scopeQuery())
+                    .body();
+            assertThat(markets.get("data").get(0).get("marketId").asString()).isEqualTo(market.toString());
+            assertThat(markets.get("data")).isEqualTo(read.get("data"));
+            assertThat(markets.get("data").get(0).get("selections").get(0).has("american"))
+                    .isTrue();
+            client.socket().abort();
+        }
+    }
+
+    private record Connected(java.net.http.WebSocket socket, java.util.concurrent.BlockingQueue<String> frames) {}
+
+    /** A player of the book, subscribed to its whole board from the position. */
+    private Connected connect(
+            ConfigurableApplicationContext live, String origin, tools.jackson.databind.JsonNode session, String cursor)
+            throws Exception {
+        return connect(live, origin, session, cursor, "events.board", "{\"view\":\"ALL\"}");
+    }
+
+    private Connected connect(
+            ConfigurableApplicationContext live,
+            String origin,
+            tools.jackson.databind.JsonNode session,
+            String cursor,
+            String channel,
+            String filter)
+            throws Exception {
+        var frames = new java.util.concurrent.LinkedBlockingQueue<String>();
+        var listener = new java.net.http.WebSocket.Listener() {
+            private final StringBuilder part = new StringBuilder();
+
+            @Override
+            public java.util.concurrent.CompletionStage<?> onText(
+                    java.net.http.WebSocket socket, CharSequence data, boolean last) {
+                part.append(data);
+                if (last) {
+                    frames.add(part.toString());
+                    part.setLength(0);
+                }
+                socket.request(1);
+                return null;
+            }
+        };
+        var socket = java.net.http.HttpClient.newHttpClient()
+                .newWebSocketBuilder()
+                .header("Origin", origin)
+                .subprotocols(
+                        "ebenyra.realtime.v1", "ticket." + session.get("ticket").asString())
+                .buildAsync(
+                        java.net.URI.create(CatalogStack.url(live).replaceFirst("^http", "ws") + "/v1/realtime"),
+                        listener)
+                .get(5, java.util.concurrent.TimeUnit.SECONDS);
+        socket.sendText(
+                        "{\"type\":\"SUBSCRIBE\",\"requestId\":\"r1\",\"channel\":\"" + channel + "\",\"scope\":"
+                                + book() + ",\"filter\":" + filter + ",\"afterCursor\":\"" + cursor + "\"}",
+                        true)
+                .join();
+        return new Connected(socket, frames);
+    }
+
     private static String next(java.util.concurrent.BlockingQueue<String> frames) throws InterruptedException {
         String frame = frames.poll(5, java.util.concurrent.TimeUnit.SECONDS);
         assertThat(frame).as("a frame within five seconds").isNotNull();

@@ -102,18 +102,20 @@ A cursor belongs to the group and grouping version that gave it.
 One shape describes an offer in `/v1/events/{id}/markets`, `/v1/markets/{id}/prices`, the event card and every live
 frame (`$defs/Market` and `$defs/EventCard` of [realtime.v1.schema.json](realtime.v1.schema.json)).
 
-- `lineRole` is `DERIVED` when the publication names a main line for the price (`mainMarketId`), `NOT_APPLICABLE` for a
-  market without a line or a line that the current publication no longer covers, and `PRIMARY` for any other line. It
-  never depends on which other lines are offered. Known limit: the view does not receive S13's main-line pointer, so two
-  lines of a family that was never configured, both priced directly, both read `PRIMARY`.
+- `lineRole` is `NOT_APPLICABLE` for a market without a line or one that the current publication no longer covers,
+  `DERIVED` when the publication names a main line for the price (`mainMarketId`), and `PRIMARY` for any other line. It
+  never depends on which other lines are offered. A market is no longer covered when S14 states it as superseded, or
+  when it is not open and names another calculation than the open offers of the profile. Known limits: the view does not
+  receive S13's main-line pointer, so two lines of a family that was never configured, both priced directly, both read
+  `PRIMARY`; and while nothing of the event is open, a line left behind earlier cannot be told from a current one.
 - `locked` and `availability` (`OPEN`, `SUSPENDED`, `CLOSED`; never `OPEN` while locked) say whether it is on offer.
-  `freshness` is `STALE` when the price expired, belongs to another board revision or to a view between two
-  calculations, or was taken down for another reason than a trader's hold; otherwise `CURRENT`. A view being rebuilt is
-  not read at all (`503 PROJECTION_REBUILDING`). The `freshness` of a list or card is that of the event's authority:
-  an event without current authority is not shown.
+  `freshness` is `CURRENT` only for a price on offer: one that is not open, expired, belongs to another board revision
+  or to a view between two calculations is `STALE`, whoever or whatever took it down. A view being rebuilt is not read
+  at all (`503 PROJECTION_REBUILDING`). The `freshness` of a list or card is that of the event's authority: an event
+  without current authority is not shown.
 - Event cards (`/v1/events`, `/v1/events/{id}`, and `event` of a `DELTA`) carry `mainMarkets`: up to 8 offers of the
-  book's `MAIN` profile classified `MAIN`, without derived and withdrawn lines, and `moreMainMarkets` when there are
-  more. One page costs a fixed number of reads of the projection and no call to an owner.
+  book's `MAIN` profile classified `MAIN`, without derived and withdrawn lines, with at most 32 selections together, and
+  `moreMainMarkets` when some are left out; a market of more selections is read from the markets of the event. One page costs a fixed number of reads of the projection and no call to an owner.
 - `GET /v1/markets/{id}/prices` answers `eventId`, `boardRevision`, `data` (the offer), `streamCursor`, `asOf` and
   `freshness`. A market that the book's `MAIN` profile does not offer, or of an event that may not be shown, is unknown.
 - One `DELTA` names at most 50 events; the rest follow in the next. In an `event.markets` frame, `markets` is read after

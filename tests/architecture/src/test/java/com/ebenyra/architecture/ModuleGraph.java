@@ -84,6 +84,7 @@ final class ModuleGraph {
             Map.entry("transactions", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
             Map.entry("reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
             Map.entry("recovery-control", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("tenancy-policy", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("sports-catalog", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("event-lifecycle", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
             Map.entry("market-catalog", Set.of(PLATFORM, DATAACCESS, MESSAGING)),

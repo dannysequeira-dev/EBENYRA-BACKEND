@@ -11,5 +11,8 @@ Two kinds, never mixed.
 | [reviews](reviews.md) | Three independent reviews by agents, dispositions and recheck |
 | [../references/source-notes.md](../references/source-notes.md) | Sources read, and those that could not be read (VG-1) |
 
-**Does not exist**: any test, gate, drill, measurement or image of Spec 012. All rows of the [acceptance matrix](../acceptance-matrix.md) are open, and what was not
+**C1 (S01, synthetic sandbox)**: [c1](c1.md), with [query plans](c1-query-plans.txt) and the migration hash
+in [flyway-sha256](flyway-sha256.txt).
+
+**Does not exist**: any test, gate, drill or measurement of C2 to C7. All other rows of the [acceptance matrix](../acceptance-matrix.md) are open, and what was not
 checked is in [deferred validation](../deferred-validation.md). Files for C1 to C7 are added here by those checkpoints, each with commit, tree, command, time and result.

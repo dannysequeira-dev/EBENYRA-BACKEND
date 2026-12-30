@@ -14,6 +14,7 @@ COPY services services
 COPY tests/architecture/pom.xml tests/architecture/pom.xml
 COPY tests/financial-e2e/pom.xml tests/financial-e2e/pom.xml
 COPY tests/catalog-e2e/pom.xml tests/catalog-e2e/pom.xml
+COPY tests/identity-e2e/pom.xml tests/identity-e2e/pom.xml
 RUN --mount=type=cache,target=/root/.m2 \
     mvn --batch-mode --no-transfer-progress --strict-checksums -pl services/pricing-engine/pricing-engine-container -am package \
       -DskipTests -Dspotless.check.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true \

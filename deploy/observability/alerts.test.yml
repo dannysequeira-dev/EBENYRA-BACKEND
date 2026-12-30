@@ -23,3 +23,27 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, state: REJECTED, service: trading-operations}
             exp_annotations: {summary: "trading-operations could not recalculate a family; its offers may be down"}
+  # Closed mode pages after a minute; a failing host binding warns after five.
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_tenancy_closed{service="tenancy-policy"}'
+        values: '0 1 1 1 1 1 1 1'
+      - series: 'ebenyra_tenancy_domains_failing{service="tenancy-policy"}'
+        values: '0 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: TenancyClosed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TenancyClosed
+        exp_alerts:
+          - exp_labels: {severity: critical, service: tenancy-policy}
+            exp_annotations: {summary: "tenancy-policy is closed; its security epoch is missing or below the floor"}
+      - eval_time: 3m
+        alertname: TenancyDomainFailing
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: TenancyDomainFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, service: tenancy-policy}
+            exp_annotations: {summary: "tenancy-policy has host bindings whose proof fails"}

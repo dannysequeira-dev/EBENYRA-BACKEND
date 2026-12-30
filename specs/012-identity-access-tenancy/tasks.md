@@ -17,18 +17,21 @@ stays open as gap G-19: the frontend owner cannot be asked from this repository.
 
 ## C1 — Tenancy and policy
 
-- [ ] T112 S01 side of the publication fence: usable-state version raised for every affected book, fence read for S14, reported states (F012-02, A-FNC-01).
+- [x] T112 S01 side of the publication fence: usable-state version raised for every affected book, fence read for S14, reported states (F012-02, A-FNC-01).
 
-- [ ] T101 Move accepted ADR texts to `docs/adr`, only the approved parts, and update the register. Repeated in each checkpoint for the parts approved for it.
-- [ ] T102 Register S01: reactor, registry, module graph, database, image, sandbox, monitoring.
-- [ ] T104 Domain and schema of S01; check `btree_gist` against the approved image and roles.
-- [ ] T105 Correct the service cards and domain pages (names of facts, account as membership).
-- [ ] T106 Lifecycle, activation conditions, scope rollout, suspension, lock order; races (A-ORG-04, 05, 06, 09); evidence of ADR-027 (A-ORG-13).
-- [ ] T107 Key registry, resolution, history, two-person publication (A-ORG-07, 08, 10).
+- [x] T101 Move accepted ADR texts to `docs/adr`, only the approved parts, and update the register. Repeated in each checkpoint for the parts approved for it.
+- [x] T102 Register S01: reactor, registry, module graph, database, image, sandbox, monitoring.
+- [x] T104 Domain and schema of S01; check `btree_gist` against the approved image and roles.
+- [x] T105 Correct the service cards and domain pages (names of facts, account as membership).
+- [x] T106 Lifecycle, activation conditions, scope rollout, suspension, lock order; races (A-ORG-04, 05, 06, 09); evidence of ADR-027 (A-ORG-13).
+- [x] T107 Key registry, resolution, history, two-person publication (A-ORG-07, 08, 10).
 - [ ] T108 Domain proof with a synthetic resolver (A-ORG-11).
-- [ ] T109 Directory with ordered positions, chained digest and its call, and resolved policy values (A-ORG-12).
-- [ ] T110 Epoch, closed mode, backup and restore of S01.
+- [x] T109 Directory with ordered positions, chained digest and its call, and resolved policy values (A-ORG-12).
+- [x] T110 Epoch, closed mode, backup and restore of S01.
 - [ ] T111 Isolation tests (A-ORG-01, 02, 03), evidence, both gates.
+
+C1 evidence: [c1](evidence/c1.md). Ticks cover the S01 part, A-ORG-04, 09 and 10 against a stub of S02, and are not
+reviewed or accepted. T101 covers the ADRs added at C0. T108 and T111 stay open: see the open items of the evidence.
 
 ## C2 — Human identity
 

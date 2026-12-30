@@ -27,7 +27,9 @@
       "id": "S01",
       "name": "tenancy-policy",
       "profile": "moderate-or-light-ddd-hexagonal",
-      "persistence": "orm-first-hybrid-permitted"
+      "persistence": "orm-first-hybrid-permitted",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/tenancy-policy", "kind": "service"}]
     },
     {
       "id": "S02",

@@ -42,6 +42,11 @@
     </dependency>
     <dependency>
       <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-tenancy-policy</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-sports-catalog</artifactId>
       <scope>test</scope>
     </dependency>

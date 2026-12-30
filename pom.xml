@@ -34,6 +34,7 @@
     <module>services/transactions</module>
     <module>services/reconciliation</module>
     <module>services/recovery-control</module>
+    <module>services/tenancy-policy</module>
     <module>services/sports-catalog</module>
     <module>services/event-lifecycle</module>
     <module>services/market-catalog</module>
@@ -48,6 +49,7 @@
     <module>tests/architecture</module>
     <module>tests/financial-e2e</module>
     <module>tests/catalog-e2e</module>
+    <module>tests/identity-e2e</module>
   </modules>
 
   <properties>
@@ -190,6 +192,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-recovery-control</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-tenancy-policy</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

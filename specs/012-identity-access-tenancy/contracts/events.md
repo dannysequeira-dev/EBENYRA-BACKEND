@@ -21,7 +21,8 @@ A fact may make a reader ask sooner. It never replaces the question.
 
 The fields of `docs/architecture/flows-and-contracts.md`, with these rules:
 
-- `eventId` = `DerivedId.of("<service>-fact/1", producer, tenantId, aggregateType, aggregateId, eventType, aggregateVersion)`.
+- `eventId` = `DerivedId.of("<service>-fact/1", producer, tenantId, aggregateType, aggregateId, eventType, aggregateVersion, securityEpoch)`. The epoch is
+  part of it so that a version reissued after a restore gives another identifier.
   For a fact with a book, the book is part of it. Platform facts, which have no tenant, state the fixed word `platform`.
 - Unique `(aggregate_id, event_type, aggregate_version)`, `payload_hash` stored (RB-7 form).
 - `tenantId` is null only for facts of the platform; `bookId` only for facts without a book.

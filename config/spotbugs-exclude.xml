@@ -104,6 +104,12 @@
       <Field type="com.ebenyra.pricingengine.domain.service.ports.dataaccess.PolicyRepository"/>
       <Field type="com.ebenyra.pricingengine.domain.service.ports.input.service.PricingService"/>
       <Field type="com.ebenyra.pricingengine.domain.service.ports.input.service.PolicyService"/>
+      <Field type="com.ebenyra.tenancypolicy.application.port.Organization"/>
+      <Field type="com.ebenyra.tenancypolicy.application.port.Records"/>
+      <Field type="com.ebenyra.tenancypolicy.application.port.Policies"/>
+      <Field type="com.ebenyra.tenancypolicy.application.port.Journal"/>
+      <Field type="com.ebenyra.tenancypolicy.application.port.TransactionContext"/>
+      <Field type="com.ebenyra.tenancypolicy.application.DirectoryWriter"/>
     </Or>
   </Match>
   <!-- The echoed correlation id is either server generated or matches [A-Za-z0-9._-]{8,64}. -->

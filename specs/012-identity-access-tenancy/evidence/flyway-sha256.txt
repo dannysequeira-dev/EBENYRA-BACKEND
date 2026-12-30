@@ -1,0 +1,1 @@
+9049d4aae866dfb0711d99037a7370e031d7bcdfc1e1ec5551ab6533afda5a59  services/tenancy-policy/src/main/resources/db/tenancy_policy/V1__tenancy.sql

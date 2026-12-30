@@ -114,3 +114,13 @@ groups:
         expr: increase(ebenyra_trading_recalculations_total{state=~"FAILED|REJECTED"}[10m]) > 0
         labels: {severity: warning}
         annotations: {summary: "{{ $labels.service }} could not recalculate a family; its offers may be down"}
+      - alert: TenancyClosed
+        expr: ebenyra_tenancy_closed == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} is closed; its security epoch is missing or below the floor"}
+      - alert: TenancyDomainFailing
+        expr: ebenyra_tenancy_domains_failing > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} has host bindings whose proof fails"}

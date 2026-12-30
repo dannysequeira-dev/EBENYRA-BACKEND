@@ -72,7 +72,7 @@ class ModuleGraphTest {
                 .filter(module -> Set.of("container", "service").contains(module.kind()))
                 .map(Registry.RegisteredModule::path)
                 .toList();
-        assertThat(executables).hasSize(16);
+        assertThat(executables).hasSize(17);
         assertThat(executables.stream()
                         .filter(path -> ModuleGraph.STATELESS_PARENT.equals(
                                 reactor.get(path).parentArtifactId())))
@@ -80,7 +80,7 @@ class ModuleGraphTest {
         assertThat(executables.stream()
                         .filter(path -> ModuleGraph.SERVICE_PARENT.equals(
                                 reactor.get(path).parentArtifactId())))
-                .hasSize(14);
+                .hasSize(15);
     }
 
     @Test

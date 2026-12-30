@@ -48,6 +48,12 @@ class FlywayHistoryTest {
 
     private static final int ADDED_011_MIGRATIONS = 71;
 
+    /** The migrations that Spec 012 adds. */
+    private static final Path ADDED_012 =
+            REPOSITORY.resolve("specs/012-identity-access-tenancy/evidence/flyway-sha256.txt");
+
+    private static final int ADDED_012_MIGRATIONS = 1;
+
     private static final Pattern KEY = Pattern.compile("(?:^|/)src/main/resources/(db/[^/]+/[^/]+\\.sql)$");
 
     private static final Set<String> SKIPPED = Set.of("target", ".git", "graphify-out", "node_modules");
@@ -130,6 +136,7 @@ class FlywayHistoryTest {
         List<Migration> earlier = manifest(MANIFEST);
         List<Migration> added = manifest(ADDED);
         List<Migration> latest = manifest(ADDED_011);
+        List<Migration> identity = manifest(ADDED_012);
         List<Migration> present = tree();
 
         assertThat(earlier).hasSize(MIGRATIONS);
@@ -138,7 +145,9 @@ class FlywayHistoryTest {
         assertThat(latest).hasSize(ADDED_011_MIGRATIONS);
         recorded.addAll(added);
         recorded.addAll(latest);
-        assertThat(present).hasSize(MIGRATIONS + ADDED_MIGRATIONS + ADDED_011_MIGRATIONS);
+        assertThat(identity).hasSize(ADDED_012_MIGRATIONS);
+        recorded.addAll(identity);
+        assertThat(present).hasSize(MIGRATIONS + ADDED_MIGRATIONS + ADDED_011_MIGRATIONS + ADDED_012_MIGRATIONS);
         assertThat(differences(recorded, present)).isEmpty();
     }
 

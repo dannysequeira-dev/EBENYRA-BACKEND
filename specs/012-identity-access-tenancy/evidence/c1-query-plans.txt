@@ -1,0 +1,178 @@
+
+SELECT coalesce((SELECT epoch FROM security_epoch WHERE id = 1), -1) AS security, coalesce((SELECT epoch FROM directory_head WHERE id = 1), 0) AS directory
+    Result
+      InitPlan 1
+        ->  Seq Scan on security_epoch
+              Filter: (id = 1)
+      InitPlan 2
+        ->  Seq Scan on directory_head
+              Filter: (id = 1)
+
+SELECT set_config('ebenyra.tenant', ?, true)
+    Result
+
+SELECT epoch FROM security_epoch WHERE id = 1 FOR SHARE
+    LockRows
+      ->  Seq Scan on security_epoch
+            Filter: (id = 1)
+
+INSERT INTO command_receipt (scope, tenant_id, command_key, request_hash)
+VALUES (?, ?, ?, ?)
+ON CONFLICT DO NOTHING
+    Insert on command_receipt
+      Conflict Resolution: NOTHING
+      ->  Result
+
+SELECT set_config(?, ?, true)
+    Result
+
+SELECT 1 FROM tenant WHERE id = ? FOR NO KEY UPDATE
+    LockRows
+      ->  Seq Scan on tenant
+            Filter: ((id = $1) AND ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((id)::text = current_setting('ebenyra.tenant'::text, true))))
+
+select tr1_0.id,tr1_0.confirmed_epoch,tr1_0.name,tr1_0.state,tr1_0.version from tenant tr1_0 where tr1_0.id=?
+    Seq Scan on tenant tr1_0
+      Filter: ((id = $1) AND ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((id)::text = current_setting('ebenyra.tenant'::text, true))))
+
+update tenant set state=?,version=? where id=? and version=?
+    Update on tenant
+      ->  Seq Scan on tenant
+            Filter: ((id = $3) AND (version = $4) AND ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((id)::text = current_setting('ebenyra.tenant'::text, true))))
+
+SELECT epoch FROM security_epoch WHERE id = 1
+    Seq Scan on security_epoch
+      Filter: (id = 1)
+
+INSERT INTO outbox_event (event_id, event_type, schema_version, aggregate_type, aggregate_id,
+    aggregate_version, tenant_id, correlation_id, causation_id, trace_id, actor, producer,
+    payload, payload_hash)
+VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?,
+    ?, ?, 'tenancy-policy', CAST(? AS json), ?)
+    Insert on outbox_event
+      ->  Result
+
+SELECT epoch, position, digest FROM directory_head WHERE id = 1 FOR UPDATE
+    LockRows
+      ->  Seq Scan on directory_head
+            Filter: (id = 1)
+
+INSERT INTO directory_change (epoch, position, record_type, record_id, tenant_id, record,
+    previous_digest, digest)
+SELECT ?, r.position, r.type, r.id, r.tenant, r.record, r.previous, r.digest
+FROM json_to_recordset(CAST(? AS json)) AS r(position bigint, type text, id uuid,
+    tenant uuid, record json, previous text, digest text)
+    Insert on directory_change
+      ->  Function Scan on json_to_recordset r
+
+UPDATE directory_head SET position = ?, digest = ? WHERE id = 1
+    Update on directory_head
+      ->  Seq Scan on directory_head
+            Filter: (id = 1)
+
+SELECT tenant_id, id FROM book WHERE tenant_id = ? ORDER BY id
+    Index Only Scan using book_by_tenant on book
+      Index Cond: (tenant_id = $1)
+      Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+
+SELECT clock_timestamp() AS now
+    Result
+
+SELECT b.tenant_id, b.id, b.state, b.version, b.confirmed_epoch, b.realm_id,
+    t.state AS tenant_state, t.confirmed_epoch AS tenant_epoch, a.operator_id,
+    o.state AS operator_state, j.jurisdiction, f.version AS fence_version,
+    f.state AS fence_state,
+    (SELECT coalesce(json_object_agg(p.product, p.declared), CAST('{}' AS json))::text
+        FROM book_product p WHERE p.book_id = b.id) AS products
+FROM book b
+JOIN tenant t ON t.id = b.tenant_id
+JOIN book_fence f ON f.book_id = b.id
+LEFT JOIN operator_assignment a ON a.book_id = b.id AND a.valid_from <= ?
+    AND (a.valid_to IS NULL OR a.valid_to > ?)
+LEFT JOIN operator o ON o.id = a.operator_id
+LEFT JOIN jurisdiction_binding j ON j.book_id = b.id AND j.valid_from <= ?
+    AND (j.valid_to IS NULL OR j.valid_to > ?)
+WHERE b.id IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ORDER BY b.id
+    Sort
+      Sort Key: b.id
+      ->  Nested Loop Left Join
+            ->  Nested Loop Left Join
+                  Join Filter: (o.id = a.operator_id)
+                  ->  Nested Loop Left Join
+                        ->  Nested Loop
+                              ->  Nested Loop
+                                    ->  Seq Scan on tenant t
+                                          Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((id)::text = current_setting('ebenyra.tenant'::text, true)))
+                                    ->  Bitmap Heap Scan on book b
+                                          Recheck Cond: ((tenant_id = t.id) AND (id = ANY (ARRAY[$5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75, $76, $77, $78, $79, $80, $81, $82, $83, $84, $85, $86, $87, $88, $89, $90, $91, $92, $93, $94, $95, $96, $97, $98, $99, $100, $101, $102, $103, $104])))
+                                          Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+                                          ->  Bitmap Index Scan on book_by_tenant
+                                                Index Cond: ((tenant_id = t.id) AND (id = ANY (ARRAY[$5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75, $76, $77, $78, $79, $80, $81, $82, $83, $84, $85, $86, $87, $88, $89, $90, $91, $92, $93, $94, $95, $96, $97, $98, $99, $100, $101, $102, $103, $104])))
+                              ->  Index Scan using book_fence_pkey on book_fence f
+                                    Index Cond: (book_id = b.id)
+                                    Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+                        ->  Index Scan using operator_assignment_no_overlap on operator_assignment a
+                              Index Cond: (book_id = b.id)
+                              Filter: ((valid_from <= $1) AND ((valid_to IS NULL) OR (valid_to > $2)) AND ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true))))
+                  ->  Seq Scan on operator o
+                        Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+            ->  Index Scan using jurisdiction_binding_no_overlap on jurisdiction_binding j
+                  Index Cond: (book_id = b.id)
+                  Filter: ((valid_from <= $3) AND ((valid_to IS NULL) OR (valid_to > $4)) AND ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true))))
+            SubPlan 1
+              ->  Aggregate
+                    ->  Index Scan using book_product_pkey on book_product p
+                          Index Cond: (book_id = b.id)
+                          Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+
+SELECT b.level, l.bundle_key, l.number, l.effective_from, v.key, v.value
+FROM policy_live l
+JOIN policy_bundle b ON b.bundle_key = l.bundle_key
+JOIN policy_value v ON v.bundle_key = l.bundle_key AND v.number = l.number
+WHERE l.bundle_key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) AND (l.effective_from > ? OR l.effective_from = (
+    SELECT max(x.effective_from) FROM policy_live x
+    WHERE x.bundle_key = l.bundle_key AND x.effective_from <= ?))
+ORDER BY l.bundle_key, l.effective_from, v.key
+    Sort
+      Sort Key: l.bundle_key, l.effective_from, v.key
+      ->  Nested Loop
+            Join Filter: ((l.bundle_key = b.bundle_key) AND (v.number = l.number))
+            ->  Seq Scan on policy_live l
+                  Filter: (((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true))) AND (bundle_key = ANY (ARRAY[$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75, $76, $77, $78, $79, $80, $81, $82, $83, $84, $85, $86, $87, $88, $89, $90, $91, $92, $93, $94, $95, $96, $97, $98, $99, $100, $101, $102, $103, $104])) AND ((effective_from > $105) OR (effective_from = (SubPlan 1))))
+                  SubPlan 1
+                    ->  Aggregate
+                          ->  Seq Scan on policy_live x
+                                Filter: ((effective_from <= $106) AND (bundle_key = l.bundle_key) AND ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true))))
+            ->  Hash Join
+                  Hash Cond: (v.bundle_key = b.bundle_key)
+                  ->  Seq Scan on policy_value v
+                        Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+                  ->  Hash
+                        ->  Seq Scan on policy_bundle b
+                              Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+
+UPDATE book_fence f SET epoch = r.epoch, version = r.version, state = r.state,
+    changed_at = clock_timestamp()
+FROM json_to_recordset(CAST(? AS json)) AS r(book uuid, epoch bigint, version bigint,
+    state text)
+WHERE f.book_id = r.book
+    Update on book_fence f
+      ->  Hash Join
+            Hash Cond: (r.book = f.book_id)
+            ->  Function Scan on json_to_recordset r
+            ->  Hash
+                  ->  Seq Scan on book_fence f
+                        Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+
+UPDATE command_receipt SET response = CAST(? AS jsonb)
+WHERE scope = ? AND command_key = ?
+    Update on command_receipt
+      ->  Index Scan using command_receipt_pkey on command_receipt
+            Index Cond: ((scope = $2) AND (command_key = $3))
+            Filter: ((current_setting('ebenyra.tenant'::text, true) = 'platform'::text) OR ((tenant_id IS NULL) AND (COALESCE(current_setting('ebenyra.tenant'::text, true), ''::text) <> ''::text)) OR ((tenant_id)::text = current_setting('ebenyra.tenant'::text, true)))
+
+INSERT INTO audit_record (tenant_id, actor, operation, reason, outcome)
+VALUES (?, ?, ?, ?, CAST(? AS jsonb))
+    Insert on audit_record
+      ->  Result

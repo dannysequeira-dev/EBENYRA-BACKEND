@@ -362,6 +362,11 @@ class ModularRuleDetectionTest {
                         (root, scope) -> ArchitectureRules.persistenceFollowsTheRegistry(root, true),
                         "MappedTally"),
                 violation(
+                        "ORM outside the persistence adapter of an ORM-first service",
+                        "ormweb",
+                        (root, scope) -> ArchitectureRules.persistenceFollowsTheRegistry(root, true),
+                        "LeakedRow"),
+                violation(
                         "package cycle",
                         "cycle",
                         (root, scope) -> ArchitectureRules.packagesAreFreeOfCycles(root),
@@ -449,6 +454,17 @@ class ModularRuleDetectionTest {
                         "r.messaging.outbox.relay",
                         "r.container.configuration")
                 .noneMatch(name -> name.endsWith(".."));
+    }
+
+    @Test
+    void ormInThePersistenceAdapterIsAcceptedOnlyForAnOrmFirstService() {
+        String root = MODULAR + "ormfirst";
+        JavaClasses classes = classesOf(root);
+        ArchitectureRules.persistenceFollowsTheRegistry(root, true).check(classes);
+        assertThat(ArchitectureRules.persistenceFollowsTheRegistry(root, false)
+                        .evaluate(classes)
+                        .hasViolation())
+                .isTrue();
     }
 
     @Test

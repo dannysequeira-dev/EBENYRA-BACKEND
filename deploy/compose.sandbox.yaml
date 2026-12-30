@@ -197,18 +197,42 @@ services:
     environment:
       POSTGRES_USER: catalog_admin
       POSTGRES_PASSWORD: catalog-admin-synthetic
-      EBENYRA_SERVICES: "sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query"
+      EBENYRA_SERVICES: "tenancy_policy sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query"
       EBENYRA_APP_TRANSACTION_TIMEOUT: "5s"
     volumes:
       - ./postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
       - catalogpgdata:/var/lib/postgresql
-    networks: [catalog-data]
-    mem_limit: 256m
+    # tenancy-policy reaches its database here over the identity network.
+    networks: [catalog-data, identity]
+    # Ten services with a pool of ten connections each, plus migrations: above the default of 100.
+    command: ["postgres", "-c", "max_connections=150"]
+    mem_limit: 384m
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "catalog_admin"]
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # S01 (Spec 012, C1). Its database lives in the control-plane-like catalog cluster, with its own roles; it joins
+  # no financial, money or control network. The only credential that can write is the temporary sandbox organizer: it
+  # prepares an organization, approves nothing and expires (the default expiry is in the past).
+  tenancy-policy:
+    <<: *service
+    image: ebenyra/tenancy-policy:local
+    build: {context: .., dockerfile: services/tenancy-policy/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_tenancy_policy
+      EBENYRA_DB_APP_PASSWORD: tenancy_policy-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: tenancy_policy-owner-synthetic
+      EBENYRA_SECURITY_EPOCH_FLOOR: ${EBENYRA_SECURITY_EPOCH_FLOOR:-1}
+      EBENYRA_CALLER_SANDBOX_ORGANIZER_SHA256: b9abff9adb73bb565c97d9d81626d697f6ff94f33c20f704df31d897dd9a4a1f
+      EBENYRA_CALLER_SANDBOX_ORGANIZER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
+      EBENYRA_CALLER_SANDBOX_ORGANIZER_EXPIRES_AT: ${EBENYRA_SANDBOX_ORGANIZER_EXPIRES_AT:-2000-01-01T00:00:00Z}
+    networks: [identity, observability]
 
   sports-catalog:
     <<: *service
@@ -535,6 +559,7 @@ networks:
   money: {internal: true}
   catalog-data: {internal: true}
   catalog-api: {internal: true}
+  identity: {internal: true}
   observability: {internal: true}
   edge: {}
 

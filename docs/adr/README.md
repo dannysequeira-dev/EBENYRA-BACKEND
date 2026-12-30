@@ -19,6 +19,14 @@ other ID remains open.
 | [ADR-026](ADR-026-modular-service-architecture.md) | accepted target: language-neutral modular Rich DDD; migration implemented on the spec 008 branch, pending owner review and merge; ADR-013 runtime and ADR-018 profiles unchanged |
 | [ADR-027](ADR-027-service-persistence-strategy.md) | accepted direction: bounded ORM-first/hybrid services; JDBC elsewhere; partially supersedes ADR-013 persistence only; implementation pending |
 | [ADR-028](ADR-028-catalog-fact-transport.md) | accepted for sandbox and local gates; sandbox broker disabled until its enabling conditions are met |
+| [ADR-001](ADR-001-identity-realms-and-privacy.md) | accepted for development by owner mandate of 2026-12-30: one player identity realm per tenant, one platform staff realm |
+| [ADR-008](ADR-008-tenant-isolation.md) | accepted for development by owner mandate of 2026-12-30: logical tenant isolation of the identity services |
+| [ADR-010](ADR-010-authorization-freshness.md) | accepted for development by owner mandate of 2026-12-30: identity and authorization freshness targets only; other thresholds stay open |
+| [ADR-011](ADR-011-identity-data-retention.md) | accepted for development by owner mandate of 2026-12-30: classification of identity data, synthetic only; periods open |
+| [ADR-029](ADR-029-authentication-technology.md) | accepted for development by owner mandate of 2026-12-30: authentication technology of S02 |
+| [ADR-030](ADR-030-sessions-and-delegated-context.md) | accepted for development by owner mandate of 2026-12-30: opaque sessions and signed delegated contexts |
+| [ADR-031](ADR-031-workload-and-integration-trust.md) | accepted for development by owner mandate of 2026-12-30: edge authentication, workload and integration trust |
+| [ADR-032](ADR-032-identity-recovery.md) | accepted for development by owner mandate of 2026-12-30: recovery of identity, tenancy and accounts |
 
 An accepted record is not rewritten. A clarification or narrowing is added to it as a dated
 amendment that says what it changes, and the record's status names it. A different decision needs a

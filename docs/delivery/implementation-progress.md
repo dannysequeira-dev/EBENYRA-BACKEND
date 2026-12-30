@@ -3,7 +3,13 @@
 Checkpoint for anyone, human or model, resuming the work. Read this after `CLAUDE.md`. All evidence
 below is from local runs with synthetic data. It is not a production or regulatory claim.
 
-Last updated: 2026-12-23. Branch: `feat/spec-010-sports-events-markets`.
+Last updated: 2026-12-30. Branch: `feat/spec-012-identity-access-tenancy`.
+
+## Spec 012 (2026-12-30)
+
+The owner lifted the suspension of functional expansion for Spec 012 only and authorized C0 to C7 with local commits and
+no push ([mandate](../../specs/012-identity-access-tenancy/owner-mandate.md)). Resume from
+[tasks](../../specs/012-identity-access-tenancy/tasks.md) and `specs/012-identity-access-tenancy/evidence/`.
 
 ## Current status (2026-12-23)
 

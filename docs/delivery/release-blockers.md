@@ -2,7 +2,7 @@
 
 Single list of what is open. It does not replace the gates of [release-gates.md](release-gates.md): **G3 (financial sign-off) and G6
 (production) are pending**, and nothing in this repository authorizes production or real money. Everything built so far is
-development level, synthetic funds only. Decisions of the owner are in the ADRs named in each row. Last updated 2026-12-22.
+development level, synthetic funds only. Decisions of the owner are in the ADRs named in each row. Last updated 2026-12-30.
 
 ## Release blockers (each must be closed, with evidence, before any real funds)
 
@@ -23,6 +23,9 @@ development level, synthetic funds only. Decisions of the owner are in the ADRs 
 | RB-13 | A scope inventory for scheduled reconciliation, a check with several instances in several processes, and behaviour under load. A routine run does not detect an undeclared restore | ADR-025 | Open |
 | RB-14 | The database role separation stops mistakes and injection, not a process that holds several credentials, and not a superuser | runbook | Open (accepted limit, to be revisited at G6) |
 | RB-15 | No service limits the size of a request body or of an owner response: one authenticated caller can exhaust the memory of a service. Predates Spec 010 | Spec 010 security review | Open, mandatory before any deployment outside the sandbox |
+| RB-16 | **Money of a suspended book.** Financial services do not know book states: a suspension stops no money movement and no rule says which it should stop. What is owed (settlement, refunds, withdrawals already requested) must be kept apart from new outflows, by reason of suspension | Spec 012 D012-13 | Open, mandatory before real funds |
+| RB-17 | **Production identity recovery.** Place of the epoch floor, custody of the authority keys, verified images, separated host access, tested times, and a witness or journal outside the database cluster. An undeclared restore of the whole cluster is not detected | ADR-032 | Open, mandatory before production |
+| RB-18 | **Protections can be passed or lost:** one person with two identities, a restore of S03, other accounts after a self-protection. All closed before any eligibility answer can be `PERMITTED` | Spec 012 | Open, mandatory before real players |
 
 ## Decided by the owner (development), recorded so they are not reopened by accident
 

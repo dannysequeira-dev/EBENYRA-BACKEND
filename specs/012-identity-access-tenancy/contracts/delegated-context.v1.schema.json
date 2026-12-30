@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ebenyra:delegated-context:1",
+  "title": "Claims of a delegated context, version 1",
+  "type": "object",
+  "required": [
+    "ver",
+    "iss",
+    "aud",
+    "presenter",
+    "principalKind",
+    "sub",
+    "class",
+    "permissions",
+    "scope",
+    "decisionId",
+    "grantVersion",
+    "epoch",
+    "iat",
+    "exp",
+    "jti"
+  ],
+  "properties": {
+    "ver": {
+      "const": 1
+    },
+    "iss": {
+      "const": "ebenyra-identity"
+    },
+    "aud": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,63}$",
+      "description": "The one service that may accept it"
+    },
+    "presenter": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,63}$",
+      "description": "The workload that must present it"
+    },
+    "principalKind": {
+      "enum": [
+        "PLAYER",
+        "STAFF",
+        "INTEGRATION",
+        "ANONYMOUS"
+      ]
+    },
+    "sub": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Tenant-scoped actor reference for staff outside PLATFORM scope; else opaque subject or integration identifier; anonymous for ANONYMOUS"
+    },
+    "sid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Session identifier, not the handle"
+    },
+    "class": {
+      "enum": [
+        "READ",
+        "MUTATE"
+      ]
+    },
+    "permissions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z-]*:[A-Za-z][A-Za-z.:_-]{1,63}$"
+      }
+    },
+    "scope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "PLATFORM"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "tenantId"
+          ],
+          "properties": {
+            "kind": {
+              "const": "TENANT"
+            },
+            "tenantId": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "tenantId",
+            "bookId"
+          ],
+          "properties": {
+            "kind": {
+              "const": "BOOK"
+            },
+            "tenantId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "bookId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "brandId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Where the request came in; no authority"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Named by S03 for permissions bound to an account"
+    },
+    "assurance": {
+      "enum": [
+        "L1",
+        "L2",
+        "L3"
+      ]
+    },
+    "authTime": {
+      "type": "integer"
+    },
+    "decisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "grantVersion": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "policyVersion": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Compared with the epoch served with the key set, never learned from here"
+    },
+    "iat": {
+      "type": "integer",
+      "description": "Time at S02 before its first authoritative read, not the time of signing"
+    },
+    "exp": {
+      "type": "integer"
+    },
+    "jti": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "operation": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([.-][a-z0-9]+){1,7}$",
+      "description": "Canonical operation identifier of the route table"
+    },
+    "operationKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Idempotency key of the one command"
+    },
+    "requestHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "design-closure F012-01"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "principalKind": {
+            "enum": [
+              "PLAYER",
+              "STAFF"
+            ]
+          }
+        },
+        "required": [
+          "principalKind"
+        ]
+      },
+      "then": {
+        "required": [
+          "sid",
+          "assurance",
+          "authTime"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "principalKind": {
+            "const": "ANONYMOUS"
+          }
+        },
+        "required": [
+          "principalKind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sub": {
+            "const": "anonymous"
+          },
+          "class": {
+            "const": "READ"
+          },
+          "scope": {
+            "properties": {
+              "kind": {
+                "const": "BOOK"
+              }
+            }
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "accountId"
+              ]
+            },
+            {
+              "required": [
+                "sid"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "MUTATE"
+          }
+        },
+        "required": [
+          "class"
+        ]
+      },
+      "then": {
+        "required": [
+          "operation",
+          "operationKey",
+          "requestHash"
+        ]
+      }
+    }
+  ]
+}

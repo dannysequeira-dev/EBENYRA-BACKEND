@@ -1,0 +1,235 @@
+# Spec 012 — Design closure (C0)
+
+Normative. Where this file and an older document of this package differ, this file holds. Authority:
+[owner mandate](owner-mandate.md). Revised after the C0 security and operator rechecks
+([reviews](evidence/c0-reviews.md)).
+
+## F012-01 Delegated mutation binding
+
+A `MUTATE` context authorizes one business operation. Beside the claims of version 1 it must carry:
+
+| Claim | Content |
+| --- | --- |
+| `operation` | Canonical operation identifier of the route table, for example `s01.book.suspend` |
+| `operationKey` | The idempotency identity of the command |
+| `requestHash` | Lower-case hex SHA-256 over the fields below, each preceded by its length as a 4-byte big-endian integer: `ebenyra-request/1`, method, raw internal path as the owner receives it, number of query pairs as decimal text, each decoded name and decoded value (pairs sorted by name, then value), body bytes |
+
+- Every name and value is length-prefixed, so no two queries share an encoding.
+- The route table states for each `MUTATE` route where `operationKey` comes from: the body field `idempotencyKey`, or a
+  derivation, the lower-case hex SHA-256 (64 characters) of length-prefixed parts: for partner proposals and snapshots,
+  provider, tenant, book, the stream or watermark field that the request type has, and the body digest; for the pricing
+  policy, tenant, book, `expectedVersion` and the body digest. No existing wire contract is changed to add a key.
+- The gateway reads the body under its size limit, derives the key, computes the hash and asks S02; S02 signs what it is
+  told and records it. The gateway forwards the same bytes.
+- The owner recomputes hash and key from the request that it received, requires its own operation identifier for that
+  handler, and refuses any difference with `401` before admission.
+- A repeat of the same context within its life is a repeat of the same operation; the durable command receipt answers it.
+  A retry after expiry gets a new context for the same key and hash. Another payload under the same key is
+  `IDEMPOTENCY_CONFLICT`. `jti` is for audit only; nothing claims single use. On a route with a derived key and no
+  receipt, the existing domain rule answers the repeat (expected version, or stream sequence and watermark).
+- A tenant should keep at least three administrators: with two, a method reset of one needs the tenant statement.
+
+## F012-02 Publication fence
+
+A revoked trader is judged by S02. Whether a book may publish is a state that S14 enforces itself.
+
+**Source.** A book's fence is `OPEN` only while its **usable state** (strictest of tenant, operator and book) is
+`ACTIVE`. `DRAFT`, `SUSPENDED`, `CLOSING`, `CLOSED`, a suspended tenant or operator and closed mode are `BLOCKED`. Every
+command that changes a usable state, including a change of operator, raises the `publicationVersion` of **every**
+affected book in the same transaction. Fences are ordered by `(securityEpoch, publicationVersion)`.
+
+**At S14.** A local fence row `(tenant, book, epoch, version, state)`.
+
+- Only the answer to a pull confirms. The confirmation time is when **this process** sent that pull, on its monotonic
+  clock, held in memory and never stored; it only advances. After a start nothing is admitted until the first answer.
+- S14 pulls every 2 s. S01 may send a change at once: a pushed `BLOCKED` applies immediately; a pushed `OPEN` only
+  triggers a pull.
+- A lower `(epoch, version)` is ignored. An equal one with another state is an alarm and `BLOCKED` wins. A higher epoch,
+  at or above S14's configured floor, replaces the fence and applies `BLOCKED` until an answer of that epoch says `OPEN`.
+  So a restored S01, with a lower version under a raised floor, has a defined way back.
+- A new publication or opening of an offer is admitted only if the fence, read under a row lock in the publishing
+  transaction, is `OPEN` and confirmed at most 10 s ago. The publishing transaction has a deadline of 3 s. Withdrawals
+  and suspensions are never refused by the fence.
+
+**Two different refusals, so that an outage burns nothing.**
+
+| Answer of S14 | Meaning | S13 |
+| --- | --- | --- |
+| `503 FENCE_UNCONFIRMED`, retryable | S14 cannot confirm. Nothing is stored under the key | As `UNKNOWN`: waits, at most 60 s, then ends with `AUTHORITY_WAIT`; no attempt is counted |
+| `409 BOOK_BLOCKED`, final | The book may not publish | Work stops and waits for takeover; no attempt is counted |
+
+**Reported states.** `SUSPENSION_REQUESTED` (committed at S01); `PUBLICATION_BLOCKED` (S14 acknowledged the version, or
+13 s passed since S01 last confirmed `OPEN`: 10 s fence plus 3 s transaction); `EFFECTIVE` (17 s after the commit, when
+no change context of the old state can be admitted; reads follow within 37 s). Every report also states the number of
+live offers and their latest expiry, or `UNKNOWN` if S14 does not answer: suspension withdraws nothing, and blocked does
+not mean the board is empty. A holder of `board:withdraw` has the whole-book takedown on the normal route, not only with
+the takedown credential. No atomic change across databases is claimed. Accepted obligations are not touched.
+
+The fence is required by configuration; it is off for the books of the Spec 010 and 011 suites until their cutover.
+
+## F012-03 Protective authority
+
+Until S04 and S05 exist:
+
+- Restrictions of class `COMPLIANCE` or `PROTECTIVE` can be placed and **can be lifted by nobody**. No permission to
+  release them exists. `players:case.end` and `players:case.decline` do not exist.
+- Only `COMMERCIAL` restrictions can be lifted, by two people of the commercial class.
+- An account is **never reopened** if it was closed as `PROTECTIVE` or `BY_PLAYER`, or holds a compliance or protective
+  restriction, or its identity has an open case or request.
+- The restriction put on a new account because of a protective restriction, request or case of the identity is of class
+  `PROTECTIVE`.
+- Releasing `RECOVERY_HOLD` after a restore leaves the mark `PROTECTION_UNKNOWN` on every account of the book, which
+  denies eligibility until S04 and S05 exist.
+- Missing protective information denies eligibility.
+- Placing a protective restriction cannot be undone in this spec, so the screen or command shows the identity concerned
+  and requires explicit confirmation.
+
+## F012-04 Policy history
+
+- `policy_version`: content, immutable once submitted.
+- `policy_publication`: append-only events `PUBLISHED` or `WITHDRAWN` with bundle, sequence, version, `effectiveFrom`,
+  `recordedAt`, requester, approver and reason.
+- Effective at `t`: the live publication (published, not withdrawn) of the bundle with the greatest `effectiveFrom <= t`.
+  Intervals are `[effectiveFrom, next effectiveFrom)`.
+- Publication and withdrawal both require `effectiveFrom` at least 15 s after the database clock, read **after** the
+  bundle lock. That exceeds the 5 s transaction limit plus the 5 s age of the directory copy of S02 plus a margin for the
+  difference between clocks. One live publication for a bundle and instant,
+  enforced under the bundle lock and by a primary key on a live-position table. Only a publication that is not yet
+  effective can be withdrawn, by an authorized, recorded event. A correction is a new version from now on.
+- Every publication stores the version of the key registry that judged it. Operator assignments and jurisdiction
+  bindings are append-only intervals. Therefore the answer for a past instant, within one epoch, never changes.
+
+## F012-05 Combination operators
+
+Each key of the registry declares a value type, the levels that may state it, whether it is mandatory and one operator.
+
+| Operator | Result | Keys |
+| --- | --- | --- |
+| `INTERSECT` | Intersection of the stated sets; an empty result is unresolved | allowed sign-in methods |
+| `ANY_REQUIRES` | `true` if any level says `true` | player MFA required, step-up required |
+| `MINIMUM` | Smallest stated number | maximum idle and absolute session minutes |
+| `MAXIMUM` | Highest stated assurance level | minimum assurance |
+| `ALL_PERMIT` | `true` only if at least one states `true` and none states `false` | public browsing, player registration, product availability |
+| `NEAREST` | Value of the most specific level | locale, presentation |
+| `BINDING` | The one value set at the permitted level; two different values are unresolved | KYC and protection policy references (jurisdiction level) |
+
+An unknown key is refused. No value for a mandatory key, or an unresolved combination, denies what depends on it. A key
+also declares its **required levels**: if a required level says nothing, the key is unresolved, so that a book alone
+cannot decide a protective matter on which the platform is silent. Sign-in methods, MFA, session limits, assurance,
+player registration and public browsing require the `PLATFORM` level. A product is available only if the book declares it
+**and** policy permits it. `POLICY_WIDENS_PROTECTION` now means: a lower level that states a value which its operator
+would ignore as wider than a higher level, and is refused at submission.
+
+## F012-06 Directory and chain
+
+- `directory_change`: `(epoch, position, recordType, recordId, record, previousDigest, digest)`, appended in the same
+  transaction as the business change under the lock of the directory head. Positions are `1, 2, 3...` in an epoch.
+- `record` is the whole current state of that entity in the canonical encoding `ebenyra-directory/1`: fields sorted by
+  name, each name and value preceded by its UTF-8 length as a 4-byte big-endian integer; numbers as decimal text; absent
+  fields omitted.
+- `digest = SHA-256(previousDigest || canonical(epoch, position, recordType, recordId, record))`. Position 0 is
+  `SHA-256("ebenyra-directory/1" || epoch)`.
+- `GET /directory?epoch=&after=&until=` returns at most 100 changes with `after < position <= watermark`, in order, with
+  `nextAfter` (last delivered position), `watermark`, `afterDigest` and `watermarkDigest`. The first page fixes the
+  watermark; later pages pass it as `until`. A reader advances only to `nextAfter`. Another epoch answers
+  `409 POSITION_EXPIRED` and the reader starts at 0.
+- Lists are encoded as fields `name.0`, `name.1`, ... in their order; a nested record as `name.field`; the epoch as
+  decimal text. Test vectors are shared by producer and readers.
+- Opening a new epoch first appends the whole state of every entity, before the feed answers.
+- One publication may rewrite at most 500 book records; above that it is refused.
+- A reader of the directory refreshes in the background only. While its copy is stale it answers `UNKNOWN` or denies and
+  never fetches within the request of its caller, so no synchronous chain S01 to S02 to S01 can arise.
+- A reader verifies the chain. A watermark below its `after`, or an `afterDigest` that differs from what it holds, is a
+  difference: it denies and does not renew its freshness.
+- The age of a copy counts from the sending of the request that **fixed the watermark**, not of the last page.
+
+## F012-07 Clocks and freshness
+
+- Age of a copy is measured on the monotonic clock of the asker from the moment of **sending**.
+- A verifier takes the time of S02 from the key-set answer, **anchors it at the midpoint** of its monotonic send and
+  receive times, and advances it by its own monotonic clock; it judges `iat` and `exp` by that time, so a step of its
+  wall clock changes nothing and the error is at most half the round trip. It measures every 60 s. With a round trip above
+  4 s (uncertainty above 2 s), or no good measurement for 10 minutes, it **refuses contexts**.
+- Bounds (conditional engineering bounds, not measurements): change admission 12 s after a revocation commits (context
+  10 + uncertainty 2); read 32 s; suspension of a book 17 s for changes and 37 s for reads through contexts, 13 s for new
+  publication (F012-02).
+- Undeclared restore seen by S01: checks start at a fixed rate of one every 10 s with a 3 s deadline; a timeout neither
+  counts nor resets the count of differing answers. **While every check is answered**, detection is at most 26 s after
+  the restored S02 answers, the last change admitted at most 43 s and the last read at most 63 s after it. An unanswered
+  check adds its interval. This replaces the earlier 37 s and 57 s.
+
+## F012-08 Tenant actor references
+
+S02 keeps `(tenantId, subjectId) -> actorRef`, random, stable and never reissued, and `(tenantId, sessionId) ->
+sessionRef`. A context of scope `TENANT` or `BOOK` for a staff principal carries `actorRef` as `sub` and `sessionRef` as
+`sid`; the global identifiers leave S02 only in `PLATFORM` scope. Histories, tickers, facts and exports of a tenant name
+`actorRef`. `standing-authority` takes tenant and `actorRef`; one that S02 does not know, for example after a restore,
+answers `UNKNOWN`, never `DENIED`. One exception: the recovery feed of staff subject security facts, read only by the S01
+workload, holds subject identifiers and is never shown or exported. Investigating across tenants needs
+`identity:actor.resolve` in platform scope and is audited.
+
+## F012-09 Open review findings
+
+| Finding | Resolution |
+| --- | --- |
+| FS3-1, FS3-4, FO3-3 | F012-03: no protective release exists |
+| FS3-2 | `POST /staff-sessions/revocations`: one platform security principal ends sessions of up to 500 listed subjects or of all staff of a tenant, with an incident identifier and reason; audited; grants nothing and unlocks nothing |
+| FO3-1 | A recovery role holds only the appointment of Tenant Administrators. It gives no operational grant, so its expiry ends nothing else |
+| FA3-1 | A recalculation key is family identity plus an attempt identity that includes the responsibility sequence |
+| FA3-2, FO3-4 | A family whose authority is `UNKNOWN` contributes no new alternates; the main price goes on under its own rules; alternates of that family are omitted, so S14 withdraws those of the previous generation. It is reported as `UNKNOWN`, never as denied |
+| FO3-2 | Platform containment of staff **subjects** is limited by distinct affected subjects in an hour for each actor (lock 3, disable 3); session revocation is the bulk command above |
+| FO3-5 | Restoring tenant administration needs the statement of the tenant recovery authority, checked against the registered key, not against a contact the platform states |
+| FS3-3 | As FO3-2; staff restrictions 3 distinct persons in an hour for one actor. No limit applies to protective restrictions of players |
+| FS3-5 | A false rollback alarm is cleared only if the peer then reads at its stored number the digest it stored: history is intact. Otherwise only a declared recovery. The clearing statement is bound to peer, epoch, number and digest and is single use |
+| FS3-6 | `identity:restriction.desk` does not change who is a usable administrator |
+| FA3-3 | A book named inside a `TENANT` command must belong to the tenant of the context; it is checked by the service and grants nothing |
+| FA3-4 | F012-07 |
+| FA3-5 | A-STF-09 and A-STF-10 are parts in C3 and C4 and pass in C5b and C7 at the earliest |
+
+## D012-14 recovery, four capabilities
+
+| Capability | Who | Limits |
+| --- | --- | --- |
+| Emergency containment | Platform security principal | Lock, disable, end sessions, restrict. Grants nothing |
+| Temporary recovery administration | Two platform administrators | At most two recovery administrators of one tenant for at most 24 h, whose only permission is to appoint Tenant Administrators |
+| Restoring regular administration | Recovery administrator **plus** a statement of the tenant recovery authority | See below |
+| Protective and regulatory authority | Nobody in this spec | F012-03 |
+
+**The rule.** An **administrative grant** is any grant, whatever its role is called, that carries usable
+`identity:grant.write` or `identity:change.approve` in tenant scope. For a tenant that has ever had an activated book, or
+has had two usable administrators once (a persistent **administration mark**, never cleared), every act that creates or
+revives the use of an administrative grant needs either two usable administrators of that tenant or a tenant statement:
+granting, inviting, confirming after a factor reset, attesting after a declared restore, unlocking or enabling the
+subject, lifting a restriction on it. Any replacement of a subject's methods, by unlock, recovery or reset, leaves its
+administrative grants unconfirmed. The platform as second person never applies to administrative grants of a marked
+tenant. "The first administrators" of the Platform Administrator template works only before the mark is set. Where
+[ADR-032](../../docs/adr/ADR-032-identity-recovery.md) lets recovery administrators appoint or platform staff lift tenant
+restrictions without this, it is superseded.
+
+**The statement** names purpose (`RESTORE_TENANT_ADMINISTRATION` or `ATTEST_AFTER_RESTORE`), environment, deployment,
+tenant, epoch, each appointee by verified login name and subject reference, a single-use identifier and an expiry of at
+most 24 h; signed Ed25519 by the registered tenant recovery key.
+
+**Life of the tenant recovery key**, held by S02:
+
+- Registered by two platform administrators, with a signature over a challenge (proof of possession) and the key
+  fingerprint confirmed with the tenant outside the platform. A registered key and two named holders are required
+  **before the administration mark can be set**: without them a second usable administrator cannot be completed and no
+  book activates.
+- Replaced only with a signature of the old key plus two usable Tenant Administrators.
+- A lost key cannot be replaced by the platform. The tenant stays restricted and the loss is an alert and an explicit
+  blocker; how a real tenant proves itself again is part of RB-17.
+- Registration and replacement are entries of the S02 security chain.
+- So that a restore of S02 cannot revive an old key or forget the mark, S01 keeps for each tenant the public key, its
+  fingerprint and version, and the mark, read from S02's facts. In closed mode S02 imports them and refuses every statement while its own
+  record differs.
+
+Without a valid statement no administrator is created. Containment stays possible.
+
+## Sources read in C0 and what they change
+
+See [source notes](references/source-notes.md). Passwords used as the only factor must have at least 15 characters and
+staff passwords at least 12; no composition rules; 128 characters allowed; a blocklist is applied (NIST SP 800-63B-4
+3.1.1.2). Argon2id starts from RFC 9106's second recommendation or the OWASP minimum, chosen by measurement in C2 and
+never below 19 MiB, t=2. ID tokens are checked per OpenID Connect Core 3.1.3.7 with an algorithm allow list and explicit
+audience (RFC 8725). PKCE and exact redirect matching per RFC 9700. TOTP accepts each step once (RFC 6238 5.2).

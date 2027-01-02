@@ -136,11 +136,7 @@ public class Directory {
      * @throws com.ebenyra.common.domain.exceptions.Problem when the copy is stale
      */
     Optional<BookAccess> resolve(String host) {
-        Fresh current = fresh;
-        if (current == null || monotonic.getAsLong() - current.sentAt() > maxAge.toNanos()) {
-            throw Refusals.authority();
-        }
-        Map<UUID, Entry> records = current.copy().records();
+        Map<UUID, Entry> records = current().records();
         for (Map.Entry<UUID, Entry> candidate : records.entrySet()) {
             Map<String, String> domain = candidate.getValue().fields();
             if (!"DOMAIN".equals(candidate.getValue().type())
@@ -166,6 +162,53 @@ public class Directory {
                     BookAccess.policy(book, clock.instant())));
         }
         return Optional.empty();
+    }
+
+    /** A book as the directory states it; usable states only, no policy. */
+    record Book(UUID tenantId, UUID operatorId, UUID realmId, String usableState) {}
+
+    /**
+     * Empty when the directory does not know the book; nothing is asked of S01 for it (F012-06).
+     *
+     * @throws com.ebenyra.common.domain.exceptions.Problem when the copy is stale
+     */
+    Optional<Book> book(UUID bookId) {
+        Map<String, String> book = fields(current().records(), "BOOK", bookId.toString());
+        if (book.get("tenantId") == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new Book(
+                UUID.fromString(book.get("tenantId")),
+                uuid(book.get("operatorId")),
+                uuid(book.get("realmId")),
+                book.getOrDefault("usableState", "")));
+    }
+
+    /**
+     * The state of a tenant, UNCONFIRMED when it was not confirmed in the present epoch.
+     *
+     * @throws com.ebenyra.common.domain.exceptions.Problem when the copy is stale
+     */
+    Optional<String> tenantState(UUID tenantId) {
+        Copy copy = current();
+        Map<String, String> tenant = fields(copy.records(), "TENANT", tenantId.toString());
+        if (tenant.get("state") == null) {
+            return Optional.empty();
+        }
+        boolean confirmed = Long.toString(copy.epoch()).equals(tenant.get("confirmedEpoch"));
+        return Optional.of(confirmed ? tenant.get("state") : "UNCONFIRMED");
+    }
+
+    private Copy current() {
+        Fresh current = fresh;
+        if (current == null || monotonic.getAsLong() - current.sentAt() > maxAge.toNanos()) {
+            throw Refusals.authority();
+        }
+        return current.copy();
+    }
+
+    private static UUID uuid(String value) {
+        return value == null ? null : UUID.fromString(value);
     }
 
     private static Map<String, String> fields(Map<UUID, Entry> records, String type, String id) {

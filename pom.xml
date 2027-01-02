@@ -27,6 +27,7 @@
     <module>infrastructure/outbox/java</module>
     <module>infrastructure/messaging/java</module>
     <module>infrastructure/recovery-admission/java</module>
+    <module>infrastructure/delegated-context/java</module>
     <module>services/parent</module>
     <module>services/stateless-parent</module>
     <module>services/wallet</module>
@@ -103,6 +104,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-infrastructure-recovery-admission</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -345,6 +351,12 @@
         <groupId>org.bouncycastle</groupId>
         <artifactId>bcprov-jdk18on</artifactId>
         <version>1.87</version>
+      </dependency>
+      <!-- ADR-029, ADR-030: the version that spring-security-oauth2-jose resolves, pinned for the verifiers. -->
+      <dependency>
+        <groupId>com.nimbusds</groupId>
+        <artifactId>nimbus-jose-jwt</artifactId>
+        <version>10.9.1</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

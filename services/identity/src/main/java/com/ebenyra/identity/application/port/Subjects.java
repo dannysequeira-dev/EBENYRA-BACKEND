@@ -30,6 +30,9 @@ public interface Subjects {
     /** A later end of the time to complete a registration. */
     void renewPending(UUID id, Instant expiresAt);
 
+    /** The subject as it is, without holding it: for reads of one snapshot. */
+    Optional<Subject> find(UUID id);
+
     /** Holds the subject until the transaction ends. */
     Optional<Subject> lock(UUID id);
 

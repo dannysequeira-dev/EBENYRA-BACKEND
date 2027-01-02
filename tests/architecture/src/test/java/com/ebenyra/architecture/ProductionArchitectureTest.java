@@ -98,6 +98,11 @@ class ProductionArchitectureTest {
                 ArchitectureRules.noPlaceholderTypes("com.ebenyra"),
                 ArchitectureRules.authenticationLibrariesStayIn(
                         "com.ebenyra", "com.ebenyra.identity.adapter.out..", "com.ebenyra.identity.config.."),
+                ArchitectureRules.joseLibraryStaysIn(
+                        "com.ebenyra",
+                        "com.ebenyra.identity.adapter.out..",
+                        "com.ebenyra.identity.config..",
+                        "com.ebenyra.infrastructure.delegatedcontext.."),
                 ArchitectureRules.selfAuthenticatedPathsAreDeclaredOnlyBy(
                         "com.ebenyra", "com.ebenyra.websocketgateway..", "com.ebenyra.infrastructure.platform.."),
                 // What domain and application layers may use is plain Java.
@@ -156,6 +161,17 @@ class ProductionArchitectureTest {
                 .containsExactlyInAnyOrder(
                         "QuarantineServiceImpl", "ReassertionServiceImpl", "UnfinishedOperationResolver");
         ArchitectureRules.recoveryRecordsUseBoundAdmission(root).check(PRODUCTION);
+    }
+
+    /** ADR-030, whatever their layout. */
+    @TestFactory
+    Stream<DynamicTest> financialServicesTakeNoDelegatedContext() {
+        return Stream.of("wallet", "ledger", "transactions", "reconciliation", "recoverycontrol")
+                .map(name -> "com.ebenyra." + name)
+                .map(service -> {
+                    assertThat(services()).contains(service);
+                    return test(ArchitectureRules.takesNoDelegatedContext(service));
+                });
     }
 
     /** The package rules of the profiles other than Rich DDD. */

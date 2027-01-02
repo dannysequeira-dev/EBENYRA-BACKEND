@@ -14,21 +14,30 @@ import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Refuses a request body above 16 KiB, whether or not it states its length. Runs after authentication. */
+/**
+ * Refuses a request body above 16 KiB, or 64 KiB for the batch of session checks, whether or not it states its length.
+ * Runs after authentication.
+ */
 @Component
 public class BodyLimitFilter extends OncePerRequestFilter {
 
     static final int LIMIT = 16 * 1024;
 
+    /** 200 sessions with their scopes and permissions. */
+    static final int BATCH_LIMIT = 64 * 1024;
+
+    private static final String BATCH = "/internal/v1/identity/session-checks";
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (request.getContentLengthLong() > LIMIT) {
+        int limit = BATCH.equals(request.getRequestURI()) ? BATCH_LIMIT : LIMIT;
+        if (request.getContentLengthLong() > limit) {
             refuse(response);
             return;
         }
-        byte[] body = request.getInputStream().readNBytes(LIMIT + 1);
-        if (body.length > LIMIT) {
+        byte[] body = request.getInputStream().readNBytes(limit + 1);
+        if (body.length > limit) {
             refuse(response);
             return;
         }

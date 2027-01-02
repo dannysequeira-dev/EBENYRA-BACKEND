@@ -2,17 +2,20 @@ package com.ebenyra.identity.config;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.identity.adapter.in.web.Pace;
+import com.ebenyra.identity.adapter.out.accounts.UnavailablePlayerAccounts;
 import com.ebenyra.identity.adapter.out.authority.UnavailableInviterAuthority;
 import com.ebenyra.identity.adapter.out.blocklist.ResourceBlocklist;
 import com.ebenyra.identity.adapter.out.crypto.AesSecretSealer;
 import com.ebenyra.identity.adapter.out.crypto.Argon2PasswordHasher;
 import com.ebenyra.identity.adapter.out.crypto.Ed25519AuthorityKeys;
+import com.ebenyra.identity.adapter.out.crypto.Es256ContextSigner;
 import com.ebenyra.identity.adapter.out.crypto.HmacAttemptKeys;
 import com.ebenyra.identity.adapter.out.crypto.Rfc6238Codes;
 import com.ebenyra.identity.adapter.out.crypto.SecureSecrets;
 import com.ebenyra.identity.adapter.out.directory.HttpDirectorySource;
 import com.ebenyra.identity.adapter.out.mail.HttpMailer;
 import com.ebenyra.identity.adapter.out.passkey.Webauthn4jVerifier;
+import com.ebenyra.identity.adapter.out.persistence.JdbcAccess;
 import com.ebenyra.identity.adapter.out.persistence.JdbcAttempts;
 import com.ebenyra.identity.adapter.out.persistence.JdbcFactors;
 import com.ebenyra.identity.adapter.out.persistence.JdbcFederation;
@@ -23,14 +26,17 @@ import com.ebenyra.identity.adapter.out.persistence.JdbcPasskeys;
 import com.ebenyra.identity.adapter.out.persistence.JdbcSessions;
 import com.ebenyra.identity.adapter.out.persistence.JdbcSubjects;
 import com.ebenyra.identity.adapter.out.provider.OidcProvider;
+import com.ebenyra.identity.application.Authorization;
 import com.ebenyra.identity.application.Bootstrap;
 import com.ebenyra.identity.application.Confirmations;
 import com.ebenyra.identity.application.Containment;
 import com.ebenyra.identity.application.Directory;
 import com.ebenyra.identity.application.EpochGate;
+import com.ebenyra.identity.application.Evaluations;
 import com.ebenyra.identity.application.FactFeed;
 import com.ebenyra.identity.application.FederatedSignIn;
 import com.ebenyra.identity.application.Housekeeping;
+import com.ebenyra.identity.application.KeyPublication;
 import com.ebenyra.identity.application.NoticeDispatcher;
 import com.ebenyra.identity.application.Onboarding;
 import com.ebenyra.identity.application.Openings;
@@ -44,10 +50,13 @@ import com.ebenyra.identity.application.SessionService;
 import com.ebenyra.identity.application.SignIn;
 import com.ebenyra.identity.application.SignInMethods;
 import com.ebenyra.identity.application.StaffInvitations;
+import com.ebenyra.identity.application.StandingAuthority;
+import com.ebenyra.identity.application.port.Access;
 import com.ebenyra.identity.application.port.AttemptKeys;
 import com.ebenyra.identity.application.port.Attempts;
 import com.ebenyra.identity.application.port.AuthorityKeys;
 import com.ebenyra.identity.application.port.Blocklist;
+import com.ebenyra.identity.application.port.ContextSigner;
 import com.ebenyra.identity.application.port.DirectorySource;
 import com.ebenyra.identity.application.port.Factors;
 import com.ebenyra.identity.application.port.Federation;
@@ -61,6 +70,7 @@ import com.ebenyra.identity.application.port.OneTimeCodes;
 import com.ebenyra.identity.application.port.PasskeyStore;
 import com.ebenyra.identity.application.port.PasskeyVerifier;
 import com.ebenyra.identity.application.port.PasswordHasher;
+import com.ebenyra.identity.application.port.PlayerAccounts;
 import com.ebenyra.identity.application.port.SecretSealer;
 import com.ebenyra.identity.application.port.Secrets;
 import com.ebenyra.identity.application.port.Sessions;
@@ -69,6 +79,7 @@ import com.ebenyra.identity.domain.Limits;
 import com.ebenyra.infrastructure.platform.TransportProperties;
 import java.time.Clock;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -634,5 +645,85 @@ public class IdentityConfiguration {
             Clock clock) {
         return new Confirmations(
                 sessionService, secondFactor, subjects, sessions, attempts, keys, secrets, mailer, records, clock);
+    }
+
+    @Bean
+    Access access(JdbcClient db) {
+        return new JdbcAccess(db);
+    }
+
+    @Bean
+    PlayerAccounts playerAccounts() {
+        return new UnavailablePlayerAccounts();
+    }
+
+    @Bean
+    ContextSigner contextSigner(IdentityProperties properties) {
+        return new Es256ContextSigner(
+                properties.signing().keysFile(), properties.signing().activeKey());
+    }
+
+    @Bean
+    Authorization authorization(Directory directory, Access access, Factors factors, PasskeyStore passkeys) {
+        return new Authorization(directory, access, factors, passkeys);
+    }
+
+    @Bean
+    Evaluations evaluations(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Authorization authorization,
+            Access access,
+            Subjects subjects,
+            Sessions sessions,
+            Journal journal,
+            Attempts attempts,
+            PlayerAccounts accounts,
+            ContextSigner signer,
+            Clock clock,
+            IdentityProperties properties) {
+        Map<String, Map<String, Set<String>>> presenters = properties.presenters().entrySet().stream()
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        entry -> entry.getValue().targets().entrySet().stream()
+                                .collect(
+                                        Collectors.toMap(Map.Entry::getKey, target -> Set.copyOf(target.getValue())))));
+        return new Evaluations(
+                transaction,
+                epochs,
+                authorization,
+                access,
+                subjects,
+                sessions,
+                journal,
+                attempts,
+                accounts,
+                signer,
+                clock,
+                presenters,
+                properties.signing().readSample());
+    }
+
+    @Bean
+    StandingAuthority standingAuthority(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Authorization authorization,
+            Access access,
+            Subjects subjects,
+            Sessions sessions,
+            Journal journal,
+            Clock clock,
+            IdentityProperties properties) {
+        Map<String, Set<String>> askers = properties.askers().entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> Set.copyOf(entry.getValue())));
+        return new StandingAuthority(
+                transaction, epochs, authorization, access, subjects, sessions, journal, clock, askers);
+    }
+
+    @Bean
+    KeyPublication keyPublication(
+            UnitOfWork transaction, EpochGate epochs, Journal journal, ContextSigner signer, Clock clock) {
+        return new KeyPublication(transaction, epochs, journal, signer, clock);
     }
 }

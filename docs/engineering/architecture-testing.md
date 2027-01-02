@@ -58,6 +58,7 @@ scopes are listed; every scope but `test` is judged, so `provided` cannot hide a
 | infrastructure-platform, -dataaccess | common-domain, common-application | any |
 | infrastructure-outbox | the two commons, platform | any |
 | infrastructure-recovery-admission | the two commons, recovery-trust, platform | any |
+| infrastructure-delegated-context | the two commons, platform | any; takes Nimbus; no financial service takes it |
 | domain-core | common-domain | none |
 | domain-service | own core, common-domain, common-application; recovery-trust in Transactions only | `org.slf4j:slf4j-api` |
 | application | own domain modules, commons, infrastructure | not PostgreSQL, Flyway or Hibernate |

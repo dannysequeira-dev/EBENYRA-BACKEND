@@ -83,6 +83,14 @@ public final class JdbcSubjects implements Subjects {
     }
 
     @Override
+    public Optional<Subject> find(UUID id) {
+        return db.sql(SUBJECT + "WHERE s.id = ?")
+                .param(id)
+                .query(JdbcSubjects::subject)
+                .optional();
+    }
+
+    @Override
     public Optional<Subject> lock(UUID id) {
         return db.sql(SUBJECT + "WHERE s.id = ? FOR UPDATE OF s")
                 .param(id)

@@ -10,6 +10,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param tenancyUrl S01; empty denies every book
  * @param mailUrl the mail service; empty refuses registration and recovery
  * @param termsVersion stored with an acceptance while no book policy states one
+ * @param presenters the workloads that may ask for contexts, with the permissions that each may ask for each target
+ * @param askers the workloads that may ask for standing authority and session checks, each about its own permissions
  */
 @ConfigurationProperties("ebenyra.identity")
 public record IdentityProperties(
@@ -29,7 +31,23 @@ public record IdentityProperties(
         Limit limits,
         Webauthn webauthn,
         String environment,
-        String deployment) {
+        String deployment,
+        Signing signing,
+        Map<String, Presenter> presenters,
+        Map<String, List<String>> askers) {
+
+    /**
+     * @param keysFile a mounted JWK set of private P-256 keys; empty signs nothing
+     * @param activeKey the identifier of the key that signs
+     * @param readSample one permitted read in this many is recorded
+     */
+    public record Signing(String keysFile, String activeKey, int readSample) {}
+
+    public record Presenter(Map<String, List<String>> targets) {
+        public Presenter {
+            targets = targets == null ? Map.of() : Map.copyOf(targets);
+        }
+    }
 
     /** @param rpId empty refuses every passkey */
     public record Webauthn(String rpId, List<String> origins) {
@@ -76,6 +94,12 @@ public record IdentityProperties(
         webauthn = webauthn == null ? new Webauthn("", List.of()) : webauthn;
         environment = environment == null ? "" : environment;
         deployment = deployment == null ? "" : deployment;
+        signing = signing == null ? new Signing("", "", 100) : signing;
+        if (signing.readSample() < 1) {
+            throw new IllegalStateException("ebenyra.identity.signing.read-sample must be at least 1");
+        }
+        presenters = presenters == null ? Map.of() : Map.copyOf(presenters);
+        askers = askers == null ? Map.of() : Map.copyOf(askers);
         if (!insecureOrHttps(tenancyUrl) || !insecureOrHttps(mailUrl) || !insecureOrHttps(google.issuer())) {
             throw new IllegalStateException("Addresses of other services must be http or https");
         }

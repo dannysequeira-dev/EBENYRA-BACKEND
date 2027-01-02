@@ -29,6 +29,11 @@
       <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-infrastructure-dataaccess</artifactId>
     </dependency>
+    <!-- The claim encoding that the verifiers read; S02 is the only signer (ADR-030). -->
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
+    </dependency>
     <!-- ADR-029: libraries behind ports. Never the security starter: ServiceAuthFilter stays the only entry. -->
     <dependency>
       <groupId>org.springframework.security</groupId>

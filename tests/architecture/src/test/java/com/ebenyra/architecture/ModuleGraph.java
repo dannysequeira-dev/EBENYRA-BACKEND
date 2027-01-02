@@ -36,7 +36,9 @@ final class ModuleGraph {
             "infrastructure-messaging",
                     Set.of("common-domain", "common-application", "infrastructure-platform", "infrastructure-outbox"),
             "infrastructure-recovery-admission",
-                    Set.of("common-domain", "common-application", "common-recovery-trust", "infrastructure-platform"));
+                    Set.of("common-domain", "common-application", "common-recovery-trust", "infrastructure-platform"),
+            "infrastructure-delegated-context",
+                    Set.of("common-domain", "common-application", "infrastructure-platform"));
 
     /**
      * The dependencies that a parent POM of the reactor may declare for everything below it, by artifactId. A parent that
@@ -68,6 +70,11 @@ final class ModuleGraph {
     private static final String OUTBOX = "ebenyra-infrastructure-outbox";
     private static final String MESSAGING = "ebenyra-infrastructure-messaging";
     private static final String ADMISSION = "ebenyra-infrastructure-recovery-admission";
+    private static final String DELEGATED_CONTEXT = "ebenyra-infrastructure-delegated-context";
+
+    /** The services of money and recovery: they take no delegated context (ADR-030). */
+    private static final Set<String> FINANCIAL =
+            Set.of("wallet", "ledger", "transactions", "reconciliation", "recovery-control");
 
     /**
      * The infrastructure modules that an executable declares in its own POM, by service, each justified by what the
@@ -85,7 +92,7 @@ final class ModuleGraph {
             Map.entry("reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
             Map.entry("recovery-control", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("tenancy-policy", Set.of(PLATFORM, DATAACCESS)),
-            Map.entry("identity", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("identity", Set.of(PLATFORM, DATAACCESS, DELEGATED_CONTEXT)),
             Map.entry("sports-catalog", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("event-lifecycle", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
             Map.entry("market-catalog", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
@@ -189,7 +196,13 @@ final class ModuleGraph {
             if (dependency.production() && stateless(service) && persists(dependency)) {
                 violations.add(module.path() + " is stateless and may not use " + dependency);
             }
-            if (dependency.production() && securityLibrary(dependency) && !identity(service)) {
+            if (dependency.production() && financial(service) && verifier(internal.get(dependency.artifactId()))) {
+                violations.add(module.path() + " is financial and may not take " + dependency);
+            }
+            if (dependency.production()
+                    && securityLibrary(dependency)
+                    && !identity(service)
+                    && !joseOfTheVerifier(kind, dependencies, dependency)) {
                 violations.add(module.path() + " takes an authentication library of S02 (ADR-029): " + dependency);
             }
             if (dependency.production() && filterChainLibrary(dependency)) {
@@ -279,6 +292,25 @@ final class ModuleGraph {
 
     private static boolean identity(Registry.Service service) {
         return service != null && "identity".equals(service.name());
+    }
+
+    private static boolean verifier(Registry.RegisteredModule target) {
+        return target != null && "infrastructure-delegated-context".equals(target.kind());
+    }
+
+    private static boolean financial(Registry.Service service) {
+        return service != null && FINANCIAL.contains(service.name());
+    }
+
+    /**
+     * The JOSE library in the verifier module, and in a module that gets it through that module. A declaration of its
+     * own is refused by {@link #declarationViolations}.
+     */
+    private static boolean joseOfTheVerifier(String kind, List<Dependency> all, Dependency dependency) {
+        return "nimbus-jose-jwt".equals(dependency.artifactId())
+                && ("infrastructure-delegated-context".equals(kind)
+                        || all.stream()
+                                .anyMatch(other -> other.production() && DELEGATED_CONTEXT.equals(other.artifactId())));
     }
 
     /** No module may take these: ServiceAuthFilter stays the only entry. */
@@ -400,6 +432,13 @@ final class ModuleGraph {
             }
             boolean executable = "container".equals(module.kind()) || "service".equals(module.kind());
             for (Reactor.Declared declared : pom.dependencies()) {
+                if (declared.production()
+                        && "com.nimbusds".equals(declared.groupId())
+                        && !identity(module.service())
+                        && !"infrastructure-delegated-context".equals(module.kind())) {
+                    violations.add(module.path() + " declares " + declared.artifactId()
+                            + ", which only S02 and the verifier module declare (ADR-029)");
+                }
                 boolean infrastructure = GROUP.equals(declared.groupId())
                         && declared.artifactId().startsWith("ebenyra-infrastructure-");
                 if (executable

@@ -20,7 +20,8 @@
     {"path": "infrastructure/dataaccess/java", "kind": "infrastructure-dataaccess", "package": "com.ebenyra.infrastructure.dataaccess"},
     {"path": "infrastructure/outbox/java", "kind": "infrastructure-outbox", "package": "com.ebenyra.infrastructure.outbox"},
     {"path": "infrastructure/messaging/java", "kind": "infrastructure-messaging", "package": "com.ebenyra.infrastructure.messaging"},
-    {"path": "infrastructure/recovery-admission/java", "kind": "infrastructure-recovery-admission", "package": "com.ebenyra.infrastructure.recoveryadmission"}
+    {"path": "infrastructure/recovery-admission/java", "kind": "infrastructure-recovery-admission", "package": "com.ebenyra.infrastructure.recoveryadmission"},
+    {"path": "infrastructure/delegated-context/java", "kind": "infrastructure-delegated-context", "package": "com.ebenyra.infrastructure.delegatedcontext"}
   ],
   "services": [
     {

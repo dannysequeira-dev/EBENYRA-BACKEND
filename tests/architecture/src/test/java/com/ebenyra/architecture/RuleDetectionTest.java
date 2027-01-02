@@ -370,6 +370,17 @@ class RuleDetectionTest {
                         "authlibrary",
                         "OwnPasswords"),
                 violation(
+                        "JOSE library outside S02 and the verifier",
+                        ArchitectureRules.joseLibraryStaysIn(
+                                VIOLATIONS + "joselibrary", VIOLATIONS + "joselibrary.identity.."),
+                        "joselibrary",
+                        "OwnSignatures"),
+                violation(
+                        "financial code takes a delegated context",
+                        ArchitectureRules.takesNoDelegatedContext(VIOLATIONS + "financialcontext"),
+                        "financialcontext",
+                        "ContextTrustingTransfer"),
+                violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
                         "placeholder",

@@ -99,6 +99,13 @@ ebenyra:
     # What a bootstrap statement has to name. Empty: every statement is refused.
     environment: ${EBENYRA_ENVIRONMENT:}
     deployment: ${EBENYRA_DEPLOYMENT:}
+    # Delegated contexts (ADR-030). The key file is a mounted JWK set of private P-256 keys; empty: nothing is signed.
+    signing:
+      keys-file: ${EBENYRA_SIGNING_KEYS_FILE:}
+      active-key: ${EBENYRA_SIGNING_ACTIVE_KEY:}
+      read-sample: 100
+    # None is configured before the gateway exists (C5): ebenyra.identity.presenters.<caller>.targets.<service> lists
+    # what the caller may ask, and ebenyra.identity.askers.<caller> what it may ask standing authority about.
     limits:
       source-failures: 100
       aggregate-failures: 500

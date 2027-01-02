@@ -902,9 +902,32 @@ final class ArchitectureRules {
                 .resideOutsideOfPackages(owners)
                 .should()
                 .dependOnClassesThat()
-                .resideInAnyPackage(
-                        "org.springframework.security..", "org.bouncycastle..", "com.nimbusds..", "com.webauthn4j..")
+                .resideInAnyPackage("org.springframework.security..", "org.bouncycastle..", "com.webauthn4j..")
                 .as("authentication libraries of " + root + " are used only by " + String.join(", ", owners));
+    }
+
+    /** ADR-029, ADR-030: the JOSE library is used by S02 and the verifier module only. */
+    static ArchRule joseLibraryStaysIn(String root, String... owners) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + "..")
+                .and()
+                .resideOutsideOfPackages(owners)
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage("com.nimbusds..")
+                .as("the JOSE library of " + root + " is used only by " + String.join(", ", owners));
+    }
+
+    /** ADR-030: money and recovery never depend on the delegated context. */
+    static ArchRule takesNoDelegatedContext(String service) {
+        return noClasses()
+                .that()
+                .resideInAPackage(service + "..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage("com.ebenyra.infrastructure.delegatedcontext..")
+                .as(service + " takes no delegated context");
     }
 
     /** A path that is exempt from bearer authentication is declared by the live gateway and by nobody else. */

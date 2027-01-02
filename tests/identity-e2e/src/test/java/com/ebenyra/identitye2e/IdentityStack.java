@@ -4,9 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ebenyra.identity.IdentityApplication;
 import com.ebenyra.identity.adapter.out.crypto.Ed25519AuthorityKeys;
+import com.ebenyra.identity.adapter.out.crypto.Es256ContextSigner;
 import com.ebenyra.identity.application.port.AuthorityKeys;
+import com.ebenyra.identity.application.port.ContextSigner;
 import com.ebenyra.identity.application.port.InviterAuthority;
 import com.ebenyra.tenancypolicy.domain.Canonical;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -115,6 +122,21 @@ final class IdentityStack {
     static final String ORIGIN = "https://" + RP_ID;
     static volatile boolean inviterMayInvite = true;
     static volatile boolean mailHangs;
+    static volatile Runnable beforeSigning = () -> {};
+
+    static final String GATEWAY = "synthetic-gateway-token";
+    static final String TRADING = "synthetic-trading-token";
+
+    /** Keys that exist for one test run. */
+    static final JWKSet SIGNING_KEYS = new JWKSet(List.of(signingKey("k1"), signingKey("k2")));
+
+    private static JWK signingKey(String id) {
+        try {
+            return new ECKeyGenerator(Curve.P_256).keyID(id).generate();
+        } catch (JOSEException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     private static KeyPair keyPair() {
         try {
@@ -141,6 +163,30 @@ final class IdentityStack {
         @Primary
         InviterAuthority testInviterAuthority() {
             return (inviter, tenant, grants) -> inviterMayInvite;
+        }
+
+        /** The real signer, with a place where a test can pause between the reads and the signature. */
+        @Bean
+        @Primary
+        ContextSigner pausingSigner() {
+            ContextSigner real = new Es256ContextSigner(SIGNING_KEYS, "k1");
+            return new ContextSigner() {
+                @Override
+                public boolean available() {
+                    return real.available();
+                }
+
+                @Override
+                public String sign(ContextSigner.Claims claims) {
+                    beforeSigning.run();
+                    return real.sign(claims);
+                }
+
+                @Override
+                public List<Map<String, Object>> publicKeys() {
+                    return real.publicKeys();
+                }
+            };
         }
 
         /** Keys that exist for one test run; the released image has its own. */
@@ -308,7 +354,20 @@ final class IdentityStack {
                 "--ebenyra.auth.callers.reader.token-sha256=" + TenancyStack.sha(READER),
                 "--ebenyra.auth.callers.reader.permissions=identity:facts",
                 "--ebenyra.auth.callers.other.token-sha256=" + TenancyStack.sha(OTHER),
-                "--ebenyra.auth.callers.other.permissions=tenancy:directory.read"));
+                "--ebenyra.auth.callers.other.permissions=tenancy:directory.read",
+                "--ebenyra.auth.callers.api-gateway.token-sha256=" + TenancyStack.sha(GATEWAY),
+                "--ebenyra.auth.callers.api-gateway.permissions=identity:evaluate",
+                "--ebenyra.auth.callers.trading-operations.token-sha256=" + TenancyStack.sha(TRADING),
+                "--ebenyra.auth.callers.trading-operations.permissions="
+                        + "identity:standing-authority,identity:session-checks",
+                "--ebenyra.identity.presenters[api-gateway].targets[trading-operations]="
+                        + "trading:read,trading:instruct,trading:publish,trading:protect,events:write,catalog:write,"
+                        + "prices:read,models:write,models:approve,board:withdraw",
+                "--ebenyra.identity.presenters[api-gateway].targets[experience-query]="
+                        + "experience:read,identity:self,account:self.read,trading:read",
+                "--ebenyra.identity.askers[trading-operations]="
+                        + "trading:read,trading:instruct,trading:publish,events:write",
+                "--ebenyra.identity.signing.read-sample=1"));
         // A repeated argument would be joined into a list, so an extra one replaces the usual one.
         for (String argument : extra) {
             String name = argument.substring(0, argument.indexOf('=') + 1);

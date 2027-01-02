@@ -52,16 +52,32 @@ epoch, containment, the purge and the notice dispatcher act over every tenant. T
 realm predicate is **not** stopped by the database. Isolation rests on the application, which carries a subject, a realm
 or a digest in every query, and on the tests. Accepting this is an owner decision.
 
+## Authorization (C3 slice A)
+
+Permission catalog, roles, grants, access scopes, restrictions and expiry (migration V2); evaluation of a request into an
+ES256 delegated context (`POST /evaluations`), standing authority, session checks and the public key set (`/jwks`). Owners
+verify contexts with `infrastructure/delegated-context`. **No owner takes it yet** and no command writes a grant: roles
+and grants, two-person changes, delegation limits, recovery and the chain come with slice B.
+
+Configuration (all empty by default, which gives nothing):
+
+- `EBENYRA_SIGNING_KEYS_FILE`, `EBENYRA_SIGNING_ACTIVE_KEY`: a mounted JWK set of private P-256 keys and the identifier
+  of the one that signs. Rotation: add the new key to the file, restart, wait at least 60 s, make it active, restart, and
+  remove the old key after 30 s or more. No key material is in this repository or an image.
+- `ebenyra.identity.presenters.<caller>.targets.<service>`: the permissions a workload may ask for a target.
+- `ebenyra.identity.askers.<caller>`: the permissions a workload may ask standing authority and session checks about.
+
 ## What does not work yet
 
 - **Nobody can be invited by staff:** the authority that C3 will answer for is not there, and the port answers no. Staff
   come by the bootstrap only, and this repository names no authority keys, so no image of it accepts a statement.
-- The grants of an invitation are kept and give nothing until C3.
+- The grants of an invitation are kept and give nothing until C3 slice B applies them.
 - Passkeys of players (ADR-029), and refresh token families for native clients (C2b, deferred).
 - **A deployed sandbox registers nobody:** S01 has no active book or verified host, and no mail service or Google
   client is configured. The synthetic mailbox, provider and authenticator exist in the tests only.
-- Unlock, enable and release of held subjects, and every authorization (C3). No deployed caller holds
+- Unlock, enable and release of held subjects (C3 slice B). No deployed caller holds
   `identity:containment`, `identity:bootstrap` or `identity:facts`.
 - A provider sign-in counts as recent only with an `auth_time` of the last 5 minutes. Without it the person confirms by
   a mail link or uses the second factor.
+- Account-bound player permissions are never given: S03 does not name accounts before C4.
 - Nothing relays the facts; readers ask for them. A restore of S01 is not witnessed until C3.

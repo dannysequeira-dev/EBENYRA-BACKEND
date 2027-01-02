@@ -29,6 +29,8 @@ public interface Sessions {
 
     Optional<Session> find(String handleDigest);
 
+    Optional<Session> byId(UUID id);
+
     /** The live sessions of a subject, oldest first. */
     List<Session> live(UUID subjectId);
 

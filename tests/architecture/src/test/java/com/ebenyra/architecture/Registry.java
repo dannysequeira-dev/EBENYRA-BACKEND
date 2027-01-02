@@ -47,7 +47,8 @@ record Registry(int schemaVersion, List<Service> services, List<SharedModule> sh
             "infrastructure-dataaccess",
             "infrastructure-outbox",
             "infrastructure-messaging",
-            "infrastructure-recovery-admission");
+            "infrastructure-recovery-admission",
+            "infrastructure-delegated-context");
 
     record Module(String path, String kind) {}
 

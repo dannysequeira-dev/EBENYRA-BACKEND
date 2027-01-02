@@ -199,6 +199,13 @@ class ModuleGraphTest {
                 refused("catalog-dataaccess", external("com.webauthn4j", "webauthn4j-core")),
                 refused("identity", external("org.springframework.security", "spring-security-config")),
                 refused("identity", external("org.springframework.boot", "spring-boot-starter-security")),
+                // Money and recovery take no delegated context, and only its module and S02 take the JOSE library.
+                refused("wallet-dataaccess", internal("infrastructure-delegated-context")),
+                refused("wallet-container", internal("infrastructure-delegated-context")),
+                refused("reconciliation", internal("infrastructure-delegated-context")),
+                refused("infrastructure-platform", internal("infrastructure-delegated-context")),
+                refused("infrastructure-platform", external("com.nimbusds", "nimbus-jose-jwt")),
+                refused("infrastructure-delegated-context", external("org.bouncycastle", "bcprov-jdk18on")),
                 // A test jar holds signing fixtures: never outside test scope, not even as provided.
                 refused(
                         "infrastructure-recovery-admission",

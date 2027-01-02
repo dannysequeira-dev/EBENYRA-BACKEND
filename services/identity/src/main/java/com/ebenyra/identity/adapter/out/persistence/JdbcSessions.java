@@ -53,6 +53,14 @@ public final class JdbcSessions implements Sessions {
     }
 
     @Override
+    public Optional<Session> byId(UUID id) {
+        return db.sql("SELECT * FROM session WHERE id = ?")
+                .param(id)
+                .query(JdbcSessions::session)
+                .optional();
+    }
+
+    @Override
     public List<Session> live(UUID subjectId) {
         return db.sql("SELECT * FROM session WHERE subject_id = ? AND ended_at IS NULL ORDER BY created_at, id")
                 .param(subjectId)

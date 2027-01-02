@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.ebenyra</groupId>
+    <artifactId>ebenyra-backend</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../../pom.xml</relativePath>
+  </parent>
+  <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
+  <name>EBENYRA delegated context verification</name>
+  <description>Verifies the contexts that S02 signs (ADR-030). No financial module depends on it.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-common-domain</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-common-application</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-platform</artifactId>
+    </dependency>
+    <!-- ADR-029: the JOSE library. ES256 only; no own JWS. -->
+    <dependency>
+      <groupId>com.nimbusds</groupId>
+      <artifactId>nimbus-jose-jwt</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

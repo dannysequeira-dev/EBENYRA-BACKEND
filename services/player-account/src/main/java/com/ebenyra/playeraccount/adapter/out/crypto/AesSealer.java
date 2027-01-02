@@ -10,9 +10,11 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -23,6 +25,8 @@ import javax.crypto.spec.SecretKeySpec;
 public final class AesSealer implements Sealer {
 
     private static final int IV = 12;
+    private static final String MAC = "HmacSHA256";
+    private static final String FINGERPRINT = "ebenyra/player-account/fingerprint/1";
 
     private final Map<Integer, SecretKeySpec> keys = new HashMap<>();
     private final int current;
@@ -66,11 +70,34 @@ public final class AesSealer implements Sealer {
                 StandardCharsets.UTF_8);
     }
 
-    private byte[] run(int mode, int version, String name, UUID accountId, byte[] iv, byte[] input) {
+    @Override
+    public String fingerprint(String content) {
+        SecretKeySpec key = key(current);
+        try {
+            // A key of its own, derived from the sealing key, so that one key serves one purpose.
+            byte[] derived = mac(key, FINGERPRINT);
+            return "v" + current + ":" + HexFormat.of().formatHex(mac(new SecretKeySpec(derived, MAC), content));
+        } catch (GeneralSecurityException refused) {
+            throw new IllegalStateException("A fingerprint cannot be made", refused);
+        }
+    }
+
+    private static byte[] mac(SecretKeySpec key, String content) throws GeneralSecurityException {
+        Mac mac = Mac.getInstance(MAC);
+        mac.init(key);
+        return mac.doFinal(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private SecretKeySpec key(int version) {
         SecretKeySpec key = keys.get(version);
         if (key == null) {
             throw new Problem(ErrorKind.UNAVAILABLE, "PROFILE_UNAVAILABLE", "Private fields cannot be used", false);
         }
+        return key;
+    }
+
+    private byte[] run(int mode, int version, String name, UUID accountId, byte[] iv, byte[] input) {
+        SecretKeySpec key = key(version);
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(mode, key, new GCMParameterSpec(128, iv));

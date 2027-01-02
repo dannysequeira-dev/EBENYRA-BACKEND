@@ -174,7 +174,8 @@ class PlayerAccountIT {
                 .isOne();
         assertThat(ok(stack.post(player, "/me", first)).text("accountId")).isEqualTo(accounts.getFirst());
         var other = PlayerStack.player(group.tenant(), group.b(), player.subject());
-        refused(stack.post(other, "/me", first), 409, "IDEMPOTENCY_CONFLICT");
+        // The same key of the same person in another book is another command.
+        assertThat(ok(stack.post(other, "/me", first)).text("accountId")).isNotEqualTo(accounts.getFirst());
     }
 
     /** A-PLY-05 and C4 clarification 2: a suspension in one book leaves the others; each class needs its permission. */
@@ -316,6 +317,155 @@ class PlayerAccountIT {
                 body("closedBy", "BY_STAFF", "reasonCode", "SYNTHETIC_REASON")));
         ok(stack.decide(two, second, "closure", true));
         refused(stack.post(one, "/" + protectedOne.account() + "/reopening", body()), 409, "NOT_REOPENABLE");
+    }
+
+    /** F012-03: a protective closure protects the identity, in every book, and two people with that class decide it. */
+    @Test
+    void aProtectiveClosureProtectsTheIdentity() {
+        var group = PlayerStack.group();
+        UUID subject = UUID.randomUUID();
+        var inA = stack.join(group, group.a(), subject);
+        var inB = stack.join(group, group.b(), subject);
+        closeByStaff(group, inB);
+
+        var one = protector(group, group.a());
+        var two = protector(group, group.a());
+        var closing = accepted(stack.post(
+                one,
+                "/" + inA.account() + "/closure",
+                body("closedBy", "PROTECTIVE", "reasonCode", "SYNTHETIC_CONCERN")));
+        refused(stack.decide(releaser(group, group.a()), closing, "closure", true), 403, "FORBIDDEN");
+        PlayerStack.PEERS.lacking = "players:restrict.protective";
+        refused(stack.decide(two, closing, "closure", true), 409, "REQUESTER_NOT_AUTHORIZED");
+        PlayerStack.PEERS.lacking = "";
+        ok(stack.decide(two, closing, "closure", true));
+
+        assertThat(count(
+                        "SELECT count(*) FROM account_restriction WHERE account_id = ? AND class = 'PROTECTIVE' "
+                                + "AND lifted_at IS NULL",
+                        inA.account()))
+                .isOne();
+        var later = stack.join(group, group.c(), subject);
+        assertThat(state(later)).isEqualTo("RESTRICTED");
+        var releaser = releaser(group, group.b());
+        refused(stack.post(releaser, "/" + inB.account() + "/reopening", body()), 409, "NOT_REOPENABLE");
+    }
+
+    /** Why an account is restricted or was closed is read only with the permission of that class. */
+    @Test
+    void reasonsOfProtectionAndComplianceReachNeitherThePlayerNorOtherStaff() {
+        var group = PlayerStack.group();
+        var player = stack.join(group);
+        var reader = staff(group.tenant(), group.a(), "players:read");
+        var officer =
+                staff(group.tenant(), group.a(), "players:read", "players:restrict", "players:restrict.protective");
+        ok(stack.post(
+                officer,
+                "/" + player.account() + "/restrictions",
+                body(
+                        "restrictionClass",
+                        "PROTECTIVE",
+                        "operations",
+                        List.of("WAGER"),
+                        "reasonCode",
+                        "SECRET_CONCERN")));
+
+        var own = ok(stack.get(player, "/me")).body();
+        assertThat(own.toString()).doesNotContain("SECRET_CONCERN", "PROTECTIVE");
+        assertThat(own.path("restrictions").get(0).path("operations").get(0).asString())
+                .isEqualTo("WAGER");
+        assertThat(own.path("restrictions").get(0).path("reasonCode").asString())
+                .isEqualTo("NOT_DISCLOSED");
+        assertThat(ok(stack.get(reader, "/" + player.account())).body().toString())
+                .doesNotContain("SECRET_CONCERN")
+                .contains("NOT_DISCLOSED");
+        assertThat(ok(stack.get(officer, "/" + player.account())).body().toString())
+                .contains("SECRET_CONCERN")
+                .doesNotContain("NOT_DISCLOSED");
+
+        var one = protector(group, group.a());
+        var closing = accepted(stack.post(
+                one,
+                "/" + player.account() + "/closure",
+                body("closedBy", "PROTECTIVE", "reasonCode", "SECRET_CLOSURE")));
+        var blind = releaser(group, group.a());
+        assertThat(ok(stack.get(blind, "/changes/" + closing.text("changeId")))
+                        .body()
+                        .toString())
+                .doesNotContain("SECRET_CLOSURE", "PROTECTIVE");
+        ok(stack.decide(protector(group, group.a()), closing, "closure", true));
+
+        assertThat(ok(stack.get(player, "/me")).body().toString()).doesNotContain("SECRET_", "PROTECTIVE");
+        // Staff still see the class of a restriction, which says who may act on it, and no reason.
+        var blindView = ok(stack.get(reader, "/" + player.account())).body();
+        assertThat(blindView.toString()).doesNotContain("SECRET_");
+        assertThat(blindView.path("closedBy").asString()).isEqualTo("NOT_DISCLOSED");
+        assertThat(blindView.path("closedReason").asString()).isEqualTo("NOT_DISCLOSED");
+        assertThat(ok(stack.get(reader, "?limit=50")).body().toString()).doesNotContain("PROTECTIVE");
+        var seen = ok(stack.get(officer, "/" + player.account())).body();
+        assertThat(seen.path("closedBy").asString()).isEqualTo("PROTECTIVE");
+        assertThat(seen.path("closedReason").asString()).isEqualTo("SECRET_CLOSURE");
+    }
+
+    /** A key of a command is one caller's in one book: the same key of another answers and refuses nothing. */
+    @Test
+    void anIdempotencyKeyBelongsToItsCallerAndBook() {
+        var group = PlayerStack.group();
+        UUID subject = UUID.randomUUID();
+        var inA = stack.join(group, group.a(), subject);
+        var inB = stack.join(group, group.b(), subject);
+        var other = stack.join(group);
+        Map<String, Object> request = body("preferences", Map.of("locale", "es-AR"));
+
+        for (var actor : List.of(inA, inB, other)) {
+            ok(stack.post(actor, "/me/preferences", request));
+            assertThat(ok(stack.get(actor, "/me/preferences")).text("locale")).isEqualTo("es-AR");
+        }
+        var changed = new java.util.LinkedHashMap<>(request);
+        changed.put("preferences", Map.of("locale", "en-US"));
+        refused(stack.post(inA, "/me/preferences", changed), 409, "IDEMPOTENCY_CONFLICT");
+    }
+
+    /** What a receipt keeps of private fields cannot be tested against a guess without the key. */
+    @Test
+    void theFingerprintOfPrivateContentTakesAKey() {
+        byte[] first = new byte[32];
+        byte[] second = new byte[32];
+        second[0] = 1;
+        var encoder = java.util.Base64.getEncoder();
+        var keys = Map.of(1, encoder.encodeToString(first), 2, encoder.encodeToString(second));
+        var one = new com.ebenyra.playeraccount.adapter.out.crypto.AesSealer(keys, 1);
+        var two = new com.ebenyra.playeraccount.adapter.out.crypto.AesSealer(keys, 2);
+
+        assertThat(one.fingerprint("1990-01-01"))
+                .startsWith("v1:")
+                .isEqualTo(one.fingerprint("1990-01-01"))
+                .doesNotContain(com.ebenyra.common.domain.identity.Digests.sha256Hex("1990-01-01"));
+        assertThat(two.fingerprint("1990-01-01").substring(3))
+                .isNotEqualTo(one.fingerprint("1990-01-01").substring(3));
+
+        var group = PlayerStack.group();
+        var player = stack.join(group);
+        var support = support(group, group.a());
+        Map<String, Object> request = body("fields", Map.of("profile.birthDate", "1990-01-01"));
+        String path = "/" + player.account() + "/profile";
+        ok(stack.post(support, path, request));
+        ok(stack.post(support, path, request));
+        var changed = new java.util.LinkedHashMap<>(request);
+        changed.put("fields", Map.of("profile.birthDate", "1990-01-02"));
+        refused(stack.post(support, path, changed), 409, "IDEMPOTENCY_CONFLICT");
+    }
+
+    private void closeByStaff(PlayerStack.Group group, PlayerStack.Actor player) {
+        var closing = accepted(stack.post(
+                releaser(group, player.book()),
+                "/" + player.account() + "/closure",
+                body("closedBy", "BY_STAFF", "reasonCode", "SYNTHETIC_REASON")));
+        ok(stack.decide(releaser(group, player.book()), closing, "closure", true));
+    }
+
+    private static PlayerStack.Actor protector(PlayerStack.Group group, UUID book) {
+        return staff(group.tenant(), book, "players:read", "players:close", "players:restrict.protective");
     }
 
     /** C4 clarification 11: a suspended player asks, staff decide, and the closure stays the player's. */

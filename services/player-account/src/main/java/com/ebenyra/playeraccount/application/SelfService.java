@@ -58,9 +58,12 @@ public class SelfService {
         return commands.read(player.tenantId(), () -> {
             Account account = own(player);
             Map<String, Object> view =
-                    Views.account(account, changes.held(account), changes.protectionUnknown(account));
-            view.put("restrictions", Views.restrictions(records.restrictions(player.tenantId(), account.id())));
-            view.put("history", records.history(player.tenantId(), account.id()));
+                    Views.account(account, changes.held(account), changes.protectionUnknown(), level -> false);
+            if (account.closed()) {
+                view.put("closedReason", Views.UNDISCLOSED);
+            }
+            view.put("restrictions", Views.blocked(records.restrictions(player.tenantId(), account.id())));
+            view.put("history", Views.ownHistory(records.history(player.tenantId(), account.id())));
             return view;
         });
     }

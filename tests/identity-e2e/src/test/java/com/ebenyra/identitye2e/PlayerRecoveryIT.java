@@ -135,6 +135,26 @@ class PlayerRecoveryIT {
         assertThat(released.path("recoveryHold").asBoolean()).isFalse();
         assertThat(released.path("protectionUnknown").asBoolean()).isTrue();
         ok(stack.post(player, "/me/preferences", body("preferences", Map.of("locale", "es-AR"))));
+
+        // Joining again, in the same book or in another, and joining for the first time: none of them is known to be
+        // free of a protection that the restore may have lost.
+        ok(stack.post(player, "/me", body("acceptTerms", true, "termsVersion", PlayerStack.TERMS)));
+        var elsewhere = stack.join(group, group.b(), player.subject());
+        for (var joined : java.util.List.of(player, elsewhere, later, stack.join(group))) {
+            assertThat(ok(stack.get(joined, "/me"))
+                            .body()
+                            .path("protectionUnknown")
+                            .asBoolean())
+                    .isTrue();
+            var answer = ok(PlayerStack.workload(
+                    stack.service,
+                    PlayerStack.ELIGIBILITY,
+                    "POST",
+                    "/" + joined.account() + "/eligibility",
+                    Map.of("tenantId", group.tenant(), "bookId", joined.book(), "operation", "WAGER")));
+            assertThat(answer.body().path("checks").get(0).path("code").asString())
+                    .isEqualTo("PROTECTION_UNKNOWN");
+        }
     }
 
     /** A-REC-08: a floor above the stored epoch keeps the service closed, and without a floor it does not start. */

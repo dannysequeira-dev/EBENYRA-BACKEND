@@ -33,9 +33,6 @@ public interface Records {
     /** Whether the identity has a case, a request or an open protective restriction in this realm. */
     boolean protectedIdentity(UUID tenantId, UUID realmId, UUID subjectId);
 
-    /** Whether the identity has a case or a request. */
-    boolean protectionAsked(UUID tenantId, UUID realmId, UUID subjectId);
-
     void closureRequested(Account account, String reasonCode, Instant at);
 
     boolean closureAsked(UUID tenantId, UUID accountId);

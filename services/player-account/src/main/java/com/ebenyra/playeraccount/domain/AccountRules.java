@@ -29,9 +29,13 @@ public final class AccountRules {
         return account.openedEpoch() < epoch && !released;
     }
 
-    /** Opened before a restore: what was placed after the backup is lost, also after the release (F012-03). */
-    public static boolean protectionUnknown(Account account, long epoch) {
-        return account.openedEpoch() < epoch;
+    /**
+     * After any restore what was placed after the backup is lost, also after the release, and an identity that joins
+     * again leaves no trace of it. So it is unknown for every account, new ones included, until a copy of the
+     * protections outside this database exists (F012-03).
+     */
+    public static boolean protectionUnknown(long epoch) {
+        return epoch > 1;
     }
 
     public static void requireNotHeld(boolean held) {

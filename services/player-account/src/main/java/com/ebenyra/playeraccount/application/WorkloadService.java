@@ -80,7 +80,7 @@ public class WorkloadService {
                     Eligibility.own(
                             account,
                             records.restrictions(tenantId, accountId),
-                            changes.protectionUnknown(account),
+                            changes.protectionUnknown(),
                             operation));
         });
         // The other authorities are asked outside any transaction.

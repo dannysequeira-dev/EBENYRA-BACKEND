@@ -39,7 +39,9 @@ both, apart. Restore with a role that bypasses row-level security.
 3. Restore the database.
 4. Start the service. It is closed: health and metrics answer, everything else answers `503 CLOSED_MODE`.
 5. As `player_account_owner`: `UPDATE security_epoch SET epoch = <floor>`. The runtime role cannot do this.
-6. The service opens the new epoch. Every account of an earlier epoch is on hold and answers `PROTECTION_UNKNOWN`.
+6. The service opens the new epoch. Every account of an earlier epoch is on hold. Every account, also one opened from
+   now on, answers `PROTECTION_UNKNOWN`: no eligibility is a permission until a copy of the protections outside this
+   database exists, which is not built.
    Account numbers continue in the block of the new epoch, so none is given twice.
 
 **Release blocker.** A hold is released by two people with `players:recovery.release`, and no role template holds that
@@ -59,6 +61,7 @@ The floor is configuration outside the database: a restore that rolls back both 
 | `503 IDENTITY_HISTORY_ALARM`, alert `PlayersIdentityHistoryDiffers` | the security history of S02 differs from the witnessed one | declare the recovery of S02 (higher epoch), or clear a false alarm with a statement of both authority keys |
 | `503 AUTHORITY_UNAVAILABLE` | S02 did not confirm the requester | check S02 and its credential |
 | `503 PROFILE_UNAVAILABLE` | the key of a private field is not configured | configure the key of that version |
+| `409 IDEMPOTENCY_CONFLICT` on a repeated profile change | the profile key version changed between the two | send it with a new key |
 | eligibility never `PERMITTED` | S04, S05 and S18 do not exist | expected in C4 |
 | alert `PlayersProtectiveRequestWaiting` | a player asked for protection and no case was opened | staff with `players:case.open` open the case |
 | `500 UNKNOWN` | the outcome is not known | repeat with the same idempotency key |

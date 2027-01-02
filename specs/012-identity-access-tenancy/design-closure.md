@@ -325,11 +325,24 @@ Decisions of C4 (S03 player-account). Where they differ from a contract or an ea
 8. **Open:** the staff lock and unlock of a player (`identity:player.*`) is not built by C4.
 9. **Holds and protection.** On hold are joining again, preferences, profile, lifting, reopening, closure by staff,
    agent assignment. Restrictions, suspensions, cases, self-protection and the player's own request to close still work:
-   they only take away. After the release, an account of an earlier epoch stays `PROTECTION_UNKNOWN`, and its
-   eligibility is never `PERMITTED`.
+   they only take away. While the security epoch is above 1, every account, one opened after the restore included, is
+   `PROTECTION_UNKNOWN` and its eligibility is never `PERMITTED`: a restore loses what was placed after the backup, and
+   an identity that joins again leaves no trace of it. This lasts until a copy of the protections outside this database
+   exists.
 10. **The book is read one at a time** from `/internal/v1/tenancy/directory/books/{id}` when a player joins, outside the
     transaction. It is not the chained feed: S03 witnesses S02 and not S01, and an S01 that does not answer means that
     nobody joins.
 11. **Closure.** A player's closure takes effect at once unless the account is suspended; then it is a request, and a
     closure that staff approve for it is recorded `BY_PLAYER`. A protective closure also needs
     `players:restrict.protective`.
+12. **A protective closure protects the identity.** Beside closing, it puts a `PROTECTIVE` restriction on the account,
+    whoever the closure is recorded as. A new account of the identity opens restricted, and no account of the identity
+    is reopened while any of them holds a protective restriction (F012-03). The approver holds
+    `players:restrict.protective` too, and the requester is asked about both permissions.
+13. **Reasons.** The reason code of a restriction, the causes of history that carry one and the reason of a closure are
+    read only by staff who hold the permission of the class; a reason that staff wrote for a closure takes the
+    compliance or protective permission. A player sees the state, what is blocked and `NOT_DISCLOSED`. Staff still see
+    the class of a restriction, which says who may act on it.
+14. **Receipts and private content.** A command key belongs to one tenant, caller and book. What a receipt keeps of
+    private fields is an HMAC under a key derived from the versioned profile key; a repeat across a rotation of that
+    key is refused as another payload.

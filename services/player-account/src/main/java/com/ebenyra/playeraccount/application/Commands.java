@@ -42,7 +42,9 @@ public class Commands {
         hashed.add(command.actor().name());
         hashed.add(command.reason());
         String hash = RequestHash.of(hashed.toArray());
-        String scope = tenantId.toString();
+        // A key is one caller's in one book: nobody else's command answers it or is refused by it.
+        String scope =
+                tenantId + "|" + command.actor().name() + "|" + command.actor().bookId();
         epochs.requireOpen();
         return transaction.call(() -> {
             context.tenant(tenantId);

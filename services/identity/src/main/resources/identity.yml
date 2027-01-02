@@ -137,6 +137,8 @@ ebenyra:
         - "players:close"
         - "players:agent.assign"
         - "players:recovery.release"
+        # Asked beside players:close for a protective closure.
+        - "players:restrict.protective"
     # None is configured before the gateway exists (C5): ebenyra.identity.presenters.<caller>.targets.<service> lists
     # what the caller may ask, and ebenyra.identity.askers.<caller> what it may ask standing authority about.
     limits:

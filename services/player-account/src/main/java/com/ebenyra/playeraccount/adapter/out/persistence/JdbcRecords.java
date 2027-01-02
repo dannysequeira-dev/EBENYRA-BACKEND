@@ -167,8 +167,7 @@ public class JdbcRecords implements Records {
                         .single();
     }
 
-    @Override
-    public boolean protectionAsked(UUID tenantId, UUID realmId, UUID subjectId) {
+    private boolean protectionAsked(UUID tenantId, UUID realmId, UUID subjectId) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM protective_case WHERE tenant_id = :tenant "
                         + "AND realm_id = :realm AND subject_id = :subject) OR EXISTS (SELECT 1 FROM protective_request "
                         + "WHERE tenant_id = :tenant AND realm_id = :realm AND subject_id = :subject)")

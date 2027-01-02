@@ -93,6 +93,9 @@ final class PlayerStack {
     static final class Peers {
         final Map<String, Map<String, String>> books = new ConcurrentHashMap<>();
         volatile String standing = "AUTHORIZED";
+        /** A permission that the author of a change no longer holds. */
+        volatile String lacking = "";
+
         volatile boolean identityDown;
         volatile boolean tenancyDown;
         volatile String chain = "{\"epoch\":1,\"number\":0,\"digest\":\"\",\"digestAt\":\"\"}";
@@ -117,10 +120,10 @@ final class PlayerStack {
             if (identityDown) {
                 IdentityStack.reply(exchange, 503, "{}");
             } else if (path.endsWith("/standing-authority")) {
+                String question = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                String status = !lacking.isEmpty() && question.contains('"' + lacking + '"') ? "DENIED" : standing;
                 IdentityStack.reply(
-                        exchange,
-                        200,
-                        "{\"decisionId\":\"" + UUID.randomUUID() + "\",\"status\":\"" + standing + "\"}");
+                        exchange, 200, "{\"decisionId\":\"" + UUID.randomUUID() + "\",\"status\":\"" + status + "\"}");
             } else if (path.endsWith("/security-chain")) {
                 IdentityStack.reply(exchange, 200, chain);
             } else if (path.endsWith("/player-security-facts")) {
@@ -210,6 +213,7 @@ final class PlayerStack {
             instance = new PlayerStack();
         }
         PEERS.standing = "AUTHORIZED";
+        PEERS.lacking = "";
         PEERS.identityDown = false;
         PEERS.tenancyDown = false;
         return instance;
@@ -464,6 +468,11 @@ final class PlayerStack {
     static Response ok(Response response) {
         assertThat(response.status()).as(String.valueOf(response.body())).isEqualTo(200);
         return response;
+    }
+
+    /** What S03 answers of an account that no restriction covers: after any restore nothing is known to be complete. */
+    static String unrestricted() {
+        return count("SELECT epoch FROM security_epoch") > 1 ? "UNKNOWN" : "PERMITTED";
     }
 
     static Response accepted(Response response) {

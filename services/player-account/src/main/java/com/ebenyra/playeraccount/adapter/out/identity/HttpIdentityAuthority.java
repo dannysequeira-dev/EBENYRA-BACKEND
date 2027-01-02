@@ -42,9 +42,9 @@ public final class HttpIdentityAuthority implements RequesterAuthority {
     }
 
     @Override
-    public Answer ask(String requester, String permission, UUID tenantId, UUID bookId) {
+    public Answer ask(String requester, List<String> permissions, UUID tenantId, UUID bookId) {
         long sentAt = System.nanoTime();
-        Standing standing = standing(requester, permission, tenantId, bookId);
+        Standing standing = standing(requester, permissions, tenantId, bookId);
         Decision decision = Decision.UNKNOWN;
         if (standing != null && "AUTHORIZED".equals(standing.status())) {
             decision = Decision.AUTHORIZED;
@@ -54,7 +54,7 @@ public final class HttpIdentityAuthority implements RequesterAuthority {
         return new Answer(decision, sentAt, standing == null ? null : standing.decisionId());
     }
 
-    private Standing standing(String requester, String permission, UUID tenantId, UUID bookId) {
+    private Standing standing(String requester, List<String> permissions, UUID tenantId, UUID bookId) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("No remote call inside a transaction");
         }
@@ -67,7 +67,7 @@ public final class HttpIdentityAuthority implements RequesterAuthority {
             question.put("tenantId", tenantId);
             question.put("bookId", bookId);
             question.put("subject", UUID.fromString(requester));
-            question.put("permissions", List.of(permission));
+            question.put("permissions", permissions);
             return client.post()
                     .uri("/internal/v1/identity/standing-authority")
                     .contentType(MediaType.APPLICATION_JSON)

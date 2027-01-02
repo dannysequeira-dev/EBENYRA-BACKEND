@@ -47,8 +47,8 @@ public class AccountChanges {
         return AccountRules.held(account, epoch, records.released(account.tenantId(), account.bookId(), epoch));
     }
 
-    boolean protectionUnknown(Account account) {
-        return AccountRules.protectionUnknown(account, context.epochs().security());
+    boolean protectionUnknown() {
+        return AccountRules.protectionUnknown(context.epochs().security());
     }
 
     Restriction restriction(

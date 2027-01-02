@@ -72,6 +72,11 @@ class PlayerEligibilityIT {
                         check -> check.path("outcome").asString()));
     }
 
+    /** The mark of a restore comes before a missing authority in the order of outcomes. */
+    private static String undecided() {
+        return "UNKNOWN".equals(PlayerStack.unrestricted()) ? "UNKNOWN" : "UNAVAILABLE";
+    }
+
     /** A-PLY-09: without S04, S05 and S18 no setting makes an operation permitted. */
     @Test
     void noProfileWithoutTheAuthoritiesEverPermits() {
@@ -81,9 +86,9 @@ class PlayerEligibilityIT {
                 .isNotEqualTo(ProcessHandle.current().pid());
         for (String operation : List.of("WAGER", "DEPOSIT", "WITHDRAW", "CASINO", "PROMOTION")) {
             var answer = ok(eligibility(group, player, operation));
-            assertThat(answer.text("outcome")).isEqualTo("UNAVAILABLE");
+            assertThat(answer.text("outcome")).isEqualTo(undecided());
             assertThat(outcomes(answer))
-                    .containsEntry("S03", "PERMITTED")
+                    .containsEntry("S03", PlayerStack.unrestricted())
                     .containsEntry("S05", "UNAVAILABLE")
                     .containsEntry("S04", "UNAVAILABLE");
         }
@@ -91,8 +96,8 @@ class PlayerEligibilityIT {
         try (var all =
                 PlayerStack.start(1, "--EBENYRA_ELIGIBILITY_S04_URL=" + url, "--EBENYRA_ELIGIBILITY_S18_URL=" + url)) {
             var answer = eligibility(all, group, player, "WAGER");
-            assertThat(ok(answer).text("outcome")).isEqualTo("UNAVAILABLE");
-            assertThat(outcomes(answer).values()).containsOnly("PERMITTED", "UNAVAILABLE");
+            assertThat(ok(answer).text("outcome")).isEqualTo(undecided());
+            assertThat(outcomes(answer).values()).containsOnly(PlayerStack.unrestricted(), "UNAVAILABLE");
             assertThat(outcomes(answer)).containsEntry("S04", "UNAVAILABLE").containsEntry("S18", "UNAVAILABLE");
         }
     }
@@ -109,7 +114,7 @@ class PlayerEligibilityIT {
                 body("restrictionClass", "COMMERCIAL", "reasonCode", "SYNTHETIC_REASON")));
 
         assertThat(ok(eligibility(group, player, "WAGER")).text("outcome")).isEqualTo("DENIED");
-        assertThat(outcomes(eligibility(group, player, "WITHDRAW"))).containsEntry("S03", "PERMITTED");
+        assertThat(outcomes(eligibility(group, player, "WITHDRAW"))).containsEntry("S03", PlayerStack.unrestricted());
         ok(stack.post(
                 support,
                 "/" + player.account() + "/restrictions",

@@ -1,7 +1,7 @@
 package com.ebenyra.playeraccount.application;
 
 import com.ebenyra.common.domain.exceptions.Problem;
-import com.ebenyra.common.domain.identity.Digests;
+import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.playeraccount.application.port.AccountStore;
 import com.ebenyra.playeraccount.application.port.Journal;
 import com.ebenyra.playeraccount.application.port.Records;
@@ -13,6 +13,7 @@ import com.ebenyra.playeraccount.domain.Masking;
 import com.ebenyra.playeraccount.domain.Principal;
 import com.ebenyra.playeraccount.domain.Restriction;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -97,7 +98,8 @@ public class StaffService {
                             .map(account -> Views.account(
                                     account,
                                     AccountRules.held(account, epoch, released),
-                                    AccountRules.protectionUnknown(account, epoch)))
+                                    AccountRules.protectionUnknown(epoch),
+                                    Views.readableBy(staff)))
                             .toList();
             return Map.of("accounts", found);
         });
@@ -107,10 +109,16 @@ public class StaffService {
         staff.require("players:read");
         return commands.read(staff.tenantId(), () -> {
             Account account = changes.find(staff.tenantId(), staff.bookId(), accountId);
+            var readable = Views.readableBy(staff);
+            var restrictions = records.restrictions(staff.tenantId(), accountId);
             Map<String, Object> view =
-                    Views.account(account, changes.held(account), changes.protectionUnknown(account));
-            view.put("restrictions", Views.restrictions(records.restrictions(staff.tenantId(), accountId)));
-            view.put("history", records.history(staff.tenantId(), accountId));
+                    Views.account(account, changes.held(account), changes.protectionUnknown(), readable);
+            if (account.closed()) {
+                boolean staffDecided = records.closureAsked(staff.tenantId(), accountId);
+                view.put("closedReason", Views.closedReason(account, restrictions, staffDecided, readable));
+            }
+            view.put("restrictions", Views.restrictions(restrictions, readable));
+            view.put("history", Views.history(records.history(staff.tenantId(), accountId), restrictions, readable));
             Map<String, String> masked = new TreeMap<>();
             records.sealed(staff.tenantId(), accountId)
                     .forEach(value -> masked.put(value.name(), masked(value, accountId)));
@@ -139,7 +147,8 @@ public class StaffService {
                     "accounts",
                     accounts.ofIdentity(staff.tenantId(), account.realmId(), account.subjectId()).stream()
                             .filter(other -> !other.id().equals(accountId))
-                            .map(other -> Views.account(other, changes.held(other), changes.protectionUnknown(other)))
+                            .map(other -> Views.account(
+                                    other, changes.held(other), changes.protectionUnknown(), Views.readableBy(staff)))
                             .toList());
         });
     }
@@ -176,7 +185,13 @@ public class StaffService {
         }
         TreeMap<String, String> sorted = new TreeMap<>(values);
         // The receipt holds a digest of the command, never a value.
-        String digest = Digests.sha256Hex(sorted.toString());
+        List<Object> content = new ArrayList<>();
+        content.add(accountId);
+        sorted.forEach((name, value) -> {
+            content.add(name);
+            content.add(value);
+        });
+        String digest = sealer.fingerprint(RequestHash.of(content.toArray()));
         return commands.run(command, staff.tenantId(), List.of("account.profile", accountId, digest), () -> {
             Account account = changes.lock(staff.tenantId(), staff.bookId(), accountId);
             AccountRules.requireNotHeld(changes.held(account));

@@ -12,6 +12,7 @@ import com.ebenyra.playeraccount.domain.AccountRules;
 import com.ebenyra.playeraccount.domain.Principal;
 import com.ebenyra.playeraccount.domain.Restriction;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -168,7 +169,10 @@ public class ChangeService {
         view.put("changeId", change.id());
         view.put("action", change.action());
         view.put("accountId", change.accountId());
-        view.put("content", change.content());
+        boolean hidden = protective(change) && !staff.has(StaffService.classPermission(Restriction.Level.PROTECTIVE));
+        view.put(
+                "content",
+                hidden ? Map.of("closedBy", Views.UNDISCLOSED, "reasonCode", Views.UNDISCLOSED) : change.content());
         view.put("digest", change.digest());
         view.put("state", change.state());
         view.put("expiresAt", change.expiresAt().toString());
@@ -193,9 +197,15 @@ public class ChangeService {
         if (!seen.action().equals(action.name())) {
             throw Problem.notFound();
         }
+        List<String> needed = new ArrayList<>(List.of(action.permission));
+        if (protective(seen)) {
+            String permission = StaffService.classPermission(Restriction.Level.PROTECTIVE);
+            approver.require(permission);
+            needed.add(permission);
+        }
         // Asked outside any transaction; its age is judged inside.
         RequesterAuthority.Answer requester =
-                approve ? authority.ask(seen.requester(), action.permission, seen.tenantId(), seen.bookId()) : null;
+                approve ? authority.ask(seen.requester(), needed, seen.tenantId(), seen.bookId()) : null;
         List<Object> fields = List.of("change.decision", changeId, "" + digest, approve);
         return commands.run(command, approver.tenantId(), fields, () -> {
             Records.Change change =
@@ -273,6 +283,17 @@ public class ChangeService {
                         ? Account.ClosedBy.BY_PLAYER
                         : Account.ClosedBy.valueOf(change.content().get("closedBy"));
                 String code = change.content().get("reasonCode");
+                // Whoever the closure is recorded as, a protective one protects the identity, under the same guard.
+                if (protective(change)) {
+                    changes.restriction(
+                            account,
+                            Restriction.Kind.RESTRICTION,
+                            Restriction.Level.PROTECTIVE,
+                            Set.of(Restriction.ALL),
+                            code,
+                            approver.name(),
+                            null);
+                }
                 changes.apply(
                         account.closedAs(by, code, context.now()),
                         "PlayerAccountClosed",
@@ -300,7 +321,12 @@ public class ChangeService {
         AccountRules.requireReopenable(
                 account,
                 records.restrictions(account.tenantId(), account.id()),
-                records.protectionAsked(account.tenantId(), account.realmId(), account.subjectId()));
+                records.protectedIdentity(account.tenantId(), account.realmId(), account.subjectId()));
+    }
+
+    private static boolean protective(Records.Change change) {
+        return Action.CLOSURE.name().equals(change.action())
+                && Account.ClosedBy.PROTECTIVE.name().equals(change.content().get("closedBy"));
     }
 
     private static void requireNotClosed(Account account) {

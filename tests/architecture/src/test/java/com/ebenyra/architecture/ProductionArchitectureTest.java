@@ -104,6 +104,8 @@ class ProductionArchitectureTest {
                         "com.ebenyra.identity.adapter.out..",
                         "com.ebenyra.identity.config..",
                         "com.ebenyra.infrastructure.delegatedcontext.."),
+                ArchitectureRules.edgeAuthenticationIsUsedOnlyBy(
+                        "com.ebenyra", "com.ebenyra.apigateway..", "com.ebenyra.infrastructure.edgeauthentication.."),
                 ArchitectureRules.selfAuthenticatedPathsAreDeclaredOnlyBy(
                         "com.ebenyra", "com.ebenyra.websocketgateway..", "com.ebenyra.infrastructure.platform.."),
                 // What domain and application layers may use is plain Java.

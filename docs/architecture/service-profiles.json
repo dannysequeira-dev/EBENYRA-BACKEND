@@ -21,7 +21,8 @@
     {"path": "infrastructure/outbox/java", "kind": "infrastructure-outbox", "package": "com.ebenyra.infrastructure.outbox"},
     {"path": "infrastructure/messaging/java", "kind": "infrastructure-messaging", "package": "com.ebenyra.infrastructure.messaging"},
     {"path": "infrastructure/recovery-admission/java", "kind": "infrastructure-recovery-admission", "package": "com.ebenyra.infrastructure.recoveryadmission"},
-    {"path": "infrastructure/delegated-context/java", "kind": "infrastructure-delegated-context", "package": "com.ebenyra.infrastructure.delegatedcontext"}
+    {"path": "infrastructure/delegated-context/java", "kind": "infrastructure-delegated-context", "package": "com.ebenyra.infrastructure.delegatedcontext"},
+    {"path": "infrastructure/edge-authentication/java", "kind": "infrastructure-edge-authentication", "package": "com.ebenyra.infrastructure.edgeauthentication"}
   ],
   "services": [
     {

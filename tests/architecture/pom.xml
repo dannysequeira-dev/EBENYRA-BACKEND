@@ -52,6 +52,11 @@
     </dependency>
     <dependency>
       <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-edge-authentication</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-identity</artifactId>
       <scope>test</scope>
     </dependency>

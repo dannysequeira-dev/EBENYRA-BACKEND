@@ -26,7 +26,7 @@ public interface ContextSigner {
             UUID bookId,
             UUID accountId,
             String assurance,
-            long authTime,
+            Long authTime,
             UUID decisionId,
             long grantVersion,
             long epoch,

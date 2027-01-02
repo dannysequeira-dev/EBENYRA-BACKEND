@@ -34,7 +34,9 @@ public record IdentityProperties(
         String deployment,
         Signing signing,
         Map<String, Presenter> presenters,
-        Map<String, List<String>> askers) {
+        Map<String, List<String>> askers,
+        Map<Integer, String> decisionKeys,
+        int decisionKeyVersion) {
 
     /**
      * @param keysFile a mounted JWK set of private P-256 keys; empty signs nothing
@@ -99,6 +101,7 @@ public record IdentityProperties(
             throw new IllegalStateException("ebenyra.identity.signing.read-sample must be at least 1");
         }
         presenters = presenters == null ? Map.of() : Map.copyOf(presenters);
+        decisionKeys = decisionKeys == null ? Map.of() : Map.copyOf(decisionKeys);
         askers = askers == null ? Map.of() : Map.copyOf(askers);
         if (!insecureOrHttps(tenancyUrl) || !insecureOrHttps(mailUrl) || !insecureOrHttps(google.issuer())) {
             throw new IllegalStateException("Addresses of other services must be http or https");

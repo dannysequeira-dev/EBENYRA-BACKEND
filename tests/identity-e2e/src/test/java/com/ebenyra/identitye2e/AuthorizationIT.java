@@ -98,7 +98,9 @@ class AuthorizationIT {
                         "SELECT concat_ws('|', outcome, operation, operation_key, request_hash, access_class) "
                                 + "FROM decision WHERE context_id = ?",
                         context.id()))
-                .isEqualTo("PERMITTED|s13.instruction.give|key-1|" + "a".repeat(64) + "|MUTATE");
+                // The record keeps the HMAC of the hash under the key of the stack (32 zero bytes), not the hash.
+                .isEqualTo(
+                        "PERMITTED|s13.instruction.give|key-1|hmac1:dfe74a14538c41acde3d724b16b34f07bf5f20091ce3e3e0daa3c38196a73d40|MUTATE");
 
         var reading = read(stack, staff, org, "trading:read");
         var read = owner.verifier().verify(reading.text("context"), "api-gateway", null);

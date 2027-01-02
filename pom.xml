@@ -28,6 +28,7 @@
     <module>infrastructure/messaging/java</module>
     <module>infrastructure/recovery-admission/java</module>
     <module>infrastructure/delegated-context/java</module>
+    <module>infrastructure/edge-authentication/java</module>
     <module>services/parent</module>
     <module>services/stateless-parent</module>
     <module>services/wallet</module>
@@ -110,6 +111,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-infrastructure-edge-authentication</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

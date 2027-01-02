@@ -78,8 +78,8 @@ reviewed or accepted. T101 covers the ADRs added at C0. T108 and T111 stay open:
 
 - [ ] T511 S14 fence and the two refusals; S13 handling of them; live-offer count; whole-book takedown on the normal route (F012-02, A-FNC-01).
 
-- [ ] T501 Edge hook in its own module and architecture rule with a violation fixture. Show first that `infrastructure/platform` needs no change; if it does, stop and ask the owner.
-- [ ] T502 Hosts, cookies, origin, scope header, header removal, route table with classes (A-PLY-07, A-AUT-16).
+- [x] T501 Edge hook in its own module and architecture rule with a violation fixture. Show first that `infrastructure/platform` needs no change; if it does, stop and ask the owner.
+- [x] T502 Hosts, cookies, origin, scope header, header removal, route table with classes (A-PLY-07, A-AUT-16).
 - [ ] T503 Exchange, cache, limits by tenant and book, errors, outage of S02 (A-OPS-07); one trader in several books end to end (A-STF-01).
 - [ ] T504 S14 accepts contexts, `board:withdraw`, originator columns, keys by originator, takedown credential and command for a book (A-STF-20).
 - [ ] T505 S35 reads accept contexts; anonymous reads by policy (A-PLY-13).
@@ -87,7 +87,7 @@ reviewed or accepted. T101 covers the ADRs added at C0. T108 and T111 stay open:
   suspension history, attribution to S10, S12 and S14 (A-ORG-05, A-STF-12, 15, 16, 19, 24).
 - [ ] T509 Attribution columns in S10 and S12; S35 accepts `originatorRef`, then S13 writes it; the previous images of S13 and S35 on new rows (A-STF-15).
 - [ ] T510 S13: list of standing work, takeover, setting for the window, families without a responsible person, alert "automatic pricing paused" with a receiver that reaches the desk; rehearsal of cutover and rollback (A-STF-25).
-- [ ] T507 Sandbox with TLS at the edge, so that `Secure` and `__Host-` cookies are tested as they are used.
+- [x] T507 Sandbox with TLS at the edge, so that `Secure` and `__Host-` cookies are tested as they are used.
 - [ ] T508 Module `tests/identity-e2e`; regression; measured load of S02; limits of reads with a context held back (A-STF-23); evidence, both gates.
 
 ## C5a — Realtime

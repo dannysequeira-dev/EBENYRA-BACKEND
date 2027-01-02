@@ -985,6 +985,19 @@ final class ArchitectureRules {
                 .as("only the live gateway of " + root + " exempts a path from bearer authentication");
     }
 
+    /** The edge authentication of people is used by the API gateway and by nobody else (Spec 012, D012-5). */
+    static ArchRule edgeAuthenticationIsUsedOnlyBy(String root, String... owners) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + "..")
+                .and()
+                .resideOutsideOfPackages(owners)
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage("com.ebenyra.infrastructure.edgeauthentication..")
+                .as("only the API gateway of " + root + " authenticates people at the edge");
+    }
+
     static ArchRule sharedCodeOwnsNoBusinessConcept(String shared) {
         ArchCondition<JavaClass> beTechnical = new ArchCondition<>("not be named after a business concept") {
             @Override

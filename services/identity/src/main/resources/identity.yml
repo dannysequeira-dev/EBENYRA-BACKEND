@@ -54,11 +54,12 @@ ebenyra:
     insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
   auth:
     callers:
-      # The only caller is the edge. Without a configured digest no token matches.
-      edge:
+      # The API gateway, the edge of people. Without a configured digest no token matches.
+      api-gateway:
         token-sha256: ${EBENYRA_CALLER_EDGE_SHA256:0000000000000000000000000000000000000000000000000000000000000000}
         permissions:
           - "identity:edge"
+          - "identity:evaluate"
       # S01 witnesses the security chain and asks what a change of operator would do.
       tenancy-policy:
         token-sha256: ${EBENYRA_CALLER_TENANCY_POLICY_SHA256:0000000000000000000000000000000000000000000000000000000000000001}
@@ -139,8 +140,46 @@ ebenyra:
         - "players:recovery.release"
         # Asked beside players:close for a protective closure.
         - "players:restrict.protective"
-    # None is configured before the gateway exists (C5): ebenyra.identity.presenters.<caller>.targets.<service> lists
-    # what the caller may ask, and ebenyra.identity.askers.<caller> what it may ask standing authority about.
+    # What the gateway may ask a context for, by owner (C5). ebenyra.identity.askers.<caller> is what a service may ask
+    # standing authority about.
+    presenters:
+      api-gateway:
+        targets:
+          tenancy-policy:
+            - "tenancy:tenant.write"
+            - "tenancy:org.write"
+            - "tenancy:book.configure"
+            - "tenancy:book.activate"
+            - "tenancy:book.rollout"
+            - "tenancy:book.suspend"
+            - "tenancy:domain.write"
+            - "tenancy:policy.write"
+            - "tenancy:policy.read"
+            - "tenancy:change.approve"
+          player-account:
+            - "account:self.read"
+            - "account:self.join"
+            - "account:self.update"
+            - "account:self.protect"
+            - "account:self.close"
+            - "players:read"
+            - "players:cross-book.read"
+            - "players:reveal"
+            - "players:profile.write"
+            - "players:restrict"
+            - "players:restrict.commercial"
+            - "players:restrict.compliance"
+            - "players:restrict.protective"
+            - "players:case.open"
+            - "players:release"
+            - "players:close"
+            - "players:agent.assign"
+            - "players:recovery.release"
+    # The record of decisions keeps an HMAC of the request hash under this key, base64 of at least 32 bytes. No default:
+    # no start without it. A new key takes the next version; keep the earlier ones to compare earlier records.
+    decision-key-version: ${EBENYRA_DECISION_KEY_VERSION:1}
+    decision-keys:
+      1: ${EBENYRA_DECISION_KEY_1:}
     limits:
       source-failures: 100
       aggregate-failures: 500

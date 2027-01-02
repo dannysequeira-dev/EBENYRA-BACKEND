@@ -3,6 +3,7 @@ package com.ebenyra.apigateway.domain;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** The whole of what the gateway forwards. What is not listed here does not exist from outside. */
 public final class Routes {
@@ -82,6 +83,14 @@ public final class Routes {
 
     /** A route with the path of the service behind it, identifiers filled in. */
     public record Match(Route route, String target) {}
+
+    public static List<Route> all() {
+        return TABLE;
+    }
+
+    public static Pattern pattern(Route route) {
+        return route.pattern();
+    }
 
     public static Optional<Match> find(String method, String path) {
         for (Route route : TABLE) {

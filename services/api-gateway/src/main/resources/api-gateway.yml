@@ -9,6 +9,8 @@ spring:
 
 server:
   shutdown: graceful
+  # The source is the address of the connection; no forwarded header is believed.
+  forward-headers-strategy: none
   port: ${EBENYRA_PORT:8080}
   tomcat:
     max-connections: 512
@@ -19,6 +21,9 @@ server:
 management:
   server:
     port: ${EBENYRA_MANAGEMENT_PORT:9090}
+    # Health and metrics stay on the internal port as plain HTTP, as every service serves them; TLS is for the edge.
+    ssl:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -74,3 +79,24 @@ ebenyra:
     in-flight: ${EBENYRA_GATEWAY_IN_FLIGHT:32}
     per-caller: ${EBENYRA_GATEWAY_PER_CALLER:12}
     per-upstream: ${EBENYRA_GATEWAY_PER_UPSTREAM:16}
+    # The routes of people (Spec 012). Without an address and a credential they are answered as unavailable.
+    edge:
+      # The one host of staff and the one of partners; blank closes their routes of people. Any other host is a brand's.
+      staff-host: ${EBENYRA_STAFF_HOST:}
+      partner-host: ${EBENYRA_PARTNER_HOST:}
+      identity:
+        url: ${EBENYRA_IDENTITY_URL:}
+        token: ${EBENYRA_IDENTITY_TOKEN:}
+      tenancy-policy:
+        url: ${EBENYRA_TENANCY_URL:}
+        token: ${EBENYRA_TENANCY_TOKEN:}
+      player-account:
+        url: ${EBENYRA_PLAYERS_URL:}
+        token: ${EBENYRA_PLAYERS_TOKEN:}
+      identity-deadline: ${EBENYRA_IDENTITY_DEADLINE:5s}
+      owner-deadline: ${EBENYRA_OWNER_DEADLINE:10s}
+      # Below the total of in-flight, so that one tenant or book never takes every place.
+      per-tenant: ${EBENYRA_GATEWAY_PER_TENANT:20}
+      per-book: ${EBENYRA_GATEWAY_PER_BOOK:16}
+      tenant-per-second: ${EBENYRA_GATEWAY_TENANT_PER_SECOND:100}
+      book-per-second: ${EBENYRA_GATEWAY_BOOK_PER_SECOND:60}

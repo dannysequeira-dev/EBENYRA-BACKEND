@@ -4,6 +4,7 @@ import com.ebenyra.apigateway.application.GatewayService;
 import com.ebenyra.apigateway.domain.Reply;
 import com.ebenyra.apigateway.domain.Routes;
 import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.infrastructure.edgeauthentication.EdgeRequest;
 import com.ebenyra.infrastructure.platform.Caller;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -31,17 +32,30 @@ public class GatewayController {
     private static final Pattern QUERY = Pattern.compile("(?:[A-Za-z0-9=&._~:+-]++|%[0-9A-Fa-f]{2})*+");
 
     private final GatewayService gateway;
+    private final EdgeHandler people;
 
-    public GatewayController(GatewayService gateway) {
+    public GatewayController(GatewayService gateway, EdgeHandler people) {
         this.gateway = gateway;
+        this.people = people;
     }
 
     @RequestMapping(
             value = {"/player/**", "/staff/**", "/partner/**"},
             method = {RequestMethod.GET, RequestMethod.POST})
     public void forward(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, HttpServletRequest request, HttpServletResponse response)
+            @RequestAttribute(name = Caller.ATTRIBUTE, required = false) Caller caller,
+            @RequestAttribute(name = EdgeRequest.ATTRIBUTE, required = false) EdgeRequest edge,
+            HttpServletRequest request,
+            HttpServletResponse response)
             throws IOException {
+        if (edge != null) {
+            people.handle(edge, request, response);
+            return;
+        }
+        // The edge filter hands on a caller or a request of a person; with neither there is no route.
+        if (caller == null) {
+            throw Problem.notFound();
+        }
         Routes.Match match = gateway.route(caller, request.getMethod(), request.getRequestURI());
         String query = request.getQueryString();
         if (query != null && (query.length() > 2048 || !QUERY.matcher(query).matches())) {
@@ -56,7 +70,7 @@ public class GatewayController {
         // Present and well formed, or the request would not have been authenticated.
         String token = request.getHeader(HttpHeaders.AUTHORIZATION).substring("Bearer ".length());
         try (var _ = gateway.admit(caller, match)) {
-            Reply reply = gateway.forward(match, query, token, post ? body(request) : null);
+            Reply reply = gateway.forward(match, query, token, post ? body(request, MAX_BODY, "256 KiB") : null);
             response.setStatus(reply.status());
             if (reply.contentType() != null) {
                 response.setContentType(reply.contentType());
@@ -69,15 +83,15 @@ public class GatewayController {
     }
 
     /** The body, within its size and its time: a caller that trickles does not hold a place for long. */
-    private static byte[] body(HttpServletRequest request) throws IOException {
+    static byte[] body(HttpServletRequest request, int limit, String limitName) throws IOException {
         long deadline = System.nanoTime() + BODY_TIME.toNanos();
         var body = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
         var input = request.getInputStream();
         for (int read = input.read(chunk); read >= 0; read = input.read(chunk)) {
             body.write(chunk, 0, read);
-            if (body.size() > MAX_BODY) {
-                throw Problem.invalid("REQUEST_TOO_LARGE", "The body is larger than 256 KiB");
+            if (body.size() > limit) {
+                throw Problem.invalid("REQUEST_TOO_LARGE", "The body is larger than " + limitName);
             }
             if (System.nanoTime() - deadline > 0) {
                 throw Problem.invalid("REQUEST_TOO_SLOW", "The body did not arrive in time");

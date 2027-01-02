@@ -199,6 +199,20 @@ public class Directory {
     record Book(UUID tenantId, UUID operatorId, UUID realmId, String usableState, boolean confirmed) {}
 
     /**
+     * The books of a tenant.
+     *
+     * @throws com.ebenyra.common.domain.exceptions.Problem when the copy is stale
+     */
+    java.util.List<UUID> books(UUID tenantId) {
+        return current().records().entrySet().stream()
+                .filter(entry -> "BOOK".equals(entry.getValue().type())
+                        && tenantId.toString().equals(entry.getValue().fields().get("tenantId")))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList();
+    }
+
+    /**
      * Whether a book of the tenant ever left the draft state: such a tenant carries the administration mark.
      *
      * @throws com.ebenyra.common.domain.exceptions.Problem when the copy is stale

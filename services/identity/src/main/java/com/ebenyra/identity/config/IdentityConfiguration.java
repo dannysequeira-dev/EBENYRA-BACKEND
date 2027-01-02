@@ -10,6 +10,7 @@ import com.ebenyra.identity.adapter.out.crypto.Ed25519AuthorityKeys;
 import com.ebenyra.identity.adapter.out.crypto.Ed25519Signatures;
 import com.ebenyra.identity.adapter.out.crypto.Es256ContextSigner;
 import com.ebenyra.identity.adapter.out.crypto.HmacAttemptKeys;
+import com.ebenyra.identity.adapter.out.crypto.HmacDecisionSeal;
 import com.ebenyra.identity.adapter.out.crypto.Rfc6238Codes;
 import com.ebenyra.identity.adapter.out.crypto.SecureSecrets;
 import com.ebenyra.identity.adapter.out.directory.HttpDirectorySource;
@@ -37,6 +38,7 @@ import com.ebenyra.identity.application.Commanding;
 import com.ebenyra.identity.application.Confirmations;
 import com.ebenyra.identity.application.Containment;
 import com.ebenyra.identity.application.Directory;
+import com.ebenyra.identity.application.EdgeViews;
 import com.ebenyra.identity.application.EpochGate;
 import com.ebenyra.identity.application.Evaluations;
 import com.ebenyra.identity.application.FactFeed;
@@ -67,6 +69,7 @@ import com.ebenyra.identity.application.port.Attempts;
 import com.ebenyra.identity.application.port.AuthorityKeys;
 import com.ebenyra.identity.application.port.Blocklist;
 import com.ebenyra.identity.application.port.ContextSigner;
+import com.ebenyra.identity.application.port.DecisionSeal;
 import com.ebenyra.identity.application.port.DirectorySource;
 import com.ebenyra.identity.application.port.Factors;
 import com.ebenyra.identity.application.port.Federation;
@@ -755,7 +758,8 @@ public class IdentityConfiguration {
             PlayerAccounts accounts,
             ContextSigner signer,
             Clock clock,
-            IdentityProperties properties) {
+            IdentityProperties properties,
+            DecisionSeal seal) {
         Map<String, Map<String, Set<String>>> presenters = properties.presenters().entrySet().stream()
                 .collect(Collectors.toMap(
                         Map.Entry::getKey,
@@ -775,7 +779,26 @@ public class IdentityConfiguration {
                 signer,
                 clock,
                 presenters,
-                properties.signing().readSample());
+                properties.signing().readSample(),
+                seal);
+    }
+
+    @Bean
+    DecisionSeal decisionSeal(IdentityProperties properties) {
+        return new HmacDecisionSeal(properties.decisionKeys(), properties.decisionKeyVersion());
+    }
+
+    @Bean
+    EdgeViews edgeViews(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Directory directory,
+            Authorization authorization,
+            SessionService sessions,
+            Access access,
+            Journal journal,
+            Clock clock) {
+        return new EdgeViews(transaction, epochs, directory, authorization, sessions, access, journal, clock);
     }
 
     @Bean

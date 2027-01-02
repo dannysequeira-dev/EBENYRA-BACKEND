@@ -20,7 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Calls the configured services with the caller's token. No redirect is followed and nothing is retried. */
+/** Calls the configured services. No redirect is followed and nothing is retried. */
 public final class HttpUpstreams implements Upstreams {
 
     private static final Logger LOG = LoggerFactory.getLogger(HttpUpstreams.class);
@@ -49,7 +49,8 @@ public final class HttpUpstreams implements Upstreams {
         }
         URI base = targets.get(forward.upstream());
         if (base == null) {
-            throw new IllegalStateException("No address is configured for " + forward.upstream());
+            // An owner without an address is unavailable; nothing is sent.
+            throw HttpAuthority.unavailable();
         }
         String address = base.toString().replaceAll("/$", "")
                 + forward.path()
@@ -64,6 +65,9 @@ public final class HttpUpstreams implements Upstreams {
                                 : HttpRequest.BodyPublishers.noBody());
         if ("POST".equals(forward.method())) {
             request.header("Content-Type", "application/json");
+        }
+        if (forward.context() != null) {
+            request.header("Ebenyra-Delegated-Context", forward.context());
         }
         String correlationId = MDC.get(CorrelationFilter.MDC_KEY);
         if (correlationId != null) {

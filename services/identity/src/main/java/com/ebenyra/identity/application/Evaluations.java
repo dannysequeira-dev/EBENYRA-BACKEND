@@ -7,6 +7,7 @@ import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.identity.application.port.Access;
 import com.ebenyra.identity.application.port.Attempts;
 import com.ebenyra.identity.application.port.ContextSigner;
+import com.ebenyra.identity.application.port.DecisionSeal;
 import com.ebenyra.identity.application.port.Journal;
 import com.ebenyra.identity.application.port.PlayerAccounts;
 import com.ebenyra.identity.application.port.Sessions;
@@ -39,6 +40,7 @@ import java.util.regex.Pattern;
  */
 public class Evaluations {
 
+    private static final String PUBLIC_READ = "experience:read";
     private static final Duration ACTIVITY_GRAIN = Duration.ofMinutes(1);
     private static final Duration CRITICAL_RECENT = Duration.ofMinutes(5);
     /** What still works where nobody confirmed the tenant or book since the epoch changed: taking away only. */
@@ -111,6 +113,7 @@ public class Evaluations {
     private final Clock clock;
     private final Map<String, Map<String, Set<String>>> presenters;
     private final int readSample;
+    private final DecisionSeal seal;
     private final AtomicLong reads = new AtomicLong();
 
     /** @param presenters for each workload, the permissions that it may ask for each target service */
@@ -127,7 +130,8 @@ public class Evaluations {
             ContextSigner signer,
             Clock clock,
             Map<String, Map<String, Set<String>>> presenters,
-            int readSample) {
+            int readSample,
+            DecisionSeal seal) {
         this.transaction = transaction;
         this.epochs = epochs;
         this.authorization = authorization;
@@ -141,6 +145,7 @@ public class Evaluations {
         this.clock = clock;
         this.presenters = Map.copyOf(presenters);
         this.readSample = readSample;
+        this.seal = seal;
     }
 
     public Issued evaluate(Call call, Request request) {
@@ -156,6 +161,9 @@ public class Evaluations {
             count("EVALUATION_PRESENTER");
             throw Problem.forbidden();
         }
+        if (request.handle() == null) {
+            return anonymous(call, request, kind, start);
+        }
         // S03 is asked outside any transaction: first who the player is, then the account, then everything again.
         Looked looked = lookUp(request);
         Optional<Finding> found = transaction.snapshot(() -> find(request, kind, start, looked));
@@ -167,6 +175,88 @@ public class Evaluations {
         return finding.refusal() == null
                 ? issue(call, request, kind, finding, start)
                 : refuse(call, request, kind, finding, start);
+    }
+
+    /**
+     * A read without a session: only public browsing of the book of the host, and only where the policy of that book
+     * allows it (D012-16). Everything else is an answer to a person who is not signed in.
+     */
+    private Issued anonymous(Call call, Request request, ScopeKind kind, Instant start) {
+        boolean publicRead = !"MUTATE".equals(request.accessClass())
+                && kind == ScopeKind.BOOK
+                && request.host() != null
+                && request.required().equals(List.of(PUBLIC_READ))
+                && request.optional().isEmpty();
+        Optional<Long> version = publicRead ? transaction.snapshot(() -> browsable(request)) : Optional.empty();
+        if (version.isEmpty()) {
+            count("EVALUATION_SESSION");
+            throw Refusals.session();
+        }
+        UUID decisionId = UUID.randomUUID();
+        UUID contextId = UUID.randomUUID();
+        if (reads.getAndIncrement() % readSample == 0) {
+            transaction.run(() -> access.record(new Access.Decision(
+                    decisionId,
+                    start,
+                    "EVALUATION",
+                    call.presenter(),
+                    request.target(),
+                    null,
+                    null,
+                    kind.name(),
+                    request.tenantId(),
+                    request.bookId(),
+                    request.accessClass(),
+                    PUBLIC_READ,
+                    "PERMITTED",
+                    null,
+                    0L,
+                    version.get(),
+                    contextId,
+                    null,
+                    null,
+                    null,
+                    call.correlation())));
+        }
+        long issuedAt = start.getEpochSecond();
+        String signed = signer.sign(new ContextSigner.Claims(
+                request.target(),
+                call.presenter(),
+                "ANONYMOUS",
+                "anonymous",
+                null,
+                "READ",
+                Set.of(PUBLIC_READ),
+                kind,
+                request.tenantId(),
+                request.bookId(),
+                null,
+                null,
+                null,
+                decisionId,
+                0,
+                version.get(),
+                issuedAt,
+                issuedAt + 30,
+                contextId,
+                null,
+                null,
+                null));
+        return new Issued(signed, decisionId, issuedAt + 30, List.of(PUBLIC_READ));
+    }
+
+    /** The present security epoch, if the host, the named book and its policy allow browsing without a session. */
+    private Optional<Long> browsable(Request request) {
+        Permission permission = access.catalog(List.of(PUBLIC_READ)).get(PUBLIC_READ);
+        return authorization
+                .book(request.host().toLowerCase(java.util.Locale.ROOT))
+                .filter(book -> book.bookId().equals(request.bookId())
+                        && book.tenantId().equals(request.tenantId())
+                        && book.policy() != null
+                        && book.policy().publicBrowsing()
+                        && permission != null
+                        && permission.states().contains(book.usableState()))
+                .map(book -> journal.epochs().security());
     }
 
     private Looked lookUp(Request request) {
@@ -389,7 +479,8 @@ public class Evaluations {
                     now,
                     "REFUSED",
                     finding.refusal().reason(),
-                    null));
+                    null,
+                    seal.seal(request.requestHash())));
         });
         throw finding.refusal().problem();
     }
@@ -412,7 +503,17 @@ public class Evaluations {
                 sessions.touch(session.id(), start);
             }
             if (mutate || reads.getAndIncrement() % readSample == 0) {
-                access.record(decision(decisionId, call, request, kind, finding, start, "PERMITTED", null, contextId));
+                access.record(decision(
+                        decisionId,
+                        call,
+                        request,
+                        kind,
+                        finding,
+                        start,
+                        "PERMITTED",
+                        null,
+                        contextId,
+                        seal.seal(request.requestHash())));
             }
         });
         long issuedAt = start.getEpochSecond();
@@ -456,7 +557,8 @@ public class Evaluations {
             Instant at,
             String outcome,
             String reason,
-            UUID contextId) {
+            UUID contextId,
+            String sealedHash) {
         List<String> asked = new ArrayList<>(request.required());
         asked.addAll(request.optional());
         return new Access.Decision(
@@ -479,7 +581,7 @@ public class Evaluations {
                 contextId,
                 request.operation(),
                 request.operationKey(),
-                request.requestHash(),
+                sealedHash,
                 call.correlation());
     }
 

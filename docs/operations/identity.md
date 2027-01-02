@@ -13,6 +13,7 @@ Synthetic sandbox only. No production, availability or recovery-objective claim.
 | `EBENYRA_CALLER_IDENTITY_SHA256` (set at S01) | Digest of that token | S01 refuses S02 |
 | `EBENYRA_MAIL_URL`, `_TOKEN` | Mail service | Registration and recovery refused; notices stay queued |
 | `EBENYRA_ATTEMPT_PEPPER` | HMAC secret of the attempt counters, 32 characters or more | No start |
+| `EBENYRA_DECISION_KEY_1`, `EBENYRA_DECISION_KEY_VERSION` | Base64 of at least 32 bytes: HMAC of the request hash in the record of decisions | No start |
 | `EBENYRA_FACTOR_KEY_1`, `_FACTOR_KEY_VERSION` | Base64 of 32 bytes that seals second-factor secrets | No factor can be enrolled or checked |
 | `EBENYRA_GOOGLE_ISSUER`; `ebenyra.identity.google.clients.<tenant>.id`, `.secret` | Google sign-in, one client per tenant | Unavailable for that tenant |
 | `EBENYRA_MINIMUM_RESPONSE` | Shortest answer of the calls that hash, default 750ms | No start if below the processor time of one verification (cheapest of three at start) times the places that share a processor |

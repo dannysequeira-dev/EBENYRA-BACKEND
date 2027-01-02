@@ -155,14 +155,32 @@ echo "$out" | grep -q ' 401' || fail "unauthenticated ledger call was not refuse
 pass "unauthenticated calls are refused"
 
 # The gateways are the services with published ports. The API gateway: it admits listed routes of the caller's audience and nothing else.
-edge() { curl -s -o /dev/null -w '%{http_code}' --max-time 40 "$@" || :; }
+# TLS at the edge with the synthetic certificate that the gateway made at its start; it is trusted for these calls only.
+edge_ca=$(mktemp)
+MSYS_NO_PATHCONV=1 compose exec -T api-gateway keytool -exportcert -rfc -alias edge -keystore /tmp/edge.p12 \
+  -storepass synthetic-sandbox-edge | tr -d '\r' > "$edge_ca"
+# By name, never by address: not every TLS stack of a host matches an address in the certificate.
+edge() {
+  curl -s -o /dev/null -w '%{http_code}' --max-time 40 --cacert "$edge_ca" \
+    --resolve player.sandbox.invalid:8085:127.0.0.1 --resolve staff.sandbox.invalid:8085:127.0.0.1 "$@" || :
+}
 player="Authorization: Bearer synthetic-sandbox-player-token"
-events="http://127.0.0.1:8085/player/v1/events?tenantId=00000000-0000-4000-8000-000000000001&bookId=00000000-0000-4000-8000-000000000002"
+events="https://player.sandbox.invalid:8085/player/v1/events?tenantId=00000000-0000-4000-8000-000000000001&bookId=00000000-0000-4000-8000-000000000002"
 [ "$(edge "$events")" = "401" ] || fail "the gateway answered an unauthenticated request"
 [ "$(edge -H "$player" "$events")" = "200" ] || fail "a player read did not pass the gateway"
-[ "$(edge -H "$player" http://127.0.0.1:8085/staff/v1/trading/history)" = "403" ] || fail "a player reached a staff route"
-[ "$(edge -H "$player" http://127.0.0.1:8085/internal/v1/stream)" = "404" ] || fail "an unlisted path passed the gateway"
+[ "$(edge -H "$player" https://player.sandbox.invalid:8085/staff/v1/trading/history)" = "403" ] || fail "a player reached a staff route"
+[ "$(edge -H "$player" https://player.sandbox.invalid:8085/internal/v1/stream)" = "404" ] || fail "an unlisted path passed the gateway"
 pass "the gateway forwards a listed player read and refuses other audiences and paths"
+[ "$(edge https://staff.sandbox.invalid:8085/staff/v1/me/scopes)" = "401" ] || fail "a person route passed without a session"
+[ "$(edge -H 'Content-Type: application/json' -d '{}' https://staff.sandbox.invalid:8085/staff/v1/auth/sessions)" = "403" ] ||
+  fail "a sign-in without origin and header passed the gateway"
+for host in postgres control-postgres catalog-postgres; do
+  if compose exec -T api-gateway getent hosts "$host" >/dev/null 2>&1; then
+    fail "the gateway resolves $host"
+  fi
+done
+rm -f "$edge_ca"
+pass "people meet TLS, origin and session checks, and the gateway reaches no database"
 [ "$(edge http://127.0.0.1:8086/v1/realtime)" = "403" ] || fail "the live gateway took a handshake without origin or ticket"
 [ "$(edge http://127.0.0.1:8086/internal/v1/stream)" = "401" ] || fail "the live gateway served an unauthenticated path"
 pass "the live gateway refuses a handshake without ticket and serves no other path"

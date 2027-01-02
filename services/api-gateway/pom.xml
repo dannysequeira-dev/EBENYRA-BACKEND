@@ -25,10 +25,34 @@
       <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-infrastructure-platform</artifactId>
     </dependency>
+    <!-- The request binding of F012-01, as the owners compute it. -->
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-edge-authentication</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- A test states the Host of a brand or of the staff as a browser would. -->
+          <systemPropertyVariables>
+            <jdk.httpclient.allowRestrictedHeaders>host</jdk.httpclient.allowRestrictedHeaders>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

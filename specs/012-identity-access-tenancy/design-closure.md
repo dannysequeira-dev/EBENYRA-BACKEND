@@ -346,3 +346,23 @@ Decisions of C4 (S03 player-account). Where they differ from a contract or an ea
 14. **Receipts and private content.** A command key belongs to one tenant, caller and book. What a receipt keeps of
     private fields is an HMAC under a key derived from the versioned profile key; a repeat across a rotation of that
     key is refused as another payload.
+
+## C5 clarifications
+
+Decisions of slice C5-1 (edge foundation). Where they differ from a contract or an earlier section, they hold.
+
+1. **The edge filter replaces the workload filter in the gateway only.** `infrastructure/edge-authentication` is
+   imported by the gateway; it removes the `serviceAuthFilter` definition and registers its own filter at the same
+   order. The platform module is unchanged. A legacy route still goes through `ServiceAuthFilter`, and the start is
+   refused for a legacy route unless plain HTTP is allowed, which is the mark of an isolated sandbox.
+2. **Operation keys of routes without `idempotencyKey` (F012-01).** The key is the derived key of tenant, book,
+   resource (internal path), expected version and the SHA-256 of the body. No route of the edge groups of this slice
+   needs it: every change of S01 and S03 carries `idempotencyKey`.
+3. **Delegated bodies are at most 64 KiB.** The gateway refuses a larger one as `REQUEST_TOO_LARGE` before it asks S02.
+4. **The record of decisions keeps an HMAC of the request hash** under a versioned runtime key
+   (`EBENYRA_DECISION_KEY_1`). The context carries the hash of F012-01 as before. Rows written before this change keep
+   their unkeyed value.
+5. **Limits.** Before S02 has answered, the source is counted; after it, the person, the tenant, the book and the
+   service. They are held in memory for each instance.
+6. **Hosts.** Only the host of a brand is resolved to a book. A tenant portal is not resolved by S02, so the choice
+   among books by `Ebenyra-Scope` does not exist yet: a player host means one book, and another scope is `404`.

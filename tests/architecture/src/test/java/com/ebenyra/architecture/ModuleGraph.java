@@ -38,6 +38,8 @@ final class ModuleGraph {
             "infrastructure-recovery-admission",
                     Set.of("common-domain", "common-application", "common-recovery-trust", "infrastructure-platform"),
             "infrastructure-delegated-context",
+                    Set.of("common-domain", "common-application", "infrastructure-platform"),
+            "infrastructure-edge-authentication",
                     Set.of("common-domain", "common-application", "infrastructure-platform"));
 
     /**
@@ -71,6 +73,8 @@ final class ModuleGraph {
     private static final String MESSAGING = "ebenyra-infrastructure-messaging";
     private static final String ADMISSION = "ebenyra-infrastructure-recovery-admission";
     private static final String DELEGATED_CONTEXT = "ebenyra-infrastructure-delegated-context";
+    /** The door of people: the API gateway alone (Spec 012, D012-5). */
+    private static final String EDGE_AUTHENTICATION = "ebenyra-infrastructure-edge-authentication";
 
     /** The services of money and recovery: they take no delegated context (ADR-030). */
     private static final Set<String> FINANCIAL =
@@ -103,7 +107,7 @@ final class ModuleGraph {
             Map.entry("trading-operations", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
             Map.entry("market-publication", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
             Map.entry("experience-query", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
-            Map.entry("api-gateway", Set.of(PLATFORM)),
+            Map.entry("api-gateway", Set.of(PLATFORM, DELEGATED_CONTEXT, EDGE_AUTHENTICATION)),
             Map.entry("websocket-gateway", Set.of(PLATFORM)));
 
     /** The kinds that are libraries of an executable: a starter belongs to the executable that wires it. */
@@ -197,6 +201,12 @@ final class ModuleGraph {
             if (dependency.production() && stateless(service) && persists(dependency)) {
                 violations.add(module.path() + " is stateless and may not use " + dependency);
             }
+            if (dependency.production()
+                    && service != null
+                    && door(internal.get(dependency.artifactId()))
+                    && !"api-gateway".equals(service.name())) {
+                violations.add(module.path() + " is not the gateway and may not take " + dependency);
+            }
             if (dependency.production() && financial(service) && verifier(internal.get(dependency.artifactId()))) {
                 violations.add(module.path() + " is financial and may not take " + dependency);
             }
@@ -289,6 +299,10 @@ final class ModuleGraph {
                 || dependency.groupId().startsWith("org.bouncycastle")
                 || dependency.groupId().startsWith("com.nimbusds")
                 || dependency.groupId().startsWith("com.webauthn4j");
+    }
+
+    private static boolean door(Registry.RegisteredModule target) {
+        return target != null && "infrastructure-edge-authentication".equals(target.kind());
     }
 
     private static boolean identity(Registry.Service service) {

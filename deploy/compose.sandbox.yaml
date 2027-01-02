@@ -235,9 +235,9 @@ services:
       EBENYRA_IDENTITY_URL: http://identity:8080
       EBENYRA_IDENTITY_TOKEN: synthetic-sandbox-tenancy-identity-token
       EBENYRA_IDENTITY_EPOCH_FLOOR: ${EBENYRA_IDENTITY_EPOCH_FLOOR:-1}
-      # The edge, which the API gateway becomes in C5. S02 signs no context here, so no person can command.
+      # The API gateway. S02 signs no context here (no signing key file), so no person commands an owner.
       EBENYRA_CALLER_EDGE_SHA256: c16a293c34eb5947fcaffab6bfe20f1d461bc0bb687f301e384337cd01dbcad9
-    networks: [identity, observability]
+    networks: [identity, authority, observability]
 
   # S02 (Spec 012, C2 slice A). Its own database and roles in the catalog cluster; it joins no financial, money or
   # control network. It starts without S01 and denies every book until the directory answers. No mail service is
@@ -261,14 +261,16 @@ services:
       EBENYRA_TENANCY_URL: http://tenancy-policy:8080
       EBENYRA_TENANCY_TOKEN: synthetic-sandbox-identity-directory-token
       EBENYRA_ATTEMPT_PEPPER: synthetic-sandbox-identity-attempt-pepper
+      # Base64 of 32 zero bytes, a public synthetic value: the HMAC key of the record of decisions.
+      EBENYRA_DECISION_KEY_1: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
       # S03: asked for the account of a player, and read for the import after a restore.
       EBENYRA_PLAYER_ACCOUNT_URL: http://player-account:8080
       EBENYRA_PLAYER_ACCOUNT_TOKEN: synthetic-sandbox-identity-player-account-token
       EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256: 85594f7e380778a8efdde63a0d04267b8d433351035f9e59067f25bccedbd5b8
-      # The only caller: the edge, which the API gateway becomes in C5.
+      # The API gateway. S02 signs no context here (no signing key file), so no person commands an owner.
       EBENYRA_CALLER_EDGE_SHA256: 70737525b6ed62f6367d445249c3989de2252ccd7e589fa5c3edcd28a8640d37
       EBENYRA_CALLER_TENANCY_POLICY_SHA256: 8e2c0dff6eecdd07ec48389fc78aa2e9e06551460f2458cf0f6f4b4c7ea48a41
-    networks: [identity, observability]
+    networks: [identity, authority, observability]
 
   # S03 (Spec 012, C4). Its own database and roles in the catalog cluster; it joins no financial, money or control
   # network. S04, S05 and S18 do not exist, so no eligibility answer is ever a permission. No profile key is set: no
@@ -292,9 +294,9 @@ services:
       EBENYRA_TENANCY_URL: http://tenancy-policy:8080
       EBENYRA_TENANCY_TOKEN: synthetic-sandbox-player-account-directory-token
       EBENYRA_CALLER_IDENTITY_SHA256: 7bd7b01c0838a11d5b145fc680caef9fb49c9e381963676f6e502bc03925bc89
-      # The edge, which the API gateway becomes in C5. S02 signs no context here, so no person can command.
+      # The API gateway. S02 signs no context here (no signing key file), so no person commands an owner.
       EBENYRA_CALLER_EDGE_SHA256: 9f06cde19bdba545ada5900e8f337b99f630cc4729860c4540cef76ac9c8eb0a
-    networks: [identity, observability]
+    networks: [identity, authority, observability]
 
   sports-catalog:
     <<: *service
@@ -491,9 +493,29 @@ services:
     # It waits for nothing: an unreachable service is answered as unavailable.
     depends_on: {}
     stop_grace_period: 60s
+    # TLS at the edge, so that Secure and __Host- cookies are used as they are meant. The certificate is synthetic,
+    # made at every start into a temporary file system and never committed.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        keytool -genkeypair -keystore /tmp/edge.p12 -storetype PKCS12 -storepass synthetic-sandbox-edge
+        -alias edge -keyalg EC -groupname secp256r1 -validity 30 -dname CN=staff.sandbox.invalid
+        -ext san=dns:staff.sandbox.invalid,dns:player.sandbox.invalid,ip:127.0.0.1
+        && exec java -XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -jar app.jar
     environment:
       <<: *telemetry
+      # Plain HTTP to the services of the sandbox and the legacy routes with workload tokens.
       EBENYRA_TRANSPORT_INSECURE_ALLOWED: "true"
+      SERVER_SSL_KEY_STORE: /tmp/edge.p12
+      SERVER_SSL_KEY_STORE_TYPE: PKCS12
+      SERVER_SSL_KEY_STORE_PASSWORD: synthetic-sandbox-edge
+      EBENYRA_STAFF_HOST: staff.sandbox.invalid
+      EBENYRA_IDENTITY_URL: http://identity:8080
+      EBENYRA_IDENTITY_TOKEN: synthetic-sandbox-identity-edge-token
+      EBENYRA_TENANCY_URL: http://tenancy-policy:8080
+      EBENYRA_TENANCY_TOKEN: synthetic-sandbox-api-gateway-token
+      EBENYRA_PLAYERS_URL: http://player-account:8080
+      EBENYRA_PLAYERS_TOKEN: synthetic-sandbox-player-account-edge-token
       EBENYRA_CALLER_PLAYER_SHA256: 2f0af0db63493a64758b21a3ea7542a363f7d1bcfbdd5d4ee1444ce097bc0f54
       EBENYRA_CALLER_PLAYER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_CALLER_OPERATIONS_SHA256: 4409045550c87b307d5465a2103b1328ffb9d3e9dce618ca455292920a23e21f
@@ -506,7 +528,7 @@ services:
       EBENYRA_FEED_URL: http://sports-feed-adapter:8080
     # Published on the loopback interface, as the live gateway is.
     ports: ["127.0.0.1:8085:8080"]
-    networks: [edge, catalog-api, observability]
+    networks: [edge, catalog-api, authority, observability]
 
   websocket-gateway:
     <<: *service
@@ -622,6 +644,8 @@ networks:
   catalog-data: {internal: true}
   catalog-api: {internal: true}
   identity: {internal: true}
+  # The gateway and the owners that take contexts. No database joins it.
+  authority: {internal: true}
   observability: {internal: true}
   edge: {}
 

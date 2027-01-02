@@ -25,6 +25,7 @@ public record BookAccess(
             boolean mfaRequired,
             String minimumAssurance,
             boolean registration,
+            boolean publicBrowsing,
             Duration idle,
             Duration absolute) {
 
@@ -78,6 +79,7 @@ public record BookAccess(
                     !"false".equals(mfa),
                     assurance,
                     "true".equals(book.get(prefix + "value.access.player-registration")),
+                    "true".equals(book.get(prefix + "value.access.public-browsing")),
                     Duration.ofMinutes(Long.parseLong(idle)),
                     Duration.ofMinutes(Long.parseLong(absolute)));
         } catch (DateTimeParseException | IllegalArgumentException malformed) {

@@ -1,0 +1,58 @@
+package com.ebenyra.apigateway;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ebenyra.apigateway.application.GatewayService;
+import com.ebenyra.common.domain.exceptions.Problem;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.Test;
+
+/** The places of people: by source before S02 has answered, then by person, tenant, book and service. */
+class EdgeLimitsTest {
+
+    private static final GatewayService.ScopeLimits SCOPES = new GatewayService.ScopeLimits(2, 1, 100, 100);
+
+    private static GatewayService service(int perSecond, int inFlight, int perCaller) {
+        return new GatewayService(
+                forward -> null,
+                Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
+                new GatewayService.Limits(perSecond, inFlight, perCaller, 10));
+    }
+
+    private static void refused(Runnable action, String code) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(
+                        Problem.class, problem -> assertThat(problem.code()).isEqualTo(code));
+    }
+
+    @Test
+    void oneSourceHasItsPlacesAndItsRateAndAnotherIsNotHeldBack() {
+        var gateway = service(3, 10, 2);
+        var first = gateway.admitSource("10.0.0.1");
+        var second = gateway.admitSource("10.0.0.1");
+
+        refused(() -> gateway.admitSource("10.0.0.1"), "BUSY");
+        gateway.admitSource("10.0.0.2").close();
+        first.close();
+        gateway.admitSource("10.0.0.1").close();
+        second.close();
+        refused(() -> gateway.admitSource("10.0.0.1"), "RATE_LIMITED");
+    }
+
+    @Test
+    void oneBookCannotTakeWhatItsTenantAndAnotherBookHave() {
+        var gateway = service(100, 10, 10);
+        var held = gateway.admitPerson("p1", "t1", "b1", "player-account", SCOPES);
+
+        refused(() -> gateway.admitPerson("p2", "t1", "b1", "player-account", SCOPES), "BUSY");
+        var other = gateway.admitPerson("p2", "t1", "b2", "player-account", SCOPES);
+        refused(() -> gateway.admitPerson("p3", "t1", "b3", "player-account", SCOPES), "BUSY");
+        gateway.admitPerson("p3", "t2", "b4", "player-account", SCOPES).close();
+        held.close();
+        other.close();
+        gateway.admitPerson("p3", "t1", "b1", "player-account", SCOPES).close();
+    }
+}

@@ -83,6 +83,10 @@ public class Authorization {
                 : new Liveness(null, false, book);
     }
 
+    Optional<BookAccess> book(String host) {
+        return directory.resolve(host);
+    }
+
     static Audience audience(Sessions.Session session) {
         return session.host() == null ? Audience.STAFF : Audience.PLAYER;
     }

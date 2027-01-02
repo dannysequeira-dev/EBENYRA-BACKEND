@@ -364,6 +364,12 @@ class RuleDetectionTest {
                         "openpath",
                         "SideDoor"),
                 violation(
+                        "edge authentication outside the API gateway",
+                        ArchitectureRules.edgeAuthenticationIsUsedOnlyBy(
+                                VIOLATIONS + "edgedoor", VIOLATIONS + "edgedoor.gateway.."),
+                        "edgedoor",
+                        "SecondDoor"),
+                violation(
                         "authentication library outside S02",
                         ArchitectureRules.authenticationLibrariesStayIn(
                                 VIOLATIONS + "authlibrary", VIOLATIONS + "authlibrary.identity.."),

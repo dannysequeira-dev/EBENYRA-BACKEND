@@ -204,6 +204,11 @@ class ModuleGraphTest {
                 refused("wallet-container", internal("infrastructure-delegated-context")),
                 refused("reconciliation", internal("infrastructure-delegated-context")),
                 refused("infrastructure-platform", internal("infrastructure-delegated-context")),
+                // The door of people belongs to the API gateway alone.
+                refused("wallet-container", internal("infrastructure-edge-authentication")),
+                refused("reconciliation", internal("infrastructure-edge-authentication")),
+                refused("identity", internal("infrastructure-edge-authentication")),
+                refused("infrastructure-platform", internal("infrastructure-edge-authentication")),
                 refused("infrastructure-platform", external("com.nimbusds", "nimbus-jose-jwt")),
                 refused("infrastructure-delegated-context", external("org.bouncycastle", "bcprov-jdk18on")),
                 // A test jar holds signing fixtures: never outside test scope, not even as provided.

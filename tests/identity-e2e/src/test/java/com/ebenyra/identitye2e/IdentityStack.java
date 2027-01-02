@@ -357,6 +357,7 @@ final class IdentityStack {
                 "--ebenyra.identity.import-delay=200ms",
                 "--ebenyra.identity.minimum-response=400ms",
                 "--EBENYRA_ATTEMPT_PEPPER=synthetic-test-pepper-0123456789abcdef",
+                "--EBENYRA_DECISION_KEY_1=" + Base64.getEncoder().encodeToString(new byte[32]),
                 "--EBENYRA_FACTOR_KEY_1=" + Base64.getEncoder().encodeToString(new byte[32]),
                 "--EBENYRA_GOOGLE_ISSUER=" + PROVIDER.issuer(),
                 "--ebenyra.identity.google.clients[" + GOOGLE_TENANT + "].id=" + StubProvider.CLIENT,

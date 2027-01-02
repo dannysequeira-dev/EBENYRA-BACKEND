@@ -42,18 +42,29 @@ public final class GatewayService {
         }
     }
 
+    /**
+     * What one tenant and one book may take of the instance, below the total, so that one cannot starve another.
+     */
+    public record ScopeLimits(int perTenant, int perBook, int tenantPerSecond, int bookPerSecond) {
+        public ScopeLimits {
+            if (perTenant < 1 || perBook < 1 || tenantPerSecond < 1 || bookPerSecond < 1) {
+                throw new IllegalArgumentException("The gateway limits are positive");
+            }
+        }
+    }
+
     /** A place for one request, held from before its body is read until its answer is written. */
     public static final class Permit implements AutoCloseable {
 
-        private final List<Semaphore> held;
+        private final Runnable release;
 
-        private Permit(List<Semaphore> held) {
-            this.held = held;
+        private Permit(Runnable release) {
+            this.release = release;
         }
 
         @Override
         public void close() {
-            held.forEach(Semaphore::release);
+            release.run();
         }
     }
 
@@ -89,7 +100,85 @@ public final class GatewayService {
             }
             held.add(pool);
         }
-        return new Permit(held);
+        return new Permit(() -> held.forEach(Semaphore::release));
+    }
+
+    /** Places held by name and removed when free, so that names of callers do not gather. */
+    private final Map<String, Integer> held = new HashMap<>();
+
+    private final Map<String, Integer> rates = new HashMap<>();
+    private long rateSecond;
+
+    /**
+     * The first place of a request of a person, before S02 has answered: the source is what is counted, and the total
+     * is the one that legacy callers share.
+     */
+    public Permit admitSource(String source) {
+        return admitNamed(List.of("source " + source), limits.perSecond(), limits.perCaller(), true);
+    }
+
+    /** The places of a person, a tenant, a book and a service, once S02 has said who and where. */
+    public Permit admitPerson(String principal, String tenant, String book, String upstream, ScopeLimits scopes) {
+        List<Permit> taken = new ArrayList<>();
+        try {
+            if (principal != null) {
+                taken.add(admitNamed(List.of("person " + principal), limits.perSecond(), limits.perCaller(), false));
+            }
+            if (tenant != null) {
+                taken.add(admitNamed(List.of("tenant " + tenant), scopes.tenantPerSecond(), scopes.perTenant(), false));
+            }
+            if (book != null) {
+                taken.add(admitNamed(List.of("book " + book), scopes.bookPerSecond(), scopes.perBook(), false));
+            }
+            if (!pool("upstream " + upstream, limits.perUpstream()).tryAcquire()) {
+                throw busy();
+            }
+        } catch (Problem refused) {
+            taken.forEach(Permit::close);
+            throw refused;
+        }
+        Semaphore upstreamPool = pool("upstream " + upstream, limits.perUpstream());
+        return new Permit(() -> {
+            upstreamPool.release();
+            taken.forEach(Permit::close);
+        });
+    }
+
+    private synchronized Permit admitNamed(List<String> names, int perSecond, int atOnce, boolean total) {
+        long second = clock.instant().getEpochSecond();
+        if (second != rateSecond) {
+            rates.clear();
+            rateSecond = second;
+        }
+        for (String name : names) {
+            if (rates.getOrDefault(name, 0) >= perSecond) {
+                throw new Problem(ErrorKind.UNAVAILABLE, "RATE_LIMITED", "Too many requests; try again shortly", true);
+            }
+        }
+        for (String name : names) {
+            if (held.getOrDefault(name, 0) >= atOnce) {
+                throw busy();
+            }
+        }
+        if (total && !all.tryAcquire()) {
+            throw busy();
+        }
+        names.forEach(name -> {
+            rates.merge(name, 1, Integer::sum);
+            held.merge(name, 1, Integer::sum);
+        });
+        return new Permit(() -> {
+            synchronized (this) {
+                names.forEach(name -> held.computeIfPresent(name, (key, used) -> used == 1 ? null : used - 1));
+            }
+            if (total) {
+                all.release();
+            }
+        });
+    }
+
+    private static Problem busy() {
+        return new Problem(ErrorKind.UNAVAILABLE, "BUSY", "No capacity; try again shortly", true);
     }
 
     public Reply forward(Routes.Match match, String query, String token, byte[] body) {

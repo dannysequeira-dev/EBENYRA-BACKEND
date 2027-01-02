@@ -31,6 +31,11 @@
     </dependency>
     <dependency>
       <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-api-gateway</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
       <scope>test</scope>
     </dependency>
@@ -45,4 +50,19 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <!-- The tests of the gateway state the Host of a brand or of the staff as a browser would. -->
+          <systemPropertyVariables>
+            <jdk.httpclient.allowRestrictedHeaders>host</jdk.httpclient.allowRestrictedHeaders>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

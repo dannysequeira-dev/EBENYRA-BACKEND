@@ -46,6 +46,11 @@ final class Persons {
 
     private Persons() {}
 
+    /** A context signed with the key that {@link #keySetUrl()} publishes. */
+    static String sign(ContextSigner.Claims claims) {
+        return SIGNER.sign(claims);
+    }
+
     static String keySetUrl() {
         return "http://127.0.0.1:" + PUBLISHED.getAddress().getPort() + "/internal/v1/identity/jwks";
     }

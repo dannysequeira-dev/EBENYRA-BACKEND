@@ -37,6 +37,7 @@
     <module>services/recovery-control</module>
     <module>services/tenancy-policy</module>
     <module>services/identity</module>
+    <module>services/player-account</module>
     <module>services/sports-catalog</module>
     <module>services/event-lifecycle</module>
     <module>services/market-catalog</module>
@@ -344,6 +345,11 @@
       <dependency>
         <groupId>com.ebenyra</groupId>
         <artifactId>ebenyra-identity</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.ebenyra</groupId>
+        <artifactId>ebenyra-player-account</artifactId>
         <version>${project.version}</version>
       </dependency>
       <!-- ADR-029: Argon2id of Spring Security needs BouncyCastle; only S02 takes it. Its updates are a duty of its own. -->

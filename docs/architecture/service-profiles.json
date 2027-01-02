@@ -44,7 +44,9 @@
       "id": "S03",
       "name": "player-account",
       "profile": "moderate-or-light-ddd-hexagonal",
-      "persistence": "orm-first-hybrid-permitted"
+      "persistence": "orm-first-hybrid-permitted",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/player-account", "kind": "service"}]
     },
     {
       "id": "S04",

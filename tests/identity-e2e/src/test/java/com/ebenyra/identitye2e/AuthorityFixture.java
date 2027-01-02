@@ -128,7 +128,8 @@ final class AuthorityFixture {
         }
         IdentityStack.asOwner("INSERT INTO access_grant (id, subject_id, tenant_id, role_id, role_version, "
                 + "scope_kind, book_id, operator_id, created_at, confirmed, attested_epoch) VALUES ('" + grant + "', '"
-                + staff.subject() + "', " + owner + ", '" + role(code) + "', 1, '" + scope + "', "
+                + staff.subject() + "', " + owner + ", '" + role(code) + "', (SELECT max(version) FROM role_version "
+                + "WHERE role_id = '" + role(code) + "' AND published_at IS NOT NULL), '" + scope + "', "
                 + ("BOOK".equals(scope) ? "'" + scopeId + "'" : "NULL") + ", "
                 + ("OPERATOR_BOOKS".equals(scope) ? "'" + scopeId + "'" : "NULL") + ", now(), true, " + EPOCH + ")");
         return grant;

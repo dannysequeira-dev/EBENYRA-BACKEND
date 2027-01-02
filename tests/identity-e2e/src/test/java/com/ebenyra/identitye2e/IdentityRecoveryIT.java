@@ -110,8 +110,8 @@ class IdentityRecoveryIT {
         assertThat(count("SELECT imported_epoch FROM identity_head")).isEqualTo(epoch + 1);
         assertThat(state(lostLock.subject())).isEqualTo("LOCKED");
         assertThat(state(lostDisabling.subject())).isEqualTo("DISABLED");
-        // Held by the new epoch and no more.
-        assertThat(state(lockLifted.subject())).isEqualTo("RECOVERY_HOLD");
+        // A lost unlock keeps nothing usable from before it (C4 clarification 5).
+        assertThat(state(lockLifted.subject())).isEqualTo("LOCKED");
         assertThat(state(knownLock.subject())).isEqualTo("RECOVERY_HOLD");
         // A lost enabling disables nobody; the grants wait for their tenant, as the enabling left them.
         assertThat(state(lostEnabling.subject())).isEqualTo("RECOVERY_HOLD");

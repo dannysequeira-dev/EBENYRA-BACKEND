@@ -210,6 +210,14 @@ final class IdentityStack {
         /** What S01 holds of the security of staff, for the import after a restore. */
         volatile String subjectSecurity = COPY_COMPLETE;
 
+        /** What S03 holds of the security of players, and whether it answers. */
+        volatile String playerSecurity = COPY_COMPLETE;
+
+        volatile boolean playersDown;
+
+        /** What S03 answers for the account of a subject: nothing, unless a test says otherwise. */
+        volatile String account = "{}";
+
         StubDirectory() {
             server = serve(this::answer);
         }
@@ -264,6 +272,11 @@ final class IdentityStack {
                     || !("Bearer " + DIRECTORY_TOKEN)
                             .equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
                 reply(exchange, 503, "{}");
+                return;
+            }
+            if (exchange.getRequestURI().getPath().startsWith("/internal/v1/player-accounts/")) {
+                boolean security = exchange.getRequestURI().getPath().endsWith("/subject-security");
+                reply(exchange, playersDown ? 503 : 200, security ? playerSecurity : account);
                 return;
             }
             if (exchange.getRequestURI().getPath().endsWith("/subject-security")) {
@@ -334,6 +347,8 @@ final class IdentityStack {
                 "--EBENYRA_SECURITY_EPOCH_FLOOR=" + floor,
                 "--EBENYRA_TENANCY_URL=" + DIRECTORY.url(),
                 "--EBENYRA_TENANCY_TOKEN=" + DIRECTORY_TOKEN,
+                "--EBENYRA_PLAYER_ACCOUNT_URL=" + DIRECTORY.url(),
+                "--EBENYRA_PLAYER_ACCOUNT_TOKEN=" + DIRECTORY_TOKEN,
                 "--EBENYRA_MAIL_URL=http://127.0.0.1:" + MAIL.getAddress().getPort(),
                 "--EBENYRA_MAIL_TOKEN=" + MAIL_TOKEN,
                 "--ebenyra.identity.directory-delay=200ms",

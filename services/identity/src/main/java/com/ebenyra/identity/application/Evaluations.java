@@ -1,6 +1,7 @@
 package com.ebenyra.identity.application;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.identity.application.port.Access;
@@ -82,6 +83,8 @@ public class Evaluations {
 
     private record Refusal(String reason, Problem problem) {}
 
+    private record Looked(UUID subjectId, PlayerAccounts.Lookup lookup) {}
+
     /** What the snapshot found. */
     private record Finding(
             Sessions.Session session,
@@ -153,7 +156,9 @@ public class Evaluations {
             count("EVALUATION_PRESENTER");
             throw Problem.forbidden();
         }
-        Optional<Finding> found = transaction.snapshot(() -> find(request, kind, start));
+        // S03 is asked outside any transaction: first who the player is, then the account, then everything again.
+        Looked looked = lookUp(request);
+        Optional<Finding> found = transaction.snapshot(() -> find(request, kind, start, looked));
         if (found.isEmpty()) {
             count("EVALUATION_SESSION");
             throw Refusals.session();
@@ -162,6 +167,28 @@ public class Evaluations {
         return finding.refusal() == null
                 ? issue(call, request, kind, finding, start)
                 : refuse(call, request, kind, finding, start);
+    }
+
+    private Looked lookUp(Request request) {
+        boolean accountBound = request.required().stream().anyMatch(ACCOUNT_BOUND::contains)
+                || request.optional().stream().anyMatch(ACCOUNT_BOUND::contains);
+        if (!accountBound || request.tenantId() == null || request.bookId() == null) {
+            return null;
+        }
+        Optional<UUID> player = transaction.snapshot(() -> session(request)
+                .filter(session -> Authorization.audience(session) == Audience.PLAYER)
+                .map(Sessions.Session::subjectId));
+        return player.map(
+                        subject -> new Looked(subject, accounts.account(request.tenantId(), request.bookId(), subject)))
+                .orElse(null);
+    }
+
+    private Optional<Sessions.Session> session(Request request) {
+        if (request.handle() == null) {
+            return Optional.empty();
+        }
+        String host = request.host() == null ? null : request.host().toLowerCase(java.util.Locale.ROOT);
+        return sessions.find(Digests.sha256Hex(request.handle())).filter(found -> Objects.equals(found.host(), host));
     }
 
     private static ScopeKind validate(Request request) {
@@ -196,13 +223,9 @@ public class Evaluations {
         return kind;
     }
 
-    private Optional<Finding> find(Request request, ScopeKind kind, Instant now) {
-        if (request.handle() == null) {
-            return Optional.empty();
-        }
-        Optional<Sessions.Session> session = sessions.find(Digests.sha256Hex(request.handle()));
-        String host = request.host() == null ? null : request.host().toLowerCase(java.util.Locale.ROOT);
-        if (session.isEmpty() || !Objects.equals(session.get().host(), host)) {
+    private Optional<Finding> find(Request request, ScopeKind kind, Instant now, Looked looked) {
+        Optional<Sessions.Session> session = session(request);
+        if (session.isEmpty()) {
             return Optional.empty();
         }
         Subjects.Subject subject = subjects.find(session.get().subjectId()).orElseThrow();
@@ -221,7 +244,7 @@ public class Evaluations {
                     liveness.endsIt(),
                     liveness.end()));
         }
-        return Optional.of(judge(request, kind, now, session.get(), subject, epoch, liveness));
+        return Optional.of(judge(request, kind, now, session.get(), subject, epoch, liveness, looked));
     }
 
     /** Steps 3 to 9. */
@@ -232,7 +255,8 @@ public class Evaluations {
             Sessions.Session session,
             Subjects.Subject subject,
             long epoch,
-            Authorization.Liveness liveness) {
+            Authorization.Liveness liveness,
+            Looked looked) {
         Audience audience = Authorization.audience(session);
         List<String> asked = new ArrayList<>(request.required());
         asked.addAll(request.optional());
@@ -263,8 +287,16 @@ public class Evaluations {
                 denied = assurance(permission, session, audience, enrolled, now);
             }
             if (denied == null && ACCOUNT_BOUND.contains(name)) {
-                accountId = accounts.account(subject.id(), request.bookId()).orElse(null);
-                denied = accountId == null ? forbidden("NO_ACCOUNT") : null;
+                // An answer about another subject than the one of this snapshot is no answer.
+                PlayerAccounts.Lookup lookup =
+                        looked != null && looked.subjectId().equals(subject.id()) ? looked.lookup() : null;
+                if (lookup == null || lookup.status() == PlayerAccounts.Status.UNAVAILABLE) {
+                    denied = unavailable();
+                } else if (lookup.status() == PlayerAccounts.Status.NONE) {
+                    denied = forbidden("NO_ACCOUNT");
+                } else {
+                    accountId = lookup.accountId();
+                }
             }
             if (denied == null) {
                 permitted.add(name);
@@ -329,6 +361,12 @@ public class Evaluations {
 
     private static Refusal forbidden(String reason) {
         return new Refusal(reason, Problem.forbidden());
+    }
+
+    private static Refusal unavailable() {
+        return new Refusal(
+                "ACCOUNT_UNAVAILABLE",
+                new Problem(ErrorKind.UNAVAILABLE, "ACCOUNT_UNAVAILABLE", "The account cannot be read", true));
     }
 
     private static Refusal unseen(String reason) {

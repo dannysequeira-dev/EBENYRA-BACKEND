@@ -93,6 +93,14 @@ until [ "$(psql_admin db_tenancy_policy -c "SELECT count(*) FROM identity_witnes
   [ "$tries" -lt 30 ] || fail "S01 did not copy the facts of identity"
   sleep 2
 done
+# S03 holds player security too, and the import waits for both.
+tries=0
+until [ "$(psql_admin db_player_account -c "SELECT count(*) FROM identity_witness \
+  WHERE facts_position >= $head AND number > 0 AND copied_at IS NOT NULL")" = 1 ]; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 30 ] || fail "S03 did not copy the facts of identity"
+  sleep 2
+done
 compose stop --timeout 30 identity >/dev/null 2>&1
 psql_admin postgres -c "DROP DATABASE $DB WITH (FORCE)" >/dev/null
 psql_admin postgres -c "CREATE DATABASE $DB OWNER identity_owner" >/dev/null
@@ -110,11 +118,11 @@ compose up --detach --no-deps --wait --wait-timeout 120 identity >/dev/null 2>&1
 expect 503 /sessions/current "{\"handle\":\"$ENDED\"}"
 psql_admin "$DB" -c "SET ROLE identity_owner" -c "UPDATE security_epoch SET epoch = $EBENYRA_IDENTITY_EPOCH_FLOOR" \
   >/dev/null
-# The new epoch admits nothing until what S01 holds is imported (C3 clarification 15); it runs on its own.
+# The new epoch admits nothing until what S01 and S03 hold is imported (C3 clarification 15); it runs on its own.
 tries=0
 until send /sessions/current "{\"handle\":\"$ENDED\"}" | grep -q " 403"; do
   tries=$((tries + 1))
-  [ "$tries" -lt 30 ] || fail "the import from S01 did not complete"
+  [ "$tries" -lt 30 ] || fail "the import from S01 and S03 did not complete"
   sleep 2
 done
 expect 403 /sessions/current "{\"handle\":\"$KEPT\"}"

@@ -26,6 +26,11 @@
     </dependency>
     <dependency>
       <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-player-account</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
       <scope>test</scope>
     </dependency>

@@ -12,6 +12,7 @@ Synthetic sandbox only (Spec 012 C1). No production, availability or recovery-ob
 | `EBENYRA_IDENTITY_EPOCH_FLOOR` | lowest epoch of S02 whose contexts are accepted, default 1 |
 | `EBENYRA_CALLER_EDGE_SHA256` | digest of the delegating caller; it holds nothing of its own |
 | `EBENYRA_CALLER_IDENTITY_SHA256` | digest of the token of S02 (`directory.read`, `subject-security.read`) |
+| `EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256` | digest of the token of S03 (`directory.read`) |
 | `ebenyra.tenancy.rollout-workloads` | serving workloads to attest before an activation |
 | `ebenyra.tenancy.max-books-per-tenant`, `max-books` | 100 and 500; never above 500 |
 

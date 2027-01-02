@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -26,13 +27,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The import of a new epoch (C3 clarification 15, ADR-032). What S01 read before the restore only ever restricts: a
+ * The import of a new epoch (C3 clarification 15, ADR-032). It reads every witness, S01 and S03, and applies nothing
+ * before all of them answered. What they read before the restore only ever restricts: a
  * lock, a disabling or a change of credentials that the backup does not hold locks or disables the subject again, marks
  * are set again and the newest recovery key of each tenant is kept, so that an older one signs nothing. A lost enabling
  * leaves the grants waiting for their tenant, as the enabling did. Nothing is unlocked, unmarked or granted by it.
  *
- * <p>The import stays pending when S01 witnessed nothing, holds that the history differs, or has a copy that ends before
- * the backup does. Only a statement of both offline authority keys imports what S01 holds nevertheless.
+ * <p>The import stays pending when a witness witnessed nothing, holds that the history differs, or has a copy that ends
+ * before the backup does. Only a statement of both offline authority keys imports what they hold nevertheless.
  */
 public class Restoration {
 
@@ -41,6 +43,7 @@ public class Restoration {
     private static final List<String> STATES =
             List.of("SubjectLocked", "SubjectUnlocked", "SubjectDisabled", "SubjectEnabled");
     private static final Set<String> LIFTING = Set.of("SubjectUnlocked", "SubjectEnabled");
+    private static final Set<String> RENEWING = Set.of("CredentialChanged", "SubjectUnlocked");
     private static final String OVERRIDE = "IMPORT_OVERRIDE";
     private static final Duration LONGEST = Duration.ofHours(24);
 
@@ -50,7 +53,7 @@ public class Restoration {
     private final Subjects subjects;
     private final Governance governance;
     private final Records records;
-    private final SubjectSecuritySource source;
+    private final List<SubjectSecuritySource> sources;
     private final AuthorityKeys authorityKeys;
     private final Invitations invitations;
     private final Bootstrap.Settings settings;
@@ -64,7 +67,7 @@ public class Restoration {
             Subjects subjects,
             Governance governance,
             Records records,
-            SubjectSecuritySource source,
+            List<SubjectSecuritySource> sources,
             AuthorityKeys authorityKeys,
             Invitations invitations,
             Bootstrap.Settings settings,
@@ -75,7 +78,7 @@ public class Restoration {
         this.subjects = subjects;
         this.governance = governance;
         this.records = records;
-        this.source = source;
+        this.sources = List.copyOf(sources);
         this.authorityKeys = authorityKeys;
         this.invitations = invitations;
         this.settings = settings;
@@ -88,8 +91,8 @@ public class Restoration {
         if (seen.imported() >= seen.security()) {
             return;
         }
-        List<SubjectSecuritySource.Page> pages = read();
-        String shortfall = shortfall(pages.getFirst().witness(), seen);
+        List<List<SubjectSecuritySource.Page>> read = read();
+        String shortfall = shortfall(read, seen);
         if (shortfall != null) {
             if (!shortfall.equals(waitingFor)) {
                 LOG.error("The import of security epoch {} waits: {}", seen.security(), shortfall);
@@ -100,7 +103,7 @@ public class Restoration {
         transaction.run(() -> {
             Journal.Epochs held = journal.lockEpochsForOpening();
             if (held.security() == seen.security() && held.imported() < held.security()) {
-                apply(pages, held, "SYSTEM", null, "epoch.import", "");
+                apply(read, held, "SYSTEM", null, "epoch.import", "");
             }
         });
     }
@@ -122,8 +125,8 @@ public class Restoration {
         if (statement == null) {
             throw refused();
         }
-        List<SubjectSecuritySource.Page> pages = read();
-        String shortfall = shortfall(pages.getFirst().witness(), seen);
+        List<List<SubjectSecuritySource.Page>> read = read();
+        String shortfall = shortfall(read, seen);
         transaction.run(() -> {
             Journal.Epochs held = journal.lockEpochsForOpening();
             if (held.security() != seen.security()
@@ -132,7 +135,7 @@ public class Restoration {
                 throw refused();
             }
             apply(
-                    pages,
+                    read,
                     held,
                     "AUTHORITY_KEYS",
                     statement.id().toString(),
@@ -159,7 +162,15 @@ public class Restoration {
                 && !statement.expires().isAfter(now.plus(LONGEST));
     }
 
-    /** Why what S01 holds is not enough for this backup, or null when it is. */
+    private static String shortfall(List<List<SubjectSecuritySource.Page>> read, Journal.Epochs held) {
+        return read.stream()
+                .map(pages -> shortfall(pages.getFirst().witness(), held))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** Why what a witness holds is not enough for this backup, or null when it is. */
     private static String shortfall(SubjectSecuritySource.Witness witness, Journal.Epochs held) {
         if (witness == null || witness.number() == 0 || witness.copiedAt() == null) {
             return "NOTHING_WITNESSED";
@@ -171,7 +182,11 @@ public class Restoration {
         return behind ? "COPY_BEHIND_BACKUP" : null;
     }
 
-    private List<SubjectSecuritySource.Page> read() {
+    private List<List<SubjectSecuritySource.Page>> read() {
+        return sources.stream().map(Restoration::read).toList();
+    }
+
+    private static List<SubjectSecuritySource.Page> read(SubjectSecuritySource source) {
         List<SubjectSecuritySource.Page> pages = new ArrayList<>();
         UUID after = null;
         do {
@@ -183,7 +198,7 @@ public class Restoration {
     }
 
     private void apply(
-            List<SubjectSecuritySource.Page> pages,
+            List<List<SubjectSecuritySource.Page>> read,
             Journal.Epochs held,
             String actorKind,
             String actorId,
@@ -191,6 +206,8 @@ public class Restoration {
             String note) {
         long epoch = held.security();
         var now = clock.instant();
+        List<SubjectSecuritySource.Page> pages =
+                read.stream().flatMap(List::stream).toList();
         for (SubjectSecuritySource.Page page : pages) {
             page.marks().forEach(tenant -> {
                 governance.lockTenant(tenant);
@@ -246,8 +263,8 @@ public class Restoration {
                 governance.raiseVersion(null);
             }
         }
-        boolean lostCredential =
-                facts.stream().anyMatch(fact -> "CredentialChanged".equals(fact.type()) && lost(fact, held));
+        // A lost unlock counts like a lost change of credentials: nothing usable from before it stays (C4).
+        boolean lostCredential = facts.stream().anyMatch(fact -> RENEWING.contains(fact.type()) && lost(fact, held));
         if (!lostRestriction && !lostCredential) {
             return false;
         }

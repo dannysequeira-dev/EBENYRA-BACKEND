@@ -151,3 +151,33 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, service: identity}
             exp_annotations: {summary: "identity refused a containment above the hourly limit"}
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_players_closed{service="player-account"}'
+        values: '1x20'
+      - series: 'ebenyra_players_identity_alarm{service="player-account"}'
+        values: '1x20'
+      - series: 'ebenyra_players_protective_requests_open{service="player-account"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PlayersClosed
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: PlayersClosed
+        exp_alerts:
+          - exp_labels: {severity: critical, service: player-account}
+            exp_annotations: {summary: "player-account is closed; its security epoch is missing or below the floor"}
+      - eval_time: 1m
+        alertname: PlayersIdentityHistoryDiffers
+        exp_alerts:
+          - exp_labels: {severity: critical, service: player-account}
+            exp_annotations: {summary: "player-account was shown another identity history; it answers no account"}
+      - eval_time: 10m
+        alertname: PlayersProtectiveRequestWaiting
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: PlayersProtectiveRequestWaiting
+        exp_alerts:
+          - exp_labels: {severity: warning, service: player-account}
+            exp_annotations: {summary: "player-account holds a protective request without a case"}

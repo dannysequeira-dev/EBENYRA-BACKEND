@@ -1,0 +1,132 @@
+spring:
+  application:
+    name: player-account
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: player_account_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
+  jpa:
+    # Flyway owns the schema: the mapping is only checked against it.
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: player_account_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/player_account
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  # Metrics are scraped in Prometheus format; traces export over OTLP only when configured.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  players:
+    # Empty: no context is accepted, no requester is confirmed and S02 is not witnessed.
+    identity-url: ${EBENYRA_IDENTITY_URL:}
+    identity-token: ${EBENYRA_IDENTITY_TOKEN:}
+    # Empty: no book can be read, so nobody joins.
+    tenancy-url: ${EBENYRA_TENANCY_URL:}
+    tenancy-token: ${EBENYRA_TENANCY_TOKEN:}
+    # Named by a statement that clears an alarm of the witness. Empty: nothing is cleared.
+    environment: ${EBENYRA_ENVIRONMENT:}
+    deployment: ${EBENYRA_DEPLOYMENT:}
+    # No default: the operator states it, and raises it first when restoring.
+    security-epoch-floor: ${EBENYRA_SECURITY_EPOCH_FLOOR}
+    # The same value that S02 is configured with.
+    terms-version: ${EBENYRA_TERMS_VERSION:sandbox-1}
+    number-start: 1001
+    number-block: 1000000
+    reveals-per-hour: 30
+    # Without a key no private field is written or revealed.
+    profile-keys:
+      "1": ${EBENYRA_PROFILE_KEY_1:}
+    profile-key-version: 1
+    # None of S04, S05 and S18 exists: without an address the answer is UNAVAILABLE, and an answer is never a
+    # permission.
+    eligibility:
+      s04-url: ${EBENYRA_ELIGIBILITY_S04_URL:}
+      s05-url: ${EBENYRA_ELIGIBILITY_S05_URL:}
+      s18-url: ${EBENYRA_ELIGIBILITY_S18_URL:}
+  auth:
+    callers:
+      # S02 asks for the account of a subject, and reads what S03 holds of player security for its import after a
+      # restore. Without a configured digest no token matches.
+      identity:
+        token-sha256: ${EBENYRA_CALLER_IDENTITY_SHA256:0000000000000000000000000000000000000000000000000000000000000000}
+        permissions:
+          - "players:account.lookup"
+          - "players:subject-security.read"
+      # Hands over a statement of the authority keys. The signatures decide; without a digest no token matches.
+      recovery-operator:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256:0000000000000000000000000000000000000000000000000000000000000001}
+        permissions:
+          - "players:witness.clear"
+      # The edge, which the API gateway becomes in C5. It holds nothing of its own.
+      api-gateway:
+        token-sha256: ${EBENYRA_CALLER_EDGE_SHA256:0000000000000000000000000000000000000000000000000000000000000002}
+  delegated-context:
+    audience: player-account
+    # Without S02 no key is read and every context is refused.
+    jwks-url: ${EBENYRA_IDENTITY_URL:https://identity.invalid}/internal/v1/identity/jwks
+    jwks-token: ${EBENYRA_IDENTITY_TOKEN:}
+    epoch-floor: ${EBENYRA_IDENTITY_EPOCH_FLOOR:1}
+    presenters:
+      api-gateway:
+        permissions:
+          - "account:self.read"
+          - "account:self.join"
+          - "account:self.update"
+          - "account:self.protect"
+          - "account:self.close"
+          - "players:read"
+          - "players:cross-book.read"
+          - "players:reveal"
+          - "players:profile.write"
+          - "players:restrict"
+          - "players:restrict.commercial"
+          - "players:restrict.compliance"
+          - "players:restrict.protective"
+          - "players:case.open"
+          - "players:release"
+          - "players:close"
+          - "players:agent.assign"
+          - "players:recovery.release"

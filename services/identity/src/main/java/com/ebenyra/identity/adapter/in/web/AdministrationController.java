@@ -349,6 +349,15 @@ public class AdministrationController {
         return feeds.staffSecurity(epoch, after);
     }
 
+    @GetMapping("/player-security-facts")
+    public SecurityFeeds.SubjectPage playerSecurity(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestParam(required = false) Long epoch,
+            @RequestParam(defaultValue = "0") long after) {
+        require(caller, "identity:player-security.read");
+        return feeds.playerSecurity(epoch, after);
+    }
+
     @GetMapping("/tenant-recovery")
     public Map<String, Object> tenantRecovery(@RequestAttribute(Caller.ATTRIBUTE) Caller caller) {
         require(caller, "identity:tenant-recovery.read");

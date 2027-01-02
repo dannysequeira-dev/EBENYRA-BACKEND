@@ -9,8 +9,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * What S02 tells the services that witness it (T309): the security chain, the security facts of staff subjects (never of
- * players) and what of the tenant recovery a restore of S02 must not revive or forget.
+ * What S02 tells the services that witness it (T309): the security chain, the security facts of subjects (staff for S01,
+ * players for S03) and what of the tenant recovery a restore of S02 must not revive or forget.
  */
 public class SecurityFeeds {
 
@@ -56,6 +56,15 @@ public class SecurityFeeds {
     }
 
     public SubjectPage staffSecurity(Long epoch, long after) {
+        return security(epoch, after, false);
+    }
+
+    /** The same facts of players, for S03. */
+    public SubjectPage playerSecurity(Long epoch, long after) {
+        return security(epoch, after, true);
+    }
+
+    private SubjectPage security(Long epoch, long after, boolean players) {
         epochs.requireOpen();
         return transaction.readOnly(() -> {
             long current = journal.epochs().security();
@@ -69,7 +78,8 @@ public class SecurityFeeds {
                     next,
                     read.stream()
                             // Players belong to a tenant; a fact of staff names none.
-                            .filter(fact -> SUBJECT_SECURITY.contains(fact.type()) && fact.tenantId() == null)
+                            .filter(fact ->
+                                    SUBJECT_SECURITY.contains(fact.type()) && (fact.tenantId() != null) == players)
                             .map(fact -> new SubjectFact(
                                     fact.position(),
                                     fact.aggregateId().toString(),

@@ -67,11 +67,11 @@ reviewed or accepted. T101 covers the ADRs added at C0. T108 and T111 stay open:
 
 ## C4 — Player account
 
-- [ ] T401 Register S03; schema, epoch, hold, witness of S02, copy of player security facts, backup and restore, gap in numbers; evaluation of row-level security.
-- [ ] T402 Joining, uniqueness, numbers (A-PLY-01, 02, 03); evidence of ADR-027 (A-PLY-14).
+- [x] T401 Register S03; schema, epoch, hold, witness of S02, copy of player security facts, backup and restore, gap in numbers; evaluation of row-level security.
+- [x] T402 Joining, uniqueness, numbers (A-PLY-01, 02, 03); evidence of ADR-027 (A-PLY-14).
 - [ ] T403 States, classes of restriction, closure, reopening, protective case, states of the book (A-PLY-05, 06, 10, 11, 15, 16).
-- [ ] T404 Eligibility with a synthetic authority as a separate process (A-PLY-08, 09).
-- [ ] T405 Staff search, masking, reveal (A-PLY-12). Account claim in contexts (A-PLY-04).
+- [x] T404 Eligibility with a synthetic authority as a separate process (A-PLY-08, 09).
+- [x] T405 Staff search, masking, reveal (A-PLY-12). Account claim in contexts (A-PLY-04).
 - [ ] T406 Evidence, both gates.
 
 ## C5 — Gateway

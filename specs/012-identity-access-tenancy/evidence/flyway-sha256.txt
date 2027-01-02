@@ -9,3 +9,5 @@
 87e65a8040241c084bde8bb208fe4bcc18a0cf8a0d72d45d76186e5865f0510d *services/tenancy-policy/src/main/resources/db/tenancy_policy/V4__attribution.sql
 25b6b1daaaebe222ad9173f4198473bccde9c8aad1c01b18edbb9578ae94f1ff *services/identity/src/main/resources/db/identity/V6__platform_roles.sql
 b08ca2cf8e3006fbdb5716c0bf30d9b2216f3129ad2cf1b93fd68708e0f5f4f2 *services/tenancy-policy/src/main/resources/db/tenancy_policy/V5__witness_reach.sql
+6b01aa464f15d37771f2d5810a7a6d6d9daf3baed35045c27b1c07b313bd9d63 *services/player-account/src/main/resources/db/player_account/V1__player_account.sql
+e7a38c2d417e4d255af4bf2c508574540e75fcd35ccba126f2a1bd2421568e35 *services/identity/src/main/resources/db/identity/V7__player_account.sql

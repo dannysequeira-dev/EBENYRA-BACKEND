@@ -128,6 +128,20 @@ groups:
         expr: ebenyra_tenancy_identity_alarm == 1
         labels: {severity: critical}
         annotations: {summary: "{{ $labels.service }} was shown another identity history; it confirms nothing"}
+      - alert: PlayersClosed
+        expr: ebenyra_players_closed == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} is closed; its security epoch is missing or below the floor"}
+      - alert: PlayersIdentityHistoryDiffers
+        expr: ebenyra_players_identity_alarm == 1
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} was shown another identity history; it answers no account"}
+      - alert: PlayersProtectiveRequestWaiting
+        expr: ebenyra_players_protective_requests_open > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} holds a protective request without a case"}
       - alert: IdentityImportPending
         expr: ebenyra_identity_import_pending == 1
         for: 5m

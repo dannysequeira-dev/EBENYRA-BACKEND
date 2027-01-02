@@ -8,12 +8,14 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 
-/** Reads S01 with the credential of S02. */
+/** Reads what a witness of S02, which is S01 or S03, holds, with the credential of S02. */
 public final class HttpSubjectSecuritySource implements SubjectSecuritySource {
 
     private final RestClient client;
+    private final String path;
 
-    public HttpSubjectSecuritySource(String url, String token) {
+    public HttpSubjectSecuritySource(String url, String token, String path) {
+        this.path = path;
         if (url == null || url.isBlank()) {
             this.client = null;
             return;
@@ -37,11 +39,11 @@ public final class HttpSubjectSecuritySource implements SubjectSecuritySource {
             throw new IllegalStateException("No import source is configured");
         }
         Page page = client.get()
-                .uri("/internal/v1/tenancy/subject-security" + (after == null ? "" : "?after=" + after))
+                .uri(path + (after == null ? "" : "?after=" + after))
                 .retrieve()
                 .body(Page.class);
         if (page == null) {
-            throw new IllegalStateException("S01 answered nothing");
+            throw new IllegalStateException("A witness answered nothing");
         }
         return page;
     }

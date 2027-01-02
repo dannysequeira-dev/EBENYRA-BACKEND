@@ -94,6 +94,11 @@ ebenyra:
         permissions:
           - "tenancy:directory.read"
           - "tenancy:subject-security.read"
+      # S03 reads the state and the registration policy of a book before a player joins it.
+      player-account:
+        token-sha256: ${EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256:0000000000000000000000000000000000000000000000000000000000000003}
+        permissions:
+          - "tenancy:directory.read"
       # Hands over a statement of the authority keys. The signatures decide; without a digest no token matches.
       recovery-operator:
         token-sha256: ${EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256:0000000000000000000000000000000000000000000000000000000000000001}

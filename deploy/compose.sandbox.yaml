@@ -197,15 +197,15 @@ services:
     environment:
       POSTGRES_USER: catalog_admin
       POSTGRES_PASSWORD: catalog-admin-synthetic
-      EBENYRA_SERVICES: "tenancy_policy sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query identity"
+      EBENYRA_SERVICES: "tenancy_policy sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query identity player_account"
       EBENYRA_APP_TRANSACTION_TIMEOUT: "5s"
     volumes:
       - ./postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
       - catalogpgdata:/var/lib/postgresql
-    # tenancy-policy and identity reach their databases here over the identity network.
+    # tenancy-policy, identity and player-account reach their databases here over the identity network.
     networks: [catalog-data, identity]
-    # Eleven services with a pool of ten connections each, plus migrations: above the default of 100.
-    command: ["postgres", "-c", "max_connections=170"]
+    # Twelve services with a pool of ten connections each, plus migrations: above the default of 100.
+    command: ["postgres", "-c", "max_connections=185"]
     mem_limit: 448m
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "catalog_admin"]
@@ -230,6 +230,7 @@ services:
       EBENYRA_DB_OWNER_PASSWORD: tenancy_policy-owner-synthetic
       EBENYRA_SECURITY_EPOCH_FLOOR: ${EBENYRA_SECURITY_EPOCH_FLOOR:-1}
       EBENYRA_CALLER_IDENTITY_SHA256: ad708bda9b207d3ed1fdc3cbcdacd51851c4b283e6f042ecc48c2ce47655b64c
+      EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256: c1631e1c03fc8285c75f81a0bbf8b29bba22db0df3a3f2708255c8ead4915871
       # S02: witnessed, asked about the person behind a change, and the keys of its delegated contexts.
       EBENYRA_IDENTITY_URL: http://identity:8080
       EBENYRA_IDENTITY_TOKEN: synthetic-sandbox-tenancy-identity-token
@@ -260,9 +261,39 @@ services:
       EBENYRA_TENANCY_URL: http://tenancy-policy:8080
       EBENYRA_TENANCY_TOKEN: synthetic-sandbox-identity-directory-token
       EBENYRA_ATTEMPT_PEPPER: synthetic-sandbox-identity-attempt-pepper
+      # S03: asked for the account of a player, and read for the import after a restore.
+      EBENYRA_PLAYER_ACCOUNT_URL: http://player-account:8080
+      EBENYRA_PLAYER_ACCOUNT_TOKEN: synthetic-sandbox-identity-player-account-token
+      EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256: 85594f7e380778a8efdde63a0d04267b8d433351035f9e59067f25bccedbd5b8
       # The only caller: the edge, which the API gateway becomes in C5.
       EBENYRA_CALLER_EDGE_SHA256: 70737525b6ed62f6367d445249c3989de2252ccd7e589fa5c3edcd28a8640d37
       EBENYRA_CALLER_TENANCY_POLICY_SHA256: 8e2c0dff6eecdd07ec48389fc78aa2e9e06551460f2458cf0f6f4b4c7ea48a41
+    networks: [identity, observability]
+
+  # S03 (Spec 012, C4). Its own database and roles in the catalog cluster; it joins no financial, money or control
+  # network. S04, S05 and S18 do not exist, so no eligibility answer is ever a permission. No profile key is set: no
+  # private field is written or revealed in the sandbox.
+  player-account:
+    <<: *service
+    image: ebenyra/player-account:local
+    build: {context: .., dockerfile: services/player-account/Dockerfile}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_player_account
+      EBENYRA_DB_APP_PASSWORD: player_account-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: player_account-owner-synthetic
+      EBENYRA_SECURITY_EPOCH_FLOOR: ${EBENYRA_PLAYERS_EPOCH_FLOOR:-1}
+      EBENYRA_IDENTITY_URL: http://identity:8080
+      EBENYRA_IDENTITY_TOKEN: synthetic-sandbox-player-account-identity-token
+      EBENYRA_IDENTITY_EPOCH_FLOOR: ${EBENYRA_IDENTITY_EPOCH_FLOOR:-1}
+      EBENYRA_TENANCY_URL: http://tenancy-policy:8080
+      EBENYRA_TENANCY_TOKEN: synthetic-sandbox-player-account-directory-token
+      EBENYRA_CALLER_IDENTITY_SHA256: 7bd7b01c0838a11d5b145fc680caef9fb49c9e381963676f6e502bc03925bc89
+      # The edge, which the API gateway becomes in C5. S02 signs no context here, so no person can command.
+      EBENYRA_CALLER_EDGE_SHA256: 9f06cde19bdba545ada5900e8f337b99f630cc4729860c4540cef76ac9c8eb0a
     networks: [identity, observability]
 
   sports-catalog:

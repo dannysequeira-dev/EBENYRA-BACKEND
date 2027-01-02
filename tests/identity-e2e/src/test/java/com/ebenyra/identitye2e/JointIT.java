@@ -40,7 +40,7 @@ class JointIT {
     @TestConfiguration(proxyBeanMethods = false)
     static class None {}
 
-    private static final class Link {
+    static final class Link {
         private final HttpClient http = HttpClient.newHttpClient();
         private final HttpServer server = IdentityStack.serve(this::forward);
         volatile String target;

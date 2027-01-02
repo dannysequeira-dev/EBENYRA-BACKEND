@@ -6,7 +6,7 @@ top=$(git rev-parse --show-toplevel) || { echo "Not inside a git work tree." >&2
 cd "$top" || { echo "Cannot enter $top." >&2; exit 1; }
 
 TRIVY=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-SERVICES="wallet ledger transactions reconciliation recovery-control tenancy-policy identity sports-catalog event-lifecycle market-catalog probability-model pricing-engine sports-feed-adapter trading-operations market-publication experience-query api-gateway websocket-gateway"
+SERVICES="wallet ledger transactions reconciliation recovery-control tenancy-policy identity player-account sports-catalog event-lifecycle market-catalog probability-model pricing-engine sports-feed-adapter trading-operations market-publication experience-query api-gateway websocket-gateway"
 # The sandbox is opened with keys that are generated here, each run, and never committed. They live
 # in this directory until the run ends.
 RECOVERY=.artifacts/recovery
@@ -336,6 +336,7 @@ pass "every database restored with identical data and isolation; services and re
 sh scripts/catalog-smoke.sh ebenyra-smoke
 sh scripts/tenancy-smoke.sh ebenyra-smoke
 sh scripts/identity-smoke.sh ebenyra-smoke
+sh scripts/player-account-smoke.sh ebenyra-smoke
 if compose logs $SERVICES 2>/dev/null | grep -Eq 'synthetic-sandbox-[a-z-]+-token|synthetic-[a-z-]+-(invalidation-token|secret)|-(app|owner)-synthetic'; then
   fail "a credential appears in service logs after traffic"
 fi

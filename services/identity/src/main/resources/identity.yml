@@ -68,6 +68,13 @@ ebenyra:
           - "identity:tenant-recovery.read"
           - "identity:operator-change"
           - "identity:standing-authority"
+      # S03 witnesses the security chain, keeps a copy of the security facts of players and asks about requesters.
+      player-account:
+        token-sha256: ${EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256:0000000000000000000000000000000000000000000000000000000000000004}
+        permissions:
+          - "identity:security-chain.read"
+          - "identity:player-security.read"
+          - "identity:standing-authority"
   identity:
     # No default: the operator states it, and raises it first when restoring.
     security-epoch-floor: ${EBENYRA_SECURITY_EPOCH_FLOOR}
@@ -84,6 +91,9 @@ ebenyra:
     tenancy-url: ${EBENYRA_TENANCY_URL:}
     tenancy-token: ${EBENYRA_TENANCY_TOKEN:}
     directory-max-age: 5s
+    # Empty: no permission bound to an account is given, and a new security epoch is not imported.
+    player-account-url: ${EBENYRA_PLAYER_ACCOUNT_URL:}
+    player-account-token: ${EBENYRA_PLAYER_ACCOUNT_TOKEN:}
     # Empty: registration and recovery are refused.
     mail-url: ${EBENYRA_MAIL_URL:}
     mail-token: ${EBENYRA_MAIL_TOKEN:}
@@ -122,6 +132,11 @@ ebenyra:
         - "tenancy:book.activate"
         - "tenancy:domain.write"
         - "tenancy:policy.write"
+      player-account:
+        - "players:release"
+        - "players:close"
+        - "players:agent.assign"
+        - "players:recovery.release"
     # None is configured before the gateway exists (C5): ebenyra.identity.presenters.<caller>.targets.<service> lists
     # what the caller may ask, and ebenyra.identity.askers.<caller> what it may ask standing authority about.
     limits:

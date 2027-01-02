@@ -4,7 +4,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** What S01 holds of the security of staff (ADR-032), read after a restore. Asked outside any transaction. */
+/**
+ * What a witness holds of the security of subjects (ADR-032): S01 of staff, S03 of players. Read after a restore, outside
+ * any transaction.
+ */
 public interface SubjectSecuritySource {
 
     /** @param next the subject to read after, or null when this is the last page */
@@ -17,7 +20,7 @@ public interface SubjectSecuritySource {
     }
 
     /**
-     * How far the copy of S01 reaches.
+     * How far the copy of the witness reaches.
      *
      * @param number the last number of the security chain that S01 witnessed; 0 when it witnessed none
      * @param copiedAt when the copy last reached the end of what S02 held, or null when it never did
@@ -29,6 +32,6 @@ public interface SubjectSecuritySource {
 
     record Key(UUID tenantId, int version, String fingerprint) {}
 
-    /** Fails when S01 is unconfigured or does not answer: the service then stays closed. */
+    /** Fails when the witness is unconfigured or does not answer: the import then stays pending. */
     Page read(UUID after);
 }

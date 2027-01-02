@@ -297,3 +297,39 @@ Gaps found when C3 was planned in detail. Each takes the stricter option.
 20. Limits on lock and disable follow F012-09; bulk session revocation covers at most 500.
 21. A CRITICAL action needs the highest enrolled level, at least L2, within 5 minutes.
 22. No human path is deployed in C3: images name no authority keys and the gateway comes in C5.
+
+## C4 clarifications
+
+Decisions of C4 (S03 player-account). Where they differ from a contract or an earlier section, they hold.
+
+1. **S02 does not call S03 inside a transaction.** An evaluation that asks for an account permission resolves session
+   and subject in one snapshot, asks S03 outside any transaction, and judges everything again in a second snapshot that
+   has to find the same subject. `iat` stays the time at the start. An S03 that is not configured or does not answer is
+   `ACCOUNT_UNAVAILABLE` (503, retryable) for a required permission and leaves an optional one out.
+2. **The class of a restriction is enforced.** `players:restrict` is taken together with `players:restrict.commercial`,
+   `.compliance` or `.protective` (S02 V7). The role templates that restrict or delegate have a second version; a grant
+   of the first version restricts nobody until it is granted again.
+3. **The release of the recovery hold** is `players:recovery.release`: critical, two people, held by **no** role
+   template. Until the owner names the holders, a hold stays. This is a release blocker.
+4. **S02 imports a new epoch only after S01 and S03 were read.** S03 gets the security facts of players from
+   `/internal/v1/identity/player-security-facts` with `identity:player-security.read` (not `identity:facts`). A missing
+   or silent S03 leaves the import pending. What is imported only restricts.
+5. **A lost `SubjectUnlocked`** counts like a lost change of credentials: the subject is locked after the restore.
+6. **S03 owns its outbox** (the epoch is part of the event identifier; a fact of tenant scope names no book). There is no
+   `ProtectiveCaseEnded` and no column to end a case or decline a request. A reopened account is `SUSPENDED` by a
+   commercial suspension, also when nothing else is outstanding. A `PERMITTED` of S04, S05 or S18 is treated as
+   `UNAVAILABLE`/`NOT_MATERIALIZED` while they do not exist. The terms version is a configured value equal to that of
+   S02. Row-level security is enabled on the tenant tables as a second layer only.
+7. **The guard row of the identity in the realm** is locked by every restriction, closure, lifting and reopening, not
+   only by joining, protection and cases.
+8. **Open:** the staff lock and unlock of a player (`identity:player.*`) is not built by C4.
+9. **Holds and protection.** On hold are joining again, preferences, profile, lifting, reopening, closure by staff,
+   agent assignment. Restrictions, suspensions, cases, self-protection and the player's own request to close still work:
+   they only take away. After the release, an account of an earlier epoch stays `PROTECTION_UNKNOWN`, and its
+   eligibility is never `PERMITTED`.
+10. **The book is read one at a time** from `/internal/v1/tenancy/directory/books/{id}` when a player joins, outside the
+    transaction. It is not the chained feed: S03 witnesses S02 and not S01, and an S01 that does not answer means that
+    nobody joins.
+11. **Closure.** A player's closure takes effect at once unless the account is suspended; then it is a request, and a
+    closure that staff approve for it is recorded `BY_PLAYER`. A protective closure also needs
+    `players:restrict.protective`.

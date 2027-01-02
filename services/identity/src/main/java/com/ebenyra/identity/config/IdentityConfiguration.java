@@ -2,7 +2,7 @@ package com.ebenyra.identity.config;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.identity.adapter.in.web.Pace;
-import com.ebenyra.identity.adapter.out.accounts.UnavailablePlayerAccounts;
+import com.ebenyra.identity.adapter.out.accounts.HttpPlayerAccounts;
 import com.ebenyra.identity.adapter.out.blocklist.ResourceBlocklist;
 import com.ebenyra.identity.adapter.out.crypto.AesSecretSealer;
 import com.ebenyra.identity.adapter.out.crypto.Argon2PasswordHasher;
@@ -90,6 +90,7 @@ import com.ebenyra.identity.application.port.Subjects;
 import com.ebenyra.identity.domain.Limits;
 import com.ebenyra.infrastructure.platform.TransportProperties;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -167,12 +168,6 @@ public class IdentityConfiguration {
     }
 
     @Bean
-    SubjectSecuritySource subjectSecuritySource(IdentityProperties properties, TransportProperties transport) {
-        requireTransport(properties, transport);
-        return new HttpSubjectSecuritySource(properties.tenancyUrl(), properties.tenancyToken());
-    }
-
-    @Bean
     Restoration restoration(
             UnitOfWork transaction,
             EpochGate epochs,
@@ -180,11 +175,21 @@ public class IdentityConfiguration {
             Subjects subjects,
             Governance governance,
             Records records,
-            SubjectSecuritySource source,
+            TransportProperties transport,
+            @Value("${ebenyra.identity.player-account-url:}") String playerAccountUrl,
+            @Value("${ebenyra.identity.player-account-token:}") String playerAccountToken,
             AuthorityKeys authorityKeys,
             Invitations invitations,
             IdentityProperties properties,
             Clock clock) {
+        requireTransport(properties, transport);
+        requireTransport(playerAccountUrl, transport);
+        // Every witness of S02 has to answer before a new epoch is imported.
+        List<SubjectSecuritySource> witnesses = List.of(
+                new HttpSubjectSecuritySource(
+                        properties.tenancyUrl(), properties.tenancyToken(), "/internal/v1/tenancy/subject-security"),
+                new HttpSubjectSecuritySource(
+                        playerAccountUrl, playerAccountToken, "/internal/v1/player-accounts/subject-security"));
         return new Restoration(
                 transaction,
                 epochs,
@@ -192,7 +197,7 @@ public class IdentityConfiguration {
                 subjects,
                 governance,
                 records,
-                source,
+                witnesses,
                 authorityKeys,
                 invitations,
                 new Bootstrap.Settings(properties.environment(), properties.deployment()),
@@ -201,6 +206,12 @@ public class IdentityConfiguration {
 
     private static void requireTransport(IdentityProperties properties, TransportProperties transport) {
         if (properties.usesPlainHttp() && !transport.insecureAllowed()) {
+            throw new IllegalStateException("Plain HTTP to another service is for isolated sandboxes only");
+        }
+    }
+
+    private static void requireTransport(String url, TransportProperties transport) {
+        if (url.startsWith("http://") && !transport.insecureAllowed()) {
             throw new IllegalStateException("Plain HTTP to another service is for isolated sandboxes only");
         }
     }
@@ -712,8 +723,12 @@ public class IdentityConfiguration {
     }
 
     @Bean
-    PlayerAccounts playerAccounts() {
-        return new UnavailablePlayerAccounts();
+    PlayerAccounts playerAccounts(
+            @Value("${ebenyra.identity.player-account-url:}") String url,
+            @Value("${ebenyra.identity.player-account-token:}") String token,
+            TransportProperties transport) {
+        requireTransport(url, transport);
+        return new HttpPlayerAccounts(url, token);
     }
 
     @Bean

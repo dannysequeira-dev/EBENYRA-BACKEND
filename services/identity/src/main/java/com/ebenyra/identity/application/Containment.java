@@ -68,6 +68,17 @@ public class Containment {
         this.invitations = invitations;
     }
 
+    /** Locks and disablings, and uses of recovery statements, of the last hour. No person is named. */
+    public long containedRecently() {
+        return transaction.readOnly(
+                () -> governance.containmentsSince(clock.instant().minus(HOUR)));
+    }
+
+    public long recoveryStatementsRecently() {
+        return transaction.readOnly(
+                () -> governance.tenantStatementsSince(clock.instant().minus(HOUR)));
+    }
+
     /** Containments beyond the limit of one hour, for the alert. */
     public long refusedRecently() {
         return transaction.readOnly(

@@ -46,8 +46,9 @@ public class ChangeLedger {
                 command.actor().name(),
                 "PENDING",
                 context.epochs().security(),
-                expires);
-        records.add(request, command.reason());
+                expires,
+                command.actor().kind().name());
+        records.add(request, command.reason(), command.actor().origin());
         return new Answer(
                 true, Answer.map("changeId", request.id(), "action", action, "digest", digest, "expiresAt", expires));
     }

@@ -1,8 +1,10 @@
 package com.ebenyra.tenancypolicy.adapter.in.scheduling;
 
 import com.ebenyra.tenancypolicy.application.EpochService;
+import com.ebenyra.tenancypolicy.application.IdentityWitnessService;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,8 +24,13 @@ public class TenancyMonitor {
     private final AtomicReference<EpochService.Status> status =
             new AtomicReference<>(new EpochService.Status(true, -1, 0, 0));
 
-    public TenancyMonitor(EpochService epochs, MeterRegistry meters) {
+    private final IdentityWitnessService witness;
+    private final AtomicLong alarm = new AtomicLong();
+
+    public TenancyMonitor(EpochService epochs, IdentityWitnessService witness, MeterRegistry meters) {
         this.epochs = epochs;
+        this.witness = witness;
+        Gauge.builder("ebenyra.tenancy.identity.alarm", alarm, AtomicLong::get).register(meters);
         Gauge.builder("ebenyra.tenancy.closed", status, value -> value.get().closed() ? 1 : 0)
                 .register(meters);
         Gauge.builder(
@@ -47,6 +54,7 @@ public class TenancyMonitor {
     public void observe() {
         try {
             status.set(epochs.status());
+            alarm.set(witness.alarmRaised() ? 1 : 0);
         } catch (RuntimeException unavailable) {
             LOG.warn(
                     "The state of the service could not be read: {}",

@@ -32,6 +32,9 @@ Memory: permits times memory-kib (184 MiB with the defaults) on top of the servi
 | `IdentityDirectoryDiffers` | S01 showed another history than S02 had read | Treat as an undeclared restore of S01. Find out before restarting S02: a restart forgets the copy |
 | `IdentityNoticeStuck` | A security notice has waited more than 5 minutes | Check the mail service. Notices are kept and retried (10 s, doubling to 1 h) |
 | `IdentityBootstrapUsed` | A signed statement was accepted in the last 24 hours | Confirm with both holders that they signed it. If not, treat the keys and the release as compromised |
+| `IdentityImportPending` | A new epoch waits for the import from S01 for 5 minutes | Check S01, its credential and the network. The service admits nothing meanwhile |
+| `IdentityStaffContained` | More than 5 people of staff locked or disabled within an hour | Confirm with the people who did it |
+| `IdentityRecoveryStatementUsed` | A statement of a tenant recovery authority was used | Confirm with both holders of that tenant |
 | `IdentityContainmentLimit` | A caller asked for more than 3 locks or 3 disablings in an hour | Find out who uses that credential before doing anything else |
 
 `BUSY` answers mean that all hashing places are taken. Add capacity; never lower the parameters below the floor.
@@ -64,7 +67,11 @@ for a replacement) and, for a replacement only, `lock` (an administrator who cam
 needed. Each holder signs these bytes with Ed25519. `POST /bootstrap` takes the statement and both signatures; its
 permission `identity:bootstrap` is held by no deployed caller.
 
-No deployed authority answers for invitations between staff before C3: only the bootstrap creates staff.
+No human path of administration is deployed: no presenter, signing key or authority key is configured.
+
+An enrolment after an unlock or a factor reset takes two single-use values: the token mailed to the verified address of
+the subject, and the `handoverCode` answered once to the approver, who hands it over outside that mailbox. Neither
+enrols anything alone. A lost handover code is replaced by a new reset.
 
 ## Restore
 
@@ -73,10 +80,18 @@ No deployed authority answers for invitations between staff before C3: only the 
 3. Start it. It answers `CLOSED_MODE` to everything except health and metrics.
 4. As the database owner, set `security_epoch.epoch` to the floor. The service then ends every session, removes every
    token and known browser and holds every active subject (`RECOVERY_HOLD`).
-5. Held subjects stay closed: the imports that would let them renew their methods come with C3 and C4. No tool releases
-   them, and none may be improvised.
+5. The new epoch admits only its status and the import: every other call answers `503 IMPORT_PENDING`. S02 reads
+   `GET /subject-security` of S01 every 2 s (`ebenyra.identity.import-delay`) and, once, restricts again what the backup
+   lost: locks, disablings and changed credentials of staff, administration marks and the newest recovery key of each
+   tenant. It unlocks and grants nothing. Without `EBENYRA_TENANCY_URL` the service stays closed. The caller `identity`
+   of S01 needs `tenancy:subject-security.read`.
+6. Re-attestation: bootstrap platform administrators; factor reset of held staff (two of them); a platform recovery
+   opening that revokes unattested tenant-administrator grants; recovery administrators appoint with a tenant statement;
+   tenant administrators confirm the other grants (`identity:grant.confirm`). A tenant recovery key older than the one
+   S01 saw signs nothing; only the witnessed key can be registered again (two platform administrators). There is no
+   statement that attests a whole tenant at once. Players stay held until C4.
 
-`scripts/identity-smoke.sh` drills steps 1 to 4 in the image gate. An undeclared restore is not detected by S02 alone;
+`scripts/identity-smoke.sh` drills steps 1 to 5 in the image gate. An undeclared restore is not detected by S02 alone;
 the witnesses are C3 (ADR-032).
 
 ## Secrets and personal data

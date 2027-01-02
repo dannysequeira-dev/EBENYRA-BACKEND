@@ -107,11 +107,12 @@ class DirectoryIT {
 
     @Test
     void theDirectoryAndTheFencesAreSeparatePermissions() {
-        refused(stack.get(TenancyStack.ORGANIZER, "/directory"), 403, "FORBIDDEN");
+        // A context of a person opens no route of a workload.
+        refused(stack.get(TenancyStack.ORGANIZER, "/directory"), 401, "UNAUTHENTICATED");
         refused(
                 stack.get(TenancyStack.APPROVER, "/fences?book=" + UUID.randomUUID() + "/" + UUID.randomUUID()),
-                403,
-                "FORBIDDEN");
+                401,
+                "UNAUTHENTICATED");
         var outside = TenancyStack.outside();
         refused(stack.get(READER, "/fences?book=" + outside.tenant() + "/" + outside.book()), 404, "NOT_FOUND");
     }

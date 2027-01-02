@@ -177,6 +177,25 @@ class AdministrationIT {
                 .isEqualTo("FORBIDDEN");
     }
 
+    /** After a restore, a key that S01 saw replaced is behind: only the one it saw can be registered again. */
+    @Test
+    void afterARestoreOnlyTheWitnessedRecoveryKeyCanBeRegisteredAgain() {
+        Org org = draft();
+        Staff platformOne = platform();
+        Staff platformTwo = platform();
+        registerKey(platformOne, platformTwo, org, key());
+        KeyPair seen = key();
+        IdentityStack.asOwner("INSERT INTO recovery_key_witness VALUES ('" + org.tenant() + "', 3, '"
+                + TenancyStack.sha(IdentityStack.publicKey(seen)) + "')");
+
+        assertThatThrownBy(() -> registerKey(platformOne, platformTwo, org, key()))
+                .hasMessageContaining("KEY_NOT_WITNESSED");
+        registerKey(platformOne, platformTwo, org, seen);
+
+        assertThat(count("SELECT max(version) FROM tenant_recovery_key WHERE tenant_id = ?", org.tenant()))
+                .isEqualTo(3);
+    }
+
     @Test
     void nobodyGivesMoreThanTheyHoldAndNobodyDecidesTheirOwn() {
         Tenant tenant = tenant();
@@ -322,13 +341,22 @@ class AdministrationIT {
         assertThat(decide(platformOne, unlock).code()).isEqualTo("FORBIDDEN");
         var decided = decide(platformTwo, unlock);
         applied(decided);
+        String handover = decided.text("handoverCode");
         // M1: neither person of the reset sees the code; it goes to the address of the subject.
-        assertThat(decided.body().toString()).doesNotContain("enrolmentCode", "token");
         String code = invitationCode(trader, 1);
+        assertThat(handover).isNotBlank().isNotEqualTo(code);
+        assertThat(decided.body().toString()).doesNotContain(code);
         assertThat(count("SELECT count(*) FROM access_grant WHERE id = ? AND NOT confirmed", grant))
                 .isOne();
 
-        var accepted = enrol(code);
+        // A-STF-17: neither the mailbox alone nor the approver alone enrols anything.
+        assertThat(enrol(code).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(enrol(code, "a-guessed-handover-code").code()).isEqualTo("TOKEN_INVALID");
+        assertThat(enrol(handover).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(enrol(handover, handover).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(state(trader)).isEqualTo("LOCKED");
+
+        var accepted = enrol(code, handover);
         assertThat(accepted.status()).as(accepted.body().toString()).isEqualTo(200);
         assertThat(IdentityStack.value("SELECT state FROM subject WHERE id = ?", trader.subject()))
                 .isEqualTo("ACTIVE");
@@ -584,7 +612,11 @@ class AdministrationIT {
     }
 
     private IdentityStack.Response enrol(String token) {
-        var prepared = stack.post("/invitations/preparation", body("token", token));
+        return enrol(token, null);
+    }
+
+    private IdentityStack.Response enrol(String token, String handover) {
+        var prepared = stack.post("/invitations/preparation", body("token", token, "handoverCode", handover));
         if (prepared.status() != 200) {
             return prepared;
         }
@@ -596,7 +628,9 @@ class AdministrationIT {
                         "password",
                         IdentityStack.PASSWORD,
                         "code",
-                        Factor.code(Factor.decode(prepared.text("secret")))));
+                        Factor.code(Factor.decode(prepared.text("secret"))),
+                        "handoverCode",
+                        handover));
     }
 
     private IdentityStack.Response onStaff(Staff actor, Staff subject, String action) {
@@ -665,16 +699,18 @@ class AdministrationIT {
         Staff platformTwo = platform();
         Staff person = AuthorityFixture.staff();
         applied(onStaff(platformOne, person, "lock"));
-        applied(decide(platformTwo, onStaff(platformOne, person, "unlock")));
+        var one = decide(platformTwo, onStaff(platformOne, person, "unlock"));
+        applied(one);
         String first = invitationCode(person, 1);
-        applied(decide(platformTwo, onStaff(platformOne, person, "unlock")));
+        var two = decide(platformTwo, onStaff(platformOne, person, "unlock"));
+        applied(two);
         String second = invitationCode(person, 2);
 
-        assertThat(enrol(first).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(enrol(first, one.text("handoverCode")).code()).isEqualTo("TOKEN_INVALID");
         applied(onStaff(platformOne, person, "disable"));
-        assertThat(enrol(second).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(enrol(second, two.text("handoverCode")).code()).isEqualTo("TOKEN_INVALID");
         applied(decide(platformTwo, onStaff(platformOne, person, "enable")));
-        assertThat(enrol(second).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(enrol(second, two.text("handoverCode")).code()).isEqualTo("TOKEN_INVALID");
         assertThat(state(person)).isEqualTo("ACTIVE");
     }
 
@@ -857,10 +893,12 @@ class AdministrationIT {
         applied(send(
                 a.one(), "/restrictions", body("tenantId", a.org().tenant(), "actorRef", reference, "kind", "TENANT")));
 
-        applied(decide(platformTwo, onStaff(platformOne, person, "factor-reset")));
+        var reset = decide(platformTwo, onStaff(platformOne, person, "factor-reset"));
+        applied(reset);
         assertThat(confirmed(inA)).isFalse();
         assertThat(confirmed(inB)).isFalse();
-        assertThat(enrol(invitationCode(person, 2)).status()).isEqualTo(200);
+        assertThat(enrol(invitationCode(person, 2), reset.text("handoverCode")).status())
+                .isEqualTo(200);
         var confirm = send(
                 a.one(),
                 "/grants/" + inA + "/confirmation",

@@ -13,6 +13,7 @@ import com.ebenyra.tenancypolicy.domain.EffectivePolicy;
 import com.ebenyra.tenancypolicy.domain.Level;
 import com.ebenyra.tenancypolicy.domain.PolicyKey;
 import com.ebenyra.tenancypolicy.domain.PolicyResolution;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import com.ebenyra.tenancypolicy.domain.Statement;
 import java.time.Duration;
 import java.time.Instant;
@@ -308,7 +309,7 @@ public class PolicyService {
     private static void authorizeWrite(Principal actor, BundleRef bundle, UUID tenantId) {
         actor.require("tenancy:policy.write");
         if (bundle.global()) {
-            actor.require(Principal.PLATFORM);
+            actor.requirePlatform();
             if (tenantId != null) {
                 throw Problem.invalid("INVALID_REQUEST", "A platform or jurisdiction policy has no tenant");
             }
@@ -317,12 +318,14 @@ public class PolicyService {
         if (tenantId == null) {
             throw Problem.invalid("INVALID_REQUEST", "tenantId is required");
         }
-        actor.requireTenant(tenantId);
+        // The exact kind of the level: tenant and operator bundles take a tenant, book and brand bundles a book.
+        switch (bundle.level()) {
+            case BOOK -> actor.requireBook(tenantId, UUID.fromString(bundle.reference()));
+            case BRAND -> actor.requireBook(tenantId, actor.bookId());
+            default -> actor.requireTenant(tenantId);
+        }
         if (bundle.level() == Level.TENANT && !bundle.reference().equals(tenantId.toString())) {
             throw Problem.notFound();
-        }
-        if (bundle.level() == Level.BOOK) {
-            actor.requireBook(tenantId, UUID.fromString(bundle.reference()));
         }
     }
 

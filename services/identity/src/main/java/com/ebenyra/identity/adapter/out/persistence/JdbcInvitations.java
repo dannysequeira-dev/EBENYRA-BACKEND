@@ -21,8 +21,8 @@ public final class JdbcInvitations implements Invitations {
     @Override
     public void create(Invitation invitation, String tokenDigest, long epoch, Instant now, Instant until) {
         db.sql("INSERT INTO invitation (id, token_digest, tenant_id, email, grants, inviter_id, bootstrap, created_at, "
-                        + "expires_at, epoch, approver_id, reset_subject, reset_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                        + "(SELECT credential_version FROM subject WHERE id = ?))")
+                        + "expires_at, epoch, approver_id, reset_subject, handover_digest, reset_version) VALUES (?, ?, ?, ?, ?, ?, ?, "
+                        + "?, ?, ?, ?, ?, ?, (SELECT credential_version FROM subject WHERE id = ?))")
                 .params(
                         invitation.id(),
                         tokenDigest,
@@ -36,12 +36,13 @@ public final class JdbcInvitations implements Invitations {
                         epoch,
                         invitation.approver(),
                         invitation.resetSubject(),
+                        invitation.handoverDigest(),
                         invitation.resetSubject())
                 .update();
     }
 
     private static final String WAITING = "SELECT id, tenant_id, email, grants, inviter_id, approver_id, "
-            + "reset_subject, secret, key_version FROM invitation WHERE token_digest = ? AND epoch = ? "
+            + "reset_subject, handover_digest, secret, key_version FROM invitation WHERE token_digest = ? AND epoch = ? "
             + "AND expires_at > ? AND accepted_at IS NULL AND voided_at IS NULL "
             // A reset is accepted only for the subject as the reset left it.
             + "AND (reset_subject IS NULL OR EXISTS (SELECT 1 FROM subject s WHERE s.id = reset_subject "
@@ -70,6 +71,7 @@ public final class JdbcInvitations implements Invitations {
                             row.getObject("inviter_id", UUID.class),
                             row.getObject("approver_id", UUID.class),
                             row.getObject("reset_subject", UUID.class),
+                            row.getString("handover_digest"),
                             secret == null ? null : new SecretSealer.Sealed(secret, row.getInt("key_version")));
                 })
                 .optional();

@@ -29,6 +29,11 @@
       <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-infrastructure-dataaccess</artifactId>
     </dependency>
+    <!-- ADR-030: a person's command arrives with a delegated context. -->
+    <dependency>
+      <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
+    </dependency>
     <!-- ADR-027: S01 is ORM-first with explicit JDBC. Flyway stays the schema authority. -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

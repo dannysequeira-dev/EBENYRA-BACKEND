@@ -11,6 +11,8 @@ import com.ebenyra.tenancypolicy.domain.ClearingStatement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,6 +56,46 @@ public class IdentityWitnessService {
         this.declaration = declaration;
         this.keys = keys;
         this.clock = clock;
+    }
+
+    private static final int SUBJECTS = 500;
+
+    /**
+     * What S02 imports after a restore. It is answered also while the alarm is raised: it is the copy that was taken
+     * before, and a restore needs it.
+     *
+     * @param next the subject to read after, or null when this page is the last
+     * @param keys the latest tenant recovery keys and the marks, on the first page only
+     */
+    public record SubjectSecurity(
+            List<IdentityWitness.Copied> facts, UUID next, List<IdentityWitness.Witnessed> keys, List<UUID> marks) {
+        public SubjectSecurity {
+            facts = List.copyOf(facts);
+            keys = List.copyOf(keys);
+            marks = List.copyOf(marks);
+        }
+    }
+
+    public SubjectSecurity subjectSecurity(Workload caller, UUID after) {
+        caller.require("tenancy:subject-security.read");
+        return transaction.call(() -> {
+            context.platform();
+            List<IdentityWitness.Copied> facts = witness.copies(after == null ? new UUID(0, 0) : after, SUBJECTS);
+            List<UUID> subjects = facts.stream()
+                    .map(IdentityWitness.Copied::subjectId)
+                    .distinct()
+                    .toList();
+            return new SubjectSecurity(
+                    facts,
+                    subjects.size() < SUBJECTS ? null : subjects.getLast(),
+                    after == null ? witness.witnessedKeys() : List.of(),
+                    after == null ? witness.witnessedMarks() : List.of());
+        });
+    }
+
+    /** For the metric: whether the history of S02 differs from what was witnessed. */
+    public boolean alarmRaised() {
+        return transaction.readOnly(() -> witness.state().flagged());
     }
 
     /** Refuses while the alarm is raised. */
@@ -157,7 +199,7 @@ public class IdentityWitnessService {
                     source.staffSecurity(state.factsEpoch() == 0 ? null : state.factsEpoch(), state.factsAfter());
             if (facts == null) {
                 // Another epoch: read it from its start, the copy of the earlier one stays.
-                transaction.run(() -> witness.facts(new IdentitySource.Facts(0, 0, java.util.List.of())));
+                transaction.run(() -> witness.facts(new IdentitySource.Facts(0, 0, List.of())));
                 continue;
             }
             transaction.run(() -> witness.facts(facts));

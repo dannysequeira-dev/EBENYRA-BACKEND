@@ -44,6 +44,11 @@ final class Refusals {
         return new Problem(ErrorKind.UNAVAILABLE, "CLOSED_MODE", "The service is closed for recovery", false);
     }
 
+    static Problem importPending() {
+        return new Problem(
+                ErrorKind.UNAVAILABLE, "IMPORT_PENDING", "The service waits for the import after its restore", true);
+    }
+
     static Problem authority() {
         return new Problem(
                 ErrorKind.UNAVAILABLE, "AUTHORITY_UNAVAILABLE", "The organization cannot be confirmed", true);

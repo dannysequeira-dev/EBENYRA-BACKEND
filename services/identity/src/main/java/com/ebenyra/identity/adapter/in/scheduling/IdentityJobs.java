@@ -6,6 +6,7 @@ import com.ebenyra.identity.application.Directory;
 import com.ebenyra.identity.application.EpochGate;
 import com.ebenyra.identity.application.Housekeeping;
 import com.ebenyra.identity.application.NoticeDispatcher;
+import com.ebenyra.identity.application.Restoration;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
@@ -37,7 +38,11 @@ public class IdentityJobs {
     private final Containment containment;
     private final AtomicLong bootstrapUses = new AtomicLong();
     private final AtomicLong containmentRefused = new AtomicLong();
-    private final AtomicReference<EpochGate.Status> status = new AtomicReference<>(new EpochGate.Status(true, -1, 0));
+    private final AtomicLong contained = new AtomicLong();
+    private final AtomicLong recoveryStatements = new AtomicLong();
+    private final Restoration restoration;
+    private final AtomicReference<EpochGate.Status> status =
+            new AtomicReference<>(new EpochGate.Status(true, -1, 0, false));
 
     public IdentityJobs(
             Directory directory,
@@ -46,7 +51,18 @@ public class IdentityJobs {
             NoticeDispatcher notices,
             Bootstrap bootstrap,
             Containment containment,
+            Restoration restoration,
             MeterRegistry meters) {
+        this.restoration = restoration;
+        Gauge.builder("ebenyra.identity.containment.recent", contained, AtomicLong::get)
+                .register(meters);
+        Gauge.builder("ebenyra.identity.recovery.statements.recent", recoveryStatements, AtomicLong::get)
+                .register(meters);
+        Gauge.builder(
+                        "ebenyra.identity.import.pending",
+                        status,
+                        value -> value.get().importPending() ? 1 : 0)
+                .register(meters);
         this.bootstrap = bootstrap;
         this.containment = containment;
         Gauge.builder("ebenyra.identity.bootstrap.recent", bootstrapUses, AtomicLong::get)
@@ -88,10 +104,26 @@ public class IdentityJobs {
             status.set(epochs.status());
             bootstrapUses.set(bootstrap.recentUses());
             containmentRefused.set(containment.refusedRecently());
+            contained.set(containment.containedRecently());
+            recoveryStatements.set(containment.recoveryStatementsRecently());
             noticeAge.set(notices.oldestPending().toSeconds());
         } catch (RuntimeException unavailable) {
             LOG.warn(
                     "The state of the service could not be read: {}",
+                    unavailable.getClass().getSimpleName());
+        }
+    }
+
+    /** After a new epoch the service stays closed until this succeeds. */
+    @Scheduled(
+            fixedDelayString = "${ebenyra.identity.import-delay:2s}",
+            initialDelayString = "${ebenyra.identity.import-delay:2s}")
+    public void importAfterRestore() {
+        try {
+            restoration.importPending();
+        } catch (RuntimeException unavailable) {
+            LOG.warn(
+                    "The import after a restore did not complete: {}",
                     unavailable.getClass().getSimpleName());
         }
     }

@@ -33,7 +33,7 @@ public record DelegatedRoute(
         }
         for (int i = 0; i < expected.length; i++) {
             boolean variable = expected[i].startsWith("{") && expected[i].endsWith("}");
-            if (variable ? !actual[i].matches("[A-Za-z0-9_-]+") : !expected[i].equals(actual[i])) {
+            if (variable ? !actual[i].matches("[A-Za-z0-9_:-]+") : !expected[i].equals(actual[i])) {
                 return false;
             }
         }

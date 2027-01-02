@@ -2,6 +2,7 @@ package com.ebenyra.identitye2e;
 
 import com.ebenyra.tenancypolicy.application.port.AdministratorDirectory;
 import com.ebenyra.tenancypolicy.application.port.HostProof;
+import com.ebenyra.tenancypolicy.application.port.OperatorChangeEffects;
 import com.ebenyra.tenancypolicy.application.port.RequesterAuthority;
 import com.ebenyra.tenancypolicy.domain.DomainProof;
 import java.lang.reflect.InvocationTargetException;
@@ -33,6 +34,7 @@ public class Stubs {
     static volatile RequesterAuthority.Decision decision = RequesterAuthority.Decision.AUTHORIZED;
     static volatile long answerAgeSeconds;
     static volatile OptionalInt administrators = OptionalInt.of(2);
+    static volatile OperatorChangeEffects.Effect effect = OperatorChangeEffects.Effect.PERMITTED;
     static final Map<String, DomainProof.Lookup> LOOKUPS = new ConcurrentHashMap<>();
 
     /** Hosts whose lookup fails with an exception. */
@@ -42,6 +44,7 @@ public class Stubs {
         decision = RequesterAuthority.Decision.AUTHORIZED;
         answerAgeSeconds = 0;
         administrators = OptionalInt.of(2);
+        effect = OperatorChangeEffects.Effect.PERMITTED;
     }
 
     /** Every SQL statement that the service prepares, while a test records. */
@@ -85,14 +88,21 @@ public class Stubs {
     @Bean
     @Primary
     RequesterAuthority stubAuthority() {
-        return (String requester, String permission, UUID tenantId, UUID bookId) ->
-                new RequesterAuthority.Answer(decision, System.nanoTime() - TimeUnit.SECONDS.toNanos(answerAgeSeconds));
+        return (String requester, String permission, String scopeKind, UUID tenantId, UUID bookId) ->
+                new RequesterAuthority.Answer(
+                        decision, System.nanoTime() - TimeUnit.SECONDS.toNanos(answerAgeSeconds), UUID.randomUUID());
     }
 
     @Bean
     @Primary
     AdministratorDirectory stubAdministrators() {
-        return tenantId -> new AdministratorDirectory.Count(administrators, System.nanoTime());
+        return (tenantId, requester) -> new AdministratorDirectory.Count(administrators, System.nanoTime());
+    }
+
+    @Bean
+    @Primary
+    OperatorChangeEffects stubEffects() {
+        return (tenantId, bookId, operatorId) -> new OperatorChangeEffects.Answer(effect, System.nanoTime());
     }
 
     @Bean

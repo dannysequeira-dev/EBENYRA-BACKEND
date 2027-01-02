@@ -13,6 +13,7 @@ public interface Invitations {
      * @param inviter null for an invitation of the bootstrap
      * @param approver the second person of an invitation that needs two, or null
      * @param resetSubject the subject whose methods this enrolment replaces after a reset, or null
+     * @param handoverDigest of the code that the approver of a reset hands over outside the mailbox, or null
      * @param secret the pending factor secret; null until prepared
      */
     record Invitation(
@@ -23,6 +24,7 @@ public interface Invitations {
             UUID inviter,
             UUID approver,
             UUID resetSubject,
+            String handoverDigest,
             SecretSealer.Sealed secret) {
         public Invitation {
             grants = List.copyOf(grants);

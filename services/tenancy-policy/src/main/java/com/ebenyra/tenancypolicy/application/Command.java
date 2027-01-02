@@ -1,6 +1,7 @@
 package com.ebenyra.tenancypolicy.application;
 
 import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import java.util.regex.Pattern;
 
 /** Who asks for a change, why, and the key that makes a repeat harmless. */

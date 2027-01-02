@@ -140,6 +140,20 @@ public interface Governance {
 
     Optional<RecoveryKey> recoveryKey(UUID tenantId);
 
+    /** The newest key that S01 had seen before a restore. */
+    record WitnessedKey(int version, String fingerprint) {}
+
+    Optional<WitnessedKey> witnessedKey(UUID tenantId);
+
+    /** Kept only when newer than what is held. */
+    void witnessKey(UUID tenantId, int version, String fingerprint);
+
+    /** Locks and disablings by people of staff since then. */
+    int containmentsSince(Instant since);
+
+    /** Uses of statements of tenant recovery authorities since then. */
+    int tenantStatementsSince(Instant since);
+
     void storeKey(RecoveryKey key, UUID registeredBy, UUID approvedBy, Instant now);
 
     /** False when the statement was used before. */

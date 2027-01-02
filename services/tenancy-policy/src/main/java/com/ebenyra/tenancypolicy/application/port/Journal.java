@@ -1,5 +1,6 @@
 package com.ebenyra.tenancypolicy.application.port;
 
+import com.ebenyra.tenancypolicy.domain.Principal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,7 +45,7 @@ public interface Journal {
 
     void fact(Fact fact, String actor, String causation);
 
-    void audit(UUID tenantId, String actor, String operation, String reason, Map<String, String> outcome);
+    void audit(UUID tenantId, Principal actor, String operation, String reason, Map<String, String> outcome);
 
     Head head();
 

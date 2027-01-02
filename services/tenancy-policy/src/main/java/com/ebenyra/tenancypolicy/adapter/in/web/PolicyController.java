@@ -6,12 +6,15 @@ import static com.ebenyra.tenancypolicy.adapter.in.web.Requests.required;
 import static com.ebenyra.tenancypolicy.adapter.in.web.Requests.respond;
 
 import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.infrastructure.delegatedcontext.DelegatedContext;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.tenancypolicy.application.ChangeService;
 import com.ebenyra.tenancypolicy.application.DomainService;
 import com.ebenyra.tenancypolicy.application.PolicyService;
+import com.ebenyra.tenancypolicy.domain.BundleRef;
 import com.ebenyra.tenancypolicy.domain.ChangeRequest;
 import com.ebenyra.tenancypolicy.domain.EffectivePolicy;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import java.net.IDN;
 import java.time.Instant;
 import java.util.Collections;
@@ -62,10 +65,21 @@ public class PolicyController {
     @PostMapping("/policies/{bundle}/versions")
     public ResponseEntity<Map<String, String>> version(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable String bundle,
             @RequestBody Version request) {
+        Principal actor = principal(caller, context);
+        BundleRef level = BundleRef.parse(bundle);
+        switch (level.level()) {
+            case PLATFORM, JURISDICTION -> context.scope().requirePlatform();
+            case TENANT, OPERATOR -> context.scope().requireTenant(request.tenantId());
+            case BOOK -> context.scope().requireBook(request.tenantId(), UUID.fromString(level.reference()));
+            // The service compares the book of the brand with this one.
+            case BRAND -> context.scope().requireBook(request.tenantId(), actor.bookId());
+            default -> throw Problem.forbidden();
+        }
         return respond(policies.createVersion(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 bundle,
                 request.tenantId(),
                 request.values()));
@@ -74,11 +88,22 @@ public class PolicyController {
     @PostMapping("/policies/{bundle}/versions/{number}/submission")
     public ResponseEntity<Map<String, String>> submission(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable String bundle,
             @PathVariable int number,
             @RequestBody Submission request) {
+        Principal actor = principal(caller, context);
+        BundleRef level = BundleRef.parse(bundle);
+        switch (level.level()) {
+            case PLATFORM, JURISDICTION -> context.scope().requirePlatform();
+            case TENANT, OPERATOR -> context.scope().requireTenant(request.tenantId());
+            case BOOK -> context.scope().requireBook(request.tenantId(), UUID.fromString(level.reference()));
+            // The service compares the book of the brand with this one.
+            case BRAND -> context.scope().requireBook(request.tenantId(), actor.bookId());
+            default -> throw Problem.forbidden();
+        }
         return respond(policies.submit(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 bundle,
                 request.tenantId(),
                 number,
@@ -88,20 +113,37 @@ public class PolicyController {
     @PostMapping("/policies/{bundle}/versions/{number}/withdrawal")
     public ResponseEntity<Map<String, String>> withdrawal(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable String bundle,
             @PathVariable int number,
             @RequestBody Withdrawal request) {
+        Principal actor = principal(caller, context);
+        BundleRef level = BundleRef.parse(bundle);
+        switch (level.level()) {
+            case PLATFORM, JURISDICTION -> context.scope().requirePlatform();
+            case TENANT, OPERATOR -> context.scope().requireTenant(request.tenantId());
+            case BOOK -> context.scope().requireBook(request.tenantId(), UUID.fromString(level.reference()));
+            // The service compares the book of the brand with this one.
+            case BRAND -> context.scope().requireBook(request.tenantId(), actor.bookId());
+            default -> throw Problem.forbidden();
+        }
         return respond(policies.withdraw(
-                command(caller, request.idempotencyKey(), request.reason()), bundle, request.tenantId(), number));
+                command(caller, context, request.idempotencyKey(), request.reason()),
+                bundle,
+                request.tenantId(),
+                number));
     }
 
     @GetMapping("/policies/effective")
     public EffectivePolicy effective(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @RequestParam UUID tenantId,
             @RequestParam UUID bookId,
             @RequestParam(required = false) UUID brandId,
             @RequestParam(required = false) String at) {
+        principal(caller, context);
+        context.scope().requireBook(tenantId, bookId);
         Instant instant = null;
         if (at != null) {
             try {
@@ -110,14 +152,18 @@ public class PolicyController {
                 throw Problem.invalid("INVALID_REQUEST", "at is not an instant");
             }
         }
-        return policies.effective(principal(caller), tenantId, bookId, brandId, instant);
+        return policies.effective(principal(caller, context), tenantId, bookId, brandId, instant);
     }
 
     @PostMapping("/domains")
     public ResponseEntity<Map<String, String>> bind(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody Bind request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @RequestBody Bind request) {
+        principal(caller, context);
+        context.scope().requireTenant(required(request.tenantId(), "tenantId"));
         return respond(domains.bind(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 required(request.domainId(), "domainId"),
                 ascii(request.host()),
@@ -127,10 +173,13 @@ public class PolicyController {
     @PostMapping("/domains/{id}/proof")
     public ResponseEntity<Map<String, String>> proof(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody DomainCommand request) {
+        principal(caller, context);
+        context.scope().requireTenant(required(request.tenantId(), "tenantId"));
         return respond(domains.prove(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id));
     }
@@ -138,28 +187,53 @@ public class PolicyController {
     @PostMapping("/domains/{id}/release")
     public ResponseEntity<Map<String, String>> release(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody DomainCommand request) {
+        principal(caller, context);
+        context.scope().requireTenant(required(request.tenantId(), "tenantId"));
         return respond(domains.requestRelease(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id));
     }
 
     @GetMapping("/changes/{id}")
-    public ChangeRequest change(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id) {
-        return changes.get(principal(caller), id);
+    public ChangeRequest change(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @PathVariable UUID id) {
+        Principal actor = principal(caller, context);
+        ChangeService.Needed needed = changes.scopeOf(actor, id);
+        switch (needed.kind()) {
+            case PLATFORM -> context.scope().requirePlatform();
+            case TENANT -> context.scope().requireTenant(needed.tenantId());
+            case BOOK -> context.scope().requireBook(needed.tenantId(), needed.bookId());
+            default -> throw Problem.forbidden();
+        }
+        return changes.get(principal(caller, context), id);
     }
 
     @PostMapping("/changes/{id}/decision")
     public ResponseEntity<Map<String, String>> decision(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Decision request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @PathVariable UUID id,
+            @RequestBody Decision request) {
+        Principal actor = principal(caller, context);
+        ChangeService.Needed needed = changes.scopeOf(actor, id);
+        switch (needed.kind()) {
+            case PLATFORM -> context.scope().requirePlatform();
+            case TENANT -> context.scope().requireTenant(needed.tenantId());
+            case BOOK -> context.scope().requireBook(needed.tenantId(), needed.bookId());
+            default -> throw Problem.forbidden();
+        }
         boolean approve = "APPROVE".equals(request.decision());
         if (!approve && !"REJECT".equals(request.decision())) {
             throw Problem.invalid("INVALID_REQUEST", "decision is APPROVE or REJECT");
         }
         return respond(changes.decide(
-                command(caller, request.idempotencyKey(), request.reason()), id, request.digest(), approve));
+                command(caller, context, request.idempotencyKey(), request.reason()), id, request.digest(), approve));
     }
 
     /** A host in its ASCII form; what has none is refused. */

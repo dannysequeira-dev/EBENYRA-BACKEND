@@ -213,5 +213,20 @@ class IdentityWitnessServiceTest {
         public void recovery(IdentitySource.Recovery recovery) {
             // Nothing of the copy is asserted here.
         }
+
+        @Override
+        public List<Copied> copies(UUID after, int subjects) {
+            return List.of();
+        }
+
+        @Override
+        public List<Witnessed> witnessedKeys() {
+            return List.of();
+        }
+
+        @Override
+        public List<UUID> witnessedMarks() {
+            return List.of();
+        }
     }
 }

@@ -230,9 +230,12 @@ services:
       EBENYRA_DB_OWNER_PASSWORD: tenancy_policy-owner-synthetic
       EBENYRA_SECURITY_EPOCH_FLOOR: ${EBENYRA_SECURITY_EPOCH_FLOOR:-1}
       EBENYRA_CALLER_IDENTITY_SHA256: ad708bda9b207d3ed1fdc3cbcdacd51851c4b283e6f042ecc48c2ce47655b64c
-      EBENYRA_CALLER_SANDBOX_ORGANIZER_SHA256: b9abff9adb73bb565c97d9d81626d697f6ff94f33c20f704df31d897dd9a4a1f
-      EBENYRA_CALLER_SANDBOX_ORGANIZER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
-      EBENYRA_CALLER_SANDBOX_ORGANIZER_EXPIRES_AT: ${EBENYRA_SANDBOX_ORGANIZER_EXPIRES_AT:-2000-01-01T00:00:00Z}
+      # S02: witnessed, asked about the person behind a change, and the keys of its delegated contexts.
+      EBENYRA_IDENTITY_URL: http://identity:8080
+      EBENYRA_IDENTITY_TOKEN: synthetic-sandbox-tenancy-identity-token
+      EBENYRA_IDENTITY_EPOCH_FLOOR: ${EBENYRA_IDENTITY_EPOCH_FLOOR:-1}
+      # The edge, which the API gateway becomes in C5. S02 signs no context here, so no person can command.
+      EBENYRA_CALLER_API_GATEWAY_SHA256: c16a293c34eb5947fcaffab6bfe20f1d461bc0bb687f301e384337cd01dbcad9
     networks: [identity, observability]
 
   # S02 (Spec 012, C2 slice A). Its own database and roles in the catalog cluster; it joins no financial, money or
@@ -259,6 +262,7 @@ services:
       EBENYRA_ATTEMPT_PEPPER: synthetic-sandbox-identity-attempt-pepper
       # The only caller: the edge, which the API gateway becomes in C5.
       EBENYRA_CALLER_EDGE_SHA256: 70737525b6ed62f6367d445249c3989de2252ccd7e589fa5c3edcd28a8640d37
+      EBENYRA_CALLER_TENANCY_POLICY_SHA256: 8e2c0dff6eecdd07ec48389fc78aa2e9e06551460f2458cf0f6f4b4c7ea48a41
     networks: [identity, observability]
 
   sports-catalog:

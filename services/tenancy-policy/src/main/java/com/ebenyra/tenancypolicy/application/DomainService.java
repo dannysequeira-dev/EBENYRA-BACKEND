@@ -14,6 +14,7 @@ import com.ebenyra.tenancypolicy.domain.DomainBinding;
 import com.ebenyra.tenancypolicy.domain.DomainProof;
 import com.ebenyra.tenancypolicy.domain.DomainState;
 import com.ebenyra.tenancypolicy.domain.HostName;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;

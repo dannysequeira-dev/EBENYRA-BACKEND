@@ -21,10 +21,12 @@ import com.ebenyra.identity.domain.GrantSpec;
 import com.ebenyra.identity.domain.LoginName;
 import com.ebenyra.identity.domain.PasswordRules;
 import com.ebenyra.identity.domain.SubjectState;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -129,13 +131,13 @@ public class StaffInvitations {
     }
 
     /** A new factor secret for the invited person, shown before anything exists. */
-    public Prepared prepare(Call call, String token) {
+    public Prepared prepare(Call call, String token, String handoverCode) {
         epochs.requireOpen();
         call.network();
         byte[] secret = codes.newSecret();
         Outcome<Prepared> outcome = transaction.call(() -> {
             Optional<Invitations.Invitation> found = waiting(token, epochs.admit());
-            if (found.isEmpty()) {
+            if (found.isEmpty() || !handedOver(found.get(), handoverCode)) {
                 return new Outcome<>(null, Refusals.token());
             }
             Invitations.Invitation invitation = found.get();
@@ -152,7 +154,7 @@ public class StaffInvitations {
      * Makes the subject active with a password and a second factor at once. An invitation of the bootstrap for an address
      * that staff already use replaces every method of that subject.
      */
-    public Accepted accept(Call call, String token, String password, String code) {
+    public Accepted accept(Call call, String token, String password, String code, String handoverCode) {
         epochs.requireOpen();
         call.network();
         String normalized = PasswordRules.normalize(password);
@@ -163,7 +165,7 @@ public class StaffInvitations {
                 return new Outcome<>(null, Refusals.tryLater());
             }
             Optional<Invitations.Invitation> found = waiting(token, epoch);
-            if (found.isEmpty()) {
+            if (found.isEmpty() || !handedOver(found.get(), handoverCode)) {
                 redemptions.failed(call, "TOKEN_INVALID");
                 return new Outcome<>(null, Refusals.token());
             }
@@ -338,6 +340,18 @@ public class StaffInvitations {
         refusal.ifPresent(problem -> {
             throw problem;
         });
+    }
+
+    /** An enrolment after a reset also takes the code of the approver; both are judged again when it is applied. */
+    private static boolean handedOver(Invitations.Invitation invitation, String code) {
+        if (invitation.resetSubject() == null) {
+            return true;
+        }
+        return invitation.handoverDigest() != null
+                && code != null
+                && MessageDigest.isEqual(
+                        HexFormat.of().parseHex(invitation.handoverDigest()),
+                        HexFormat.of().parseHex(Digests.sha256Hex(code)));
     }
 
     /** Whether the person asked for or approved the invitation that they accept. */

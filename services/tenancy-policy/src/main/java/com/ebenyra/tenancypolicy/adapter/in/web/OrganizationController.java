@@ -1,10 +1,12 @@
 package com.ebenyra.tenancypolicy.adapter.in.web;
 
 import static com.ebenyra.tenancypolicy.adapter.in.web.Requests.command;
+import static com.ebenyra.tenancypolicy.adapter.in.web.Requests.principal;
 import static com.ebenyra.tenancypolicy.adapter.in.web.Requests.required;
 import static com.ebenyra.tenancypolicy.adapter.in.web.Requests.respond;
 
 import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.infrastructure.delegatedcontext.DelegatedContext;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.tenancypolicy.application.BookService;
 import com.ebenyra.tenancypolicy.application.OrganizationService;
@@ -87,9 +89,13 @@ public class OrganizationController {
 
     @PostMapping("/tenants")
     public ResponseEntity<Map<String, String>> createTenant(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody CreateTenant request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @RequestBody CreateTenant request) {
+        principal(caller, context);
+        context.scope().requirePlatform();
         return respond(organization.createTenant(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 request.name()));
     }
@@ -97,10 +103,13 @@ public class OrganizationController {
     @PostMapping("/tenants/{id}/state")
     public ResponseEntity<Map<String, String>> tenantState(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody TenantStateRequest request) {
+        principal(caller, context);
+        context.scope().requirePlatform();
         return respond(organization.tenantState(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 id,
                 request.state(),
                 request.expectedVersion()));
@@ -108,9 +117,13 @@ public class OrganizationController {
 
     @PostMapping("/operators")
     public ResponseEntity<Map<String, String>> createOperator(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody CreateOperator request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @RequestBody CreateOperator request) {
+        principal(caller, context);
+        context.scope().requireTenant(required(request.tenantId(), "tenantId"));
         return respond(organization.createOperator(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 required(request.operatorId(), "operatorId"),
                 request.name()));
@@ -119,10 +132,13 @@ public class OrganizationController {
     @PostMapping("/operators/{id}/state")
     public ResponseEntity<Map<String, String>> operatorState(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody OperatorStateRequest request) {
+        principal(caller, context);
+        context.scope().requireTenant(required(request.tenantId(), "tenantId"));
         return respond(organization.operatorState(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 request.state(),
@@ -131,9 +147,13 @@ public class OrganizationController {
 
     @PostMapping("/capital-pools")
     public ResponseEntity<Map<String, String>> createPool(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody CreatePool request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @RequestBody CreatePool request) {
+        principal(caller, context);
+        context.scope().requireTenant(required(request.tenantId(), "tenantId"));
         return respond(organization.createCapitalPool(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 required(request.capitalPoolId(), "capitalPoolId"),
                 request.name()));
@@ -141,9 +161,13 @@ public class OrganizationController {
 
     @PostMapping("/books")
     public ResponseEntity<Map<String, String>> createBook(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody CreateBook request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @RequestBody CreateBook request) {
+        principal(caller, context);
+        context.scope().requireTenant(required(request.tenantId(), "tenantId"));
         return respond(organization.createBook(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 required(request.bookId(), "bookId"),
                 request.name()));
@@ -152,10 +176,13 @@ public class OrganizationController {
     @PostMapping("/books/{id}/brands")
     public ResponseEntity<Map<String, String>> createBrand(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody CreateBrand request) {
+        principal(caller, context);
+        context.scope().requireBook(required(request.tenantId(), "tenantId"), id);
         return respond(organization.createBrand(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 required(request.brandId(), "brandId"),
@@ -165,10 +192,13 @@ public class OrganizationController {
     @PostMapping("/books/{id}/operator")
     public ResponseEntity<Map<String, String>> operator(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody AssignOperator request) {
+        principal(caller, context);
+        context.scope().requireTenant(required(request.tenantId(), "tenantId"));
         return respond(books.requestOperator(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 request.operatorId(),
@@ -178,13 +208,16 @@ public class OrganizationController {
     @PostMapping("/books/{id}/jurisdiction")
     public ResponseEntity<Map<String, String>> jurisdiction(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody BindJurisdiction request) {
+        principal(caller, context);
+        context.scope().requireBook(required(request.tenantId(), "tenantId"), id);
         if (request.jurisdiction() == null) {
             throw Problem.invalid("INVALID_REQUEST", "jurisdiction is required");
         }
         return respond(books.requestJurisdiction(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 request.jurisdiction(),
@@ -194,10 +227,13 @@ public class OrganizationController {
     @PostMapping("/books/{id}/products")
     public ResponseEntity<Map<String, String>> products(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody DeclareProducts request) {
+        principal(caller, context);
+        context.scope().requireBook(required(request.tenantId(), "tenantId"), id);
         return respond(books.requestProducts(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 request.products(),
@@ -207,10 +243,13 @@ public class OrganizationController {
     @PostMapping("/books/{id}/realm")
     public ResponseEntity<Map<String, String>> realm(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
             @PathVariable UUID id,
             @RequestBody AssignRealm request) {
+        principal(caller, context);
+        context.scope().requireBook(required(request.tenantId(), "tenantId"), id);
         return respond(books.requestRealm(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 request.realmId(),
@@ -219,9 +258,14 @@ public class OrganizationController {
 
     @PostMapping("/books/{id}/scope-rollouts")
     public ResponseEntity<Map<String, String>> rollout(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Rollout request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @PathVariable UUID id,
+            @RequestBody Rollout request) {
+        principal(caller, context);
+        context.scope().requireBook(required(request.tenantId(), "tenantId"), id);
         return respond(organization.attestRollout(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 request.configurationRevision(),
@@ -230,9 +274,14 @@ public class OrganizationController {
 
     @PostMapping("/books/{id}/activation")
     public ResponseEntity<Map<String, String>> activation(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Versioned request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @PathVariable UUID id,
+            @RequestBody Versioned request) {
+        principal(caller, context);
+        context.scope().requireBook(required(request.tenantId(), "tenantId"), id);
         return respond(books.requestActivation(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 request.expectedVersion()));
@@ -240,9 +289,14 @@ public class OrganizationController {
 
     @PostMapping("/books/{id}/closure")
     public ResponseEntity<Map<String, String>> closure(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Versioned request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @PathVariable UUID id,
+            @RequestBody Versioned request) {
+        principal(caller, context);
+        context.scope().requireBook(required(request.tenantId(), "tenantId"), id);
         return respond(books.requestClosure(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id,
                 request.expectedVersion()));
@@ -250,9 +304,14 @@ public class OrganizationController {
 
     @PostMapping("/books/{id}/suspension")
     public ResponseEntity<Map<String, String>> suspension(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id, @RequestBody Suspension request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = DelegatedContext.ATTRIBUTE, required = false) DelegatedContext context,
+            @PathVariable UUID id,
+            @RequestBody Suspension request) {
+        principal(caller, context);
+        context.scope().requireBook(required(request.tenantId(), "tenantId"), id);
         return respond(organization.suspendBook(
-                command(caller, request.idempotencyKey(), request.reason()),
+                command(caller, context, request.idempotencyKey(), request.reason()),
                 required(request.tenantId(), "tenantId"),
                 id));
     }

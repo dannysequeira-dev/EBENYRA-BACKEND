@@ -4,6 +4,7 @@ import com.ebenyra.tenancypolicy.application.port.IdentitySource;
 import com.ebenyra.tenancypolicy.application.port.IdentityWitness;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -105,6 +106,37 @@ public final class JdbcIdentityWitness implements IdentityWitness {
                     .params(mark.tenantId(), time(mark.markedAt()))
                     .update();
         }
+    }
+
+    @Override
+    public List<Copied> copies(UUID after, int subjects) {
+        return db.sql("SELECT DISTINCT ON (subject_id, type) subject_id, type, epoch, position "
+                        + "FROM staff_security_copy WHERE subject_id IN (SELECT DISTINCT subject_id "
+                        + "FROM staff_security_copy WHERE subject_id > ? ORDER BY subject_id LIMIT ?) "
+                        + "ORDER BY subject_id, type, epoch DESC, position DESC")
+                .params(after, subjects)
+                .query((row, index) -> new Copied(
+                        row.getObject("subject_id", UUID.class),
+                        row.getString("type"),
+                        row.getLong("epoch"),
+                        row.getLong("position")))
+                .list();
+    }
+
+    @Override
+    public List<Witnessed> witnessedKeys() {
+        return db.sql("SELECT DISTINCT ON (tenant_id) tenant_id, version, fingerprint FROM tenant_recovery_key_copy "
+                        + "ORDER BY tenant_id, version DESC")
+                .query((row, index) -> new Witnessed(
+                        row.getObject("tenant_id", UUID.class), row.getInt("version"), row.getString("fingerprint")))
+                .list();
+    }
+
+    @Override
+    public List<UUID> witnessedMarks() {
+        return db.sql("SELECT tenant_id FROM tenant_mark_copy ORDER BY tenant_id")
+                .query((row, index) -> row.getObject("tenant_id", UUID.class))
+                .list();
     }
 
     private static Object time(Instant instant) {

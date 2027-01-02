@@ -12,11 +12,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.common.domain.exceptions.Problem;
-import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tenancypolicy.application.ChangeService;
 import com.ebenyra.tenancypolicy.application.Command;
-import com.ebenyra.tenancypolicy.application.Principal;
 import com.ebenyra.tenancypolicy.application.port.RequesterAuthority;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,8 +51,7 @@ class SecurityIT {
         // The requester holds no approval permission.
         refused(stack.decide(ORGANIZER, requested, "APPROVE"), 403, "FORBIDDEN");
         // And if a principal did hold both, its own request is still refused.
-        var same =
-                new Principal("sandbox-organizer", Set.of(Principal.APPROVE), Set.of(new Scope(org.tenant, org.book)));
+        var same = person("sandbox-organizer", org.tenant, null);
         assertThatThrownBy(() -> stack.service
                         .getBean(ChangeService.class)
                         .decide(new Command(same, TenancyStack.key(), "self"), change, requested.text("digest"), true))
@@ -123,35 +121,39 @@ class SecurityIT {
                 }
                 command.put("idempotencyKey", TenancyStack.key());
                 var response = stack.post(OUTSIDER, call.getKey(), command);
+                // 403 where the named scope is not the one of the context, 404 where what is named is unknown in it.
                 assertThat(response.status() + " " + response.code())
                         .as(call.getKey() + " as " + named)
-                        .isEqualTo("404 NOT_FOUND");
+                        .isIn("403 FORBIDDEN", "404 NOT_FOUND");
             }
         }
         refused(
                 stack.get(OUTSIDER, "/policies/effective?tenantId=" + org.tenant + "&bookId=" + org.book),
-                404,
-                "NOT_FOUND");
+                403,
+                "FORBIDDEN");
         refused(
                 stack.get(OUTSIDER, "/policies/effective?tenantId=" + outside.tenant() + "&bookId=" + org.book),
-                404,
-                "NOT_FOUND");
+                403,
+                "FORBIDDEN");
         refused(stack.get(OUTSIDER, "/changes/" + pending.text("changeId")), 404, "NOT_FOUND");
         refused(stack.get(OUTSIDER, "/changes/" + UUID.randomUUID()), 404, "NOT_FOUND");
         refused(stack.decide(OUTSIDE_APPROVER, pending, "APPROVE"), 404, "NOT_FOUND");
         refused(stack.decide(OUTSIDE_APPROVER, pending, "REJECT"), 404, "NOT_FOUND");
-        refused(stack.get(OUTSIDER, "/directory"), 403, "FORBIDDEN");
-        refused(stack.get(OUTSIDER, "/directory/books/" + org.book), 403, "FORBIDDEN");
-        refused(stack.get(OUTSIDER, "/directory/chain?epoch=1&number=0"), 403, "FORBIDDEN");
-        refused(stack.get(OUTSIDER, "/fences?book=" + org.tenant + "/" + org.book), 403, "FORBIDDEN");
+        refused(stack.get(OUTSIDER, "/directory"), 401, "UNAUTHENTICATED");
+        refused(stack.get(OUTSIDER, "/directory/books/" + org.book), 401, "UNAUTHENTICATED");
+        refused(stack.get(OUTSIDER, "/directory/chain?epoch=1&number=0"), 401, "UNAUTHENTICATED");
+        refused(stack.get(OUTSIDER, "/fences?book=" + org.tenant + "/" + org.book), 401, "UNAUTHENTICATED");
+        refused(stack.get(OUTSIDER, "/subject-security"), 401, "UNAUTHENTICATED");
+        // The directory reader holds no read of subject security.
+        refused(stack.get(TenancyStack.READER, "/subject-security"), 403, "FORBIDDEN");
         // Of no tenant: a caller of tenants has no part in the alarm of the identity witness.
         refused(
                 stack.post(
                         OUTSIDER,
                         "/identity-witness/clearing",
                         Map.of("statement", "x", "firstSignature", "x", "secondSignature", "x")),
-                403,
-                "FORBIDDEN");
+                401,
+                "UNAUTHENTICATED");
         assertThat(TenancyStack.state()).isEqualTo(state);
         assertEveryRouteIsCovered(commands(org, brand, domain).keySet());
     }
@@ -164,6 +166,7 @@ class SecurityIT {
             "GET /directory/books/{}",
             "GET /directory/chain",
             "GET /fences",
+            "GET /subject-security",
             "POST /changes/{}/decision",
             "POST /identity-witness/clearing",
             "POST /tenants");
@@ -186,7 +189,7 @@ class SecurityIT {
                                         + pattern.substring(TenancyStack.API.length())
                                                 .replaceAll("\\{[^}]*}", "{}"))))
                 .collect(Collectors.toSet());
-        assertThat(routes).hasSize(29);
+        assertThat(routes).hasSize(30);
         Set<String> uncovered = routes.stream()
                 .filter(route -> !READS.contains(route))
                 .filter(route -> called.stream()
@@ -231,10 +234,7 @@ class SecurityIT {
                 TenancyStack.GROUP_WRITER,
                 "/policies/" + own + "/versions/" + written + "/submission",
                 body(tenant, "effectiveFrom", Instant.now().plusSeconds(3600).toString())));
-        var author = new Principal(
-                "sandbox-organizer",
-                Set.of(Principal.APPROVE),
-                Set.of(new Scope(tenant, group.get(1).book())));
+        var author = person("sandbox-organizer", tenant, group.get(1).book());
         String state = TenancyStack.state();
         assertThatThrownBy(() -> stack.service
                         .getBean(ChangeService.class)
@@ -271,11 +271,14 @@ class SecurityIT {
         calls.put(path + "/closure", body(tenant, "expectedVersion", 1));
         calls.put(path + "/suspension", body(tenant));
         calls.put("/policies/BOOK:" + book + "/versions", body(tenant, "values", Map.of("presentation.theme", "x")));
-        calls.forEach((call, command) -> refused(stack.post(TenancyStack.SIBLING, call, command), 404, "NOT_FOUND"));
+        calls.forEach((call, command) -> {
+            var response = stack.post(TenancyStack.SIBLING, call, command);
+            assertThat(response.status() + " " + response.code()).as(call).isIn("403 FORBIDDEN", "404 NOT_FOUND");
+        });
         refused(
                 stack.get(TenancyStack.SIBLING, "/policies/effective?tenantId=" + tenant + "&bookId=" + book),
-                404,
-                "NOT_FOUND");
+                403,
+                "FORBIDDEN");
         assertThat(TenancyStack.state()).isEqualTo(state);
     }
 
@@ -315,33 +318,39 @@ class SecurityIT {
         refused(stack.get(null, "/directory"), 401, "UNAUTHENTICATED");
         refused(stack.get("unknown-token", "/directory"), 401, "UNAUTHENTICATED");
         String state = TenancyStack.state();
-        String large = "{\"name\":\"" + "x".repeat(70_000) + "\"}";
-        refused(stack.post(ORGANIZER, "/tenants", large), 413, "REQUEST_TOO_LARGE");
+        String large = "{\"idempotencyKey\":\"large\",\"name\":\"" + "x".repeat(70_000) + "\"}";
+        refused(stack.post(TenancyStack.READER, "/tenants", large), 413, "REQUEST_TOO_LARGE");
+        // From the delegating caller the context is judged first, and no body of that size is taken either.
+        refused(stack.post(ORGANIZER, "/tenants", large), 401, "UNAUTHENTICATED");
         assertThat(TenancyStack.state()).isEqualTo(state);
     }
 
+    /** C3 clarification 1: a platform identifier and a tenant reference are never compared as one person. */
     @Test
-    void theTemporaryCallerExpiresAndCannotBeGivenApproval() {
-        try (var expired = TenancyStack.start(
-                1,
-                "--ebenyra.auth.callers.sandbox-organizer.expires-at="
-                        + Instant.now().minusSeconds(1))) {
-            var response = TenancyStack.get(
-                    expired,
-                    ORGANIZER,
-                    "/policies/effective?tenantId=" + UUID.randomUUID() + "&bookId=" + UUID.randomUUID());
-            refused(response, 401, "UNAUTHENTICATED");
-        }
-        assertThatThrownBy(() -> TenancyStack.start(
-                        1, "--ebenyra.auth.callers.sandbox-organizer.permissions=tenancy:change.approve"))
-                .hasStackTraceContaining("sandbox-organizer");
-        assertThatThrownBy(() -> TenancyStack.start(1, "--ebenyra.auth.callers.sandbox-organizer.expires-at="))
-                .hasStackTraceContaining("sandbox-organizer");
-        assertThatThrownBy(() -> TenancyStack.start(
-                        1,
-                        "--ebenyra.auth.callers.both.token-sha256=" + TenancyStack.sha("both"),
-                        "--ebenyra.auth.callers.both.permissions=tenancy:org.write,tenancy:change.approve",
-                        "--ebenyra.auth.callers.both.scopes=" + UUID.randomUUID() + "/" + UUID.randomUUID()))
-                .hasStackTraceContaining("both");
+    void requesterAndApproverOfDifferentNamespacesDecideNothing() {
+        var org = stack.org();
+        ok(org.tenantState("ACTIVE"));
+        var requested = accepted(org.requestJurisdiction("AR"));
+        TenancyStack.asOwner(
+                "ALTER TABLE change_request DISABLE TRIGGER change_request_guard",
+                "UPDATE change_request SET requester_scope_kind = 'PLATFORM' WHERE id = '" + requested.text("changeId")
+                        + "'",
+                "ALTER TABLE change_request ENABLE TRIGGER change_request_guard");
+        String state = TenancyStack.state();
+
+        refused(stack.decide(APPROVER, requested, "APPROVE"), 409, "PRINCIPAL_NAMESPACE");
+
+        assertThat(TenancyStack.state()).isEqualTo(state);
+    }
+
+    /** A person who holds the approval in this book, as a context would state it. */
+    private static Principal person(String name, UUID tenant, UUID book) {
+        return new Principal(
+                name,
+                Set.of(Principal.APPROVE),
+                book == null ? Principal.Kind.TENANT : Principal.Kind.BOOK,
+                tenant,
+                book,
+                new Principal.Origin("api-gateway", UUID.randomUUID(), 1));
     }
 }

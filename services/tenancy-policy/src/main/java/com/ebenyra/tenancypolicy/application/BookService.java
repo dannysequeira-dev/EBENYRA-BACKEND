@@ -14,6 +14,7 @@ import com.ebenyra.tenancypolicy.domain.ChangeAction;
 import com.ebenyra.tenancypolicy.domain.ChangeRequest;
 import com.ebenyra.tenancypolicy.domain.EffectivePolicy;
 import com.ebenyra.tenancypolicy.domain.PartyState;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import com.ebenyra.tenancypolicy.domain.Tenant;
 import com.ebenyra.tenancypolicy.domain.TenantState;
 import java.time.Instant;
@@ -126,7 +127,8 @@ public class BookService {
     public Answer requestActivation(Command command, UUID tenantId, UUID bookId, Long expectedVersion) {
         command.actor().require("tenancy:book.activate");
         command.actor().requireBook(tenantId, bookId);
-        AdministratorDirectory.Count count = administrators.usable(tenantId);
+        AdministratorDirectory.Count count =
+                administrators.usable(tenantId, command.actor().name());
         return request(command, ChangeAction.BOOK_ACTIVATION, tenantId, bookId, expectedVersion, "", book -> {
             requireActivatable(book);
             Instant now = context.now();

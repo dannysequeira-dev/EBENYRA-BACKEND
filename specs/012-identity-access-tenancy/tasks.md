@@ -59,8 +59,8 @@ reviewed or accepted. T101 covers the ADRs added at C0. T108 and T111 stay open:
 - [ ] T304 Evaluation in the stated order, signing, public keys, rotation (A-MCH-03, 04, 09).
 - [ ] T305 Race of revocation and command (A-STF-07).
 - [ ] T306 Standing authority and session checks as interfaces.
-- [ ] T307 S01 takes human commands; its temporary caller is removed; activation, races and publication again with the real S02 (A-STF-04, 10, A-ORG-04, 09, 10).
-- [ ] T309 Chain of security changes and its call in S02; in S01 the witness, the containment and the copy of staff security facts; in S02 the witness of the S01 chain, the import after a restore and the clearing of a false alarm (parts of A-REC-07, A-AUT-19).
+- [ ] T307 S01 takes human commands; its temporary caller is removed; activation, races and publication again with the real S02 (A-STF-04, 10, A-ORG-04, 09, 10). Slice (c): built; not every race is repeated with the real S02 and no human path is deployable (`evidence/c3.md`).
+- [ ] T309 Chain of security changes and its call in S02; in S01 the witness, the containment and the copy of staff security facts; in S02 the witness of the S01 chain, the import after a restore and the clearing of a false alarm (parts of A-REC-07, A-AUT-19). Slices (b) and (c): built; the import is not run against a restored S01 with a real S02.
 - [ ] T310 Recovery of a tenant with fewer than two administrators or a hostile last one; approval by the platform, only for staff grants and staff restrictions, where no other approver exists (A-STF-08, 10, 18).
 - [ ] T311a Before a real `InviterAuthority` adapter replaces the one that answers no: acceptance of a staff invitation checks the inviter **and** the approver, each active and with a second factor (`contracts/identity.md:144`). C2 asks only for the authority of the inviter.
 - [ ] T308 Audit (A-OPS-01, 02); security review; evidence, both gates.

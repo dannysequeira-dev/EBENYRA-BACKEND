@@ -124,6 +124,23 @@ groups:
         for: 5m
         labels: {severity: warning}
         annotations: {summary: "{{ $labels.service }} has host bindings whose proof fails"}
+      - alert: TenancyIdentityHistoryDiffers
+        expr: ebenyra_tenancy_identity_alarm == 1
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} was shown another identity history; it confirms nothing"}
+      - alert: IdentityImportPending
+        expr: ebenyra_identity_import_pending == 1
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} waits for the import after a restore and admits nothing"}
+      - alert: IdentityStaffContained
+        expr: ebenyra_identity_containment_recent > 5
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} locked or disabled several people of staff within an hour"}
+      - alert: IdentityRecoveryStatementUsed
+        expr: ebenyra_identity_recovery_statements_recent > 0
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} accepted a statement of a tenant recovery authority"}
       - alert: IdentityClosed
         expr: ebenyra_identity_closed == 1
         for: 1m

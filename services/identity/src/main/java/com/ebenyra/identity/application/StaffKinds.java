@@ -238,7 +238,8 @@ class StaffKinds {
 
         /**
          * Every method is replaced and every grant waits for its tenant. The subject stays locked until the enrolment,
-         * whose single-use code is mailed to the verified address of the subject: neither person of the reset sees it.
+         * which takes two single-use values: a token mailed to the verified address of the subject, which neither person
+         * of the reset sees, and a code answered to the approver, to hand over outside that mailbox.
          */
         private Result replaced(Request request, Subjects.Subject target) {
             UUID id = target.id();
@@ -261,6 +262,8 @@ class StaffKinds {
                     null,
                     Map.of("reason", name));
             String token = secrets.next();
+            // Mailed token and handover code: the mailbox alone and the approver alone can enrol nothing.
+            String handover = secrets.next();
             invitations.create(
                     new Invitations.Invitation(
                             UUID.randomUUID(),
@@ -270,6 +273,7 @@ class StaffKinds {
                             request.requester(),
                             request.approver(),
                             id,
+                            Digests.sha256Hex(handover),
                             null),
                     Digests.sha256Hex(token),
                     request.epoch(),
@@ -277,7 +281,8 @@ class StaffKinds {
                     now.plus(ENROLMENT_LIFE));
             notices.queue(id, Mailer.Kind.METHOD_CHANGED, null, 0, now);
             return new Result(
-                    new java.util.LinkedHashMap<>(Map.of("subjectId", id, "state", SubjectState.LOCKED.name())),
+                    new java.util.LinkedHashMap<>(
+                            Map.of("subjectId", id, "state", SubjectState.LOCKED.name(), "handoverCode", handover)),
                     List.of(new Mailer.Message(target.email(), Mailer.Kind.INVITED, null, token)));
         }
     }

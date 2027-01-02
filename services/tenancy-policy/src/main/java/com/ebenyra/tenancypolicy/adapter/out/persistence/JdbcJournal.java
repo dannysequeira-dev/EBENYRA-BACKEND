@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.identity.DerivedId;
 import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.tenancypolicy.application.port.Journal;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -114,12 +115,19 @@ public class JdbcJournal implements Journal {
     }
 
     @Override
-    public void audit(UUID tenantId, String actor, String operation, String reason, Map<String, String> outcome) {
+    public void audit(UUID tenantId, Principal actor, String operation, String reason, Map<String, String> outcome) {
+        var origin = actor.origin();
         jdbc.sql("""
-                        INSERT INTO audit_record (tenant_id, actor, operation, reason, outcome)
-                        VALUES (:tenant, :actor, :operation, :reason, CAST(:outcome AS jsonb))""")
+                        INSERT INTO audit_record (tenant_id, actor, operation, reason, outcome, scope_kind, workload,
+                            decision_id, grant_version)
+                        VALUES (:tenant, :actor, :operation, :reason, CAST(:outcome AS jsonb), :kind, :workload,
+                            :decision, :grants)""")
                 .param("tenant", tenantId, Types.OTHER)
-                .param("actor", actor)
+                .param("actor", actor.name())
+                .param("kind", actor.kind().name())
+                .param("workload", origin.workload())
+                .param("decision", origin.decisionId())
+                .param("grants", origin.grantVersion())
                 .param("operation", operation)
                 .param("reason", reason)
                 .param("outcome", json.writeValueAsString(outcome))

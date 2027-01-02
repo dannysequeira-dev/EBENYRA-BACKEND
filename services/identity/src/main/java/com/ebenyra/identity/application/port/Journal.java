@@ -9,7 +9,11 @@ import java.util.UUID;
 /** The security epoch, the ordered facts and the audit, all in the transaction of the change. */
 public interface Journal {
 
-    record Epochs(long security, long opened) {}
+    /**
+     * @param imported the epoch up to which what S01 holds was imported
+     * @param restoredPosition the last fact that the store held when the epoch was opened
+     */
+    record Epochs(long security, long opened, long imported, long restoredPosition) {}
 
     record Fact(
             String type,
@@ -51,6 +55,8 @@ public interface Journal {
     Epochs lockEpochsForOpening();
 
     void opened(long epoch);
+
+    void imported(long epoch);
 
     void fact(Fact fact);
 

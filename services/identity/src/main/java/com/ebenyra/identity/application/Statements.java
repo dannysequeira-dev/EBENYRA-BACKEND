@@ -40,6 +40,7 @@ class Statements {
         var key = tenantId == null ? Optional.<Governance.RecoveryKey>empty() : governance.recoveryKey(tenantId);
         if (text == null
                 || key.isEmpty()
+                || outdated(tenantId, key.get())
                 || !signatures.verifies(
                         key.get().publicKey(), text, request.data().get("signature"))) {
             return Optional.empty();
@@ -54,6 +55,16 @@ class Statements {
                         && statement.epoch() == request.epoch()
                         && statement.expires().isAfter(now)
                         && !statement.expires().isAfter(now.plus(LONGEST)));
+    }
+
+    /** A key that S01 saw replaced before a restore signs nothing any more. */
+    private boolean outdated(UUID tenantId, Governance.RecoveryKey key) {
+        return governance
+                .witnessedKey(tenantId)
+                .filter(seen -> seen.version() > key.version()
+                        || (seen.version() == key.version()
+                                && !seen.fingerprint().equals(key.fingerprint())))
+                .isPresent();
     }
 
     boolean stands(ChangeKind.Request request, UUID tenantId, UUID subjectId) {

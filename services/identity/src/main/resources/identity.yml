@@ -67,6 +67,7 @@ ebenyra:
           - "identity:staff-security.read"
           - "identity:tenant-recovery.read"
           - "identity:operator-change"
+          - "identity:standing-authority"
   identity:
     # No default: the operator states it, and raises it first when restoring.
     security-epoch-floor: ${EBENYRA_SECURITY_EPOCH_FLOOR}
@@ -112,6 +113,15 @@ ebenyra:
       keys-file: ${EBENYRA_SIGNING_KEYS_FILE:}
       active-key: ${EBENYRA_SIGNING_ACTIVE_KEY:}
       read-sample: 100
+    # S01 asks about the person who requested a change, with the permissions that such a change takes.
+    askers:
+      tenancy-policy:
+        - "tenancy:tenant.write"
+        - "tenancy:org.write"
+        - "tenancy:book.configure"
+        - "tenancy:book.activate"
+        - "tenancy:domain.write"
+        - "tenancy:policy.write"
     # None is configured before the gateway exists (C5): ebenyra.identity.presenters.<caller>.targets.<service> lists
     # what the caller may ask, and ebenyra.identity.askers.<caller> what it may ask standing authority about.
     limits:

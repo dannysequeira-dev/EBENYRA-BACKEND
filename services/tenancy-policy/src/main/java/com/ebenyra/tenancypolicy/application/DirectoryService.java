@@ -61,7 +61,7 @@ public class DirectoryService {
         this.context = context;
     }
 
-    public Page page(Principal actor, Long epoch, long after, Long until) {
+    public Page page(Workload actor, Long epoch, long after, Long until) {
         actor.require("tenancy:directory.read");
         if (after < 0 || (until != null && until < 0) || (after > 0 && epoch == null)) {
             throw Problem.invalid("INVALID_REQUEST", "The position is not valid");
@@ -85,7 +85,7 @@ public class DirectoryService {
         });
     }
 
-    public Link chain(Principal actor, long epoch, long number) {
+    public Link chain(Workload actor, long epoch, long number) {
         actor.require("tenancy:directory.read");
         return commands.read(null, () -> {
             IdentityWitnessService.requireNoAlarm(witness);
@@ -98,7 +98,7 @@ public class DirectoryService {
         });
     }
 
-    public Change book(Principal actor, UUID bookId) {
+    public Change book(Workload actor, UUID bookId) {
         actor.require("tenancy:directory.read");
         return commands.read(null, () -> {
             IdentityWitnessService.requireNoAlarm(witness);
@@ -110,7 +110,7 @@ public class DirectoryService {
     }
 
     /** Only books that the caller names and covers; an unknown one is left out, which S14 treats as unconfirmed. */
-    public Fences fences(Principal actor, List<Scope> books) {
+    public Fences fences(Workload actor, List<Scope> books) {
         actor.require("tenancy:fence.read");
         if (books.isEmpty() || books.size() > MAX_FENCES) {
             throw Problem.invalid("INVALID_REQUEST", "Between 1 and 100 books must be named");

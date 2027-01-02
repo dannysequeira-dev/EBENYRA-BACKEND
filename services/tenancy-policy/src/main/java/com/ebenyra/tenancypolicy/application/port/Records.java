@@ -3,6 +3,7 @@ package com.ebenyra.tenancypolicy.application.port;
 import com.ebenyra.tenancypolicy.domain.BookState;
 import com.ebenyra.tenancypolicy.domain.ChangeRequest;
 import com.ebenyra.tenancypolicy.domain.PartyState;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import com.ebenyra.tenancypolicy.domain.TenantState;
 import java.time.Instant;
 import java.util.List;
@@ -114,11 +115,12 @@ public interface Records {
 
     long failingDomains();
 
-    void add(ChangeRequest request, String reason);
+    void add(ChangeRequest request, String reason, Principal.Origin origin);
 
     Optional<ChangeRequest> change(UUID id);
 
     Optional<ChangeRequest> lockChange(UUID id);
 
-    void decide(ChangeRequest request, boolean approve, String approver, String reason);
+    /** @param requesterDecision the standing-authority decision that the execution relied on, or null */
+    void decide(ChangeRequest request, boolean approve, Principal approver, String reason, UUID requesterDecision);
 }

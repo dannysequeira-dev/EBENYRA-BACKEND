@@ -16,8 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 public final class JdbcJournal implements Journal {
 
-    private static final String EPOCHS =
-            "SELECT e.epoch, h.opened_epoch FROM security_epoch e, identity_head h WHERE e.id = 1 AND h.id = 1";
+    private static final String EPOCHS = "SELECT e.epoch, h.opened_epoch, h.imported_epoch, h.restored_position "
+            + "FROM security_epoch e, identity_head h WHERE e.id = 1 AND h.id = 1";
 
     private final JdbcClient db;
     private final JsonMapper json;
@@ -47,13 +47,24 @@ public final class JdbcJournal implements Journal {
 
     private Epochs read(String sql) {
         return db.sql(sql)
-                .query((row, index) -> new Epochs(row.getLong("epoch"), row.getLong("opened_epoch")))
+                .query((row, index) -> new Epochs(
+                        row.getLong("epoch"),
+                        row.getLong("opened_epoch"),
+                        row.getLong("imported_epoch"),
+                        row.getLong("restored_position")))
                 .single();
     }
 
     @Override
     public void opened(long epoch) {
-        db.sql("UPDATE identity_head SET opened_epoch = ? WHERE id = 1")
+        db.sql("UPDATE identity_head SET opened_epoch = ?, restored_position = fact_position WHERE id = 1")
+                .param(epoch)
+                .update();
+    }
+
+    @Override
+    public void imported(long epoch) {
+        db.sql("UPDATE identity_head SET imported_epoch = ? WHERE id = 1")
                 .param(epoch)
                 .update();
     }

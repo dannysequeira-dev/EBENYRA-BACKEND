@@ -11,9 +11,6 @@ SERVICES="wallet ledger transactions reconciliation recovery-control tenancy-pol
 # in this directory until the run ends.
 RECOVERY=.artifacts/recovery
 MAVEN=maven@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 # maven:3.9-eclipse-temurin-25
-# The temporary organizer of tenancy-policy works for this run only.
-EBENYRA_SANDBOX_ORGANIZER_EXPIRES_AT=$(date -u -d '+2 hours' +%Y-%m-%dT%H:%M:%SZ)
-export EBENYRA_SANDBOX_ORGANIZER_EXPIRES_AT
 # A dedicated project name, so tearing down never touches a developer's running sandbox.
 compose() {
   if [ -f "$RECOVERY/public/recovery.env" ]; then

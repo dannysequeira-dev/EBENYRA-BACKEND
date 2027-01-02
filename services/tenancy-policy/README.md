@@ -44,15 +44,13 @@ pair of tenant and book.
 
 ## What does not work until later checkpoints
 
-- **No deployed book can leave `DRAFT`.** S02 is not connected: the requester of a two-person change is always
-  `UNKNOWN` and the number of usable administrators is unknown. Only tests inject an answer.
+- **No deployed book can leave `DRAFT`.** Commands of people arrive with a delegated context of S02 (C3); no presenter,
+  signing key or gateway is deployed, so nobody can command the service in a deployment.
 - **No deployed host can be verified.** No DNS is read. `EBENYRA_SYNTHETIC_PROOF_SUFFIX` (isolated sandbox only,
   unset by default) makes hosts under a suffix count as proven. No control domains are looked up.
 - A suspension reports `SUSPENSION_REQUESTED` and `liveOffers: UNKNOWN`: S14 does not read the fences yet.
 - Facts are written to the outbox and not sent.
-- Not built: subject security (`GET /subject-security`), brand suspension, operator closure, the tenant recovery mark.
-- The temporary caller `sandbox-organizer` prepares an organization and decides nothing. It must have an expiry, its
-  default is in the past, and C3 removes it.
+- Not built: brand suspension, operator closure.
 
 ## Database guarantees
 

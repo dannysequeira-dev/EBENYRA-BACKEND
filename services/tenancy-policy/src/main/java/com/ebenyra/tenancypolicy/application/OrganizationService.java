@@ -11,6 +11,7 @@ import com.ebenyra.tenancypolicy.domain.ChangeAction;
 import com.ebenyra.tenancypolicy.domain.ChangeRequest;
 import com.ebenyra.tenancypolicy.domain.Operator;
 import com.ebenyra.tenancypolicy.domain.PartyState;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import com.ebenyra.tenancypolicy.domain.Tenant;
 import com.ebenyra.tenancypolicy.domain.TenantState;
 import java.util.List;
@@ -65,7 +66,7 @@ public class OrganizationService {
     }
 
     public Answer createTenant(Command command, UUID tenantId, String name) {
-        platformTenant(command.actor(), tenantId);
+        platformTenant(command.actor());
         requireName(name);
         return commands.run(command, tenantId, List.of("tenant.create", tenantId, name), () -> {
             Tenant tenant = new Tenant(
@@ -83,7 +84,7 @@ public class OrganizationService {
 
     /** Suspension and the first activation take one person; reactivation and closure take two. */
     public Answer tenantState(Command command, UUID tenantId, TenantState target, Long expectedVersion) {
-        platformTenant(command.actor(), tenantId);
+        platformTenant(command.actor());
         if (target == null) {
             throw invalid("state is required");
         }
@@ -338,10 +339,9 @@ public class OrganizationService {
     private static final String OPERATOR = "OPERATOR";
     private static final String BOOK = "BOOK";
 
-    private static void platformTenant(Principal actor, UUID tenantId) {
+    private static void platformTenant(Principal actor) {
         actor.require("tenancy:tenant.write");
-        actor.require(Principal.PLATFORM);
-        actor.requireTenant(tenantId);
+        actor.requirePlatform();
     }
 
     private static void member(Principal actor, String permission, UUID tenantId) {

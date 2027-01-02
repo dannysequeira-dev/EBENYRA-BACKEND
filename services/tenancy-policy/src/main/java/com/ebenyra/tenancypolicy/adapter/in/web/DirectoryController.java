@@ -1,6 +1,6 @@
 package com.ebenyra.tenancypolicy.adapter.in.web;
 
-import static com.ebenyra.tenancypolicy.adapter.in.web.Requests.principal;
+import static com.ebenyra.tenancypolicy.adapter.in.web.Requests.workload;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
@@ -32,18 +32,18 @@ public class DirectoryController {
             @RequestParam(required = false) Long epoch,
             @RequestParam(defaultValue = "0") long after,
             @RequestParam(required = false) Long until) {
-        return directory.page(principal(caller), epoch, after, until);
+        return directory.page(workload(caller), epoch, after, until);
     }
 
     @GetMapping("/directory/books/{id}")
     public DirectoryService.Change book(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @PathVariable UUID id) {
-        return directory.book(principal(caller), id);
+        return directory.book(workload(caller), id);
     }
 
     @GetMapping("/directory/chain")
     public DirectoryService.Link chain(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestParam long epoch, @RequestParam long number) {
-        return directory.chain(principal(caller), epoch, number);
+        return directory.chain(workload(caller), epoch, number);
     }
 
     /** Each book is named as {@code tenantId/bookId}. */
@@ -51,7 +51,7 @@ public class DirectoryController {
     public DirectoryService.Fences fences(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestParam("book") String[] books) {
         return directory.fences(
-                principal(caller),
+                workload(caller),
                 List.of(books).stream().map(DirectoryController::scope).toList());
     }
 

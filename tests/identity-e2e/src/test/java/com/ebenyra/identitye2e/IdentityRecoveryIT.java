@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.tenancypolicy.domain.Canonical;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,72 @@ class IdentityRecoveryIT {
                             .filter(m -> m.recipient().equals(email) && m.kind().equals("RECOVER")))
                     .hasSize(1);
         }
+    }
+
+    /**
+     * C3 clarification 15: a new epoch admits only status and the import, and what S01 holds of the time after the
+     * backup restricts again; nothing of it unlocks.
+     */
+    @Test
+    void aNewEpochAdmitsNothingUntilWhatTheBackupLostIsImported() {
+        var lostLock = AuthorityFixture.staff();
+        var lostDisabling = AuthorityFixture.staff();
+        var lockLifted = AuthorityFixture.staff();
+        var knownLock = AuthorityFixture.staff();
+        UUID tenant = UUID.randomUUID();
+        long epoch = count("SELECT epoch FROM security_epoch");
+        IdentityStack.DIRECTORY.down = true;
+        try {
+            IdentityStack.asOwner("UPDATE security_epoch SET epoch = " + (epoch + 1));
+            var refused = stack.post("/sessions/current", body("handle", lostLock.handle()));
+            assertThat(refused.status() + " " + refused.code()).isEqualTo("503 IMPORT_PENDING");
+            assertThat(IdentityStack.call(stack.service, IdentityStack.EDGE, "GET", "/status", null)
+                            .body()
+                            .path("importPending")
+                            .asBoolean())
+                    .isTrue();
+
+            long lost = 1_000_000;
+            IdentityStack.DIRECTORY.subjectSecurity = IdentityStack.JSON.writeValueAsString(Map.of(
+                    "facts",
+                    List.of(
+                            fact(lostLock.subject(), "SubjectLocked", epoch, lost),
+                            fact(lostDisabling.subject(), "SubjectDisabled", epoch, lost + 1),
+                            fact(lockLifted.subject(), "SubjectLocked", epoch, lost + 2),
+                            fact(lockLifted.subject(), "SubjectUnlocked", epoch, lost + 3),
+                            fact(knownLock.subject(), "SubjectLocked", epoch, 0)),
+                    "keys",
+                    List.of(Map.of("tenantId", tenant, "version", 3, "fingerprint", "a".repeat(64))),
+                    "marks",
+                    List.of(tenant)));
+        } finally {
+            IdentityStack.DIRECTORY.down = false;
+        }
+        for (int i = 0; i < 50 && count("SELECT imported_epoch FROM identity_head") != epoch + 1; i++) {
+            IdentityStack.pause(100);
+        }
+
+        assertThat(count("SELECT imported_epoch FROM identity_head")).isEqualTo(epoch + 1);
+        assertThat(state(lostLock.subject())).isEqualTo("LOCKED");
+        assertThat(state(lostDisabling.subject())).isEqualTo("DISABLED");
+        // Held by the new epoch and no more.
+        assertThat(state(lockLifted.subject())).isEqualTo("RECOVERY_HOLD");
+        assertThat(state(knownLock.subject())).isEqualTo("RECOVERY_HOLD");
+        assertThat(count("SELECT count(*) FROM tenant_access WHERE tenant_id = ? AND marked_at IS NOT NULL", tenant))
+                .isOne();
+        assertThat(count("SELECT version FROM recovery_key_witness WHERE tenant_id = ?", tenant))
+                .isEqualTo(3);
+        assertThat(stack.post("/sessions/current", body("handle", lostLock.handle()))
+                        .status())
+                .isEqualTo(403);
+    }
+
+    private static Map<String, Object> fact(UUID subject, String type, long epoch, long position) {
+        return Map.of("subjectId", subject, "type", type, "epoch", epoch, "position", position);
+    }
+
+    private static String state(UUID subject) {
+        return IdentityStack.value("SELECT state FROM subject WHERE id = ?", subject);
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.ebenyra.identitye2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ebenyra.infrastructure.delegatedcontext.DelegatedContext;
 import com.ebenyra.tenancypolicy.TenancyPolicyApplication;
 import java.io.IOException;
 import java.net.URI;
@@ -142,15 +143,55 @@ final class TenancyStack {
         return List.copyOf(pairs);
     }
 
-    static ConfigurableApplicationContext start(long floor, String... extra) {
-        String scopes = java.util.stream.Stream.of(
+    private static final String PREPARATION = "tenancy:tenant.write,tenancy:org.write,tenancy:book.configure,"
+            + "tenancy:book.activate,tenancy:book.rollout,tenancy:book.suspend,tenancy:domain.write,"
+            + "tenancy:policy.write,tenancy:policy.read";
+
+    private static final Map<String, Persons.Person> PERSONS = persons();
+
+    private static Map<String, Persons.Person> persons() {
+        List<Pair> covered = java.util.stream.Stream.of(
                         PAIRS.stream(),
                         GROUPS.stream().flatMap(List::stream),
                         java.util.stream.Stream.of(TWIN_ONE, TWIN_TWO))
                 .flatMap(pairs -> pairs)
+                .toList();
+        List<Pair> seconds = GROUPS.stream().map(group -> group.get(1)).toList();
+        return Map.of(
+                ORGANIZER,
+                person("sandbox-organizer", PREPARATION, true, covered),
+                APPROVER,
+                person("approver", "tenancy:change.approve,tenancy:policy.read", true, covered),
+                OUTSIDER,
+                person("outsider", PREPARATION, false, List.of(OUTSIDE)),
+                OUTSIDE_APPROVER,
+                person("outsider-approver", "tenancy:change.approve", false, List.of(OUTSIDE)),
+                SIBLING,
+                person(
+                        "sibling",
+                        "tenancy:org.write,tenancy:book.configure,tenancy:book.activate,tenancy:book.rollout,"
+                                + "tenancy:book.suspend,tenancy:policy.write,tenancy:policy.read",
+                        false,
+                        List.of(TWIN_TWO)),
+                GROUP_WRITER,
+                person("second-writer", "tenancy:policy.write", false, seconds),
+                GROUP_APPROVER,
+                person("second-approver", "tenancy:change.approve", false, seconds));
+    }
+
+    private static Persons.Person person(String name, String permissions, boolean platform, List<Pair> pairs) {
+        return new Persons.Person(name, java.util.Set.of(permissions.split(",")), platform, pairs);
+    }
+
+    static ConfigurableApplicationContext start(long floor, String... extra) {
+        return start(Stubs.class, floor, extra);
+    }
+
+    /** With the stand-ins of the other services, or with {@code sources} that leave the real adapters. */
+    static ConfigurableApplicationContext start(Class<?> sources, long floor, String... extra) {
+        String scopes = PERSONS.get(ORGANIZER).pairs().stream()
                 .map(pair -> pair.tenant() + "/" + pair.book())
                 .collect(Collectors.joining(","));
-        String outside = OUTSIDE.tenant() + "/" + OUTSIDE.book();
         List<String> args = new ArrayList<>(List.of(
                 "--server.port=0",
                 "--management.server.port=0",
@@ -164,34 +205,17 @@ final class TenancyStack {
                 "--EBENYRA_SECURITY_EPOCH_FLOOR=" + floor,
                 "--ebenyra.tenancy.monitor-delay=200ms",
                 "--ebenyra.tenancy.domain-recheck-delay=1h",
-                "--EBENYRA_CALLER_SANDBOX_ORGANIZER_SHA256=" + sha(ORGANIZER),
-                "--EBENYRA_CALLER_SANDBOX_ORGANIZER_SCOPES=" + scopes,
-                "--EBENYRA_CALLER_SANDBOX_ORGANIZER_EXPIRES_AT=" + Instant.now().plusSeconds(3600)));
-        caller(args, "approver", APPROVER, scopes, "tenancy:change.approve,tenancy:platform,tenancy:policy.read");
-        caller(
-                args,
-                "outsider",
-                OUTSIDER,
-                outside,
-                "tenancy:org.write,tenancy:book.configure,tenancy:book.activate,tenancy:book.rollout,"
-                        + "tenancy:book.suspend,tenancy:domain.write,tenancy:policy.write,tenancy:policy.read,"
-                        + "tenancy:tenant.write,tenancy:platform");
-        caller(args, "outsider-approver", OUTSIDE_APPROVER, outside, "tenancy:change.approve,tenancy:platform");
+                "--EBENYRA_CALLER_API_GATEWAY_SHA256=" + sha(Persons.GATEWAY),
+                "--ebenyra.delegated-context.jwks-url=" + Persons.keySetUrl(),
+                "--ebenyra.delegated-context.jwks-token=synthetic-unused-token"));
         caller(args, "directory-reader", READER, scopes, "tenancy:directory.read,tenancy:fence.read");
-        caller(
-                args,
-                "sibling",
-                SIBLING,
-                TWIN_TWO.tenant() + "/" + TWIN_TWO.book(),
-                "tenancy:org.write,tenancy:book.configure,tenancy:book.activate,tenancy:book.rollout,"
-                        + "tenancy:book.suspend,tenancy:policy.write,tenancy:policy.read");
-        String seconds = GROUPS.stream()
-                .map(group -> group.get(1).tenant() + "/" + group.get(1).book())
-                .collect(Collectors.joining(","));
-        caller(args, "second-writer", GROUP_WRITER, seconds, "tenancy:policy.write");
-        caller(args, "second-approver", GROUP_APPROVER, seconds, "tenancy:change.approve");
-        args.addAll(List.of(extra));
-        return TenancyPolicyApplication.builder().sources(Stubs.class).run(args.toArray(String[]::new));
+        // A repeated argument would be joined into a list, so an extra one replaces the usual one.
+        for (String argument : extra) {
+            String name = argument.substring(0, argument.indexOf('=') + 1);
+            args.removeIf(usual -> usual.startsWith(name));
+            args.add(argument);
+        }
+        return TenancyPolicyApplication.builder().sources(sources).run(args.toArray(String[]::new));
     }
 
     private static void caller(List<String> args, String name, String token, String scopes, String permissions) {
@@ -284,12 +308,13 @@ final class TenancyStack {
     }
 
     static Response post(ConfigurableApplicationContext app, String token, String path, Object body) {
+        String text = body instanceof String raw ? raw : JSON.writeValueAsString(body);
         return send(
                 HttpRequest.newBuilder(URI.create(url(app) + API + path))
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(
-                                body instanceof String raw ? raw : JSON.writeValueAsString(body))),
-                token);
+                        .POST(HttpRequest.BodyPublishers.ofString(text)),
+                token,
+                text.getBytes(StandardCharsets.UTF_8));
     }
 
     Response get(String token, String path) {
@@ -318,8 +343,17 @@ final class TenancyStack {
     }
 
     private static Response send(HttpRequest.Builder request, String token) {
+        return send(request, token, new byte[0]);
+    }
+
+    private static Response send(HttpRequest.Builder request, String token, byte[] body) {
+        Persons.Person person = token == null ? null : PERSONS.get(token);
+        if (person != null) {
+            HttpRequest built = request.copy().build();
+            request.header(DelegatedContext.HEADER, Persons.context(person, built.method(), built.uri(), body));
+        }
         if (token != null) {
-            request.header("Authorization", "Bearer " + token);
+            request.header("Authorization", "Bearer " + (person == null ? token : Persons.GATEWAY));
         }
         try {
             HttpResponse<String> response = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());

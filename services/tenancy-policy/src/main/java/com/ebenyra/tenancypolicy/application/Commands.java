@@ -54,7 +54,7 @@ public class Commands {
                             scope, command.idempotencyKey(), new Journal.Stored(answer.pending(), answer.body()));
                     journal.audit(
                             tenantId,
-                            command.actor().name(),
+                            command.actor(),
                             String.valueOf(fields.getFirst()),
                             command.reason(),
                             answer.body());

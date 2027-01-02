@@ -110,7 +110,7 @@ public class Bootstrap {
                 String token = secrets.next();
                 invitations.create(
                         new Invitations.Invitation(
-                                UUID.randomUUID(), null, email, ADMINISTRATOR, null, null, null, null),
+                                UUID.randomUUID(), null, email, ADMINISTRATOR, null, null, null, null, null),
                         Digests.sha256Hex(token),
                         epoch,
                         now,

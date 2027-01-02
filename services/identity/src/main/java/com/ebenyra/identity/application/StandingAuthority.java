@@ -182,7 +182,8 @@ public class StandingAuthority {
             return new Judged(Status.DENIED, "SCOPE_UNKNOWN", subjectId, epoch);
         }
         // A tenant or book that the present epoch did not confirm cannot be judged: no answer, not "no".
-        if (!scope.get().confirmed()) {
+        // Except for the acts that confirm it.
+        if (!scope.get().confirmed() && !Evaluations.CONFIRMING.containsAll(question.permissions())) {
             return new Judged(Status.UNKNOWN, "UNCONFIRMED_SCOPE", subjectId, epoch);
         }
         Holdings holdings = authorization.holdings(subjectId, now, epoch);

@@ -1,5 +1,6 @@
 package com.ebenyra.tenancypolicy.application.port;
 
+import java.util.List;
 import java.util.UUID;
 
 /** What S01 keeps about S02. */
@@ -26,4 +27,15 @@ public interface IdentityWitness {
     void facts(IdentitySource.Facts page);
 
     void recovery(IdentitySource.Recovery recovery);
+
+    /** The latest of each kind of fact of the next subjects after this one, in the order of their identifiers. */
+    List<Copied> copies(UUID after, int subjects);
+
+    List<Witnessed> witnessedKeys();
+
+    List<UUID> witnessedMarks();
+
+    record Copied(UUID subjectId, String type, long epoch, long position) {}
+
+    record Witnessed(UUID tenantId, int version, String fingerprint) {}
 }

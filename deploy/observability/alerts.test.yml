@@ -78,6 +78,44 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, service: identity}
             exp_annotations: {summary: "identity was shown another directory history; it denies every book"}
+  # Recovery: a witnessed history that differs, a pending import, containment and recovery statements.
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_tenancy_identity_alarm{service="tenancy-policy"}'
+        values: '0 1 1 1 1 1 1 1'
+      - series: 'ebenyra_identity_import_pending{service="identity"}'
+        values: '0 1 1 1 1 1 1 1'
+      - series: 'ebenyra_identity_containment_recent{service="identity"}'
+        values: '0 6 6 6 6 6 6 6'
+      - series: 'ebenyra_identity_recovery_statements_recent{service="identity"}'
+        values: '0 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: TenancyIdentityHistoryDiffers
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: TenancyIdentityHistoryDiffers
+        exp_alerts:
+          - exp_labels: {severity: critical, service: tenancy-policy}
+            exp_annotations: {summary: "tenancy-policy was shown another identity history; it confirms nothing"}
+      - eval_time: 3m
+        alertname: IdentityImportPending
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: IdentityImportPending
+        exp_alerts:
+          - exp_labels: {severity: critical, service: identity}
+            exp_annotations: {summary: "identity waits for the import after a restore and admits nothing"}
+      - eval_time: 2m
+        alertname: IdentityStaffContained
+        exp_alerts:
+          - exp_labels: {severity: warning, service: identity}
+            exp_annotations: {summary: "identity locked or disabled several people of staff within an hour"}
+      - eval_time: 2m
+        alertname: IdentityRecoveryStatementUsed
+        exp_alerts:
+          - exp_labels: {severity: critical, service: identity}
+            exp_annotations: {summary: "identity accepted a statement of a tenant recovery authority"}
   # S02: a security notice that stays unsent warns.
   - interval: 1m
     input_series:

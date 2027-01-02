@@ -404,6 +404,39 @@ public final class JdbcGovernance implements Governance {
     }
 
     @Override
+    public Optional<WitnessedKey> witnessedKey(UUID tenantId) {
+        return db.sql("SELECT version, fingerprint FROM recovery_key_witness WHERE tenant_id = ?")
+                .param(tenantId)
+                .query((row, index) -> new WitnessedKey(row.getInt("version"), row.getString("fingerprint")))
+                .optional();
+    }
+
+    @Override
+    public void witnessKey(UUID tenantId, int version, String fingerprint) {
+        db.sql("INSERT INTO recovery_key_witness AS held (tenant_id, version, fingerprint) VALUES (?, ?, ?) "
+                        + "ON CONFLICT (tenant_id) DO UPDATE SET version = excluded.version, "
+                        + "fingerprint = excluded.fingerprint WHERE held.version < excluded.version")
+                .params(tenantId, version, fingerprint)
+                .update();
+    }
+
+    @Override
+    public int containmentsSince(Instant since) {
+        return db.sql("SELECT count(*) FROM staff_containment WHERE at > ?")
+                .param(time(since))
+                .query(Integer.class)
+                .single();
+    }
+
+    @Override
+    public int tenantStatementsSince(Instant since) {
+        return db.sql("SELECT count(*) FROM tenant_statement_use WHERE used_at > ?")
+                .param(time(since))
+                .query(Integer.class)
+                .single();
+    }
+
+    @Override
     public boolean useStatement(UUID statementId, UUID tenantId, String purpose, Instant now) {
         return db.sql("INSERT INTO tenant_statement_use (statement_id, tenant_id, purpose, used_at) "
                                 + "VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")

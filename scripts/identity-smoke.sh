@@ -101,7 +101,13 @@ compose up --detach --no-deps --wait --wait-timeout 120 identity >/dev/null 2>&1
 expect 503 /sessions/current "{\"handle\":\"$ENDED\"}"
 psql_admin "$DB" -c "SET ROLE identity_owner" -c "UPDATE security_epoch SET epoch = $EBENYRA_IDENTITY_EPOCH_FLOOR" \
   >/dev/null
-expect 403 /sessions/current "{\"handle\":\"$ENDED\"}"
+# The new epoch admits nothing until what S01 holds is imported (C3 clarification 15); it runs on its own.
+tries=0
+until send /sessions/current "{\"handle\":\"$ENDED\"}" | grep -q " 403"; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 30 ] || fail "the import from S01 did not complete"
+  sleep 2
+done
 expect 403 /sessions/current "{\"handle\":\"$KEPT\"}"
 pass "no session of the backup works after the restore, the one signed out after it included"
 [ "$(psql_admin "$DB" -c "SELECT state FROM subject WHERE id = '$SUBJECT'")" = RECOVERY_HOLD ] \

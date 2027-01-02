@@ -6,6 +6,7 @@ import com.ebenyra.tenancypolicy.domain.BookState;
 import com.ebenyra.tenancypolicy.domain.ChangeAction;
 import com.ebenyra.tenancypolicy.domain.ChangeRequest;
 import com.ebenyra.tenancypolicy.domain.PartyState;
+import com.ebenyra.tenancypolicy.domain.Principal;
 import com.ebenyra.tenancypolicy.domain.TenantState;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -382,12 +383,16 @@ public class JdbcRecords implements Records {
     }
 
     @Override
-    public void add(ChangeRequest request, String reason) {
+    public void add(ChangeRequest request, String reason, Principal.Origin origin) {
         jdbc.sql("""
                         INSERT INTO change_request (id, tenant_id, book_id, action, content, digest, requester, reason,
-                            state, epoch, expires_at)
+                            state, epoch, expires_at, requester_scope_kind, requester_workload,
+                            requester_decision_id)
                         VALUES (:id, :tenant, :book, :action, CAST(:content AS jsonb), :digest, :requester, :reason,
-                            :state, :epoch, :expires)""")
+                            :state, :epoch, :expires, :kind, :workload, :decision)""")
+                .param("kind", request.requesterScope())
+                .param("workload", origin.workload())
+                .param("decision", origin.decisionId())
                 .param("id", request.id())
                 .param("tenant", request.tenantId(), java.sql.Types.OTHER)
                 .param("book", request.bookId(), java.sql.Types.OTHER)
@@ -415,7 +420,7 @@ public class JdbcRecords implements Records {
     private Optional<ChangeRequest> read(UUID id, String lock) {
         return jdbc.sql("""
                         SELECT tenant_id, book_id, action, content::text AS content, digest, requester, state, epoch,
-                            expires_at
+                            expires_at, requester_scope_kind
                         FROM change_request WHERE id = :id""" + lock)
                 .param("id", id)
                 .query((row, n) -> new ChangeRequest(
@@ -428,24 +433,31 @@ public class JdbcRecords implements Records {
                         row.getString("requester"),
                         row.getString("state"),
                         row.getLong("epoch"),
-                        Sql.instant(row, "expires_at")))
+                        Sql.instant(row, "expires_at"),
+                        row.getString("requester_scope_kind")))
                 .optional();
     }
 
     @Override
-    public void decide(ChangeRequest request, boolean approve, String approver, String reason) {
+    public void decide(
+            ChangeRequest request, boolean approve, Principal approver, String reason, UUID requesterDecision) {
         jdbc.sql("UPDATE change_request SET state = :state WHERE id = :id")
                 .param("state", approve ? "APPROVED" : "REJECTED")
                 .param("id", request.id())
                 .update();
         jdbc.sql("""
-                        INSERT INTO change_decision (change_id, tenant_id, decision, requester, approver, digest, reason)
-                        VALUES (:id, :tenant, :decision, :requester, :approver, :digest, :reason)""")
+                        INSERT INTO change_decision (change_id, tenant_id, decision, requester, approver, digest,
+                            reason, approver_workload, approver_decision_id, requester_authority_id)
+                        VALUES (:id, :tenant, :decision, :requester, :approver, :digest, :reason, :workload, :own,
+                            :authority)""")
+                .param("workload", approver.origin().workload())
+                .param("own", approver.origin().decisionId())
+                .param("authority", requesterDecision, java.sql.Types.OTHER)
                 .param("id", request.id())
                 .param("tenant", request.tenantId(), java.sql.Types.OTHER)
                 .param("decision", approve ? "APPROVE" : "REJECT")
                 .param("requester", request.requester())
-                .param("approver", approver)
+                .param("approver", approver.name())
                 .param("digest", request.digest())
                 .param("reason", reason)
                 .update();

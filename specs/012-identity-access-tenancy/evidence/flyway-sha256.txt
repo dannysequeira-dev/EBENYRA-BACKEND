@@ -5,3 +5,5 @@
 49529ed1d000e193d563eb9381418fe6bb38f7e980e923f88f773e650017d5e5 *services/tenancy-policy/src/main/resources/db/tenancy_policy/V2__identity_witness.sql
 560f3d0340f9a097fc3d2a679ecb54d10b08c7b3aa5f7eb438b666b29a87e85a *services/tenancy-policy/src/main/resources/db/tenancy_policy/V3__identity_clearing.sql
 88534f75fbf5d3a2157309ff73ab854b7383fba423416a632078e4b7bd3e0d67 *services/identity/src/main/resources/db/identity/V4__review.sql
+77c77f8996d6ec9f5d8bd72dd5b71d3f4ba5579256597d033d010760f47f6f3f *services/identity/src/main/resources/db/identity/V5__restore.sql
+87e65a8040241c084bde8bb208fe4bcc18a0cf8a0d72d45d76186e5865f0510d *services/tenancy-policy/src/main/resources/db/tenancy_policy/V4__attribution.sql

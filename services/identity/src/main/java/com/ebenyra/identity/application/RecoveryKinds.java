@@ -20,6 +20,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** The tenant recovery key and recovery administrators (D012-14, T310, T311). */
@@ -101,6 +102,15 @@ class RecoveryKinds {
             return Permission.Risk.CRITICAL;
         }
 
+        /** The key that S01 saw, when the restored store holds none as new. */
+        private Optional<Governance.WitnessedKey> behind(UUID tenantId) {
+            int held = governance
+                    .recoveryKey(tenantId)
+                    .map(Governance.RecoveryKey::version)
+                    .orElse(0);
+            return governance.witnessedKey(tenantId).filter(seen -> seen.version() > held);
+        }
+
         private String fingerprint(Request request) {
             try {
                 String key = request.text("publicKey");
@@ -134,7 +144,12 @@ class RecoveryKinds {
                 throw Denied.invalid("KEY_INVALID");
             }
             var current = governance.recoveryKey(request.tenantId());
-            if (current.isEmpty()) {
+            var seen = behind(request.tenantId());
+            if (seen.isPresent() && !seen.get().fingerprint().equals(fingerprint)) {
+                // After a restore only the key that S01 saw last can be registered again.
+                throw Denied.conflict("KEY_NOT_WITNESSED");
+            }
+            if (current.isEmpty() || seen.isPresent()) {
                 if (!staffing.may(request.requester(), "identity:recovery.attest", PLATFORM)) {
                     throw Denied.forbidden("NO_AUTHORITY");
                 }
@@ -148,7 +163,8 @@ class RecoveryKinds {
 
         @Override
         public void judgeSecond(Request request, UUID approver) {
-            if (governance.recoveryKey(request.tenantId()).isEmpty()) {
+            if (governance.recoveryKey(request.tenantId()).isEmpty()
+                    || behind(request.tenantId()).isPresent()) {
                 twoOfThePlatform(request, approver);
             } else if (approver.equals(request.requester()) || !tenantAdministrator(request, approver)) {
                 throw Denied.forbidden("NOT_AN_APPROVER");
@@ -157,11 +173,13 @@ class RecoveryKinds {
 
         @Override
         public Result apply(Request request) {
-            int version = governance
-                            .recoveryKey(request.tenantId())
-                            .map(Governance.RecoveryKey::version)
-                            .orElse(0)
-                    + 1;
+            int version = behind(request.tenantId())
+                    .map(Governance.WitnessedKey::version)
+                    .orElseGet(() -> governance
+                                    .recoveryKey(request.tenantId())
+                                    .map(Governance.RecoveryKey::version)
+                                    .orElse(0)
+                            + 1);
             String fingerprint = fingerprint(request);
             governance.storeKey(
                     new Governance.RecoveryKey(

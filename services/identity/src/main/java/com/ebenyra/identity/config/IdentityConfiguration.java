@@ -13,6 +13,7 @@ import com.ebenyra.identity.adapter.out.crypto.HmacAttemptKeys;
 import com.ebenyra.identity.adapter.out.crypto.Rfc6238Codes;
 import com.ebenyra.identity.adapter.out.crypto.SecureSecrets;
 import com.ebenyra.identity.adapter.out.directory.HttpDirectorySource;
+import com.ebenyra.identity.adapter.out.directory.HttpSubjectSecuritySource;
 import com.ebenyra.identity.adapter.out.mail.HttpMailer;
 import com.ebenyra.identity.adapter.out.passkey.Webauthn4jVerifier;
 import com.ebenyra.identity.adapter.out.persistence.JdbcAccess;
@@ -51,6 +52,7 @@ import com.ebenyra.identity.application.PasswordChecks;
 import com.ebenyra.identity.application.Records;
 import com.ebenyra.identity.application.Redemptions;
 import com.ebenyra.identity.application.ResponseFloor;
+import com.ebenyra.identity.application.Restoration;
 import com.ebenyra.identity.application.SecondFactor;
 import com.ebenyra.identity.application.SecurityFeeds;
 import com.ebenyra.identity.application.SessionService;
@@ -83,6 +85,7 @@ import com.ebenyra.identity.application.port.SecretSealer;
 import com.ebenyra.identity.application.port.Secrets;
 import com.ebenyra.identity.application.port.Sessions;
 import com.ebenyra.identity.application.port.Signatures;
+import com.ebenyra.identity.application.port.SubjectSecuritySource;
 import com.ebenyra.identity.application.port.Subjects;
 import com.ebenyra.identity.domain.Limits;
 import com.ebenyra.infrastructure.platform.TransportProperties;
@@ -161,6 +164,25 @@ public class IdentityConfiguration {
     DirectorySource directorySource(IdentityProperties properties, TransportProperties transport) {
         requireTransport(properties, transport);
         return new HttpDirectorySource(properties.tenancyUrl(), properties.tenancyToken());
+    }
+
+    @Bean
+    SubjectSecuritySource subjectSecuritySource(IdentityProperties properties, TransportProperties transport) {
+        requireTransport(properties, transport);
+        return new HttpSubjectSecuritySource(properties.tenancyUrl(), properties.tenancyToken());
+    }
+
+    @Bean
+    Restoration restoration(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Journal journal,
+            Subjects subjects,
+            Governance governance,
+            Records records,
+            SubjectSecuritySource source,
+            Clock clock) {
+        return new Restoration(transaction, epochs, journal, subjects, governance, records, source, clock);
     }
 
     private static void requireTransport(IdentityProperties properties, TransportProperties transport) {

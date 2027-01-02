@@ -202,6 +202,9 @@ final class IdentityStack {
         private long epoch = 1;
         volatile boolean down;
 
+        /** What S01 holds of the security of staff, for the import after a restore. */
+        volatile String subjectSecurity = "{\"facts\":[],\"next\":null,\"keys\":[],\"marks\":[]}";
+
         StubDirectory() {
             server = serve(this::answer);
         }
@@ -256,6 +259,10 @@ final class IdentityStack {
                     || !("Bearer " + DIRECTORY_TOKEN)
                             .equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
                 reply(exchange, 503, "{}");
+                return;
+            }
+            if (exchange.getRequestURI().getPath().endsWith("/subject-security")) {
+                reply(exchange, 200, subjectSecurity);
                 return;
             }
             Map<String, String> query = new HashMap<>();
@@ -327,6 +334,7 @@ final class IdentityStack {
                 "--ebenyra.identity.directory-delay=200ms",
                 "--ebenyra.identity.monitor-delay=500ms",
                 "--ebenyra.identity.notice-delay=100ms",
+                "--ebenyra.identity.import-delay=200ms",
                 "--ebenyra.identity.minimum-response=400ms",
                 "--EBENYRA_ATTEMPT_PEPPER=synthetic-test-pepper-0123456789abcdef",
                 "--EBENYRA_FACTOR_KEY_1=" + Base64.getEncoder().encodeToString(new byte[32]),

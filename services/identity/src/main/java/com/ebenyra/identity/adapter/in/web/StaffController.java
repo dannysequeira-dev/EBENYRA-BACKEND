@@ -36,7 +36,8 @@ public class StaffController {
             String previousHandle,
             String source) {}
 
-    public record Acceptance(String handle, String token, String password, String code, String source) {}
+    public record Acceptance(
+            String handle, String token, String password, String code, String handoverCode, String source) {}
 
     public record Signed(String statement, String firstSignature, String secondSignature, String source) {}
 
@@ -112,14 +113,15 @@ public class StaffController {
     @PostMapping("/invitations/preparation")
     public StaffInvitations.Prepared prepare(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody Acceptance request) {
-        return invitations.prepare(call(caller, request.source()), request.token());
+        return invitations.prepare(call(caller, request.source()), request.token(), request.handoverCode());
     }
 
     @PostMapping("/invitations/acceptance")
     public StaffInvitations.Accepted accept(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody Acceptance request) {
         Call call = call(caller, request.source());
-        return pace.hold(() -> invitations.accept(call, request.token(), request.password(), request.code()));
+        return pace.hold(() ->
+                invitations.accept(call, request.token(), request.password(), request.code(), request.handoverCode()));
     }
 
     @PostMapping("/invitations/acceptance/signed-in")

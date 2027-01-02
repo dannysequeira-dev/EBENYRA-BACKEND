@@ -56,11 +56,11 @@ libtasn1-4.21.0-r0
 libucontext-1.5.1-r0
 libunistring-1.4.2-r0
 mkfontscale-1.2.4-r0
-musl-1.2.6-r3
+musl-1.2.6-r5
 musl-locales-0.1.0-r1
 musl-locales-lang-0.1.0-r1
 musl-obstack-1.2.3-r2
-musl-utils-1.2.6-r3
+musl-utils-1.2.6-r5
 ncurses-terminfo-base-6.6_p20260516-r0
 nettle-3.10.2-r0
 npth-1.8-r0
@@ -72,7 +72,7 @@ procps-ng-4.0.6-r0
 readline-8.3.3-r1
 scanelf-1.3.9-r1
 skalibs-libs-2.15.0.0-r0
-sqlite-libs-3.54.1-r1
+sqlite-libs-3.54.1-r2
 ssl_client-1.37.0-r35
 tzdata-2026f-r0
 utmps-libs-0.1.3.3-r0

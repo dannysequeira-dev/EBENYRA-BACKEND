@@ -174,4 +174,18 @@ class GatewayPlayerIT {
                         brand.tenant()))
                 .matches("hmac1:[0-9a-f]{64}");
     }
+
+    /** A session that may only enrol is told so, keeps its cookie and enrols. */
+    @Test
+    void aPlayerWhoMustEnrolReachesEnrolmentWithTheSameSession() {
+        var brand = IdentityStack.brand(Map.of("policy.value.auth.minimum-assurance", "AAL2"));
+        String cookie = signIn(brand, IdentityStack.shared().player(brand));
+
+        var session = GatewayFixture.send(gateway, brand.host(), "/player/v1/me/session", cookie, null);
+        assertThat(session.status() + " " + session.code()).isEqualTo("403 ENROLMENT_REQUIRED");
+        assertThat(session.cookies()).isEmpty();
+
+        var enrolment = GatewayFixture.send(gateway, brand.host(), "/player/v1/auth/factors/totp", cookie, Map.of());
+        assertThat(enrolment.status()).as(enrolment.body().toString()).isEqualTo(200);
+    }
 }

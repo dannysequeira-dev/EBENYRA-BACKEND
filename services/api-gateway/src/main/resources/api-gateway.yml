@@ -16,7 +16,7 @@ server:
     max-connections: 512
     accept-count: 100
     # Also how long one read of a request or one write of an answer may stall.
-    connection-timeout: 10s
+    connection-timeout: 5s
 
 management:
   server:
@@ -93,6 +93,15 @@ ebenyra:
       player-account:
         url: ${EBENYRA_PLAYERS_URL:}
         token: ${EBENYRA_PLAYERS_TOKEN:}
+      market-publication:
+        url: ${EBENYRA_PUBLICATION_URL:}
+        token: ${EBENYRA_PUBLICATION_TOKEN:}
+      experience-query:
+        url: ${EBENYRA_EXPERIENCE_URL:}
+        token: ${EBENYRA_EXPERIENCE_TOKEN:}
+      # board, experience, ticker: the groups that people use with a session. A group that is not named keeps its
+      # workload tokens, until its cutover.
+      delegated-groups: ${EBENYRA_DELEGATED_GROUPS:}
       identity-deadline: ${EBENYRA_IDENTITY_DEADLINE:5s}
       owner-deadline: ${EBENYRA_OWNER_DEADLINE:10s}
       # Below the total of in-flight, so that one tenant or book never takes every place.

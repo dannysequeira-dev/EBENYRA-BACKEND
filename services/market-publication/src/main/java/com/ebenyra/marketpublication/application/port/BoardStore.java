@@ -1,6 +1,7 @@
 package com.ebenyra.marketpublication.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.marketpublication.domain.Attribution;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import java.time.Instant;
 import java.util.List;
@@ -49,6 +50,14 @@ public interface BoardStore {
     /** Counts one more renewal of the board and returns the count. */
     long renewal(Scope scope, UUID eventId);
 
-    /** Appends a change of the board to its history. */
-    void record(Scope scope, UUID eventId, EventBoard board, String actor, String reason);
+    /** Appends a change of the board to its history, with the person behind it where there is one. */
+    void record(Scope scope, UUID eventId, EventBoard board, String actor, String reason, Attribution by);
+
+    /** A change that no person is behind. */
+    default void record(Scope scope, UUID eventId, EventBoard board, String actor, String reason) {
+        record(scope, eventId, board, actor, reason, null);
+    }
+
+    /** Up to {@code limit} events of the book that are put on, after the given one, in event order. */
+    List<UUID> onBoard(Scope scope, UUID afterEventId, int limit);
 }

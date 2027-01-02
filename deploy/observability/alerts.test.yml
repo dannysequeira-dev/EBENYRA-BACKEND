@@ -2,6 +2,27 @@
 rule_files: [alerts.yml]
 evaluation_interval: 1m
 tests:
+  # Every use of a takedown credential alerts, and louder while identity answers.
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_publication_takedown_uses_total{service="market-publication"}'
+        values: '0 0 1 1 1'
+      - series: 'up{service="identity"}'
+        values: '1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PublicationTakedownUsed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PublicationTakedownUsed
+        exp_alerts:
+          - exp_labels: {severity: critical, service: market-publication}
+            exp_annotations: {summary: "market-publication was reached with a takedown credential"}
+      - eval_time: 3m
+        alertname: PublicationTakedownUsedWhileIdentityIsUp
+        exp_alerts:
+          - exp_labels: {severity: critical, service: market-publication}
+            exp_annotations: {summary: "A takedown credential is used although identity answers"}
   # The services register these counters at zero, so the first skip or refusal is an increase.
   - interval: 1m
     input_series:

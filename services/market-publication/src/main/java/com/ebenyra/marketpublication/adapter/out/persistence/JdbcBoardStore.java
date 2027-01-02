@@ -3,6 +3,7 @@ package com.ebenyra.marketpublication.adapter.out.persistence;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.DueAuthority;
+import com.ebenyra.marketpublication.domain.Attribution;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -143,6 +144,20 @@ public class JdbcBoardStore implements BoardStore {
     }
 
     @Override
+    public List<UUID> onBoard(Scope scope, UUID afterEventId, int limit) {
+        return jdbc.sql("""
+                        SELECT event_id FROM event_board
+                        WHERE tenant_id = :tenant AND book_id = :book AND intent = 'ON_BOARD' AND event_id > :after
+                        ORDER BY event_id LIMIT :limit""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("after", afterEventId)
+                .param("limit", limit)
+                .query(UUID.class)
+                .list();
+    }
+
+    @Override
     public List<DueAuthority> due(Instant statedAfter, Instant statedNotAfter, int limit) {
         return jdbc.sql("""
                         SELECT tenant_id, book_id, event_id FROM event_board
@@ -174,17 +189,23 @@ public class JdbcBoardStore implements BoardStore {
     }
 
     @Override
-    public void record(Scope scope, UUID eventId, EventBoard board, String actor, String reason) {
+    public void record(Scope scope, UUID eventId, EventBoard board, String actor, String reason, Attribution by) {
         statement(scope, eventId, """
                         INSERT INTO event_board_change (tenant_id, book_id, event_id, revision, intent,
-                            sporting_status, owner_revision, actor, reason)
-                        VALUES (:tenant, :book, :event, :revision, :intent, :status, :owner, :actor, :reason)""")
+                            sporting_status, owner_revision, actor, reason, originator_kind, originator_ref,
+                            decision_id, grant_version)
+                        VALUES (:tenant, :book, :event, :revision, :intent, :status, :owner, :actor, :reason,
+                            :kind, :originator, :decision, :grant)""")
                 .param("revision", board.revision())
                 .param("intent", board.intent().name())
                 .param("status", board.sportingStatus(), java.sql.Types.VARCHAR)
                 .param("owner", board.ownerRevision())
                 .param("actor", actor)
                 .param("reason", reason)
+                .param("kind", by == null ? null : by.kind(), java.sql.Types.VARCHAR)
+                .param("originator", by == null ? null : by.reference(), java.sql.Types.VARCHAR)
+                .param("decision", by == null ? null : by.decisionId(), java.sql.Types.OTHER)
+                .param("grant", by == null ? null : by.grantVersion(), java.sql.Types.BIGINT)
                 .update();
     }
 

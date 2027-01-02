@@ -3,11 +3,11 @@ package com.ebenyra.marketpublication.application;
 import com.ebenyra.common.application.ports.IdempotentCommands;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
-import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.Fixtures;
+import com.ebenyra.marketpublication.domain.Attribution;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,6 +26,7 @@ public class BoardService {
     private final UnitOfWork transaction;
     private final Clock clock;
     private final Duration maxAuthorityAge;
+    private final PublicationFence fence;
 
     public BoardService(
             BoardStore store,
@@ -34,7 +35,9 @@ public class BoardService {
             IdempotentCommands commands,
             UnitOfWork transaction,
             Clock clock,
-            Duration maxAuthorityAge) {
+            Duration maxAuthorityAge,
+            PublicationFence fence) {
+        this.fence = fence;
         this.store = store;
         this.facts = facts;
         this.fixtures = fixtures;
@@ -52,7 +55,8 @@ public class BoardService {
             Long expectedRevision,
             String actor,
             String idempotencyKey,
-            String reason) {
+            String reason,
+            Attribution by) {
         public Command {
             if (reason == null || reason.isBlank() || reason.length() > 500 || reason.indexOf(0) >= 0) {
                 throw Problem.invalid("REASON_REQUIRED", "A reason of at most 500 characters is required");
@@ -76,7 +80,8 @@ public class BoardService {
             int eventRevision) {}
 
     public Receipt set(Command command) {
-        String hash = RequestHash.of(command.eventId(), command.intent(), command.expectedRevision(), command.reason());
+        String hash = Hashes.of(
+                command.by(), command.eventId(), command.intent(), command.expectedRevision(), command.reason());
         if (command.intent() == EventBoard.Intent.OFF_BOARD) {
             return apply(
                     command,
@@ -100,22 +105,23 @@ public class BoardService {
         // What the owner stated is kept even when it refuses the command.
         transaction.run(() -> BoardObservation.record(
                 store, facts, scope, command.eventId(), sporting, asked, command.actor(), maxAuthorityAge, false));
-        return apply(
-                command,
-                hash,
-                () -> changed(
-                        command,
-                        BoardObservation.record(
-                                        store,
-                                        facts,
-                                        scope,
-                                        command.eventId(),
-                                        sporting,
-                                        asked,
-                                        command.actor(),
-                                        maxAuthorityAge,
-                                        true)
-                                .putOn(command.expectedRevision())));
+        return apply(command, hash, () -> {
+            // Putting on is fenced; taking off never is. Before the board is locked.
+            fence.requireOpen(scope);
+            return changed(
+                    command,
+                    BoardObservation.record(
+                                    store,
+                                    facts,
+                                    scope,
+                                    command.eventId(),
+                                    sporting,
+                                    asked,
+                                    command.actor(),
+                                    maxAuthorityAge,
+                                    true)
+                            .putOn(command.expectedRevision()));
+        });
     }
 
     public View view(Scope scope, UUID eventId) {
@@ -135,7 +141,7 @@ public class BoardService {
             throw Problem.conflict("EVENT_QUARANTINED", "The event owner stated contradicting facts");
         }
         store.save(command.scope(), command.eventId(), board);
-        store.record(command.scope(), command.eventId(), board, command.actor(), command.reason());
+        store.record(command.scope(), command.eventId(), board, command.actor(), command.reason(), command.by());
         facts.changed(command.scope(), command.eventId(), board);
         return new Receipt(command.eventId(), board.intent().name(), board.revision(), board.sportingStatus());
     }

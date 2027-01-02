@@ -2,6 +2,7 @@ package com.ebenyra.marketpublication.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.OfferStore;
+import com.ebenyra.marketpublication.domain.Attribution;
 import com.ebenyra.marketpublication.domain.FamilyMainLine;
 import com.ebenyra.marketpublication.domain.Invalidation;
 import com.ebenyra.marketpublication.domain.Offer;
@@ -197,11 +198,12 @@ public class JdbcOfferStore implements OfferStore {
                 .param("state", offer.state().name())
                 .param("cause", offer.cause(), java.sql.Types.VARCHAR)
                 .update();
-        append(scope, price.profileId(), price.marketId(), offer, actor, reason);
+        append(scope, price.profileId(), price.marketId(), offer, actor, reason, null);
     }
 
     @Override
-    public void save(Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason) {
+    public void save(
+            Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason, Attribution by) {
         statement(scope, profileId, """
                         UPDATE market_offer SET state = :state, cause = :cause, revision = :revision
                         WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
@@ -211,15 +213,38 @@ public class JdbcOfferStore implements OfferStore {
                 .param("revision", offer.revision())
                 .param("cause", offer.cause(), java.sql.Types.VARCHAR)
                 .update();
-        append(scope, profileId, marketId, offer, actor, reason);
+        append(scope, profileId, marketId, offer, actor, reason, by);
     }
 
-    private void append(Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason) {
+    @Override
+    public Live live(Scope scope, Instant now, Instant statedAfter) {
+        return jdbc.sql("""
+                        SELECT count(*) AS offers, max(o.valid_until) AS latest FROM market_offer o
+                        JOIN publication p USING (tenant_id, book_id, profile_id, market_id, version)
+                        JOIN event_board b ON b.tenant_id = o.tenant_id AND b.book_id = o.book_id
+                            AND b.event_id = p.event_id
+                        WHERE o.tenant_id = :tenant AND o.book_id = :book AND o.state = 'OPEN'
+                            AND o.valid_until > :now AND o.board_revision = b.revision AND b.intent = 'ON_BOARD'
+                            AND b.sporting_status IN ('SCHEDULED', 'IN_PROGRESS') AND b.observed_at > :stated""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("now", Timestamp.from(now))
+                .param("stated", Timestamp.from(statedAfter))
+                .query((row, n) -> new Live(
+                        row.getLong("offers"),
+                        row.getTimestamp("latest") == null
+                                ? null
+                                : row.getTimestamp("latest").toInstant()))
+                .single();
+    }
+
+    private void append(
+            Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason, Attribution by) {
         statement(scope, profileId, """
                         INSERT INTO offer_change (tenant_id, book_id, profile_id, market_id, revision, state, cause,
-                            version, actor, reason)
+                            version, actor, reason, originator_kind, originator_ref, decision_id, grant_version)
                         VALUES (:tenant, :book, :profile, :market, :revision, :state, :cause, :version, :actor,
-                            :reason)""")
+                            :reason, :kind, :originator, :decision, :grant)""")
                 .param("market", marketId)
                 .param("revision", offer.revision())
                 .param("state", offer.state().name())
@@ -227,6 +252,10 @@ public class JdbcOfferStore implements OfferStore {
                 .param("version", offer.version())
                 .param("actor", actor)
                 .param("reason", reason)
+                .param("kind", by == null ? null : by.kind(), java.sql.Types.VARCHAR)
+                .param("originator", by == null ? null : by.reference(), java.sql.Types.VARCHAR)
+                .param("decision", by == null ? null : by.decisionId(), java.sql.Types.OTHER)
+                .param("grant", by == null ? null : by.grantVersion(), java.sql.Types.BIGINT)
                 .update();
     }
 

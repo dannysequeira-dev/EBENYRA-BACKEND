@@ -366,3 +366,29 @@ Decisions of slice C5-1 (edge foundation). Where they differ from a contract or 
    service. They are held in memory for each instance.
 6. **Hosts.** Only the host of a brand is resolved to a book. A tenant portal is not resolved by S02, so the choice
    among books by `Ebenyra-Scope` does not exist yet: a player host means one book, and another scope is `404`.
+
+## C5-2 clarifications
+
+Decisions of slice C5-2 (publication fence, S14 and S35 behind the gateway). Where they differ from a contract or an
+earlier section, they hold.
+
+1. **The fence is off until it is enabled for a deployment** (`EBENYRA_FENCE_ENABLED`). S14 has no list of books, so
+   the books that are pulled are configured; when enabled, a book that is neither named nor exempt never publishes.
+   A page names at most 50 books in one parameter.
+2. **Route groups.** `board`, `experience` and `ticker` change to people one at a time
+   (`EBENYRA_DELEGATED_GROUPS`); a group that is not named keeps its workload tokens. Live sessions and streams are
+   not a group before C5a.
+3. **Directions.** Putting on, resuming and closing need `board:write`; taking off and suspending need
+   `board:withdraw` or `board:write`, which workloads already hold.
+4. **Takedown of a book keeps no receipt.** A repeat takes off what is on then, which is the domain rule. An answer
+   lists what came down, what did not and where to go on; a batch is at most 50 events or about 5 s.
+5. **A blocked book in S13.** An instruction that ended `BOOK_BLOCKED` uses no attempt and no followed input; S13 asks
+   again after 30 s, doubling up to 5 min.
+6. **Unanswered sign-out.** The session cookie is removed (A-OPS-07) and the handle moves to an `-ending` cookie of at
+   most 12 h that only a sign-out reads, so the only copy is not lost while the session may live.
+7. **Places before a session is proven.** A quarter of the places is not open to players; requests of routes that need
+   no session share a smaller pool for each audience, and a source a few of it. IPv6 counts by /64. A caller that sends
+   an invented session cookie from many sources still takes player places until S02 refuses it; the network edge limits
+   that.
+8. **A command on S02 names one tenant.** The tenant of its path or body is the tenant of `Ebenyra-Scope`; `platform`
+   is stated exactly when no tenant is named.

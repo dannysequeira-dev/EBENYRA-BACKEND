@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -183,7 +184,11 @@ class GatewayStaffIT {
                 .filter(operation -> operation.kind() == EdgeOperation.Kind.DELEGATED)
                 .toList();
 
-        assertThat(delegated.stream().map(o -> shape(o.method(), o.target(), o.operation())))
+        // The routes of S14 and S35 are compared where those services run, in the catalog tests.
+        var here = Set.of(EdgeOperations.TENANCY, EdgeOperations.PLAYERS);
+        assertThat(delegated.stream()
+                        .filter(o -> here.contains(o.upstream()))
+                        .map(o -> shape(o.method(), o.target(), o.operation())))
                 .containsExactlyInAnyOrderElementsOf(expected);
         var presented = GatewayFixture.shippedTargets();
         for (EdgeOperation operation : delegated) {

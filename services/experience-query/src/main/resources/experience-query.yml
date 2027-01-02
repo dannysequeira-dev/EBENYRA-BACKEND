@@ -68,6 +68,21 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_REALTIME_SHA256}
         permissions: ["stream:read", "ticker:read"]
         scopes: ${EBENYRA_CALLER_REALTIME_SCOPES}
+      # The API gateway, the edge of people. It holds nothing of its own: a person's context gives the permissions,
+      # cut to the ceiling below. Without a configured digest no token matches.
+      api-gateway:
+        token-sha256: ${EBENYRA_CALLER_EDGE_SHA256:0000000000000000000000000000000000000000000000000000000000000009}
+  delegated-context:
+    audience: experience-query
+    # Without S02 no key is read and every context is refused.
+    jwks-url: ${EBENYRA_IDENTITY_URL:https://identity.invalid}/internal/v1/identity/jwks
+    jwks-token: ${EBENYRA_IDENTITY_TOKEN:}
+    epoch-floor: ${EBENYRA_IDENTITY_EPOCH_FLOOR:1}
+    presenters:
+      api-gateway:
+        permissions:
+          - "experience:read"
+          - "trading:ticker"
   experience:
     board:
       url: ${EBENYRA_BOARD_URL}

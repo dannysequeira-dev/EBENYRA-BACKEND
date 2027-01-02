@@ -12,6 +12,7 @@ import com.ebenyra.infrastructure.edgeauthentication.EdgeAudience;
 import com.ebenyra.infrastructure.edgeauthentication.EdgeCookies;
 import com.ebenyra.infrastructure.edgeauthentication.EdgeRequest;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -39,6 +40,11 @@ public class EdgeHandler {
 
     static final int MAX_BODY = 65_536;
     private static final Duration DEVICE_LIFE = Duration.ofDays(90);
+    /** A body of a person is read before S02 has judged anything, so it gets little time. */
+    private static final Duration BODY_TIME = Duration.ofSeconds(3);
+
+    private static final Pattern PATH_TENANT = Pattern.compile("/tenants/([0-9a-fA-F-]{36})/");
+    private static final Duration ENDING_LIFE = Duration.ofHours(12);
     private static final Duration PRE_LOGIN_LIFE = Duration.ofMinutes(10);
     /** What S02 reads from the gateway only; a browser that states one is refused. */
     private static final Set<String> OWN_FIELDS =
@@ -59,7 +65,10 @@ public class EdgeHandler {
         var match = EdgeOperations.find(request.getMethod(), request.getRequestURI())
                 .orElseThrow(Problem::notFound);
         EdgeOperation operation = match.operation();
-        try (var _ = edges.admit(edge.source())) {
+        try (var _ = edges.admit(
+                SourceGroup.of(edge.source()),
+                edge.audience() == EdgeAudience.STAFF,
+                operation.door() != EdgeOperation.Door.SESSION && operation.kind() != EdgeOperation.Kind.SIGN_OUT)) {
             if (operation.kind() == EdgeOperation.Kind.CALLBACK) {
                 callback(edge, match, request, response);
             } else if (operation.kind() == EdgeOperation.Kind.DELEGATED) {
@@ -81,7 +90,7 @@ public class EdgeHandler {
         if (scope == null) {
             EdgeService.Book book = edges.book(edge.host());
             if (book.refusal() != null) {
-                write(response, edge, translate(book.refusal()));
+                answer(response, edge, translate(book.refusal()), false);
                 return;
             }
             scope = book.scope();
@@ -110,49 +119,73 @@ public class EdgeHandler {
                 key,
                 hash));
         Reply reply = outcome.reply();
+        boolean sessionEnded = false;
         if (outcome.refused()) {
+            sessionEnded = sessionInvalid(reply);
             reply = translate(reply);
         } else if (reply.status() == 401 || (reply.status() >= 500 && reply.status() != 503)) {
             // A refused credential or context is a fault of ours, not of the person.
             reply = error(503, "UPSTREAM_UNAVAILABLE", "The service gave no usable answer", true);
         }
-        write(response, edge, reply);
+        answer(response, edge, reply, sessionEnded);
     }
 
     private void identity(
             EdgeRequest edge, EdgeOperations.Match match, HttpServletRequest request, HttpServletResponse response)
             throws IOException {
         EdgeOperation operation = match.operation();
+        boolean signOut = operation.kind() == EdgeOperation.Kind.SIGN_OUT;
+        String ending = null;
+        if (signOut) {
+            ending = cookieValue(request, ending(edge.audience()));
+            if (edge.handle() == null) {
+                if (ending == null) {
+                    answer(response, edge, error(401, "UNAUTHENTICATED", "Sign in", false), false);
+                    return;
+                }
+                edge = new EdgeRequest(
+                        edge.audience(), edge.host(), ending, edge.device(), edge.browserToken(), edge.source());
+            }
+        }
         boolean post = "POST".equals(operation.method());
         ObjectNode body = post ? object(body(request)) : JSON.createObjectNode();
         if (OWN_FIELDS.stream().anyMatch(body::has)) {
             throw Problem.invalid("INVALID_REQUEST", "The body states a field that the edge states");
         }
         if (operation.scoped()) {
-            RequestedScope scope = scope(edge, request);
-            if (!scope.covers(uuid(body, "tenantId"), uuid(body, "bookId"))) {
-                throw Problem.invalid("INVALID_REQUEST", "The body names another scope than the request");
-            }
+            bind(scope(edge, request), match.target(), body);
         }
         state(body, operation, edge);
-        boolean signOut = operation.kind() == EdgeOperation.Kind.SIGN_OUT;
         if (signOut || operation.write()) {
             edges.forget(edge.handle());
         }
         Reply reply;
+        boolean sessionEnded = false;
+        boolean unknown = false;
         try {
-            reply = translate(edges.identity(match.target(), JSON.writeValueAsBytes(body)));
+            Reply answered = edges.identity(match.target(), JSON.writeValueAsBytes(body));
+            sessionEnded = sessionInvalid(answered);
+            reply = translate(answered);
         } catch (Problem unanswered) {
             if (!signOut) {
                 throw unanswered;
             }
             reply = error(503, "AUTHORITY_UNAVAILABLE", "The session could not be ended at the authority", true);
+            unknown = true;
         }
         if (signOut) {
-            // The browser is cleared whatever S02 answered.
+            // The browser is signed out whatever happened. Without a definite answer the session may live, so the
+            // only copy of its handle is moved to a cookie that opens nothing but another sign-out.
             response.addHeader(HttpHeaders.SET_COOKIE, EdgeCookies.remove(EdgeCookies.session(edge.audience())));
+            if (unknown || reply.status() >= 500) {
+                response.addHeader(
+                        HttpHeaders.SET_COOKIE,
+                        EdgeCookies.set(ending(edge.audience()), edge.handle(), ENDING_LIFE, false));
+            } else if (ending != null) {
+                response.addHeader(HttpHeaders.SET_COOKIE, EdgeCookies.remove(ending(edge.audience())));
+            }
         }
-        write(response, edge, reply.status() < 300 ? cookies(response, edge, reply) : reply);
+        answer(response, edge, reply.status() < 300 ? cookies(response, edge, reply) : reply, sessionEnded);
     }
 
     /** The return from a provider. Its query is read here, and neither logged nor passed on. */
@@ -206,6 +239,66 @@ public class EdgeHandler {
                         .getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * The tenant that a staff command acts on, named by its path or its body, is the tenant of the stated scope, and the
+     * platform scope is stated exactly when the command names no tenant. S02 judges the person either way.
+     */
+    private static void bind(RequestedScope scope, String target, ObjectNode body) {
+        var matcher = PATH_TENANT.matcher(target);
+        UUID path = matcher.find() ? identifier(matcher.group(1)) : null;
+        UUID named = uuid(body, "tenantId");
+        UUID book = uuid(body, "bookId");
+        UUID tenant = path != null ? path : named;
+        boolean agree = (path == null || named == null || path.equals(named))
+                && (scope.kind() == RequestedScope.Kind.PLATFORM
+                        ? tenant == null && book == null
+                        : scope.tenantId().equals(tenant) && scope.covers(tenant, book));
+        if (!agree) {
+            throw Problem.invalid("INVALID_REQUEST", "The command names another scope than the request");
+        }
+    }
+
+    private static UUID identifier(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException malformed) {
+            throw Problem.invalid("INVALID_REQUEST", "The tenant and the book are identifiers");
+        }
+    }
+
+    private static boolean sessionInvalid(Reply reply) {
+        return reply.status() >= 400 && "SESSION_INVALID".equals(code(reply));
+    }
+
+    private static String code(Reply reply) {
+        try {
+            return JSON.readTree(reply.body()).path("code").asString("");
+        } catch (JacksonException unreadable) {
+            return "";
+        }
+    }
+
+    private static String ending(EdgeAudience audience) {
+        return EdgeCookies.session(audience) + "-ending";
+    }
+
+    /** The one well-formed cookie of this name; two of a name are none. */
+    private static String cookieValue(HttpServletRequest request, String name) {
+        String found = null;
+        Cookie[] cookies = request.getCookies();
+        if (cookies != null) {
+            for (Cookie cookie : cookies) {
+                if (name.equals(cookie.getName())) {
+                    if (found != null || !PAGE_VALUE.matcher(cookie.getValue()).matches()) {
+                        return null;
+                    }
+                    found = cookie.getValue();
+                }
+            }
+        }
+        return found;
+    }
+
     private static void state(ObjectNode body, EdgeOperation operation, EdgeRequest edge) {
         for (EdgeOperation.Field field : operation.inject()) {
             switch (field) {
@@ -257,12 +350,7 @@ public class EdgeHandler {
         if (reply.status() < 400) {
             return reply;
         }
-        String code;
-        try {
-            code = JSON.readTree(reply.body()).path("code").asString("");
-        } catch (JacksonException unreadable) {
-            code = "";
-        }
+        String code = code(reply);
         if ("SESSION_INVALID".equals(code)) {
             return error(401, "UNAUTHENTICATED", "Sign in", false);
         }
@@ -284,8 +372,13 @@ public class EdgeHandler {
         return new Reply(status, JSON_TYPE, JSON.writeValueAsBytes(error));
     }
 
-    private static void write(HttpServletResponse response, EdgeRequest edge, Reply reply) throws IOException {
-        if (reply.status() == 401 && new String(reply.body(), StandardCharsets.UTF_8).contains("\"UNAUTHENTICATED\"")) {
+    /**
+     * The cookie goes only when S02 said that its handle is no session, and not when a call just replaced that handle:
+     * the answer of the old one must not remove the new cookie.
+     */
+    private void answer(HttpServletResponse response, EdgeRequest edge, Reply reply, boolean sessionEnded)
+            throws IOException {
+        if (sessionEnded && !edges.changed(edge.handle())) {
             response.addHeader(HttpHeaders.SET_COOKIE, EdgeCookies.remove(EdgeCookies.session(edge.audience())));
         }
         response.setStatus(reply.status());
@@ -391,6 +484,6 @@ public class EdgeHandler {
         if (type == null || !type.toLowerCase(Locale.ROOT).startsWith(JSON_TYPE)) {
             throw Problem.invalid("INVALID_REQUEST", "A JSON body is required");
         }
-        return GatewayController.body(request, MAX_BODY, "64 KiB");
+        return GatewayController.body(request, MAX_BODY, "64 KiB", BODY_TIME);
     }
 }

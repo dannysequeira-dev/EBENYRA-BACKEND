@@ -1,6 +1,7 @@
 package com.ebenyra.marketpublication.adapter.in.web;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.delegatedcontext.Originator;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.marketpublication.application.BoardService;
 import com.ebenyra.marketpublication.domain.EventBoard;
@@ -36,9 +37,14 @@ public class BoardController {
     @PostMapping("/{eventId}")
     public BoardService.Receipt set(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = Originator.ATTRIBUTE, required = false) Originator originator,
             @PathVariable UUID eventId,
             @RequestBody BoardRequest request) {
-        caller.require("board:write");
+        if (request.intent() == EventBoard.Intent.OFF_BOARD) {
+            Directions.requireWithdraw(caller);
+        } else {
+            caller.require("board:write");
+        }
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         return boards.set(new BoardService.Command(
                 scope,
@@ -47,7 +53,8 @@ public class BoardController {
                 request.expectedRevision(),
                 caller.name(),
                 request.idempotencyKey(),
-                request.reason()));
+                request.reason(),
+                Directions.by(originator)));
     }
 
     @GetMapping("/{eventId}")

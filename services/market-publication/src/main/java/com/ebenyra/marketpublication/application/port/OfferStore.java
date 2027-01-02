@@ -1,6 +1,7 @@
 package com.ebenyra.marketpublication.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.marketpublication.domain.Attribution;
 import com.ebenyra.marketpublication.domain.FamilyMainLine;
 import com.ebenyra.marketpublication.domain.Invalidation;
 import com.ebenyra.marketpublication.domain.Offer;
@@ -40,7 +41,21 @@ public interface OfferStore {
     void publish(Scope scope, PricedMarket price, Offer offer, String actor, String reason);
 
     /** Changes the state of an offer and appends the change to its history. */
-    void save(Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason);
+    void save(Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason, Attribution by);
+
+    /** A change that no person is behind. */
+    default void save(Scope scope, UUID profileId, UUID marketId, Offer offer, String actor, String reason) {
+        save(scope, profileId, marketId, offer, actor, reason, null);
+    }
+
+    /**
+     * @param offers open offers that still count: not expired, and of a board that is put on, bettable, unchanged and
+     *     stated after {@code statedAfter}
+     * @param latestExpiry null when there is none
+     */
+    record Live(long offers, Instant latestExpiry) {}
+
+    Live live(Scope scope, Instant now, Instant statedAfter);
 
     /** Open offers that have expired or were published under an earlier board revision, in any scope. */
     List<Lapsed> lapsed(Instant now, int limit);

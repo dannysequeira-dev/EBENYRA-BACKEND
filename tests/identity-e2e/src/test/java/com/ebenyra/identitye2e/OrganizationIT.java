@@ -148,6 +148,10 @@ class OrganizationIT {
         var fences = ok(stack.get(READER, "/fences?book=" + org.tenant + "/" + org.book));
         assertThat(fences.body().get("fences").get(0).get("state").asString()).isEqualTo("BLOCKED");
         assertThat(fences.body().get("fences").get(0).get("version").asLong()).isEqualTo(open + 8);
+        // S14 names a page of books in one parameter, separated by commas.
+        String pair = org.tenant + "/" + org.book;
+        var paged = ok(stack.get(READER, "/fences?book=" + pair + "," + pair));
+        assertThat(paged.body().get("fences")).isNotEmpty();
     }
 
     @Test

@@ -178,12 +178,21 @@ public class FamilyRecalculationService {
         return true;
     }
 
-    /** Asks once for a change that was applied, and a bounded number of times for one that the owners refused. */
+    /**
+     * Asks once for a change that was applied, and a bounded number of times for one that the owners refused. A refusal
+     * because the book is blocked is not one of those times.
+     */
     private void send(FamilyStore.Target target, InstructionService.Command command) {
-        for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
-            String key = command.idempotencyKey() + "-" + attempt;
+        int attempts = 0;
+        int blocked = 0;
+        Instant lastBlocked = Instant.MIN;
+        for (int number = 1; ; number++) {
+            String key = command.idempotencyKey() + "-" + number;
             Optional<Instruction> asked = transaction.readOnly(() -> store.byKey(command.scope(), key));
             if (asked.isEmpty()) {
+                if (attempts >= ATTEMPTS || BookBlocked.holds(blocked, lastBlocked, now())) {
+                    return;
+                }
                 var done = instructions.recalculate(command.withKey(key));
                 outcomes.add(done.state());
                 LOG.info("Recalculation of event {} is {} {}", target.eventId(), done.state(), done.refusalCode());
@@ -192,6 +201,12 @@ public class FamilyRecalculationService {
             var state = asked.get().state();
             if (state != Instruction.State.FAILED && state != Instruction.State.REJECTED) {
                 return;
+            }
+            if (BookBlocked.ended(asked.get())) {
+                blocked++;
+                lastBlocked = asked.get().decidedAt();
+            } else {
+                attempts++;
             }
         }
     }

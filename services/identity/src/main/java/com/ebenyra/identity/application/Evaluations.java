@@ -330,7 +330,7 @@ public class Evaluations {
                     0,
                     Set.of(),
                     null,
-                    new Refusal(liveness.end(), Refusals.session()),
+                    new Refusal(liveness.end(), Refusals.ended(liveness.end())),
                     liveness.endsIt(),
                     liveness.end()));
         }

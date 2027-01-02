@@ -35,7 +35,16 @@ public interface FollowStore {
 
     Optional<FollowOrigin> origin(UUID instructionId);
 
-    /** The inputs of the newest instruction that followed for the profile and event. */
+    /** @param last when the newest of them was decided; {@link Instant#MIN} when there is none */
+    record Blocked(int inARow, Instant last) {}
+
+    /** The newest following instructions of the profile and event that ended because the book is blocked. */
+    Blocked blocked(Scope scope, UUID profileId, UUID eventId);
+
+    /**
+     * The inputs of the newest instruction that followed for the profile and event and did not end because the book is
+     * blocked.
+     */
     Map<UUID, FollowOrigin.Input> used(Scope scope, UUID profileId, UUID eventId);
 
     /** When a trader, not a rule, last instructed one of the markets in the profile. */

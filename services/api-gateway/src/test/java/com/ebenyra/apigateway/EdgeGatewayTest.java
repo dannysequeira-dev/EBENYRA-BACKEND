@@ -32,6 +32,9 @@ class EdgeGatewayTest {
     private static final String STAFF = "staff.synthetic.test";
     private static final String BRAND = "a.synthetic.test";
 
+    /** What is asked of S02 for a visitor of the brand whose book is closed to the public. */
+    private static final String CLOSED_QUESTION = "closed.synthetic.test";
+
     private record Received(String path, String query, Map<String, List<String>> headers, String body) {}
 
     private static final List<Received> RECEIVED = new CopyOnWriteArrayList<>();
@@ -73,7 +76,10 @@ class EdgeGatewayTest {
                         "--EBENYRA_TENANCY_URL=" + address,
                         "--EBENYRA_TENANCY_TOKEN=synthetic-gateway-at-tenancy",
                         "--EBENYRA_PLAYERS_URL=" + address,
-                        "--EBENYRA_PLAYERS_TOKEN=synthetic-gateway-at-players");
+                        "--EBENYRA_PLAYERS_TOKEN=synthetic-gateway-at-players",
+                        "--EBENYRA_PUBLICATION_TOKEN=synthetic-gateway-at-board",
+                        "--EBENYRA_EXPERIENCE_TOKEN=synthetic-gateway-at-reads",
+                        "--EBENYRA_DELEGATED_GROUPS=board,experience,ticker");
         port = Integer.parseInt(gateway.getEnvironment().getProperty("local.server.port"));
     }
 
@@ -100,22 +106,32 @@ class EdgeGatewayTest {
         if (identity && identityDown) {
             status = 500;
         } else if (path.endsWith("/hosts")) {
-            answer = "{\"tenantId\":\"" + TENANT + "\",\"bookId\":\"" + BOOK + "\"}";
+            answer = "{\"tenantId\":\"" + TENANT + "\",\"bookId\":\""
+                    + (body.contains("closed.synthetic.test") ? OTHER : BOOK) + "\"}";
         } else if (path.endsWith("/evaluations")) {
             try {
                 Thread.sleep(identityDelay);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
-            if (body.contains("\"handle\":\"unknown\"")) {
+            if (body.contains("\"handle\":\"unknown\"") || body.contains(CLOSED_QUESTION)) {
                 status = 403;
                 answer = "{\"code\":\"SESSION_INVALID\"}";
+            } else if (body.contains("\"handle\":\"restricted\"")) {
+                status = 403;
+                answer = "{\"code\":\"ENROLMENT_REQUIRED\"}";
+            } else if (body.contains("\"handle\":\"unresolved\"")) {
+                status = 503;
+                answer = "{\"code\":\"POLICY_UNRESOLVED\",\"retryable\":true}";
             } else {
                 String claims = Base64.getUrlEncoder()
                         .withoutPadding()
                         .encodeToString("{\"sub\":\"person-1\"}".getBytes(StandardCharsets.UTF_8));
                 answer = "{\"context\":\"e30." + claims + ".c2ln\"}";
             }
+        } else if (identity && body.contains("\"handle\":\"stale\"")) {
+            status = 403;
+            answer = "{\"code\":\"SESSION_INVALID\"}";
         } else if (path.endsWith("/identity/sessions")) {
             answer = "{\"status\":\"SIGNED_IN\",\"handle\":\"new-handle\",\"deviceToken\":\"new-device\"}";
         } else if (path.endsWith("/federated/complete")) {
@@ -330,8 +346,11 @@ class EdgeGatewayTest {
                 send("POST", BRAND, "/player/v1/me/sessions/sign-out", "{}", change(BRAND, "Cookie", player("out")));
         assertThat(signOut.statusCode()).isEqualTo(503);
         assertThat(signOut.body()).contains("AUTHORITY_UNAVAILABLE");
+        // The browser is signed out, and the handle stays only where it opens nothing but another sign-out.
         assertThat(signOut.headers().allValues("Set-Cookie"))
-                .containsExactly("__Host-ebenyra-player=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
+                .containsExactly(
+                        "__Host-ebenyra-player=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0",
+                        "__Host-ebenyra-player-ending=out; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200");
 
         var after = send("GET", BRAND, "/player/v1/me/account", null, "Cookie", player("out"));
         assertThat(after.statusCode()).isEqualTo(503);
@@ -394,5 +413,137 @@ class EdgeGatewayTest {
                         .statusCode())
                 .isEqualTo(401);
         assertThat(RECEIVED).isEmpty();
+    }
+
+    /** A sign-out without an answer can be asked again, and ends when S02 has answered. */
+    @Test
+    void anUnansweredSignOutIsAskedAgainWithTheRetainedHandleOnly() {
+        String path = "/player/v1/me/sessions/sign-out";
+        String ending = "__Host-ebenyra-player-ending=kept";
+
+        assertThat(send("GET", BRAND, "/player/v1/me/account", null, "Cookie", ending)
+                        .statusCode())
+                .isEqualTo(401);
+        assertThat(send("POST", BRAND, path, "{}", change(BRAND)).statusCode()).isEqualTo(401);
+        assertThat(RECEIVED).isEmpty();
+
+        var again = send("POST", BRAND, path, "{}", change(BRAND, "Cookie", ending));
+
+        assertThat(again.statusCode()).isEqualTo(200);
+        assertThat(RECEIVED.getLast().body()).contains("\"handle\":\"kept\"");
+        assertThat(again.headers().allValues("Set-Cookie"))
+                .containsExactly(
+                        "__Host-ebenyra-player=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0",
+                        "__Host-ebenyra-player-ending=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
+    }
+
+    /** Only a handle that S02 calls no session costs the browser its cookie. */
+    @Test
+    void aSessionThatIsOnlyLimitedOrUnjudgedKeepsItsCookie() {
+        var restricted = send("GET", BRAND, "/player/v1/me/account", null, "Cookie", player("restricted"));
+        assertThat(restricted.statusCode()).isEqualTo(403);
+        assertThat(restricted.body()).contains("ENROLMENT_REQUIRED");
+        var unresolved = send("GET", BRAND, "/player/v1/me/account", null, "Cookie", player("unresolved"));
+        assertThat(unresolved.statusCode()).isEqualTo(503);
+        assertThat(unresolved.body()).contains("POLICY_UNRESOLVED", "\"retryable\":true");
+        // A change forgets the session here first; the refusal of the replaced handle leaves the newer cookie alone.
+        var replaced = send("POST", BRAND, "/player/v1/auth/password", "{}", change(BRAND, "Cookie", player("stale")));
+        assertThat(replaced.statusCode()).isEqualTo(401);
+
+        for (var answer : List.of(restricted, unresolved, replaced)) {
+            assertThat(answer.headers().allValues("Set-Cookie")).isEmpty();
+        }
+    }
+
+    /** The scope of a staff command on S02 is the tenant it acts on. */
+    @Test
+    void aStaffCommandOnIdentityNamesTheTenantOfItsScope() {
+        String tenantScope = "tenant/" + TENANT;
+        String own = "\"tenantId\":\"" + TENANT + "\"";
+        String other = "\"tenantId\":\"" + OTHER + "\"";
+        String roles = "/staff/v1/access/roles";
+        String appointments = "/staff/v1/access/tenants/" + TENANT + "/appointments";
+
+        for (String[] refused : new String[][] {
+            {roles, "platform", "{" + own + "}"},
+            {roles, tenantScope, "{}"},
+            {roles, tenantScope, "{" + other + "}"},
+            {appointments, "platform", "{}"},
+            {appointments, "tenant/" + OTHER, "{}"},
+            {appointments, tenantScope, "{" + other + "}"},
+            {roles, "platform", "{\"bookId\":\"" + BOOK + "\"}"}
+        }) {
+            assertThat(send(
+                                    "POST",
+                                    STAFF,
+                                    refused[0],
+                                    refused[2],
+                                    change(STAFF, "Cookie", staff("s"), "Ebenyra-Scope", refused[1]))
+                            .statusCode())
+                    .as(String.join(" ", refused))
+                    .isEqualTo(400);
+        }
+        assertThat(RECEIVED).isEmpty();
+        for (String[] accepted : new String[][] {
+            {roles, "platform", "{}"}, {roles, tenantScope, "{" + own + "}"}, {appointments, tenantScope, "{}"}
+        }) {
+            assertThat(send(
+                                    "POST",
+                                    STAFF,
+                                    accepted[0],
+                                    accepted[2],
+                                    change(STAFF, "Cookie", staff("s"), "Ebenyra-Scope", accepted[1]))
+                            .statusCode())
+                    .as(String.join(" ", accepted))
+                    .isEqualTo(200);
+        }
+    }
+
+    /** Two brands, two visitors: what one book refuses says nothing about the other. */
+    @Test
+    void anonymousAnswersOfOneBrandAreNotThoseOfAnother() {
+        String path = "/player/v1/events";
+
+        assertThat(send("GET", CLOSED_QUESTION, path, null).statusCode()).isEqualTo(401);
+        assertThat(send("GET", BRAND, path, null).statusCode()).isEqualTo(200);
+        assertThat(send("GET", CLOSED_QUESTION, path, null).statusCode()).isEqualTo(401);
+
+        Received owner = RECEIVED.stream()
+                .filter(received -> received.path().equals("/v1/events"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(owner.headers().get("Authorization")).containsExactly("Bearer synthetic-gateway-at-reads");
+        assertThat(owner.headers().get("Ebenyra-delegated-context")).hasSize(1);
+    }
+
+    /** The board of a book for staff: protective and full permissions by route, bound to the request. */
+    @Test
+    void theRoutesOfTheBoardAskForTheirPermissionsAndReachTheirOwner() {
+        String scope = "tenant/" + TENANT + "/book/" + BOOK;
+        String body = "{\"tenantId\":\"" + TENANT + "\",\"bookId\":\"" + BOOK
+                + "\",\"idempotencyKey\":\"k-9\",\"reason\":\"r\"}";
+
+        var answer = send(
+                "POST",
+                STAFF,
+                "/staff/v1/board/takedown",
+                body,
+                change(STAFF, "Cookie", staff("s"), "Ebenyra-Scope", scope));
+
+        assertThat(answer.statusCode()).isEqualTo(200);
+        assertThat(RECEIVED.getFirst().body())
+                .contains("\"required\":[\"board:withdraw\"]", "\"operation\":\"s14.board.takedown\"");
+        assertThat(RECEIVED.getLast().path()).isEqualTo("/internal/v1/board/takedown");
+        assertThat(RECEIVED.getLast().headers().get("Authorization"))
+                .containsExactly("Bearer synthetic-gateway-at-board");
+        RECEIVED.clear();
+        send(
+                "POST",
+                STAFF,
+                "/staff/v1/board/events/" + OTHER,
+                body,
+                change(STAFF, "Cookie", staff("s"), "Ebenyra-Scope", scope));
+        assertThat(RECEIVED.getFirst().body())
+                .contains("\"required\":[\"board:withdraw\"]", "\"optional\":[\"board:write\"]");
     }
 }

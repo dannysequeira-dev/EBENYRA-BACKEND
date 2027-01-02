@@ -1,6 +1,7 @@
 package com.ebenyra.marketpublication.adapter.in.web;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.delegatedcontext.Originator;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.marketpublication.application.OfferService;
 import com.ebenyra.marketpublication.application.PublicationService;
@@ -40,9 +41,14 @@ public class OfferController {
     @PostMapping("/offers/{marketId}")
     public OfferService.Receipt control(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = Originator.ATTRIBUTE, required = false) Originator originator,
             @PathVariable UUID marketId,
             @RequestBody OfferRequest request) {
-        caller.require("board:write");
+        if (request.action() == OfferService.Action.SUSPEND) {
+            Directions.requireWithdraw(caller);
+        } else {
+            caller.require("board:write");
+        }
         return offers.control(new OfferService.Command(
                 caller.scope(request.tenantId(), request.bookId()),
                 request.profileId(),
@@ -51,7 +57,8 @@ public class OfferController {
                 request.expectedRevision(),
                 caller.name(),
                 request.idempotencyKey(),
-                request.reason()));
+                request.reason(),
+                Directions.by(originator)));
     }
 
     public record PublicationRequest(

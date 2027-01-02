@@ -3,13 +3,13 @@ package com.ebenyra.marketpublication.application;
 import com.ebenyra.common.application.ports.IdempotentCommands;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
-import com.ebenyra.common.domain.identity.RequestHash;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.Markets;
 import com.ebenyra.marketpublication.application.port.OfferStore;
 import com.ebenyra.marketpublication.application.port.Prices;
+import com.ebenyra.marketpublication.domain.Attribution;
 import com.ebenyra.marketpublication.domain.EventBoard;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
@@ -34,6 +34,7 @@ public class OfferService {
     private final UnitOfWork transaction;
     private final Clock clock;
     private final Duration maxAuthorityAge;
+    private final PublicationFence fence;
 
     public OfferService(
             OfferStore offers,
@@ -44,7 +45,9 @@ public class OfferService {
             IdempotentCommands commands,
             UnitOfWork transaction,
             Clock clock,
-            Duration maxAuthorityAge) {
+            Duration maxAuthorityAge,
+            PublicationFence fence) {
+        this.fence = fence;
         this.lowering = new OfferLowering(offers, boards, facts);
         this.offers = offers;
         this.boards = boards;
@@ -72,7 +75,8 @@ public class OfferService {
             Long expectedRevision,
             String actor,
             String idempotencyKey,
-            String reason) {
+            String reason,
+            Attribution by) {
         public Command {
             if (reason == null || reason.isBlank() || reason.length() > 500 || reason.indexOf(0) >= 0) {
                 throw Problem.invalid("REASON_REQUIRED", "A reason of at most 500 characters is required");
@@ -87,7 +91,8 @@ public class OfferService {
 
     public Receipt control(Command command) {
         Scope scope = command.scope();
-        String hash = RequestHash.of(
+        String hash = Hashes.of(
+                command.by(),
                 command.profileId(),
                 command.marketId(),
                 command.action(),
@@ -133,6 +138,7 @@ public class OfferService {
                 offer.suspended(cause),
                 "offer-sweep",
                 cause,
+                null,
                 BoardFacts.Change.SUSPENDED);
         lowering.dependents(scope, lapsed.profileId(), lapsed.eventId(), lapsed.marketId(), "offer-sweep");
         return 1;
@@ -155,7 +161,10 @@ public class OfferService {
         Scope scope = command.scope();
         UUID profile = command.profileId();
         UUID market = command.marketId();
-        // Before any other lock of the command.
+        // Opening is fenced; suspending and closing never are. Before any other lock of the command.
+        if (command.action() == Action.RESUME) {
+            fence.requireOpen(scope);
+        }
         offers.lockInvalidations(scope, false);
         if (command.action() == Action.RESUME) {
             // The statement is locked first; a fact that arrives meanwhile waits and then sees this offer.
@@ -197,13 +206,14 @@ public class OfferService {
                 next,
                 command.actor(),
                 command.reason(),
+                command.by(),
                 switch (command.action()) {
                     case SUSPEND -> BoardFacts.Change.SUSPENDED;
                     case CLOSE -> BoardFacts.Change.CLOSED;
                     case RESUME -> BoardFacts.Change.RESUMED;
                 });
         if (next.state() != Offer.State.OPEN) {
-            lowering.dependents(scope, profile, published.eventId(), market, command.actor());
+            lowering.dependents(scope, profile, published.eventId(), market, command.actor(), command.by());
         }
         return new Receipt(market, profile, next.state().name(), next.revision());
     }
@@ -237,8 +247,15 @@ public class OfferService {
     }
 
     private void save(
-            Scope scope, UUID profile, UUID market, Offer next, String actor, String reason, BoardFacts.Change change) {
-        offers.save(scope, profile, market, next, actor, reason);
+            Scope scope,
+            UUID profile,
+            UUID market,
+            Offer next,
+            String actor,
+            String reason,
+            Attribution by,
+            BoardFacts.Change change) {
+        offers.save(scope, profile, market, next, actor, reason, by);
         facts.offered(scope, change, offers.published(scope, profile, market).orElseThrow(), next);
     }
 }

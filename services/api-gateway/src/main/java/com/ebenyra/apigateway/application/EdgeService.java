@@ -78,8 +78,8 @@ public final class EdgeService {
     }
 
     /** The place of a request before S02 has said who it is. */
-    public GatewayService.Permit admit(String source) {
-        return gateway.admitSource(source);
+    public GatewayService.Permit admit(String source, boolean staff, boolean unproven) {
+        return gateway.admitSource(source, staff, unproven);
     }
 
     public Book book(String host) {
@@ -107,7 +107,8 @@ public final class EdgeService {
             return new Outcome(answer.refusal(), true);
         }
         try (var _ = gateway.admitPerson(
-                answer.principal(),
+                // Visitors without a session are not one person.
+                request.handle() == null ? null : answer.principal(),
                 scope.tenantId() == null ? null : scope.tenantId().toString(),
                 scope.bookId() == null ? null : scope.bookId().toString(),
                 operation.upstream(),
@@ -142,6 +143,10 @@ public final class EdgeService {
     /** Before a sign-out or a change of the session is sent: nothing that it held is used again. */
     public void forget(String handle) {
         exchange.forget(handle);
+    }
+
+    public boolean changed(String handle) {
+        return exchange.changed(handle);
     }
 
     private String token(String upstream) {

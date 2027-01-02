@@ -178,3 +178,17 @@ entry stops the service from starting. A new template revision is `OTHER` until 
 `ebenyra.experience.markets.other` counts how often an `OTHER` market is served. Offers published before the publication
 service stated the type get their group when they are published again. Upgrade the board query service before the
 publication service.
+
+## Publication fence and takedown (Spec 012)
+
+The fence is off until `EBENYRA_FENCE_ENABLED` is set with `EBENYRA_FENCE_BOOKS` (`tenantId/bookId`),
+`EBENYRA_TENANCY_URL` and `EBENYRA_TENANCY_TOKEN`, and `EBENYRA_CALLER_MARKET_PUBLICATION_SHA256` with its scopes at
+S01. Enable it only after S13 runs a version that handles `409 BOOK_BLOCKED`. `503 FENCE_UNCONFIRMED` means no pull
+was answered for 10 s, also just after a start; alert `PublicationFenceNotPulled`. Taking off, suspending, closing and
+withdrawing never depend on the fence.
+
+While identity is down nobody signs in. A book is then taken off with the takedown credential, on the internal network
+only: set `EBENYRA_CALLER_TAKEDOWN_SHA256`, one `tenantId/bookId` in `EBENYRA_CALLER_TAKEDOWN_SCOPES` and
+`EBENYRA_CALLER_TAKEDOWN_EXPIRES_AT`, record the named holder, and send
+`POST /internal/v1/board/takedown` with `tenantId`, `bookId` and `reason`; repeat with `after` set to `next` until it
+is empty, and check `GET /internal/v1/board/live`. Every use alerts. Remove the credential afterwards.

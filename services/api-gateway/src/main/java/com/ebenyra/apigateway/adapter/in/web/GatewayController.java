@@ -84,7 +84,11 @@ public class GatewayController {
 
     /** The body, within its size and its time: a caller that trickles does not hold a place for long. */
     static byte[] body(HttpServletRequest request, int limit, String limitName) throws IOException {
-        long deadline = System.nanoTime() + BODY_TIME.toNanos();
+        return body(request, limit, limitName, BODY_TIME);
+    }
+
+    static byte[] body(HttpServletRequest request, int limit, String limitName, Duration time) throws IOException {
+        long deadline = System.nanoTime() + time.toNanos();
         var body = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
         var input = request.getInputStream();

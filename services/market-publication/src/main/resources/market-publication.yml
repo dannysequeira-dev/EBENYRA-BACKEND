@@ -14,7 +14,8 @@ spring:
       maximum-pool-size: 10
       connection-timeout: 3000
       data-source-properties:
-        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
+        # The publishing transaction ends within 3 s, which the bound of the fence rests on (F012-02).
+        options: "-c lock_timeout=2000 -c statement_timeout=3000 -c transaction_timeout=3000"
   flyway:
     url: ${EBENYRA_DB_URL}
     user: market_publication_owner
@@ -85,7 +86,40 @@ ebenyra:
         # Only trading decides main lines, so only it may state them with a publication.
         permissions: ["publications:write", "main-lines:write", "invalidations:write", "board:read"]
         scopes: ${EBENYRA_CALLER_TRADING_OPERATIONS_SCOPES}
+      # The API gateway, the edge of people. It holds nothing of its own: a person's context gives the permissions,
+      # cut to the ceiling below. Without a configured digest no token matches.
+      api-gateway:
+        token-sha256: ${EBENYRA_CALLER_EDGE_SHA256:0000000000000000000000000000000000000000000000000000000000000007}
+      # Takes a book off the board while identity is down (D012-22): internal network only, one tenant and book, a
+      # named holder, an expiry. Without a digest and an expiry no token matches.
+      takedown:
+        token-sha256: ${EBENYRA_CALLER_TAKEDOWN_SHA256:0000000000000000000000000000000000000000000000000000000000000008}
+        next-token-sha256: ${EBENYRA_CALLER_TAKEDOWN_NEXT_SHA256:}
+        permissions: ["board:read", "board:withdraw"]
+        scopes: ${EBENYRA_CALLER_TAKEDOWN_SCOPES:}
+        expires-at: ${EBENYRA_CALLER_TAKEDOWN_EXPIRES_AT:1970-01-01T00:00:00Z}
+  delegated-context:
+    audience: market-publication
+    # Without S02 no key is read and every context is refused.
+    jwks-url: ${EBENYRA_IDENTITY_URL:https://identity.invalid}/internal/v1/identity/jwks
+    jwks-token: ${EBENYRA_IDENTITY_TOKEN:}
+    epoch-floor: ${EBENYRA_IDENTITY_EPOCH_FLOOR:1}
+    presenters:
+      api-gateway:
+        permissions:
+          - "board:read"
+          - "board:write"
+          - "board:withdraw"
   publication:
+    # The publication fence (F012-02). Off until the cutover of the books; when on, a book that is not named and not
+    # exempt is never confirmed and so never publishes.
+    fence:
+      enabled: ${EBENYRA_FENCE_ENABLED:false}
+      books: ${EBENYRA_FENCE_BOOKS:}
+      exempt-books: ${EBENYRA_FENCE_EXEMPT_BOOKS:}
+      epoch-floor: ${EBENYRA_FENCE_EPOCH_FLOOR:1}
+      url: ${EBENYRA_TENANCY_URL:}
+      token: ${EBENYRA_TENANCY_TOKEN:}
     # Synthetic sandbox bound: how long a statement of an owner counts.
     max-authority-age: ${EBENYRA_MAX_AUTHORITY_AGE:60s}
     # The event owner is read with this service's own read-only credential.

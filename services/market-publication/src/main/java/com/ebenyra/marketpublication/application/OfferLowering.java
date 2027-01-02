@@ -4,6 +4,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.marketpublication.application.port.BoardFacts;
 import com.ebenyra.marketpublication.application.port.BoardStore;
 import com.ebenyra.marketpublication.application.port.OfferStore;
+import com.ebenyra.marketpublication.domain.Attribution;
 import com.ebenyra.marketpublication.domain.Offer;
 import com.ebenyra.marketpublication.domain.PricedMarket;
 import java.util.UUID;
@@ -43,12 +44,16 @@ final class OfferLowering {
      * the lock of the board.
      */
     void dependents(Scope scope, UUID profileId, UUID eventId, UUID mainMarketId, String actor) {
+        dependents(scope, profileId, eventId, mainMarketId, actor, null);
+    }
+
+    void dependents(Scope scope, UUID profileId, UUID eventId, UUID mainMarketId, String actor, Attribution by) {
         for (var open : offers.open(scope, profileId, eventId).entrySet()) {
             PricedMarket line =
                     offers.published(scope, profileId, open.getKey()).orElseThrow();
             if (line.main() != null && line.main().marketId().equals(mainMarketId)) {
                 Offer next = open.getValue().suspended(Offer.MAIN_NOT_OFFERED);
-                offers.save(scope, profileId, open.getKey(), next, actor, Offer.MAIN_NOT_OFFERED);
+                offers.save(scope, profileId, open.getKey(), next, actor, Offer.MAIN_NOT_OFFERED, by);
                 facts.offered(scope, BoardFacts.Change.SUSPENDED, line, next);
             }
         }

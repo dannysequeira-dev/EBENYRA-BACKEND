@@ -182,3 +182,16 @@ groups:
         expr: ebenyra_identity_containment_refused > 0
         labels: {severity: critical}
         annotations: {summary: "{{ $labels.service }} refused a containment above the hourly limit"}
+      - alert: PublicationTakedownUsed
+        expr: increase(ebenyra_publication_takedown_uses_total[10m]) > 0
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} was reached with a takedown credential"}
+      - alert: PublicationTakedownUsedWhileIdentityIsUp
+        expr: increase(ebenyra_publication_takedown_uses_total[10m]) > 0 and on() up{service="identity"} == 1
+        labels: {severity: critical}
+        annotations: {summary: "A takedown credential is used although identity answers"}
+      - alert: PublicationFenceNotPulled
+        expr: rate(ebenyra_publication_fence_pull_failures_total[1m]) > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} cannot pull the publication fences; no fenced book publishes"}

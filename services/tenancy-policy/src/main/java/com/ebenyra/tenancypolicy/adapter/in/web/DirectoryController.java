@@ -46,7 +46,7 @@ public class DirectoryController {
         return directory.chain(workload(caller), epoch, number);
     }
 
-    /** Each book is named as {@code tenantId/bookId}. */
+    /** Each book is named as {@code tenantId/bookId}; a page may name them in one parameter, separated by commas. */
     @GetMapping("/fences")
     public DirectoryService.Fences fences(
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestParam("book") String[] books) {

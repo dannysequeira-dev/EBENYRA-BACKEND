@@ -379,7 +379,7 @@ class AssuranceIT {
         String restricted = confirmed.text("handle");
 
         // Still a session that may only enrol.
-        assertThat(stack.current(brand, restricted, false).status()).isNotEqualTo(200);
+        assertThat(stack.current(brand, restricted, false).code()).isEqualTo("ENROLMENT_REQUIRED");
         assertThat(stack.post("/methods", body("handle", restricted, "host", brand.host()))
                         .status())
                 .isNotEqualTo(200);

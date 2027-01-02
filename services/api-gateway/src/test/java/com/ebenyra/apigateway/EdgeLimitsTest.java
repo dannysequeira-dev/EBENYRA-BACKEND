@@ -8,6 +8,7 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 
 /** The places of people: by source before S02 has answered, then by person, tenant, book and service. */
@@ -54,5 +55,37 @@ class EdgeLimitsTest {
         held.close();
         other.close();
         gateway.admitPerson("p3", "t1", "b1", "player-account", SCOPES).close();
+    }
+
+    /** Nothing that is unproven, and no number of player sources, takes the places kept for staff. */
+    @Test
+    void staffAreAdmittedWhileManyPlayerSourcesHoldEveryPlaceTheyCanHave() {
+        var gateway = service(1000, 32, 12);
+        var held = new ArrayList<GatewayService.Permit>();
+        for (int source = 0; source < 12; source++) {
+            held.add(gateway.admitSource("player " + source, false, true));
+        }
+        refused(() -> gateway.admitSource("one more", false, true), "BUSY");
+        for (int source = 0; source < 12; source++) {
+            held.add(gateway.admitSource("signed in " + source, false, false));
+        }
+        refused(() -> gateway.admitSource("one more", false, false), "BUSY");
+
+        held.add(gateway.admitSource("staff sign-in", true, true));
+        for (int source = 0; source < 7; source++) {
+            held.add(gateway.admitSource("staff " + source, true, false));
+        }
+        held.forEach(GatewayService.Permit::close);
+        gateway.admitSource("one more", false, true).close();
+    }
+
+    @Test
+    void oneSourceHasOnlyAFewUnprovenPlaces() {
+        var gateway = service(1000, 32, 12);
+        for (int i = 0; i < 4; i++) {
+            gateway.admitSource("10.0.0.1", false, true);
+        }
+        refused(() -> gateway.admitSource("10.0.0.1", false, true), "BUSY");
+        gateway.admitSource("10.0.0.1", false, false).close();
     }
 }

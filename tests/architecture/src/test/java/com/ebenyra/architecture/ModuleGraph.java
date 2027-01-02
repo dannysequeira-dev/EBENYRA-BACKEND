@@ -105,8 +105,8 @@ final class ModuleGraph {
             Map.entry("pricing-engine", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
             Map.entry("sports-feed-adapter", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
             Map.entry("trading-operations", Set.of(PLATFORM, DATAACCESS, OUTBOX)),
-            Map.entry("market-publication", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
-            Map.entry("experience-query", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING)),
+            Map.entry("market-publication", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING, DELEGATED_CONTEXT)),
+            Map.entry("experience-query", Set.of(PLATFORM, DATAACCESS, OUTBOX, MESSAGING, DELEGATED_CONTEXT)),
             Map.entry("api-gateway", Set.of(PLATFORM, DELEGATED_CONTEXT, EDGE_AUTHENTICATION)),
             Map.entry("websocket-gateway", Set.of(PLATFORM)));
 

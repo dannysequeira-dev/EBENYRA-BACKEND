@@ -1,6 +1,7 @@
 package com.ebenyra.identity.application;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.identity.application.port.Sessions;
 import com.ebenyra.identity.application.port.Subjects;
@@ -171,10 +172,12 @@ public class SessionService {
         epochs.requireOpen();
         String name = host == null ? null : host.toLowerCase(java.util.Locale.ROOT);
         Optional<BookAccess> access = name == null || use == Use.ENDING ? Optional.empty() : directory.resolve(name);
+        // Why a session that still exists opens nothing here; without one the session is not valid.
+        Problem[] why = new Problem[1];
         Optional<T> result =
-                transaction.call(() -> find(handle == null ? null : Digests.sha256Hex(handle), name, access, use)
+                transaction.call(() -> find(handle == null ? null : Digests.sha256Hex(handle), name, access, use, why)
                         .map(work));
-        return result.orElseThrow(Refusals::session);
+        return result.orElseThrow(() -> why[0] == null ? Refusals.session() : why[0]);
     }
 
     /** A recent authentication, and with a second factor one that used it. */
@@ -202,6 +205,10 @@ public class SessionService {
     }
 
     private Optional<Live> find(String digest, String host, Optional<BookAccess> access, Use use) {
+        return find(digest, host, access, use, new Problem[1]);
+    }
+
+    private Optional<Live> find(String digest, String host, Optional<BookAccess> access, Use use, Problem[] why) {
         long epoch = epochs.admit();
         if (digest == null) {
             return Optional.empty();
@@ -225,6 +232,7 @@ public class SessionService {
             if (book == null || !book.domainId().equals(session.domainId())) {
                 end = "BINDING_ENDED";
             } else if (book.policy() == null) {
+                why[0] = Refusals.policyUnresolved();
                 return Optional.empty();
             } else {
                 // Policy only shortens, also for a session that is already open.
@@ -251,6 +259,7 @@ public class SessionService {
             boolean below = session.assurance() == Assurance.L1
                     && access.map(book -> book.secondFactorRequired()).orElse(false);
             if (use == Use.NORMAL && (session.restricted() || below)) {
+                why[0] = Refusals.enrolment();
                 return Optional.empty();
             }
         }

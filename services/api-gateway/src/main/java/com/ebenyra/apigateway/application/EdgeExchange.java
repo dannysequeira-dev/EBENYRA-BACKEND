@@ -53,7 +53,8 @@ public final class EdgeExchange {
                 + question.optional() + "|" + question.scope();
         long sent = nanos.getAsLong();
         synchronized (this) {
-            var cached = fresh(answers, session, sent);
+            // Only a handle has an answer of its own: without one, hosts and books must not share a refusal.
+            var cached = question.handle() == null ? null : fresh(answers, session, sent);
             if (cached == null) {
                 cached = fresh(answers, key, sent);
             }
@@ -66,7 +67,7 @@ public final class EdgeExchange {
             if (fresh(ended, session, nanos.getAsLong()) == null) {
                 if (answer.refusal() == null) {
                     answers.put(key, new Held<>(answer, sent + READ_LIFE.toNanos()));
-                } else if (answer.unknownSession()) {
+                } else if (answer.unknownSession() && question.handle() != null) {
                     answers.put(session, new Held<>(answer, sent + UNKNOWN_LIFE.toNanos()));
                 }
             }
@@ -93,12 +94,20 @@ public final class EdgeExchange {
 
     /** Called before a sign-out is sent: nothing that this session held is used again. */
     public synchronized void forget(String handle) {
+        if (handle == null) {
+            return;
+        }
         String session = digest(handle);
         answers.keySet().removeIf(key -> key.startsWith(session));
         // Longer than any answer under way may take to arrive.
         ended.put(
                 session,
                 new Held<>(true, nanos.getAsLong() + Duration.ofSeconds(30).toNanos()));
+    }
+
+    /** Whether a call through this instance ended or replaced this session a moment ago. */
+    public synchronized boolean changed(String handle) {
+        return handle != null && fresh(ended, digest(handle), nanos.getAsLong()) != null;
     }
 
     private static <T> T fresh(Map<String, Held<T>> map, String key, long now) {

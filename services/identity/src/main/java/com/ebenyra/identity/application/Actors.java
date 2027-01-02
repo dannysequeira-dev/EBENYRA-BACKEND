@@ -113,13 +113,13 @@ public class Actors {
         }
         Sessions.Session session = sessions.find(digest).orElse(null);
         Subjects.Subject subject = subjects.find(actor).orElseThrow();
-        if (session == null
-                || session.host() != null
-                || authorization
-                                .liveness(session, subject, epoch, clock.instant())
-                                .end()
-                        != null) {
+        if (session == null || session.host() != null) {
             throw Refusals.session();
+        }
+        String ended =
+                authorization.liveness(session, subject, epoch, clock.instant()).end();
+        if (ended != null) {
+            throw Refusals.ended(ended);
         }
         Assurance enrolled = authorization.enrolled(actor);
         if (enrolled == Assurance.L1 || session.assurance() == Assurance.L1) {

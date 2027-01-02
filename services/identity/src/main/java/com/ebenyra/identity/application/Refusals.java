@@ -16,6 +16,26 @@ final class Refusals {
         return new Problem(ErrorKind.FORBIDDEN, "SESSION_INVALID", "The session is not valid", false);
     }
 
+    /** A session that may only enrol a second factor, or that is below what the book now asks. It is still valid. */
+    static Problem enrolment() {
+        return new Problem(ErrorKind.FORBIDDEN, "ENROLMENT_REQUIRED", "Enrol a second factor first", false);
+    }
+
+    /** The policy of the book cannot be told now; the session is not judged and stays. */
+    static Problem policyUnresolved() {
+        return new Problem(
+                ErrorKind.UNAVAILABLE, "POLICY_UNRESOLVED", "The rules of this book cannot be confirmed", true);
+    }
+
+    /** The refusal for why a session opens nothing now, by the name of {@link Authorization}. */
+    static Problem ended(String why) {
+        return switch (why) {
+            case "SESSION_RESTRICTED" -> enrolment();
+            case "POLICY_UNRESOLVED" -> policyUnresolved();
+            default -> session();
+        };
+    }
+
     static Problem notAllowed() {
         return new Problem(ErrorKind.FORBIDDEN, "NOT_ALLOWED", "This is not allowed here", false);
     }

@@ -114,7 +114,33 @@ public final class GatewayService {
      * is the one that legacy callers share.
      */
     public Permit admitSource(String source) {
-        return admitNamed(List.of("source " + source), limits.perSecond(), limits.perCaller(), true);
+        return admitSource(source, true, false);
+    }
+
+    /**
+     * Places below the total keep what is not proven yet from shutting people out. Players never take the quarter that
+     * is kept for staff. Requests of whom S02 has not yet said anything, with or without a session, share a smaller
+     * number, and one source only a few of those.
+     *
+     * @param source the address, or the network that it is counted as
+     * @param unproven a route that needs no session: sign-in, registration, recovery, a callback or a public read
+     */
+    public Permit admitSource(String source, boolean staff, boolean unproven) {
+        int total = limits.inFlight();
+        List<Place> places = new ArrayList<>();
+        places.add(new Place("source " + source, limits.perCaller(), true));
+        if (!staff) {
+            places.add(new Place("players", Math.max(1, total - total / 4), false));
+        }
+        if (unproven) {
+            // Players and staff do not share this pool: a crowd at the brands does not close the staff sign-in.
+            places.add(new Place(
+                    staff ? "unproven staff" : "unproven players",
+                    Math.max(1, staff ? total / 4 : total * 3 / 8),
+                    false));
+            places.add(new Place("unproven " + source, Math.max(1, limits.perCaller() / 3), false));
+        }
+        return admitNamed(places, limits.perSecond(), true);
     }
 
     /** The places of a person, a tenant, a book and a service, once S02 has said who and where. */
@@ -122,13 +148,13 @@ public final class GatewayService {
         List<Permit> taken = new ArrayList<>();
         try {
             if (principal != null) {
-                taken.add(admitNamed(List.of("person " + principal), limits.perSecond(), limits.perCaller(), false));
+                taken.add(admitNamed(named("person " + principal, limits.perCaller()), limits.perSecond(), false));
             }
             if (tenant != null) {
-                taken.add(admitNamed(List.of("tenant " + tenant), scopes.tenantPerSecond(), scopes.perTenant(), false));
+                taken.add(admitNamed(named("tenant " + tenant, scopes.perTenant()), scopes.tenantPerSecond(), false));
             }
             if (book != null) {
-                taken.add(admitNamed(List.of("book " + book), scopes.bookPerSecond(), scopes.perBook(), false));
+                taken.add(admitNamed(named("book " + book, scopes.perBook()), scopes.bookPerSecond(), false));
             }
             if (!pool("upstream " + upstream, limits.perUpstream()).tryAcquire()) {
                 throw busy();
@@ -144,32 +170,42 @@ public final class GatewayService {
         });
     }
 
-    private synchronized Permit admitNamed(List<String> names, int perSecond, int atOnce, boolean total) {
+    /** A counted name with its places; {@code rated} names are also counted by the second. */
+    private record Place(String name, int atOnce, boolean rated) {}
+
+    private static List<Place> named(String name, int atOnce) {
+        return List.of(new Place(name, atOnce, true));
+    }
+
+    private synchronized Permit admitNamed(List<Place> places, int perSecond, boolean total) {
         long second = clock.instant().getEpochSecond();
         if (second != rateSecond) {
             rates.clear();
             rateSecond = second;
         }
-        for (String name : names) {
-            if (rates.getOrDefault(name, 0) >= perSecond) {
+        for (Place place : places) {
+            if (place.rated() && rates.getOrDefault(place.name(), 0) >= perSecond) {
                 throw new Problem(ErrorKind.UNAVAILABLE, "RATE_LIMITED", "Too many requests; try again shortly", true);
             }
         }
-        for (String name : names) {
-            if (held.getOrDefault(name, 0) >= atOnce) {
+        for (Place place : places) {
+            if (held.getOrDefault(place.name(), 0) >= place.atOnce()) {
                 throw busy();
             }
         }
         if (total && !all.tryAcquire()) {
             throw busy();
         }
-        names.forEach(name -> {
-            rates.merge(name, 1, Integer::sum);
-            held.merge(name, 1, Integer::sum);
+        places.forEach(place -> {
+            if (place.rated()) {
+                rates.merge(place.name(), 1, Integer::sum);
+            }
+            held.merge(place.name(), 1, Integer::sum);
         });
         return new Permit(() -> {
             synchronized (this) {
-                names.forEach(name -> held.computeIfPresent(name, (key, used) -> used == 1 ? null : used - 1));
+                places.forEach(
+                        place -> held.computeIfPresent(place.name(), (key, used) -> used == 1 ? null : used - 1));
             }
             if (total) {
                 all.release();

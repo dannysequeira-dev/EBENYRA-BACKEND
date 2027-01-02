@@ -3,6 +3,7 @@ package com.ebenyra.apigateway.config;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Where the services behind the gateway are, and its synthetic sandbox bounds. */
@@ -38,12 +39,19 @@ public record GatewayProperties(
             Peer identity,
             Peer tenancyPolicy,
             Peer playerAccount,
+            Peer marketPublication,
+            Peer experienceQuery,
+            Set<String> delegatedGroups,
             Duration identityDeadline,
             Duration ownerDeadline,
             int perTenant,
             int perBook,
             int tenantPerSecond,
-            int bookPerSecond) {}
+            int bookPerSecond) {
+        public Edge {
+            delegatedGroups = delegatedGroups == null ? Set.of() : Set.copyOf(delegatedGroups);
+        }
+    }
 
     public GatewayProperties {
         upstreams = upstreams == null ? Map.of() : Map.copyOf(upstreams);

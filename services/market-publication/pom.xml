@@ -31,6 +31,10 @@
     </dependency>
     <dependency>
       <groupId>com.ebenyra</groupId>
+      <artifactId>ebenyra-infrastructure-delegated-context</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.ebenyra</groupId>
       <artifactId>ebenyra-infrastructure-messaging</artifactId>
     </dependency>
     <dependency>

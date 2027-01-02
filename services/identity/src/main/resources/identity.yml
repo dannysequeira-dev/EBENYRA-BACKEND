@@ -145,6 +145,13 @@ ebenyra:
     presenters:
       api-gateway:
         targets:
+          market-publication:
+            - "board:read"
+            - "board:write"
+            - "board:withdraw"
+          experience-query:
+            - "experience:read"
+            - "trading:ticker"
           tenancy-policy:
             - "tenancy:tenant.write"
             - "tenancy:org.write"

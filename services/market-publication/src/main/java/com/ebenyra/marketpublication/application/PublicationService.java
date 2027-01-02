@@ -46,6 +46,7 @@ public class PublicationService {
     private final UnitOfWork transaction;
     private final Clock clock;
     private final Duration maxAuthorityAge;
+    private final PublicationFence fence;
 
     public PublicationService(
             OfferStore offers,
@@ -57,7 +58,9 @@ public class PublicationService {
             IdempotentCommands commands,
             UnitOfWork transaction,
             Clock clock,
-            Duration maxAuthorityAge) {
+            Duration maxAuthorityAge,
+            PublicationFence fence) {
+        this.fence = fence;
         this.offers = offers;
         this.boards = boards;
         this.facts = facts;
@@ -289,6 +292,8 @@ public class PublicationService {
             Instant asked,
             List<PricedMarket> generation) {
         Scope scope = command.scope();
+        // Before any other lock of the command.
+        fence.requireOpen(scope);
         offers.lockInvalidations(scope, false);
         var invalidated = offers.invalidations(scope);
         // Market statements are locked first, in one order, and before any board.

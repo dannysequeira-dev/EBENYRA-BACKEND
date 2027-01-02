@@ -52,7 +52,10 @@ public class GatewayConfiguration {
     @Bean
     EdgeRouteSource edgeRoutes(GatewayProperties properties, TransportProperties transport) {
         return new GatewayRouteSource(
-                properties.edge().staffHost(), properties.edge().partnerHost(), transport.insecureAllowed());
+                properties.edge().staffHost(),
+                properties.edge().partnerHost(),
+                transport.insecureAllowed(),
+                properties.edge().delegatedGroups());
     }
 
     @Bean
@@ -62,6 +65,8 @@ public class GatewayConfiguration {
         peers.put("identity", edge.identity());
         peers.put("tenancy-policy", edge.tenancyPolicy());
         peers.put("player-account", edge.playerAccount());
+        peers.put("market-publication", edge.marketPublication());
+        peers.put("experience-query", edge.experienceQuery());
         Map<String, URI> targets = new LinkedHashMap<>();
         Map<String, String> tokens = new LinkedHashMap<>();
         peers.forEach((name, peer) -> {

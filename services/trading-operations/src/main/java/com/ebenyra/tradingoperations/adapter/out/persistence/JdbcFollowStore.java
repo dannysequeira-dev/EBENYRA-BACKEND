@@ -138,13 +138,34 @@ public class JdbcFollowStore implements FollowStore {
     @Override
     public Map<UUID, FollowOrigin.Input> used(Scope scope, UUID profileId, UUID eventId) {
         return target(scope, profileId, eventId, """
-                        SELECT content FROM trading_follow_instruction
-                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile AND event_id = :event
-                        ORDER BY sequence DESC LIMIT 1""")
+                        SELECT f.content FROM trading_follow_instruction f
+                        JOIN trading_instruction i ON i.id = f.instruction_id
+                        WHERE f.tenant_id = :tenant AND f.book_id = :book AND f.profile_id = :profile
+                            AND f.event_id = :event AND i.refusal_code IS DISTINCT FROM 'BOOK_BLOCKED'
+                        ORDER BY f.sequence DESC LIMIT 1""")
                 .query((row, n) -> json.readValue(row.getString("content"), FollowOrigin.class)
                         .inputs())
                 .optional()
                 .orElse(Map.of());
+    }
+
+    @Override
+    public Blocked blocked(Scope scope, UUID profileId, UUID eventId) {
+        var newest = target(scope, profileId, eventId, """
+                        SELECT i.refusal_code, i.decided_at FROM trading_follow_instruction f
+                        JOIN trading_instruction i ON i.id = f.instruction_id
+                        WHERE f.tenant_id = :tenant AND f.book_id = :book AND f.profile_id = :profile
+                            AND f.event_id = :event
+                        ORDER BY f.sequence DESC LIMIT 20""")
+                .query((row, n) -> "BOOK_BLOCKED".equals(row.getString("refusal_code"))
+                        ? row.getTimestamp("decided_at").toInstant()
+                        : Instant.MAX)
+                .list();
+        int inARow = 0;
+        while (inARow < newest.size() && !Instant.MAX.equals(newest.get(inARow))) {
+            inARow++;
+        }
+        return new Blocked(inARow, inARow == 0 ? Instant.MIN : newest.getFirst());
     }
 
     @Override

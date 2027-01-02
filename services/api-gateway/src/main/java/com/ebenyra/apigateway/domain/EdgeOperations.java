@@ -18,12 +18,17 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 
-/** The operations of people: sign-in, the own account, organization, access and players. Nothing else exists. */
+/**
+ * The operations of people: sign-in, the own account, organization, access, players, the board and the reads of a book.
+ * Nothing else exists.
+ */
 public final class EdgeOperations {
 
     public static final String IDENTITY = "identity";
     public static final String TENANCY = "tenancy-policy";
     public static final String PLAYERS = "player-account";
+    public static final String BOARD = "market-publication";
+    public static final String READS = "experience-query";
 
     private static final String S02 = "/internal/v1/identity";
     private static final String S01 = "/internal/v1/tenancy";
@@ -64,6 +69,8 @@ public final class EdgeOperations {
         organization(all);
         access(all);
         players(all);
+        board(all);
+        reads(all);
         return List.copyOf(all);
     }
 
@@ -459,6 +466,71 @@ public final class EdgeOperations {
                 "change.recovery-release");
     }
 
+    /** Taking off and suspending need the protective permission; the owner asks the full one by direction. */
+    private static void board(List<EdgeOperation> all) {
+        String s14 = "/internal/v1";
+        List<String> read = List.of("board:read");
+        List<String> protect = List.of("board:withdraw");
+        List<String> full = List.of("board:write");
+        String staff = "/staff/v1";
+        for (String[] route : new String[][] {
+            {"/board/events/{id}", "s14.board.set"},
+            {"/offers/{id}", "s14.offer.control"}
+        }) {
+            delegated(all, "GET", Audience.STAFF, staff + route[0], BOARD, s14 + route[0], read, List.of(), null);
+            delegated(all, "POST", Audience.STAFF, staff + route[0], BOARD, s14 + route[0], protect, full, route[1]);
+        }
+        delegated(
+                all,
+                "POST",
+                Audience.STAFF,
+                staff + "/board/takedown",
+                BOARD,
+                s14 + "/board/takedown",
+                protect,
+                List.of(),
+                "s14.board.takedown");
+        delegated(all, "GET", Audience.STAFF, staff + "/board/live", BOARD, s14 + "/board/live", read, List.of(), null);
+    }
+
+    /** Reads of the view of one book; a player's may be anonymous where the book allows public browsing. */
+    private static void reads(List<EdgeOperation> all) {
+        for (String path : List.of(
+                "/events",
+                "/events/{id}",
+                "/events/{id}/markets",
+                "/markets/{id}/prices",
+                "/sports/navigation",
+                "/sports/{id}/competitions",
+                "/competitions/{id}/seasons")) {
+            all.add(new EdgeOperation(
+                    "GET",
+                    "/player/v1" + path,
+                    Audience.PLAYER,
+                    Door.SESSION_OR_ANONYMOUS,
+                    Kind.DELEGATED,
+                    READS,
+                    "/v1" + path,
+                    Set.of(),
+                    false,
+                    false,
+                    List.of("experience:read"),
+                    List.of(),
+                    null,
+                    Key.NONE));
+        }
+        delegated(
+                all,
+                "GET",
+                Audience.STAFF,
+                "/staff/v1/trading/ticker",
+                READS,
+                "/v1/staff/trading/ticker",
+                List.of("trading:ticker"),
+                List.of(),
+                null);
+    }
+
     private static void player(
             List<EdgeOperation> all,
             String method,
@@ -516,12 +588,13 @@ public final class EdgeOperations {
                 Key.NONE));
     }
 
+    /** Without a session cookie only a sign-out that got no answer may be asked again; the edge decides that. */
     private static void signOut(List<EdgeOperation> all, Audience audience, String path, String target) {
         all.add(new EdgeOperation(
                 "POST",
                 path,
                 audience,
-                Door.SESSION,
+                Door.SESSION_OR_ANONYMOUS,
                 Kind.SIGN_OUT,
                 IDENTITY,
                 S02 + target,

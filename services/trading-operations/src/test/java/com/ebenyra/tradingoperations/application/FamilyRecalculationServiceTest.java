@@ -282,6 +282,42 @@ class FamilyRecalculationServiceTest {
         verify(instructions, times(1)).recalculate(any());
     }
 
+    /** A book that may not publish is asked again later, and its refusals use up none of the three attempts. */
+    @Test
+    void aBlockedBookIsAskedAgainAndUsesNoAttempt() {
+        offered(1, 2, 1);
+        String key = recalculated().idempotencyKey();
+        String base = key.substring(0, key.length() - 2);
+        for (int number = 1; number <= 5; number++) {
+            blocked(base + "-" + number, APPLIED.minusSeconds(3600));
+        }
+
+        service.recalculate();
+
+        var command = ArgumentCaptor.forClass(InstructionService.Command.class);
+        verify(instructions, times(2)).recalculate(command.capture());
+        assertThat(command.getValue().idempotencyKey()).isEqualTo(base + "-6");
+    }
+
+    @Test
+    void aBlockedBookIsNotAskedAtEveryPass() {
+        offered(1, 2, 1);
+        String key = recalculated().idempotencyKey();
+        blocked(key, APPLIED);
+
+        service.recalculate();
+
+        verify(instructions, times(1)).recalculate(any());
+    }
+
+    private void blocked(String key, Instant decided) {
+        Instruction asked = mock(Instruction.class);
+        when(asked.state()).thenReturn(Instruction.State.FAILED);
+        when(asked.refusalCode()).thenReturn("BOOK_BLOCKED");
+        when(asked.decidedAt()).thenReturn(decided);
+        when(store.byKey(SCOPE, key)).thenReturn(Optional.of(asked));
+    }
+
     private void answered(String key, Instruction.State state) {
         Instruction asked = mock(Instruction.class);
         when(asked.state()).thenReturn(state);

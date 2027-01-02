@@ -99,6 +99,13 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_PLAYER_ACCOUNT_SHA256:0000000000000000000000000000000000000000000000000000000000000003}
         permissions:
           - "tenancy:directory.read"
+      # S14 pulls the publication fences of the books that are named for it (F012-02). Without a configured digest no
+      # token matches.
+      market-publication:
+        token-sha256: ${EBENYRA_CALLER_MARKET_PUBLICATION_SHA256:0000000000000000000000000000000000000000000000000000000000000005}
+        permissions:
+          - "tenancy:fence.read"
+        scopes: ${EBENYRA_CALLER_MARKET_PUBLICATION_SCOPES:}
       # Hands over a statement of the authority keys. The signatures decide; without a digest no token matches.
       recovery-operator:
         token-sha256: ${EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256:0000000000000000000000000000000000000000000000000000000000000001}

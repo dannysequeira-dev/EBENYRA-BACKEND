@@ -30,6 +30,7 @@ import com.ebenyra.experiencequery.application.port.TickerStore;
 import com.ebenyra.experiencequery.application.port.TradingFeed;
 import com.ebenyra.experiencequery.domain.MarketGroups;
 import com.ebenyra.experiencequery.domain.MarketType;
+import com.ebenyra.infrastructure.delegatedcontext.DelegatedRoute;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
@@ -39,6 +40,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -53,6 +55,17 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(ExperienceProperties.class)
 @EnableScheduling
 public class ExperienceQueryConfiguration {
+
+    /** Every route of a person, for the filter of the delegated context. */
+    @Bean
+    static BeanFactoryPostProcessor humanRoutes() {
+        return factory -> {
+            int number = 0;
+            for (DelegatedRoute route : HumanRoutes.all()) {
+                factory.registerSingleton("humanRoute" + number++, route);
+            }
+        };
+    }
 
     @Bean
     BoardSnapshots boardSnapshots(

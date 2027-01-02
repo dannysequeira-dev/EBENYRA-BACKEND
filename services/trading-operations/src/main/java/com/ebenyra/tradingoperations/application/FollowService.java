@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -158,12 +159,12 @@ public class FollowService {
                     .sorted()
                     .toList();
             inputs = RequestHash.of(references.toArray());
-            String key = "follow-" + RequestHash.of(rule.profileId(), rule.eventId(), rule.version(), inputs);
-            boolean old = transaction.readOnly(() -> store.byKey(scope, key).isPresent()
-                    || !origin.advances(follows.used(scope, rule.profileId(), rule.eventId())));
-            if (old) {
+            String base = "follow-" + RequestHash.of(rule.profileId(), rule.eventId(), rule.version(), inputs);
+            Optional<String> unused = transaction.readOnly(() -> unused(scope, rule, origin, base));
+            if (unused.isEmpty()) {
                 return;
             }
+            String key = unused.get();
             // Asked again when the instruction is recorded; asking here spares the owners what cannot be used.
             var refusal = transaction.readOnly(() -> guard.refusal(scope, origin, guard.controlled(rule), now()));
             if (refusal.isPresent()) {
@@ -179,6 +180,29 @@ public class FollowService {
                 return;
             }
             skip(scope, rule, inputs, problem.code());
+        }
+    }
+
+    /**
+     * The key under which these inputs may be followed now, empty when they are used up or a blocked book is not to be
+     * asked again yet. An instruction that ended because the book is blocked used nothing up (F012-02).
+     */
+    private Optional<String> unused(Scope scope, FollowRule rule, FollowOrigin origin, String base) {
+        var blocked = follows.blocked(scope, rule.profileId(), rule.eventId());
+        if (BookBlocked.holds(blocked.inARow(), blocked.last(), now())
+                || !origin.advances(follows.used(scope, rule.profileId(), rule.eventId()))) {
+            return Optional.empty();
+        }
+        String key = base;
+        for (int number = 1; ; number++) {
+            Optional<Instruction> asked = store.byKey(scope, key);
+            if (asked.isEmpty()) {
+                return Optional.of(key);
+            }
+            if (!BookBlocked.ended(asked.get())) {
+                return Optional.empty();
+            }
+            key = base + "-b" + number;
         }
     }
 

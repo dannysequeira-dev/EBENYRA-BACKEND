@@ -1,5 +1,6 @@
 package com.ebenyra.tenancypolicy.application.port;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,6 +24,12 @@ public interface IdentityWitness {
 
     /** Ends the alarm by a statement; false when the statement was used before. */
     boolean dismiss(UUID statementId);
+
+    /** The copy reached the end of what S02 held. */
+    void caughtUp();
+
+    /** When the copy last reached the end, or null when it never did. */
+    Instant copiedAt();
 
     void facts(IdentitySource.Facts page);
 

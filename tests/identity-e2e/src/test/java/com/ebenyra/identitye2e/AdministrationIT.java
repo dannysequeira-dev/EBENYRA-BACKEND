@@ -177,6 +177,24 @@ class AdministrationIT {
                 .isEqualTo("FORBIDDEN");
     }
 
+    /** Platform policy and the reactivation of a tenant take a requester and an approver (ADR-032). */
+    @Test
+    void theAdministratorOfThePlatformGivesThePolicyAuthorAndTheApproverRoles() {
+        Staff platformOne = platform();
+        Staff platformTwo = platform();
+        for (String template : List.of("a003", "a004")) {
+            Staff receiver = AuthorityFixture.staff();
+            var pending = send(
+                    platformOne,
+                    "/grants",
+                    body("tenantId", null, "subjectId", receiver.subject(), "grant", spec(template, "PLATFORM", null)));
+            applied(decide(platformTwo, pending));
+            platformGrants.add(UUID.fromString(IdentityStack.value(
+                    "SELECT id::text FROM access_grant WHERE subject_id = ? AND revoked_at IS NULL",
+                    receiver.subject())));
+        }
+    }
+
     /** After a restore, a key that S01 saw replaced is behind: only the one it saw can be registered again. */
     @Test
     void afterARestoreOnlyTheWitnessedRecoveryKeyCanBeRegisteredAgain() {
@@ -579,7 +597,14 @@ class AdministrationIT {
                 .isGreaterThan(before.body().path("number").asLong());
         assertThat(chain.text("digestAt")).isEqualTo(before.text("digest"));
         assertThat(get("/security-chain?number=999999999").text("digestAt")).isEmpty();
+        UUID other = AuthorityFixture.staff().subject();
+        Staff platformOne = platform();
+        Staff platformTwo = platform();
+        applied(send(platformOne, "/staff-subjects/" + other + "/disable", body()));
+        applied(decide(platformTwo, send(platformOne, "/staff-subjects/" + other + "/enable", body())));
+
         var facts = get("/staff-security-facts");
+        assertThat(facts.body().toString()).contains("SubjectEnabled");
         assertThat(facts.body().toString())
                 .contains(tenant.two().subject().toString(), "SubjectLocked")
                 .doesNotContain("synthetic.test");

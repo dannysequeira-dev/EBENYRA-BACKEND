@@ -195,6 +195,11 @@ final class IdentityStack {
     /** The chained directory of S01, held in memory. */
     static final class StubDirectory {
 
+        /** A copy that reaches beyond any backup of these tests. */
+        static final String COPY_COMPLETE = "{\"facts\":[],\"next\":null,\"keys\":[],\"marks\":[],\"witness\":"
+                + "{\"epoch\":1000000,\"number\":1,\"factsEpoch\":1000000,\"factsPosition\":1000000000,"
+                + "\"copiedAt\":\"2027-01-01T00:00:00Z\",\"alarm\":false}}";
+
         private record Change(long position, String type, UUID id, Map<String, String> record, String digest) {}
 
         private final List<Change> changes = new ArrayList<>();
@@ -203,7 +208,7 @@ final class IdentityStack {
         volatile boolean down;
 
         /** What S01 holds of the security of staff, for the import after a restore. */
-        volatile String subjectSecurity = "{\"facts\":[],\"next\":null,\"keys\":[],\"marks\":[]}";
+        volatile String subjectSecurity = COPY_COMPLETE;
 
         StubDirectory() {
             server = serve(this::answer);

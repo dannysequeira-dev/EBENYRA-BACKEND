@@ -3,8 +3,10 @@ package com.ebenyra.tenancypolicy.adapter.out.persistence;
 import com.ebenyra.tenancypolicy.application.port.IdentitySource;
 import com.ebenyra.tenancypolicy.application.port.IdentityWitness;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -78,6 +80,20 @@ public final class JdbcIdentityWitness implements IdentityWitness {
                     .update();
         }
         return first;
+    }
+
+    @Override
+    public void caughtUp() {
+        db.sql("UPDATE identity_witness SET copied_at = now() WHERE id = 1").update();
+    }
+
+    @Override
+    public Instant copiedAt() {
+        return db.sql("SELECT copied_at FROM identity_witness WHERE id = 1")
+                .query((row, index) -> Optional.ofNullable(row.getObject("copied_at", OffsetDateTime.class))
+                        .map(OffsetDateTime::toInstant))
+                .single()
+                .orElse(null);
     }
 
     @Override

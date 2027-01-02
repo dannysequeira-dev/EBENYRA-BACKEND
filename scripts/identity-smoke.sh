@@ -84,6 +84,15 @@ compose up --detach --no-deps --wait --wait-timeout 120 identity >/dev/null 2>&1
 # After the backup the person signs out: the restore will lose that.
 expect 200 /sessions/sign-out "{\"handle\":\"$ENDED\"}"
 expect 403 /sessions/current "{\"handle\":\"$ENDED\"}"
+# The import of the new epoch waits unless the copy of S01 reaches the backup: S01 has to have read up to here.
+head=$(psql_admin "$DB" -c "SELECT fact_position FROM identity_head")
+tries=0
+until [ "$(psql_admin db_tenancy_policy -c "SELECT count(*) FROM identity_witness \
+  WHERE facts_position >= $head AND number > 0 AND copied_at IS NOT NULL")" = 1 ]; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 30 ] || fail "S01 did not copy the facts of identity"
+  sleep 2
+done
 compose stop --timeout 30 identity >/dev/null 2>&1
 psql_admin postgres -c "DROP DATABASE $DB WITH (FORCE)" >/dev/null
 psql_admin postgres -c "CREATE DATABASE $DB OWNER identity_owner" >/dev/null

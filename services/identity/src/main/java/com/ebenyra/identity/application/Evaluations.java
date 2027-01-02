@@ -42,8 +42,12 @@ public class Evaluations {
     private static final Duration CRITICAL_RECENT = Duration.ofMinutes(5);
     /** What still works where nobody confirmed the tenant or book since the epoch changed: taking away only. */
     private static final Set<String> PROTECTIVE = Set.of("board:withdraw", "trading:protect", "tenancy:book.suspend");
-    /** The two acts by which two people confirm a tenant or book again (ADR-032); without them none ever is. */
-    static final Set<String> CONFIRMING = Set.of("tenancy:book.activate", "tenancy:change.approve");
+    /**
+     * What it takes to confirm a book again (ADR-032): the attestation of its rollout in the new epoch, the activation
+     * and the second person. Without these none ever is.
+     */
+    static final Set<String> CONFIRMING =
+            Set.of("tenancy:book.rollout", "tenancy:book.activate", "tenancy:change.approve");
 
     private static final Pattern OPERATION = Pattern.compile("[a-z0-9]+([.-][a-z0-9]+){1,7}");
     private static final Pattern HASH = Pattern.compile("[0-9a-f]{64}");

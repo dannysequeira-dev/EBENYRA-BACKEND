@@ -10,7 +10,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ebenyra.tenancypolicy.domain.Canonical;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.Signature;
 import java.sql.SQLException;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -63,6 +68,8 @@ class IdentityRecoveryIT {
         var lostDisabling = AuthorityFixture.staff();
         var lockLifted = AuthorityFixture.staff();
         var knownLock = AuthorityFixture.staff();
+        var lostEnabling = AuthorityFixture.staff();
+        UUID kept = AuthorityFixture.template(lostEnabling, UUID.randomUUID(), "a010", "TENANT", null);
         UUID tenant = UUID.randomUUID();
         long epoch = count("SELECT epoch FROM security_epoch");
         IdentityStack.DIRECTORY.down = true;
@@ -84,11 +91,15 @@ class IdentityRecoveryIT {
                             fact(lostDisabling.subject(), "SubjectDisabled", epoch, lost + 1),
                             fact(lockLifted.subject(), "SubjectLocked", epoch, lost + 2),
                             fact(lockLifted.subject(), "SubjectUnlocked", epoch, lost + 3),
-                            fact(knownLock.subject(), "SubjectLocked", epoch, 0)),
+                            fact(knownLock.subject(), "SubjectLocked", epoch, 0),
+                            fact(lostEnabling.subject(), "SubjectDisabled", epoch, lost + 4),
+                            fact(lostEnabling.subject(), "SubjectEnabled", epoch, lost + 5)),
                     "keys",
                     List.of(Map.of("tenantId", tenant, "version", 3, "fingerprint", "a".repeat(64))),
                     "marks",
-                    List.of(tenant)));
+                    List.of(tenant),
+                    "witness",
+                    witness(1, epoch, lost + 5, false)));
         } finally {
             IdentityStack.DIRECTORY.down = false;
         }
@@ -102,6 +113,10 @@ class IdentityRecoveryIT {
         // Held by the new epoch and no more.
         assertThat(state(lockLifted.subject())).isEqualTo("RECOVERY_HOLD");
         assertThat(state(knownLock.subject())).isEqualTo("RECOVERY_HOLD");
+        // A lost enabling disables nobody; the grants wait for their tenant, as the enabling left them.
+        assertThat(state(lostEnabling.subject())).isEqualTo("RECOVERY_HOLD");
+        assertThat(count("SELECT count(*) FROM access_grant WHERE id = ? AND NOT confirmed", kept))
+                .isOne();
         assertThat(count("SELECT count(*) FROM tenant_access WHERE tenant_id = ? AND marked_at IS NOT NULL", tenant))
                 .isOne();
         assertThat(count("SELECT version FROM recovery_key_witness WHERE tenant_id = ?", tenant))
@@ -109,6 +124,106 @@ class IdentityRecoveryIT {
         assertThat(stack.post("/sessions/current", body("handle", lostLock.handle()))
                         .status())
                 .isEqualTo(403);
+    }
+
+    /** ADR-032: nothing witnessed, a copy that ends before the backup does, or an alarm: the import waits. */
+    @Test
+    void aCopyThatFallsShortKeepsTheImportPendingUntilBothKeysSayOtherwise() {
+        var brand = IdentityStack.brand();
+        stack.session(brand, stack.player(brand));
+        long epoch = count("SELECT epoch FROM security_epoch");
+        long head = count("SELECT fact_position FROM identity_head");
+        IdentityStack.DIRECTORY.down = true;
+        IdentityStack.asOwner("UPDATE security_epoch SET epoch = " + (epoch + 1));
+        try {
+            for (Map<String, Object> short_ : List.of(
+                    witness(0, epoch, head, false),
+                    witness(1, epoch, head - 1, false),
+                    witness(1, epoch - 1, head, false),
+                    witness(1, epoch, head, true))) {
+                IdentityStack.DIRECTORY.subjectSecurity = copy(short_);
+                IdentityStack.DIRECTORY.down = false;
+                IdentityStack.pause(700);
+                assertThat(count("SELECT imported_epoch FROM identity_head"))
+                        .as(short_.toString())
+                        .isEqualTo(epoch);
+                assertThat(stack.post("/sessions/current", body("handle", "none"))
+                                .code())
+                        .isEqualTo("IMPORT_PENDING");
+                IdentityStack.DIRECTORY.down = true;
+            }
+            IdentityStack.DIRECTORY.subjectSecurity = copy(witness(0, 0, 0, false));
+            IdentityStack.DIRECTORY.down = false;
+            String text = "purpose=IMPORT_OVERRIDE\nenvironment=test\ndeployment=e2e\nepoch=" + (epoch + 1) + "\nid="
+                    + UUID.randomUUID() + "\nexpires="
+                    + IdentityStack.CLOCK.instant().plusSeconds(3600);
+            String one = sign(IdentityStack.AUTHORITY_ONE, text);
+            String two = sign(IdentityStack.AUTHORITY_TWO, text);
+
+            assertThat(override(text, one, one).code()).isEqualTo("STATEMENT_REFUSED");
+            var wrongPurpose = text.replace("IMPORT_OVERRIDE", "REPLACEMENT");
+            assertThat(override(
+                                    wrongPurpose,
+                                    sign(IdentityStack.AUTHORITY_ONE, wrongPurpose),
+                                    sign(IdentityStack.AUTHORITY_TWO, wrongPurpose))
+                            .code())
+                    .isEqualTo("STATEMENT_REFUSED");
+            assertThat(count("SELECT imported_epoch FROM identity_head")).isEqualTo(epoch);
+
+            var imported = override(text, one, two);
+            assertThat(imported.status()).as(imported.body().toString()).isEqualTo(200);
+            assertThat(count("SELECT imported_epoch FROM identity_head")).isEqualTo(epoch + 1);
+            assertThat(count(
+                            "SELECT count(*) FROM auth_audit WHERE operation = 'epoch.import.override' AND epoch = ? "
+                                    + "AND reason_code LIKE '%shortfall=NOTHING_WITNESSED%'",
+                            epoch + 1))
+                    .isOne();
+            assertThat(override(text, one, two).code()).isEqualTo("IMPORT_NOT_PENDING");
+        } finally {
+            IdentityStack.DIRECTORY.subjectSecurity = IdentityStack.StubDirectory.COPY_COMPLETE;
+            IdentityStack.DIRECTORY.down = false;
+        }
+    }
+
+    private IdentityStack.Response override(String text, String first, String second) {
+        return IdentityStack.call(
+                stack.service,
+                IdentityStack.BOOTSTRAP,
+                "POST",
+                "/import-override",
+                body("statement", text, "firstSignature", first, "secondSignature", second, "source", source()));
+    }
+
+    private static String sign(KeyPair pair, String text) {
+        try {
+            Signature signature = Signature.getInstance("Ed25519");
+            signature.initSign(pair.getPrivate());
+            signature.update(text.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(signature.sign());
+        } catch (GeneralSecurityException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private static Map<String, Object> witness(long number, long factsEpoch, long factsPosition, boolean alarm) {
+        return Map.of(
+                "epoch",
+                factsEpoch,
+                "number",
+                number,
+                "factsEpoch",
+                factsEpoch,
+                "factsPosition",
+                factsPosition,
+                "copiedAt",
+                "2027-01-01T00:00:00Z",
+                "alarm",
+                alarm);
+    }
+
+    private static String copy(Map<String, Object> witness) {
+        return IdentityStack.JSON.writeValueAsString(
+                Map.of("facts", List.of(), "keys", List.of(), "marks", List.of(), "witness", witness));
     }
 
     private static Map<String, Object> fact(UUID subject, String type, long epoch, long position) {

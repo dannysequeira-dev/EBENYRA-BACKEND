@@ -62,6 +62,22 @@ class IdentityWitnessServiceTest {
         when(source.chain(asked)).thenReturn(new IdentitySource.Chain(epoch, number, "b".repeat(64), digestAt));
     }
 
+    /** What the import of S02 judges: nothing was copied until a copy reached the end. */
+    @Test
+    void theCopySaysHowFarItReaches() {
+        Workload identity = new Workload("identity", Set.of("tenancy:subject-security.read"), Set.of());
+        assertThat(service.subjectSecurity(identity, null).witness().copiedAt()).isNull();
+
+        witness.state = new IdentityWitness.State(1, 5, SEEN, 0, false, 1, 0);
+        answers(5, 1, 7, SEEN);
+        service.poll();
+
+        var reach = service.subjectSecurity(identity, null).witness();
+        assertThat(reach.number()).isEqualTo(7);
+        assertThat(reach.copiedAt()).isEqualTo(NOW);
+        assertThat(reach.alarm()).isFalse();
+    }
+
     @Test
     void anExtendedHistoryIsAdopted() {
         witness.state = new IdentityWitness.State(1, 5, SEEN, 1, false, 1, 0);
@@ -162,6 +178,17 @@ class IdentityWitnessServiceTest {
     private static final class Kept implements IdentityWitness {
         private State state = new State(0, 0, "", 0, false, 0, 0);
         private final Set<UUID> used = new HashSet<>();
+        private Instant copied;
+
+        @Override
+        public void caughtUp() {
+            copied = NOW;
+        }
+
+        @Override
+        public Instant copiedAt() {
+            return copied;
+        }
 
         @Override
         public void anchor(long epoch, long number, String digest) {

@@ -265,13 +265,14 @@ public class TenancyConfiguration {
             @Value("${ebenyra.tenancy.identity-url:}") String url,
             @Value("${ebenyra.tenancy.identity-token:}") String token,
             @Value("${ebenyra.tenancy.environment:}") String environment,
-            @Value("${ebenyra.tenancy.deployment:}") String deployment) {
+            @Value("${ebenyra.tenancy.deployment:}") String deployment,
+            @Value("${ebenyra.delegated-context.epoch-floor:1}") long identityEpochFloor) {
         return new IdentityWitnessService(
                 transaction,
                 new HttpIdentitySource(url, token),
                 witness,
                 context,
-                new IdentityWitnessService.Declaration(properties.securityEpochFloor(), environment, deployment),
+                new IdentityWitnessService.Declaration(identityEpochFloor, environment, deployment),
                 keys,
                 Clock.systemUTC());
     }

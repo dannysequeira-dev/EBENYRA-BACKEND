@@ -83,16 +83,32 @@ enrols anything alone. A lost handover code is replaced by a new reset.
 5. The new epoch admits only its status and the import: every other call answers `503 IMPORT_PENDING`. S02 reads
    `GET /subject-security` of S01 every 2 s (`ebenyra.identity.import-delay`) and, once, restricts again what the backup
    lost: locks, disablings and changed credentials of staff, administration marks and the newest recovery key of each
-   tenant. It unlocks and grants nothing. Without `EBENYRA_TENANCY_URL` the service stays closed. The caller `identity`
-   of S01 needs `tenancy:subject-security.read`.
+   tenant. A lost enabling leaves the grants waiting for their tenant. It unlocks and grants nothing. Without
+   `EBENYRA_TENANCY_URL` the service stays closed. The caller `identity` of S01 needs `tenancy:subject-security.read`.
+
+   The import stays pending, and the log names why, when S01 witnessed nothing (`NOTHING_WITNESSED`), holds that the
+   history differs (`ALARM`) or has a copy that ends before the backup does (`COPY_BEHIND_BACKUP`). S02 publishes
+   nothing while pending, so the copy does not advance. To import what S01 holds nevertheless, both holders of the
+   offline authority keys sign a statement with `purpose=IMPORT_OVERRIDE`, `environment`, `deployment`, `epoch`, `id`
+   and `expires` (24 hours at most), and it is sent to `POST /internal/v1/identity/import-override` by a caller with
+   `identity:bootstrap`. It is used once and audited (`epoch.import.override`). What the copy lacks is then not
+   restricted again: review staff locks, disablings and credential resets of the lost interval by hand.
 6. Re-attestation: bootstrap platform administrators; factor reset of held staff (two of them); a platform recovery
    opening that revokes unattested tenant-administrator grants; recovery administrators appoint with a tenant statement;
-   tenant administrators confirm the other grants (`identity:grant.confirm`). A tenant recovery key older than the one
+   tenant administrators confirm the other grants (`identity:grant.confirm`). A bootstrap that names a person who is
+   staff already leaves their earlier grants waiting for their tenant. A tenant recovery key older than the one
    S01 saw signs nothing; only the witnessed key can be registered again (two platform administrators). There is no
    statement that attests a whole tenant at once. Players stay held until C4.
 
 `scripts/identity-smoke.sh` drills steps 1 to 5 in the image gate. An undeclared restore is not detected by S02 alone;
 the witnesses are C3 (ADR-032).
+
+## Platform roles
+
+The templates `Platform Policy Author` (`tenancy:policy.write`) and `Platform Change Approver`
+(`tenancy:change.approve`) are given by a Platform Administrator with the usual second person. Publishing platform policy
+and reactivating or reconfirming a tenant take a requester and an approver who are different people; the Platform
+Administrator requests the tenant state (`tenancy:tenant.write`), a holder of the approver role decides.
 
 ## Secrets and personal data
 

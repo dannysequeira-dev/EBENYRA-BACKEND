@@ -7,6 +7,7 @@ import com.ebenyra.identity.application.Confirmations;
 import com.ebenyra.identity.application.FactFeed;
 import com.ebenyra.identity.application.Openings;
 import com.ebenyra.identity.application.Passkeys;
+import com.ebenyra.identity.application.Restoration;
 import com.ebenyra.identity.application.SignIn;
 import com.ebenyra.identity.application.StaffInvitations;
 import com.ebenyra.infrastructure.platform.Caller;
@@ -47,6 +48,7 @@ public class StaffController {
     private final Passkeys passkeys;
     private final StaffInvitations invitations;
     private final Bootstrap bootstrap;
+    private final Restoration restoration;
     private final FactFeed facts;
     private final Pace pace;
 
@@ -54,6 +56,7 @@ public class StaffController {
             Passkeys passkeys,
             StaffInvitations invitations,
             Bootstrap bootstrap,
+            Restoration restoration,
             Confirmations confirmations,
             FactFeed facts,
             Pace pace) {
@@ -61,6 +64,7 @@ public class StaffController {
         this.confirmations = confirmations;
         this.invitations = invitations;
         this.bootstrap = bootstrap;
+        this.restoration = restoration;
         this.facts = facts;
         this.pace = pace;
     }
@@ -158,6 +162,19 @@ public class StaffController {
                         request.statement(),
                         request.firstSignature(),
                         request.secondSignature()));
+    }
+
+    /** Imports although the copy of S01 falls short (ADR-032): a statement of both authority keys, used once. */
+    @PostMapping("/import-override")
+    public Map<String, Object> importOverride(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody Signed request) {
+        require(caller, "identity:bootstrap");
+        restoration.override(
+                new Call(caller.name(), MDC.get(CorrelationFilter.MDC_KEY), request.source()),
+                request.statement(),
+                request.firstSignature(),
+                request.secondSignature());
+        return Map.of("imported", true);
     }
 
     @GetMapping("/facts")

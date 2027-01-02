@@ -121,10 +121,12 @@ class SecurityIT {
                 }
                 command.put("idempotencyKey", TenancyStack.key());
                 var response = stack.post(OUTSIDER, call.getKey(), command);
-                // 403 where the named scope is not the one of the context, 404 where what is named is unknown in it.
+                // Naming the own tenant is refused by the scope. Naming the other one is the caller's own scope on
+                // the routes of the tenant, which then know nothing of what is named; elsewhere the scope refuses.
+                boolean unknown = !named.equals(org.tenant) && ofTheTenant(call.getKey());
                 assertThat(response.status() + " " + response.code())
                         .as(call.getKey() + " as " + named)
-                        .isIn("403 FORBIDDEN", "404 NOT_FOUND");
+                        .isEqualTo(unknown ? "404 NOT_FOUND" : "403 FORBIDDEN");
             }
         }
         refused(
@@ -273,13 +275,21 @@ class SecurityIT {
         calls.put("/policies/BOOK:" + book + "/versions", body(tenant, "values", Map.of("presentation.theme", "x")));
         calls.forEach((call, command) -> {
             var response = stack.post(TenancyStack.SIBLING, call, command);
-            assertThat(response.status() + " " + response.code()).as(call).isIn("403 FORBIDDEN", "404 NOT_FOUND");
+            assertThat(response.status() + " " + response.code()).as(call).isEqualTo("403 FORBIDDEN");
         });
         refused(
                 stack.get(TenancyStack.SIBLING, "/policies/effective?tenantId=" + tenant + "&bookId=" + book),
                 403,
                 "FORBIDDEN");
         assertThat(TenancyStack.state()).isEqualTo(state);
+    }
+
+    /** The routes whose scope is a tenant, not a book and not the path of a tenant. */
+    private static boolean ofTheTenant(String path) {
+        return List.of("/books", "/capital-pools", "/domains", "/operators").contains(path)
+                || path.startsWith("/domains/")
+                || path.startsWith("/operators/")
+                || path.endsWith("/operator");
     }
 
     private static Map<String, Map<String, Object>> commands(TenancyStack.Org org, UUID brand, UUID domain) {

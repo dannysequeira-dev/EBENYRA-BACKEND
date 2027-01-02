@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ebenyra.infrastructure.delegatedcontext.DelegatedContext;
 import com.ebenyra.infrastructure.delegatedcontext.DelegatedRoute;
 import com.ebenyra.infrastructure.delegatedcontext.RequestBinding;
+import com.ebenyra.tenancypolicy.application.IdentityWitnessService;
 import com.ebenyra.tenancypolicy.config.HumanRoutes;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * The real S01 and the real S02 against each other: S02 signs every context from the directory that it reads of S01, and
@@ -344,6 +346,103 @@ class JointIT {
                                 + "OR workload <> 'api-gateway')",
                         world.tenant))
                 .isZero();
+    }
+
+    /**
+     * After a new epoch of S01 nothing counts until two people confirm it: the tenant by the platform, the book by a
+     * new attestation of its rollout and an activation (ADR-032).
+     */
+    @Test
+    void aNewEpochOfTenancyIsConfirmedAgainByTwoPeople() {
+        World world = new World().ready();
+        TenancyStack.ok(world.approve(TenancyStack.accepted(world.activation()), true));
+        var approver = AuthorityFixture.staff();
+        AuthorityFixture.template(approver, null, "a004", "PLATFORM", null);
+
+        TenancyStack.asOwner("UPDATE security_epoch SET epoch = epoch + 1");
+        IdentityStack.awaitDirectory();
+
+        var reactivation = TenancyStack.accepted(act(
+                world.platform,
+                "tenancy:tenant.write",
+                null,
+                null,
+                "/tenants/" + world.tenant + "/state",
+                body(null, "state", "ACTIVE", "expectedVersion", version("tenant", world.tenant))));
+        TenancyStack.ok(act(
+                approver,
+                "tenancy:change.approve",
+                null,
+                null,
+                "/changes/" + reactivation.text("changeId") + "/decision",
+                body(null, "digest", reactivation.text("digest"), "decision", "APPROVE")));
+        IdentityStack.awaitDirectory();
+        // Without the attestation of this epoch the book stays unconfirmed.
+        assertThat(world.activation().status()).isEqualTo(409);
+
+        TenancyStack.ok(world.onBook(
+                world.one,
+                "tenancy:book.rollout",
+                "/scope-rollouts",
+                "configurationRevision",
+                "rev-2",
+                "servicesProbed",
+                TenancyStack.WORKLOADS));
+        IdentityStack.awaitDirectory();
+        TenancyStack.ok(world.approve(TenancyStack.accepted(world.activation()), true));
+
+        assertThat(world.bookState()).isEqualTo("ACTIVE");
+        assertThat(world.fence()).isEqualTo("OPEN");
+    }
+
+    /** Platform policy: written by one holder of the platform roles, approved by another. */
+    @Test
+    void aPlatformPolicyTakesAPlatformAuthorAndAPlatformApprover() {
+        var author = AuthorityFixture.staff();
+        var approver = AuthorityFixture.staff();
+        AuthorityFixture.template(author, null, "a003", "PLATFORM", null);
+        AuthorityFixture.template(author, null, "a004", "PLATFORM", null);
+        AuthorityFixture.template(approver, null, "a004", "PLATFORM", null);
+        var draft = TenancyStack.ok(act(
+                author,
+                "tenancy:policy.write",
+                null,
+                null,
+                "/policies/PLATFORM/versions",
+                body(null, "values", Map.of("session.max-idle-minutes", "30"))));
+        String path = "/policies/PLATFORM/versions/" + draft.text("number");
+        var submitted = TenancyStack.accepted(act(
+                author,
+                "tenancy:policy.write",
+                null,
+                null,
+                path + "/submission",
+                body(null, "effectiveFrom", Instant.now().plusSeconds(86_400).toString())));
+        var decision = body(null, "digest", submitted.text("digest"), "decision", "APPROVE");
+        String deciding = "/changes/" + submitted.text("changeId") + "/decision";
+
+        TenancyStack.refused(
+                act(author, "tenancy:change.approve", null, null, deciding, decision), 409, "SAME_PRINCIPAL");
+        TenancyStack.ok(act(
+                approver,
+                "tenancy:change.approve",
+                null,
+                null,
+                deciding,
+                body(null, "digest", submitted.text("digest"), "decision", "APPROVE")));
+        // Nothing of the other tests changes: the version is not yet in force, and it is withdrawn.
+        TenancyStack.ok(act(author, "tenancy:policy.write", null, null, path + "/withdrawal", body(null)));
+    }
+
+    /** The witness of S02 judges a declared recovery by the floor of S02, not by the one of S01. */
+    @Test
+    void theWitnessKnowsTheFloorOfTheIdentityService() {
+        // The floor of tenancy itself is another one: it is closed here, and the witness does not read it.
+        try (var other = TenancyStack.start(None.class, 9, "--EBENYRA_IDENTITY_EPOCH_FLOOR=1")) {
+            Object declaration = ReflectionTestUtils.getField(other.getBean("identityWitnessService"), "declaration");
+            assertThat(((IdentityWitnessService.Declaration) declaration).epochFloor())
+                    .isEqualTo(1);
+        }
     }
 
     /** A-STF-09: a requester who since lost authority or is locked, and S02 not answering: refused. */

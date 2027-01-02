@@ -193,8 +193,12 @@ public class StaffInvitations {
         seen.ifPresent(invitation -> {
             List<UUID> heads = new ArrayList<>();
             heads.add(invitation.tenantId());
+            // A bootstrap of a person who is staff already replaces the methods as a reset does.
             if (invitation.resetSubject() != null) {
                 heads.addAll(governance.tenantsOf(invitation.resetSubject()));
+            } else if (invitation.bootstrap()) {
+                subjects.verified(subjects.staffRealm().id(), invitation.email())
+                        .ifPresent(known -> heads.addAll(governance.tenantsOf(known.id())));
             }
             Actors.ordered(heads).forEach(governance::lockTenant);
         });
@@ -258,11 +262,13 @@ public class StaffInvitations {
         long version = subjects.change(id, SubjectState.ACTIVE);
         invitations.accepted(invitation.id(), id, now);
         invitations.voidResets(id, now);
-        if (reset) {
-            // Whatever was confirmed meanwhile waits again.
+        if (existing.isPresent()) {
+            // The methods are new: every grant waits for its tenant, and whatever was confirmed meanwhile waits again.
             governance.unconfirm(id);
             governance.tenantsOf(id).forEach(governance::raiseVersion);
-        } else {
+            governance.raiseVersion(null);
+        }
+        if (!reset) {
             give(invitation, id, epoch, now);
         }
         records.fact(

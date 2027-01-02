@@ -192,12 +192,22 @@ class InvitationIT {
         Member member = member();
         String session = signIn(member);
         String id = subjectOf(member.email());
+        UUID earlier = AuthorityFixture.template(
+                new AuthorityFixture.Staff(UUID.fromString(id), null, null), UUID.randomUUID(), "a010", "TENANT", null);
         assertThat(apply(statement("REPLACEMENT", Duration.ofHours(1), List.of(member.email()), List.of()))
                         .status())
                 .isEqualTo(200);
         Prepared reset = prepare(member.email(), 1);
         assertThat(accept(reset, reset.code()).status()).isEqualTo(200);
         assertThat(stack.current(null, session, false).status()).isNotEqualTo(200);
+        // Whoever takes the methods of a person over does not get the authority that the person held.
+        assertThat(count("SELECT count(*) FROM access_grant WHERE id = ? AND NOT confirmed", earlier))
+                .isOne();
+        assertThat(count(
+                        "SELECT count(*) FROM access_grant WHERE subject_id = ? AND tenant_id IS NULL AND confirmed "
+                                + "AND revoked_at IS NULL",
+                        UUID.fromString(id)))
+                .isOne();
         assertThat(count(
                         "SELECT count(*) FROM fact WHERE aggregate_id = ? AND event_type = 'SessionsRevoked' "
                                 + "AND payload LIKE '%CREDENTIAL_CHANGED%'",

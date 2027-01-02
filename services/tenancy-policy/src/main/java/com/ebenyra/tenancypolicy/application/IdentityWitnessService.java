@@ -66,15 +66,23 @@ public class IdentityWitnessService {
      *
      * @param next the subject to read after, or null when this page is the last
      * @param keys the latest tenant recovery keys and the marks, on the first page only
+     * @param witness how far this copy reaches; S02 waits when it ends before its backup does
      */
     public record SubjectSecurity(
-            List<IdentityWitness.Copied> facts, UUID next, List<IdentityWitness.Witnessed> keys, List<UUID> marks) {
+            List<IdentityWitness.Copied> facts,
+            UUID next,
+            List<IdentityWitness.Witnessed> keys,
+            List<UUID> marks,
+            Witness witness) {
         public SubjectSecurity {
             facts = List.copyOf(facts);
             keys = List.copyOf(keys);
             marks = List.copyOf(marks);
         }
     }
+
+    public record Witness(
+            long epoch, long number, long factsEpoch, long factsPosition, Instant copiedAt, boolean alarm) {}
 
     public SubjectSecurity subjectSecurity(Workload caller, UUID after) {
         caller.require("tenancy:subject-security.read");
@@ -89,8 +97,20 @@ public class IdentityWitnessService {
                     facts,
                     subjects.size() < SUBJECTS ? null : subjects.getLast(),
                     after == null ? witness.witnessedKeys() : List.of(),
-                    after == null ? witness.witnessedMarks() : List.of());
+                    after == null ? witness.witnessedMarks() : List.of(),
+                    reach());
         });
+    }
+
+    private Witness reach() {
+        IdentityWitness.State state = witness.state();
+        return new Witness(
+                state.epoch(),
+                state.number(),
+                state.factsEpoch(),
+                state.factsAfter(),
+                witness.copiedAt(),
+                state.flagged());
     }
 
     /** For the metric: whether the history of S02 differs from what was witnessed. */
@@ -193,6 +213,7 @@ public class IdentityWitnessService {
     }
 
     private void copy() {
+        boolean caughtUp = false;
         for (int page = 0; page < PAGES; page++) {
             IdentityWitness.State state = transaction.readOnly(witness::state);
             IdentitySource.Facts facts =
@@ -204,13 +225,18 @@ public class IdentityWitnessService {
             }
             transaction.run(() -> witness.facts(facts));
             if (facts.nextAfter() == state.factsAfter()) {
+                caughtUp = true;
                 break;
             }
         }
         IdentitySource.Recovery recovery = source.tenantRecovery();
+        boolean complete = caughtUp;
         transaction.run(() -> {
             context.platform();
             witness.recovery(recovery);
+            if (complete) {
+                witness.caughtUp();
+            }
         });
     }
 }

@@ -181,8 +181,22 @@ public class IdentityConfiguration {
             Governance governance,
             Records records,
             SubjectSecuritySource source,
+            AuthorityKeys authorityKeys,
+            Invitations invitations,
+            IdentityProperties properties,
             Clock clock) {
-        return new Restoration(transaction, epochs, journal, subjects, governance, records, source, clock);
+        return new Restoration(
+                transaction,
+                epochs,
+                journal,
+                subjects,
+                governance,
+                records,
+                source,
+                authorityKeys,
+                invitations,
+                new Bootstrap.Settings(properties.environment(), properties.deployment()),
+                clock);
     }
 
     private static void requireTransport(IdentityProperties properties, TransportProperties transport) {

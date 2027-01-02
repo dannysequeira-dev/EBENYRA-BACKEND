@@ -1,16 +1,25 @@
 package com.ebenyra.identity.application;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.common.domain.exceptions.ErrorKind;
+import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.identity.application.port.AuthorityKeys;
 import com.ebenyra.identity.application.port.Governance;
+import com.ebenyra.identity.application.port.Invitations;
 import com.ebenyra.identity.application.port.Journal;
 import com.ebenyra.identity.application.port.SubjectSecuritySource;
 import com.ebenyra.identity.application.port.Subjects;
+import com.ebenyra.identity.domain.Statement;
 import com.ebenyra.identity.domain.SubjectState;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -19,14 +28,21 @@ import org.slf4j.LoggerFactory;
 /**
  * The import of a new epoch (C3 clarification 15, ADR-032). What S01 read before the restore only ever restricts: a
  * lock, a disabling or a change of credentials that the backup does not hold locks or disables the subject again, marks
- * are set again and the newest recovery key of each tenant is kept, so that an older one signs nothing. Nothing is
- * unlocked, unmarked or granted by it.
+ * are set again and the newest recovery key of each tenant is kept, so that an older one signs nothing. A lost enabling
+ * leaves the grants waiting for their tenant, as the enabling did. Nothing is unlocked, unmarked or granted by it.
+ *
+ * <p>The import stays pending when S01 witnessed nothing, holds that the history differs, or has a copy that ends before
+ * the backup does. Only a statement of both offline authority keys imports what S01 holds nevertheless.
  */
 public class Restoration {
 
     private static final Logger LOG = LoggerFactory.getLogger(Restoration.class);
     private static final Call SYSTEM = new Call("identity", null, null);
-    private static final List<String> STATES = List.of("SubjectLocked", "SubjectUnlocked", "SubjectDisabled");
+    private static final List<String> STATES =
+            List.of("SubjectLocked", "SubjectUnlocked", "SubjectDisabled", "SubjectEnabled");
+    private static final Set<String> LIFTING = Set.of("SubjectUnlocked", "SubjectEnabled");
+    private static final String OVERRIDE = "IMPORT_OVERRIDE";
+    private static final Duration LONGEST = Duration.ofHours(24);
 
     private final UnitOfWork transaction;
     private final EpochGate epochs;
@@ -35,7 +51,11 @@ public class Restoration {
     private final Governance governance;
     private final Records records;
     private final SubjectSecuritySource source;
+    private final AuthorityKeys authorityKeys;
+    private final Invitations invitations;
+    private final Bootstrap.Settings settings;
     private final Clock clock;
+    private String waitingFor;
 
     public Restoration(
             UnitOfWork transaction,
@@ -45,6 +65,9 @@ public class Restoration {
             Governance governance,
             Records records,
             SubjectSecuritySource source,
+            AuthorityKeys authorityKeys,
+            Invitations invitations,
+            Bootstrap.Settings settings,
             Clock clock) {
         this.transaction = transaction;
         this.epochs = epochs;
@@ -53,15 +76,102 @@ public class Restoration {
         this.governance = governance;
         this.records = records;
         this.source = source;
+        this.authorityKeys = authorityKeys;
+        this.invitations = invitations;
+        this.settings = settings;
         this.clock = clock;
     }
 
-    /** Does nothing unless an import is pending. A failure leaves it pending. */
+    /** Does nothing unless an import is pending. A failure or a copy that falls short leaves it pending. */
     public void importPending() {
         Journal.Epochs seen = epochs.openForImport();
         if (seen.imported() >= seen.security()) {
             return;
         }
+        List<SubjectSecuritySource.Page> pages = read();
+        String shortfall = shortfall(pages.getFirst().witness(), seen);
+        if (shortfall != null) {
+            if (!shortfall.equals(waitingFor)) {
+                LOG.error("The import of security epoch {} waits: {}", seen.security(), shortfall);
+                waitingFor = shortfall;
+            }
+            return;
+        }
+        transaction.run(() -> {
+            Journal.Epochs held = journal.lockEpochsForOpening();
+            if (held.security() == seen.security() && held.imported() < held.security()) {
+                apply(pages, held, "SYSTEM", null, "epoch.import", "");
+            }
+        });
+    }
+
+    /**
+     * Imports what S01 holds although it falls short: explicit, by two people who hold one offline key each, used once
+     * and recorded.
+     */
+    public void override(Call call, String text, String firstSignature, String secondSignature) {
+        Journal.Epochs seen = epochs.openForImport();
+        if (seen.imported() >= seen.security()) {
+            throw Problem.conflict("IMPORT_NOT_PENDING", "No import is pending");
+        }
+        Statement statement = authorityKeys.signed(String.valueOf(text), firstSignature, secondSignature)
+                ? Statement.parse(text)
+                        .filter(found -> stands(found, seen.security()))
+                        .orElse(null)
+                : null;
+        if (statement == null) {
+            throw refused();
+        }
+        List<SubjectSecuritySource.Page> pages = read();
+        String shortfall = shortfall(pages.getFirst().witness(), seen);
+        transaction.run(() -> {
+            Journal.Epochs held = journal.lockEpochsForOpening();
+            if (held.security() != seen.security()
+                    || held.imported() >= held.security()
+                    || !invitations.useStatement(statement.id(), OVERRIDE, held.security(), clock.instant())) {
+                throw refused();
+            }
+            apply(
+                    pages,
+                    held,
+                    "AUTHORITY_KEYS",
+                    statement.id().toString(),
+                    "epoch.import.override",
+                    " shortfall=" + (shortfall == null ? "NONE" : shortfall) + " presenter=" + call.presenter());
+        });
+        LOG.warn("Security epoch {} was imported by a statement of the authority keys", seen.security());
+    }
+
+    private static Problem refused() {
+        return new Problem(ErrorKind.FORBIDDEN, "STATEMENT_REFUSED", "The statement was refused", false);
+    }
+
+    private boolean stands(Statement statement, long epoch) {
+        Instant now = clock.instant();
+        return OVERRIDE.equals(statement.purpose())
+                && !settings.environment().isBlank()
+                && settings.environment().equals(statement.environment())
+                && settings.deployment().equals(statement.deployment())
+                && statement.epoch() == epoch
+                && statement.emails().isEmpty()
+                && statement.locks().isEmpty()
+                && statement.expires().isAfter(now)
+                && !statement.expires().isAfter(now.plus(LONGEST));
+    }
+
+    /** Why what S01 holds is not enough for this backup, or null when it is. */
+    private static String shortfall(SubjectSecuritySource.Witness witness, Journal.Epochs held) {
+        if (witness == null || witness.number() == 0 || witness.copiedAt() == null) {
+            return "NOTHING_WITNESSED";
+        }
+        if (witness.alarm()) {
+            return "ALARM";
+        }
+        boolean behind = witness.factsEpoch() < held.imported() || witness.factsPosition() < held.restoredPosition();
+        return behind ? "COPY_BEHIND_BACKUP" : null;
+    }
+
+    private List<SubjectSecuritySource.Page> read() {
         List<SubjectSecuritySource.Page> pages = new ArrayList<>();
         UUID after = null;
         do {
@@ -69,14 +179,17 @@ public class Restoration {
             pages.add(page);
             after = page.next();
         } while (after != null);
-        transaction.run(() -> apply(seen.security(), pages));
+        return pages;
     }
 
-    private void apply(long epoch, List<SubjectSecuritySource.Page> pages) {
-        Journal.Epochs held = journal.lockEpochsForOpening();
-        if (held.security() != epoch || held.imported() >= epoch) {
-            return;
-        }
+    private void apply(
+            List<SubjectSecuritySource.Page> pages,
+            Journal.Epochs held,
+            String actorKind,
+            String actorId,
+            String operation,
+            String note) {
+        long epoch = held.security();
         var now = clock.instant();
         for (SubjectSecuritySource.Page page : pages) {
             page.marks().forEach(tenant -> {
@@ -91,6 +204,13 @@ public class Restoration {
         Map<UUID, List<SubjectSecuritySource.Fact>> bySubject = pages.stream()
                 .flatMap(page -> page.facts().stream())
                 .collect(Collectors.groupingBy(SubjectSecuritySource.Fact::subjectId));
+        // The tenant heads before any subject, as every command of authority takes them.
+        bySubject.entrySet().stream()
+                .filter(entry -> lostEnabling(entry.getValue(), held))
+                .flatMap(entry -> governance.tenantsOf(entry.getKey()).stream())
+                .distinct()
+                .sorted()
+                .forEach(governance::lockTenant);
         int restricted = 0;
         for (var entry : bySubject.entrySet()) {
             if (restrict(entry.getKey(), entry.getValue(), held)) {
@@ -98,14 +218,14 @@ public class Restoration {
             }
         }
         journal.audit(new Journal.Audit(
-                "SYSTEM",
-                null,
+                actorKind,
+                actorId,
                 "identity",
                 null,
                 null,
-                "epoch.import",
+                operation,
                 true,
-                "subjects=" + restricted,
+                "subjects=" + restricted + note,
                 epoch,
                 null,
                 null,
@@ -115,12 +235,17 @@ public class Restoration {
     }
 
     private boolean restrict(UUID id, List<SubjectSecuritySource.Fact> facts, Journal.Epochs held) {
-        var state = facts.stream()
-                .filter(fact -> STATES.contains(fact.type()))
-                .max(Comparator.comparingLong(SubjectSecuritySource.Fact::epoch)
-                        .thenComparingLong(SubjectSecuritySource.Fact::position));
-        boolean lostRestriction = state.filter(fact -> lost(fact, held) && !"SubjectUnlocked".equals(fact.type()))
+        var state = latestState(facts);
+        boolean lostRestriction = state.filter(fact -> lost(fact, held) && !LIFTING.contains(fact.type()))
                 .isPresent();
+        if (lostEnabling(facts, held)) {
+            var known = subjects.lock(id).isPresent();
+            if (known) {
+                governance.unconfirm(id);
+                governance.tenantsOf(id).forEach(governance::raiseVersion);
+                governance.raiseVersion(null);
+            }
+        }
         boolean lostCredential =
                 facts.stream().anyMatch(fact -> "CredentialChanged".equals(fact.type()) && lost(fact, held));
         if (!lostRestriction && !lostCredential) {
@@ -148,6 +273,19 @@ public class Restoration {
                 version,
                 Map.of("reason", "RESTORE_IMPORT"));
         return true;
+    }
+
+    private static Optional<SubjectSecuritySource.Fact> latestState(List<SubjectSecuritySource.Fact> facts) {
+        return facts.stream()
+                .filter(fact -> STATES.contains(fact.type()))
+                .max(Comparator.comparingLong(SubjectSecuritySource.Fact::epoch)
+                        .thenComparingLong(SubjectSecuritySource.Fact::position));
+    }
+
+    private static boolean lostEnabling(List<SubjectSecuritySource.Fact> facts, Journal.Epochs held) {
+        return latestState(facts)
+                .filter(fact -> "SubjectEnabled".equals(fact.type()) && lost(fact, held))
+                .isPresent();
     }
 
     /** A fact of before this epoch that the restored store does not hold. */

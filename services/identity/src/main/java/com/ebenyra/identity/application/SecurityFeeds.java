@@ -15,7 +15,7 @@ import java.util.Set;
 public class SecurityFeeds {
 
     private static final Set<String> SUBJECT_SECURITY =
-            Set.of("SubjectLocked", "SubjectUnlocked", "SubjectDisabled", "CredentialChanged");
+            Set.of("SubjectLocked", "SubjectUnlocked", "SubjectDisabled", "SubjectEnabled", "CredentialChanged");
     private static final int PAGE = 500;
 
     private final UnitOfWork transaction;

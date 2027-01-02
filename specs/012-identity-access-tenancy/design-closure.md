@@ -265,3 +265,35 @@ Gaps found when C2 was planned in detail. Each takes the stricter option.
     slowed; a realm is never closed to everyone. Sources are also limited by IPv4 /24 or IPv6 /48.
 18. The password asked inside a live session has a counter of that session, not the public limits.
 19. This repository names no authority keys. Keys marked synthetic count only where insecure transport is allowed.
+
+## C3 clarifications
+
+Gaps found when C3 was planned in detail. Each takes the stricter option.
+
+1. A change stores the scope kind of its requester. A decision from the other principal namespace (tenant actor reference
+   against platform identifier) is refused, so that one person cannot be two.
+2. Standing authority takes the scope kind explicitly; anything ambiguous is `UNKNOWN`.
+3. Delegation ceilings are configured in `ebenyra.delegated-context.presenters`; the delegating caller holds no direct
+   permission. `infrastructure/platform` stays unchanged.
+4. Owners require the exact scope kind. `tenancy:platform` is replaced by PLATFORM scope.
+5. The gateway presenter is named `api-gateway`.
+6. An evaluation for `MUTATE` without operation, operation key and request hash is refused (F012-01).
+7. Freshness and expiry at a verifier follow F012-07, not its wall clock.
+8. A book unknown to S02 is denied without a call to S01 (F012-06).
+9. "Usable administrator" needs both `identity:grant.write` and `identity:change.approve`; "administrative grant" is
+   either one.
+10. Removing a hostile administrator with the platform as second person stays (A-STF-18): it creates and revives nothing,
+    so D012-14 does not bar it.
+11. Restoring regular administration needs two recovery administrators and the tenant statement.
+12. The number of usable administrators is answered with standing authority; a stale directory answers `UNKNOWN`.
+13. Scope kind of a permission is a set. Every two-person action is CRITICAL. The Platform Administrator template gets
+    `identity:grant.write` and `identity:staff.invite` in PLATFORM scope, only to appoint first administrators.
+14. S01 reads staff security facts only, never the facts of players.
+15. A new epoch admits only status and imports until the import of S01 is recorded. Players stay held until C4.
+16. S01 verifies the clearing of a false alarm with its own keys in the image; without keys it refuses.
+17. The security chain uses the F012-06 encoding with its own domain tag, seeded over the existing facts.
+18. S02 persists the directory position and digest; its first full read after a start must pass through them.
+19. Evaluation denies the write half of a pair that an operator change made incompatible.
+20. Limits on lock and disable follow F012-09; bulk session revocation covers at most 500.
+21. A CRITICAL action needs the highest enrolled level, at least L2, within 5 minutes.
+22. No human path is deployed in C3: images name no authority keys and the gateway comes in C5.

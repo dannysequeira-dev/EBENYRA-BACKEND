@@ -59,3 +59,15 @@ No Kafka activation, real money, production credentials, real personal data, fin
 financial recovery, new runtime or database engine, hosted CI/CD, GitHub Actions, EBENYRA-FRONTEND change, unapproved
 third-party infrastructure, unrelated changes, push, merge or Spec 013. Java 25, Spring Boot, Maven, PostgreSQL 18,
 private databases, approved persistence profiles and boundaries are kept. Everything is in English.
+
+## Amendment of 2027-01-01 (validation cadence and push)
+
+- The owner authorizes pushing `feat/spec-012-identity-access-tenancy`, including later checkpoint commits.
+- Intermediate commits and pushes may temporarily bypass the full Local Quality Gate and Image Gate
+  (`--no-verify` for that one command). Targeted tests, compilation, formatting, the relevant architecture checks and
+  independent reviews still run in each checkpoint.
+- **Intermediate commits are implementation checkpoints, not validated release candidates.**
+- Gate scripts, hooks, branch protections, acceptance criteria and security requirements are unchanged.
+- No pull request, merge into `main`, force-push or deployment.
+- After all checkpoints: complete reviews, every finding resolved, both full gates on the exact final candidate commit,
+  all acceptance and regression checks, repeated until they pass, then the validated candidate and its evidence are pushed.

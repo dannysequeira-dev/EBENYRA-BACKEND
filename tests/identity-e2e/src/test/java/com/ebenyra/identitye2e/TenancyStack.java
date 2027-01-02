@@ -205,7 +205,7 @@ final class TenancyStack {
                 "--EBENYRA_SECURITY_EPOCH_FLOOR=" + floor,
                 "--ebenyra.tenancy.monitor-delay=200ms",
                 "--ebenyra.tenancy.domain-recheck-delay=1h",
-                "--EBENYRA_CALLER_API_GATEWAY_SHA256=" + sha(Persons.GATEWAY),
+                "--EBENYRA_CALLER_EDGE_SHA256=" + sha(Persons.GATEWAY),
                 "--ebenyra.delegated-context.jwks-url=" + Persons.keySetUrl(),
                 "--ebenyra.delegated-context.jwks-token=synthetic-unused-token"));
         caller(args, "directory-reader", READER, scopes, "tenancy:directory.read,tenancy:fence.read");

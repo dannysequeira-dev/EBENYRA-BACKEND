@@ -235,7 +235,7 @@ services:
       EBENYRA_IDENTITY_TOKEN: synthetic-sandbox-tenancy-identity-token
       EBENYRA_IDENTITY_EPOCH_FLOOR: ${EBENYRA_IDENTITY_EPOCH_FLOOR:-1}
       # The edge, which the API gateway becomes in C5. S02 signs no context here, so no person can command.
-      EBENYRA_CALLER_API_GATEWAY_SHA256: c16a293c34eb5947fcaffab6bfe20f1d461bc0bb687f301e384337cd01dbcad9
+      EBENYRA_CALLER_EDGE_SHA256: c16a293c34eb5947fcaffab6bfe20f1d461bc0bb687f301e384337cd01dbcad9
     networks: [identity, observability]
 
   # S02 (Spec 012, C2 slice A). Its own database and roles in the catalog cluster; it joins no financial, money or

@@ -102,7 +102,7 @@ ebenyra:
       # The edge, which the API gateway becomes in C5. It holds nothing of its own: a person's context gives the
       # permissions, cut to the ceiling below. Without a configured digest no token matches.
       api-gateway:
-        token-sha256: ${EBENYRA_CALLER_API_GATEWAY_SHA256:0000000000000000000000000000000000000000000000000000000000000002}
+        token-sha256: ${EBENYRA_CALLER_EDGE_SHA256:0000000000000000000000000000000000000000000000000000000000000002}
   delegated-context:
     audience: tenancy-policy
     # Without S02 no key is read and every context is refused.

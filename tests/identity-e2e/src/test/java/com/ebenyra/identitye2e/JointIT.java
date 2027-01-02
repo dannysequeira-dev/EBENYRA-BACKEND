@@ -105,7 +105,7 @@ class JointIT {
         tenancy = TenancyStack.start(
                 None.class,
                 1,
-                "--EBENYRA_CALLER_API_GATEWAY_SHA256=" + TenancyStack.sha(IdentityStack.GATEWAY),
+                "--EBENYRA_CALLER_EDGE_SHA256=" + TenancyStack.sha(IdentityStack.GATEWAY),
                 "--EBENYRA_CALLER_IDENTITY_SHA256=" + TenancyStack.sha(IdentityStack.DIRECTORY_TOKEN),
                 "--ebenyra.tenancy.identity-url=" + TO_S02.url(),
                 "--ebenyra.tenancy.identity-token=" + IdentityStack.WITNESS,

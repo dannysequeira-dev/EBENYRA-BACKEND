@@ -81,6 +81,11 @@ ebenyra:
     max-books: 500
   auth:
     callers:
+      # S02 reads the directory and nothing else. Without a configured digest no token matches.
+      identity:
+        token-sha256: ${EBENYRA_CALLER_IDENTITY_SHA256:0000000000000000000000000000000000000000000000000000000000000000}
+        permissions:
+          - "tenancy:directory.read"
       # Temporary (C1) and removed in C3. It prepares an organization, approves nothing, and expires: the default is
       # in the past, so it works only when a future instant is stated.
       sandbox-organizer:

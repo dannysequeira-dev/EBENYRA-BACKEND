@@ -12,6 +12,7 @@ scrape_configs:
       - {targets: ["reconciliation:9090"], labels: {service: reconciliation}}
       - {targets: ["recovery-control:9090"], labels: {service: recovery-control}}
       - {targets: ["tenancy-policy:9090"], labels: {service: tenancy-policy}}
+      - {targets: ["identity:9090"], labels: {service: identity}}
       - {targets: ["sports-catalog:9090"], labels: {service: sports-catalog}}
       - {targets: ["probability-model:9090"], labels: {service: probability-model}}
       - {targets: ["pricing-engine:9090"], labels: {service: pricing-engine}}

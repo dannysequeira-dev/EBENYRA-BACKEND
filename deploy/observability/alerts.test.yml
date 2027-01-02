@@ -47,3 +47,69 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, service: tenancy-policy}
             exp_annotations: {summary: "tenancy-policy has host bindings whose proof fails"}
+  # S02: closed mode pages after a minute, a directory that stays stale warns after two and another history at once.
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_identity_closed{service="identity"}'
+        values: '0 1 1 1 1 1 1 1'
+      - series: 'ebenyra_identity_directory_age_seconds{service="identity"}'
+        values: '1 20 20 20 20 20 20 20'
+      - series: 'ebenyra_identity_directory_differs{service="identity"}'
+        values: '0 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: IdentityClosed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: IdentityClosed
+        exp_alerts:
+          - exp_labels: {severity: critical, service: identity}
+            exp_annotations: {summary: "identity is closed; its security epoch is missing or below the floor"}
+      - eval_time: 2m
+        alertname: IdentityDirectoryStale
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: IdentityDirectoryStale
+        exp_alerts:
+          - exp_labels: {severity: warning, service: identity}
+            exp_annotations: {summary: "identity cannot confirm the organization and denies every book"}
+      - eval_time: 1m
+        alertname: IdentityDirectoryDiffers
+        exp_alerts:
+          - exp_labels: {severity: critical, service: identity}
+            exp_annotations: {summary: "identity was shown another directory history; it denies every book"}
+  # S02: a security notice that stays unsent warns.
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_identity_notices_oldest_seconds{service="identity"}'
+        values: '0 400 460 520 580 640 700 760 820 880 940'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: IdentityNoticeStuck
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: IdentityNoticeStuck
+        exp_alerts:
+          - exp_labels: {severity: warning, service: identity}
+            exp_annotations: {summary: "identity cannot send security notices"}
+  # S02: the use of a signed statement and a containment above the limit are seen at once.
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_identity_bootstrap_recent{service="identity"}'
+        values: '0 0 1 1'
+      - series: 'ebenyra_identity_containment_refused{service="identity"}'
+        values: '0 0 2 2'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: IdentityBootstrapUsed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: IdentityBootstrapUsed
+        exp_alerts:
+          - exp_labels: {severity: critical, service: identity}
+            exp_annotations: {summary: "identity accepted a signed bootstrap or replacement statement"}
+      - eval_time: 3m
+        alertname: IdentityContainmentLimit
+        exp_alerts:
+          - exp_labels: {severity: critical, service: identity}
+            exp_annotations: {summary: "identity refused a containment above the hourly limit"}

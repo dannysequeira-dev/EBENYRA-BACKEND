@@ -85,6 +85,7 @@ final class ModuleGraph {
             Map.entry("reconciliation", Set.of(PLATFORM, DATAACCESS, OUTBOX, ADMISSION)),
             Map.entry("recovery-control", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("tenancy-policy", Set.of(PLATFORM, DATAACCESS)),
+            Map.entry("identity", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("sports-catalog", Set.of(PLATFORM, DATAACCESS)),
             Map.entry("event-lifecycle", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
             Map.entry("market-catalog", Set.of(PLATFORM, DATAACCESS, MESSAGING)),
@@ -188,6 +189,13 @@ final class ModuleGraph {
             if (dependency.production() && stateless(service) && persists(dependency)) {
                 violations.add(module.path() + " is stateless and may not use " + dependency);
             }
+            if (dependency.production() && securityLibrary(dependency) && !identity(service)) {
+                violations.add(module.path() + " takes an authentication library of S02 (ADR-029): " + dependency);
+            }
+            if (dependency.production() && filterChainLibrary(dependency)) {
+                violations.add(
+                        module.path() + " would install a second security filter chain (ADR-029): " + dependency);
+            }
             if (dependency.production() && orm(dependency) && !ormAllowed(service, kind)) {
                 violations.add(module.path() + " takes ORM against the persistence registry (ADR-027): " + dependency);
             }
@@ -259,6 +267,25 @@ final class ModuleGraph {
                 || "jakarta.persistence".equals(dependency.groupId())
                 || "spring-orm".equals(dependency.artifactId())
                 || "spring-data-jpa".equals(dependency.artifactId());
+    }
+
+    /** The libraries that only S02 takes. JOSE verification moves to its own module with the delegated context. */
+    private static boolean securityLibrary(Dependency dependency) {
+        return dependency.groupId().startsWith("org.springframework.security")
+                || dependency.groupId().startsWith("org.bouncycastle")
+                || dependency.groupId().startsWith("com.nimbusds")
+                || dependency.groupId().startsWith("com.webauthn4j");
+    }
+
+    private static boolean identity(Registry.Service service) {
+        return service != null && "identity".equals(service.name());
+    }
+
+    /** No module may take these: ServiceAuthFilter stays the only entry. */
+    private static boolean filterChainLibrary(Dependency dependency) {
+        return "spring-security-config".equals(dependency.artifactId())
+                || (dependency.artifactId().startsWith("spring-boot")
+                        && dependency.artifactId().contains("security"));
     }
 
     /** ORM only in the persistence adapter and the wiring of a service that the registry makes ORM-first. */

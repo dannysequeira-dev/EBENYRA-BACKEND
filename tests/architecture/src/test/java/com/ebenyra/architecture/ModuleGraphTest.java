@@ -72,7 +72,7 @@ class ModuleGraphTest {
                 .filter(module -> Set.of("container", "service").contains(module.kind()))
                 .map(Registry.RegisteredModule::path)
                 .toList();
-        assertThat(executables).hasSize(17);
+        assertThat(executables).hasSize(18);
         assertThat(executables.stream()
                         .filter(path -> ModuleGraph.STATELESS_PARENT.equals(
                                 reactor.get(path).parentArtifactId())))
@@ -80,7 +80,7 @@ class ModuleGraphTest {
         assertThat(executables.stream()
                         .filter(path -> ModuleGraph.SERVICE_PARENT.equals(
                                 reactor.get(path).parentArtifactId())))
-                .hasSize(15);
+                .hasSize(16);
     }
 
     @Test
@@ -138,6 +138,7 @@ class ModuleGraphTest {
             }
         }
         module("reconciliation", "service", service("reconciliation", "jdbc"));
+        module("identity", "service", service("identity", "jdbc"));
     }
 
     private static ModuleGraph.Dependency internal(String artifact) {
@@ -191,6 +192,13 @@ class ModuleGraphTest {
                 refused("wallet-dataaccess", external("org.hibernate.orm", "hibernate-core")),
                 refused("catalog-domain-service", external("jakarta.persistence", "jakarta.persistence-api")),
                 refused("catalog-application", external("org.springframework.data", "spring-data-jpa")),
+                // The authentication libraries belong to S02 alone, and the filter chain to nobody.
+                refused("reconciliation", external("org.springframework.security", "spring-security-crypto")),
+                refused("wallet-dataaccess", external("org.bouncycastle", "bcprov-jdk18on")),
+                refused("catalog-container", external("com.nimbusds", "nimbus-jose-jwt")),
+                refused("catalog-dataaccess", external("com.webauthn4j", "webauthn4j-core")),
+                refused("identity", external("org.springframework.security", "spring-security-config")),
+                refused("identity", external("org.springframework.boot", "spring-boot-starter-security")),
                 // A test jar holds signing fixtures: never outside test scope, not even as provided.
                 refused(
                         "infrastructure-recovery-admission",
@@ -254,7 +262,14 @@ class ModuleGraphTest {
                                 internal("wallet-dataaccess"),
                                 external("org.postgresql", "postgresql"))),
                 Arguments.of("catalog-dataaccess", List.of(external("jakarta.persistence", "jakarta.persistence-api"))),
-                Arguments.of("reconciliation", List.of(internal("infrastructure-recovery-admission"))));
+                Arguments.of("reconciliation", List.of(internal("infrastructure-recovery-admission"))),
+                Arguments.of(
+                        "identity",
+                        List.of(
+                                external("org.springframework.security", "spring-security-crypto"),
+                                external("org.bouncycastle", "bcprov-jdk18on"),
+                                external("com.nimbusds", "nimbus-jose-jwt"),
+                                external("com.webauthn4j", "webauthn4j-core"))));
     }
 
     @ParameterizedTest(name = "{0}")

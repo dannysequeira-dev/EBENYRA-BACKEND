@@ -1,0 +1,106 @@
+spring:
+  application:
+    name: identity
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${EBENYRA_DB_URL}
+    username: identity_app
+    password: ${EBENYRA_DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      data-source-properties:
+        options: "-c lock_timeout=3000 -c statement_timeout=5000 -c transaction_timeout=5000"
+  flyway:
+    url: ${EBENYRA_DB_URL}
+    user: identity_owner
+    password: ${EBENYRA_DB_OWNER_PASSWORD}
+    locations: classpath:db/identity
+
+server:
+  shutdown: graceful
+  port: ${EBENYRA_PORT:8080}
+
+management:
+  server:
+    port: ${EBENYRA_MANAGEMENT_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+ebenyra:
+  transport:
+    insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
+  auth:
+    callers:
+      # The only caller is the edge. Without a configured digest no token matches.
+      edge:
+        token-sha256: ${EBENYRA_CALLER_EDGE_SHA256:0000000000000000000000000000000000000000000000000000000000000000}
+        permissions:
+          - "identity:edge"
+  identity:
+    # No default: the operator states it, and raises it first when restoring.
+    security-epoch-floor: ${EBENYRA_SECURITY_EPOCH_FLOOR}
+    # Argon2id, chosen by measurement (specs/012-identity-access-tenancy/evidence/c2.md). Never below 19456 KiB, 2.
+    argon2:
+      memory-kib: ${EBENYRA_ARGON2_MEMORY_KIB:47104}
+      iterations: ${EBENYRA_ARGON2_ITERATIONS:2}
+      parallelism: ${EBENYRA_ARGON2_PARALLELISM:1}
+      # Concurrent hashes; memory-kib times this must fit the memory of the container.
+      permits: ${EBENYRA_ARGON2_PERMITS:4}
+      staff-reserved: 1
+      max-wait: 2s
+    # Empty: every operation on a book is denied.
+    tenancy-url: ${EBENYRA_TENANCY_URL:}
+    tenancy-token: ${EBENYRA_TENANCY_TOKEN:}
+    directory-max-age: 5s
+    # Empty: registration and recovery are refused.
+    mail-url: ${EBENYRA_MAIL_URL:}
+    mail-token: ${EBENYRA_MAIL_TOKEN:}
+    terms-version: ${EBENYRA_TERMS_VERSION:sandbox-1}
+    # Sign-in, registration and recovery answer no sooner than this. It covers the parameters that are supported; see
+    # docs/operations/identity.md.
+    minimum-response: ${EBENYRA_MINIMUM_RESPONSE:750ms}
+    # Attempts are counted under HMAC with this secret. No default: no start without it.
+    attempt-secret: ${EBENYRA_ATTEMPT_PEPPER:}
+    # Seals the secrets of second factors: base64 of 32 bytes. Empty: no factor can be enrolled or checked.
+    factor-key-version: ${EBENYRA_FACTOR_KEY_VERSION:1}
+    factor-keys:
+      1: ${EBENYRA_FACTOR_KEY_1:}
+    # One client for each tenant: ebenyra.identity.google.clients.<tenant>.id and .secret. Empty: unavailable.
+    google:
+      issuer: ${EBENYRA_GOOGLE_ISSUER:https://accounts.google.com}
+      redirect-template: "https://{host}/player/v1/auth/federated/callback"
+    # Passkeys of staff. Empty: every passkey is refused.
+    webauthn:
+      rp-id: ${EBENYRA_WEBAUTHN_RP_ID:}
+      origins: ${EBENYRA_WEBAUTHN_ORIGINS:}
+    # What a bootstrap statement has to name. Empty: every statement is refused.
+    environment: ${EBENYRA_ENVIRONMENT:}
+    deployment: ${EBENYRA_DEPLOYMENT:}
+    limits:
+      source-failures: 100
+      aggregate-failures: 500
+      realm-failures: 2000
+      realm-requests: 1000

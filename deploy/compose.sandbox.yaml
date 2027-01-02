@@ -197,16 +197,16 @@ services:
     environment:
       POSTGRES_USER: catalog_admin
       POSTGRES_PASSWORD: catalog-admin-synthetic
-      EBENYRA_SERVICES: "tenancy_policy sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query"
+      EBENYRA_SERVICES: "tenancy_policy sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query identity"
       EBENYRA_APP_TRANSACTION_TIMEOUT: "5s"
     volumes:
       - ./postgres/init-service-dbs.sh:/docker-entrypoint-initdb.d/10-service-dbs.sh:ro
       - catalogpgdata:/var/lib/postgresql
-    # tenancy-policy reaches its database here over the identity network.
+    # tenancy-policy and identity reach their databases here over the identity network.
     networks: [catalog-data, identity]
-    # Ten services with a pool of ten connections each, plus migrations: above the default of 100.
-    command: ["postgres", "-c", "max_connections=150"]
-    mem_limit: 384m
+    # Eleven services with a pool of ten connections each, plus migrations: above the default of 100.
+    command: ["postgres", "-c", "max_connections=170"]
+    mem_limit: 448m
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "catalog_admin"]
       interval: 2s
@@ -229,9 +229,36 @@ services:
       EBENYRA_DB_APP_PASSWORD: tenancy_policy-app-synthetic
       EBENYRA_DB_OWNER_PASSWORD: tenancy_policy-owner-synthetic
       EBENYRA_SECURITY_EPOCH_FLOOR: ${EBENYRA_SECURITY_EPOCH_FLOOR:-1}
+      EBENYRA_CALLER_IDENTITY_SHA256: ad708bda9b207d3ed1fdc3cbcdacd51851c4b283e6f042ecc48c2ce47655b64c
       EBENYRA_CALLER_SANDBOX_ORGANIZER_SHA256: b9abff9adb73bb565c97d9d81626d697f6ff94f33c20f704df31d897dd9a4a1f
       EBENYRA_CALLER_SANDBOX_ORGANIZER_SCOPES: 00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002
       EBENYRA_CALLER_SANDBOX_ORGANIZER_EXPIRES_AT: ${EBENYRA_SANDBOX_ORGANIZER_EXPIRES_AT:-2000-01-01T00:00:00Z}
+    networks: [identity, observability]
+
+  # S02 (Spec 012, C2 slice A). Its own database and roles in the catalog cluster; it joins no financial, money or
+  # control network. It starts without S01 and denies every book until the directory answers. No mail service is
+  # configured, so registration and recovery are refused: the synthetic mailbox exists in the tests only.
+  identity:
+    <<: *service
+    image: ebenyra/identity:local
+    build: {context: .., dockerfile: services/identity/Dockerfile}
+    # Four concurrent Argon2id hashes of 46 MiB each beside the service.
+    mem_limit: 768m
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
+    environment:
+      <<: *telemetry
+      EBENYRA_DB_URL: jdbc:postgresql://catalog-postgres:5432/db_identity
+      # Passkeys and bootstrap statements stay refused: no relying party, environment or deployment is named.
+      EBENYRA_DB_APP_PASSWORD: identity-app-synthetic
+      EBENYRA_DB_OWNER_PASSWORD: identity-owner-synthetic
+      EBENYRA_SECURITY_EPOCH_FLOOR: ${EBENYRA_IDENTITY_EPOCH_FLOOR:-1}
+      EBENYRA_TENANCY_URL: http://tenancy-policy:8080
+      EBENYRA_TENANCY_TOKEN: synthetic-sandbox-identity-directory-token
+      EBENYRA_ATTEMPT_PEPPER: synthetic-sandbox-identity-attempt-pepper
+      # The only caller: the edge, which the API gateway becomes in C5.
+      EBENYRA_CALLER_EDGE_SHA256: 70737525b6ed62f6367d445249c3989de2252ccd7e589fa5c3edcd28a8640d37
     networks: [identity, observability]
 
   sports-catalog:

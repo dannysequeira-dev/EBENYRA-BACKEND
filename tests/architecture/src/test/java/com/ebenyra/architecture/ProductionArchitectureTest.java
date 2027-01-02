@@ -96,6 +96,8 @@ class ProductionArchitectureTest {
                 ArchitectureRules.packagesAreFreeOfCycles("com.ebenyra"),
                 ArchitectureRules.brokerClientsStayInTransport("com.ebenyra", "com.ebenyra.infrastructure.messaging"),
                 ArchitectureRules.noPlaceholderTypes("com.ebenyra"),
+                ArchitectureRules.authenticationLibrariesStayIn(
+                        "com.ebenyra", "com.ebenyra.identity.adapter.out..", "com.ebenyra.identity.config.."),
                 ArchitectureRules.selfAuthenticatedPathsAreDeclaredOnlyBy(
                         "com.ebenyra", "com.ebenyra.websocketgateway..", "com.ebenyra.infrastructure.platform.."),
                 // What domain and application layers may use is plain Java.

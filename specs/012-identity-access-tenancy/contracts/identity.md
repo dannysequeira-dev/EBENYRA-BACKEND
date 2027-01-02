@@ -198,6 +198,7 @@ Quality gates use a local synthetic provider with its own keys. No Google creden
 - Totals are counted for each realm and audience. Staff have reserved places. A flood at one brand does not stop another tenant.
 - The source is stated by the gateway in its authenticated call. S02 would otherwise see one source for everyone.
 - Refusals without a known subject are counted and summed by minute in the audit, not written one by one.
+- Redemptions of a token or proof (factor completion, passkey sign-in, provider callback and terms, verification, recovery completion, invitation acceptance) that are refused count against their source; a source over its limit of failures gets `TRY_LATER` on all of them.
 - Common passwords are refused when they are set.
 
 ## Sessions

@@ -22,7 +22,7 @@ services:
     environment:
       POSTGRES_USER: sandbox_admin
       POSTGRES_PASSWORD: sandbox-admin-synthetic
-      EBENYRA_SERVICES: "wallet ledger transactions reconciliation tenancy_policy sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query"
+      EBENYRA_SERVICES: "wallet ledger transactions reconciliation tenancy_policy sports_catalog event_lifecycle market_catalog probability_model pricing_engine sports_feed_adapter trading_operations market_publication experience_query identity"
       EBENYRA_GATE_SERVICES: "wallet ledger transactions reconciliation"
       EBENYRA_RESTORE_ROLE: dr_restore
       EBENYRA_APP_TRANSACTION_TIMEOUT: "5s"

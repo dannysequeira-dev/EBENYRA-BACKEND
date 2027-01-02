@@ -72,4 +72,5 @@ commit order under the lock of the head of the producer, or the reader reads aga
 made for each service in its checkpoint and tested with a transaction that commits late.
 
 After a restore the producer starts a new epoch, and readers read the state again (`GET /directory`, or the state reads of S02 and S03).
-A position of an earlier epoch is answered with `POSITION_EXPIRED`.
+A position of an earlier epoch is answered with `POSITION_EXPIRED`. A position beyond the last fact of the current epoch is answered with
+`POSITION_AHEAD`, not with an empty page.

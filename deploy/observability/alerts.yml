@@ -124,3 +124,30 @@ groups:
         for: 5m
         labels: {severity: warning}
         annotations: {summary: "{{ $labels.service }} has host bindings whose proof fails"}
+      - alert: IdentityClosed
+        expr: ebenyra_identity_closed == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} is closed; its security epoch is missing or below the floor"}
+      - alert: IdentityDirectoryStale
+        expr: ebenyra_identity_directory_age_seconds > 10 or ebenyra_identity_directory_age_seconds < 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} cannot confirm the organization and denies every book"}
+      - alert: IdentityDirectoryDiffers
+        expr: ebenyra_identity_directory_differs == 1
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} was shown another directory history; it denies every book"}
+      - alert: IdentityNoticeStuck
+        expr: ebenyra_identity_notices_oldest_seconds > 300
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.service }} cannot send security notices"}
+      - alert: IdentityBootstrapUsed
+        expr: ebenyra_identity_bootstrap_recent > 0
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} accepted a signed bootstrap or replacement statement"}
+      - alert: IdentityContainmentLimit
+        expr: ebenyra_identity_containment_refused > 0
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.service }} refused a containment above the hourly limit"}

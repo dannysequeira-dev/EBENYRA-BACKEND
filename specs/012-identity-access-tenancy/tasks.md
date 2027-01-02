@@ -35,17 +35,17 @@ reviewed or accepted. T101 covers the ADRs added at C0. T108 and T111 stay open:
 
 ## C2 — Human identity
 
-- [ ] T201 Show that the chosen library parts work behind ports without a second security filter chain. Stop if not.
-- [ ] T202 Register S02; schema, roles, epoch, closed mode, backup and restore.
+- [x] T201 Show that the chosen library parts work behind ports without a second security filter chain. Stop if not.
+- [x] T202 Register S02; schema, roles, epoch, closed mode, backup and restore.
 - [ ] T203 Subjects, login names, password with measured Argon2id cost and bounded capacity (A-AUT-01, 15).
 - [ ] T204 Sessions, cookies, fixation, idle and absolute limits, global sign-out (A-AUT-10, 11, 16).
 - [ ] T205 Verification and recovery with a synthetic mailbox; equal answers; no credential before verification; lock against recovery; notices (A-AUT-06, 14, 18, 19, 20).
-- [ ] T206 Synthetic OIDC provider; federated sign-in and its negatives (A-AUT-02 to 05, 09).
-- [ ] T207 Linking and unlinking (A-AUT-08).
-- [ ] T208 TOTP, recovery codes, staff passkeys, step-up (A-AUT-07, 17).
-- [ ] T209 Failures that are committed before the refusal (A-AUT-13).
+- [x] T206 Synthetic OIDC provider; federated sign-in and its negatives (A-AUT-02 to 05, 09).
+- [x] T207 Linking and unlinking (A-AUT-08).
+- [x] T208 TOTP, recovery codes, staff passkeys, step-up (A-AUT-07, 17).
+- [x] T209 Failures that are committed before the refusal (A-AUT-13).
 - [ ] T210 Staff invitation, judged again at acceptance, and governed bootstrap and replacement with two keys and bound statements (A-STF-11, A-REC-09).
-- [ ] T211 Security review of the checkpoint; evidence, both gates.
+- [x] T211 Security review of the checkpoint; evidence, both gates.
 - [ ] T220 (C2b, only with D012-15) Refresh families and their races (A-AUT-12).
 
 ## C3 — Authorization
@@ -62,6 +62,7 @@ reviewed or accepted. T101 covers the ADRs added at C0. T108 and T111 stay open:
 - [ ] T307 S01 takes human commands; its temporary caller is removed; activation, races and publication again with the real S02 (A-STF-04, 10, A-ORG-04, 09, 10).
 - [ ] T309 Chain of security changes and its call in S02; in S01 the witness, the containment and the copy of staff security facts; in S02 the witness of the S01 chain, the import after a restore and the clearing of a false alarm (parts of A-REC-07, A-AUT-19).
 - [ ] T310 Recovery of a tenant with fewer than two administrators or a hostile last one; approval by the platform, only for staff grants and staff restrictions, where no other approver exists (A-STF-08, 10, 18).
+- [ ] T311a Before a real `InviterAuthority` adapter replaces the one that answers no: acceptance of a staff invitation checks the inviter **and** the approver, each active and with a second factor (`contracts/identity.md:144`). C2 asks only for the authority of the inviter.
 - [ ] T308 Audit (A-OPS-01, 02); security review; evidence, both gates.
 
 ## C4 — Player account

@@ -17,6 +17,7 @@ import com.ebenyra.common.application.ports.AdmissionGate;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.e2e.LiftSandbox.HookedGate;
 import com.ebenyra.e2e.LiftSandbox.ObservedEvidence;
+import com.ebenyra.infrastructure.recoveryadmission.FenceCoordinator;
 import com.ebenyra.transactions.domain.service.ports.output.RecoveryControlEvidence;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,7 +60,13 @@ class QuarantineLiftAdmissionRaceIT {
         HookedGate lost = new HookedGate(kernel.transactions.getBean(AdmissionGate.class));
         lost.armAfterEpochRead(monitor::fence);
 
-        Problem refused = refusal(() -> service(lost, evidence).lift(second, finding, scope, proofB));
+        // The coordinator ticks on its own monitor. Held here, so that no tick restores the lease between the loss and
+        // the admission.
+        FenceCoordinator coordinator = kernel.transactions.getBean(FenceCoordinator.class);
+        Problem refused;
+        synchronized (coordinator) {
+            refused = refusal(() -> service(lost, evidence).lift(second, finding, scope, proofB));
+        }
 
         assertThat(refused.code()).isEqualTo("RECOVERY_FENCE_UNAVAILABLE");
         assertThat(refused.retryable()).isTrue();

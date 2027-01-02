@@ -1,0 +1,638 @@
+package com.ebenyra.identity.config;
+
+import com.ebenyra.common.application.ports.UnitOfWork;
+import com.ebenyra.identity.adapter.in.web.Pace;
+import com.ebenyra.identity.adapter.out.authority.UnavailableInviterAuthority;
+import com.ebenyra.identity.adapter.out.blocklist.ResourceBlocklist;
+import com.ebenyra.identity.adapter.out.crypto.AesSecretSealer;
+import com.ebenyra.identity.adapter.out.crypto.Argon2PasswordHasher;
+import com.ebenyra.identity.adapter.out.crypto.Ed25519AuthorityKeys;
+import com.ebenyra.identity.adapter.out.crypto.HmacAttemptKeys;
+import com.ebenyra.identity.adapter.out.crypto.Rfc6238Codes;
+import com.ebenyra.identity.adapter.out.crypto.SecureSecrets;
+import com.ebenyra.identity.adapter.out.directory.HttpDirectorySource;
+import com.ebenyra.identity.adapter.out.mail.HttpMailer;
+import com.ebenyra.identity.adapter.out.passkey.Webauthn4jVerifier;
+import com.ebenyra.identity.adapter.out.persistence.JdbcAttempts;
+import com.ebenyra.identity.adapter.out.persistence.JdbcFactors;
+import com.ebenyra.identity.adapter.out.persistence.JdbcFederation;
+import com.ebenyra.identity.adapter.out.persistence.JdbcInvitations;
+import com.ebenyra.identity.adapter.out.persistence.JdbcJournal;
+import com.ebenyra.identity.adapter.out.persistence.JdbcNotices;
+import com.ebenyra.identity.adapter.out.persistence.JdbcPasskeys;
+import com.ebenyra.identity.adapter.out.persistence.JdbcSessions;
+import com.ebenyra.identity.adapter.out.persistence.JdbcSubjects;
+import com.ebenyra.identity.adapter.out.provider.OidcProvider;
+import com.ebenyra.identity.application.Bootstrap;
+import com.ebenyra.identity.application.Confirmations;
+import com.ebenyra.identity.application.Containment;
+import com.ebenyra.identity.application.Directory;
+import com.ebenyra.identity.application.EpochGate;
+import com.ebenyra.identity.application.FactFeed;
+import com.ebenyra.identity.application.FederatedSignIn;
+import com.ebenyra.identity.application.Housekeeping;
+import com.ebenyra.identity.application.NoticeDispatcher;
+import com.ebenyra.identity.application.Onboarding;
+import com.ebenyra.identity.application.Openings;
+import com.ebenyra.identity.application.Passkeys;
+import com.ebenyra.identity.application.PasswordChecks;
+import com.ebenyra.identity.application.Records;
+import com.ebenyra.identity.application.Redemptions;
+import com.ebenyra.identity.application.ResponseFloor;
+import com.ebenyra.identity.application.SecondFactor;
+import com.ebenyra.identity.application.SessionService;
+import com.ebenyra.identity.application.SignIn;
+import com.ebenyra.identity.application.SignInMethods;
+import com.ebenyra.identity.application.StaffInvitations;
+import com.ebenyra.identity.application.port.AttemptKeys;
+import com.ebenyra.identity.application.port.Attempts;
+import com.ebenyra.identity.application.port.AuthorityKeys;
+import com.ebenyra.identity.application.port.Blocklist;
+import com.ebenyra.identity.application.port.DirectorySource;
+import com.ebenyra.identity.application.port.Factors;
+import com.ebenyra.identity.application.port.Federation;
+import com.ebenyra.identity.application.port.IdentityProvider;
+import com.ebenyra.identity.application.port.Invitations;
+import com.ebenyra.identity.application.port.InviterAuthority;
+import com.ebenyra.identity.application.port.Journal;
+import com.ebenyra.identity.application.port.Mailer;
+import com.ebenyra.identity.application.port.Notices;
+import com.ebenyra.identity.application.port.OneTimeCodes;
+import com.ebenyra.identity.application.port.PasskeyStore;
+import com.ebenyra.identity.application.port.PasskeyVerifier;
+import com.ebenyra.identity.application.port.PasswordHasher;
+import com.ebenyra.identity.application.port.SecretSealer;
+import com.ebenyra.identity.application.port.Secrets;
+import com.ebenyra.identity.application.port.Sessions;
+import com.ebenyra.identity.application.port.Subjects;
+import com.ebenyra.identity.domain.Limits;
+import com.ebenyra.infrastructure.platform.TransportProperties;
+import java.time.Clock;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The composition root of S02. */
+@Configuration(proxyBeanMethods = false)
+@EnableScheduling
+@EnableConfigurationProperties(IdentityProperties.class)
+public class IdentityConfiguration {
+
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    Subjects subjects(JdbcClient db) {
+        return new JdbcSubjects(db);
+    }
+
+    @Bean
+    Sessions sessions(JdbcClient db) {
+        return new JdbcSessions(db);
+    }
+
+    @Bean
+    Attempts attempts(JdbcClient db) {
+        return new JdbcAttempts(db);
+    }
+
+    @Bean
+    Journal journal(JdbcClient db, JsonMapper json) {
+        return new JdbcJournal(db, json);
+    }
+
+    @Bean
+    PasswordHasher passwordHasher(IdentityProperties properties) {
+        IdentityProperties.Argon2 argon2 = properties.argon2();
+        return new Argon2PasswordHasher(
+                argon2.memoryKib(),
+                argon2.iterations(),
+                argon2.parallelism(),
+                argon2.permits(),
+                argon2.staffReserved(),
+                argon2.maxWait());
+    }
+
+    @Bean
+    Secrets secrets() {
+        return new SecureSecrets();
+    }
+
+    @Bean
+    Blocklist blocklist() {
+        return new ResourceBlocklist();
+    }
+
+    @Bean
+    Mailer mailer(IdentityProperties properties, TransportProperties transport) {
+        requireTransport(properties, transport);
+        return new HttpMailer(properties.mailUrl(), properties.mailToken());
+    }
+
+    @Bean
+    DirectorySource directorySource(IdentityProperties properties, TransportProperties transport) {
+        requireTransport(properties, transport);
+        return new HttpDirectorySource(properties.tenancyUrl(), properties.tenancyToken());
+    }
+
+    private static void requireTransport(IdentityProperties properties, TransportProperties transport) {
+        if (properties.usesPlainHttp() && !transport.insecureAllowed()) {
+            throw new IllegalStateException("Plain HTTP to another service is for isolated sandboxes only");
+        }
+    }
+
+    @Bean
+    Directory directory(DirectorySource source, Clock clock, IdentityProperties properties) {
+        return new Directory(source, clock, System::nanoTime, properties.directoryMaxAge());
+    }
+
+    @Bean
+    EpochGate epochGate(
+            UnitOfWork transaction,
+            Journal journal,
+            Subjects subjects,
+            Sessions sessions,
+            Clock clock,
+            IdentityProperties properties) {
+        return new EpochGate(transaction, journal, subjects, sessions, clock, properties.securityEpochFloor());
+    }
+
+    @Bean
+    Factors factors(JdbcClient db) {
+        return new JdbcFactors(db);
+    }
+
+    @Bean
+    Federation federation(JdbcClient db) {
+        return new JdbcFederation(db);
+    }
+
+    @Bean
+    Notices notices(JdbcClient db) {
+        return new JdbcNotices(db);
+    }
+
+    @Bean
+    OneTimeCodes oneTimeCodes() {
+        return new Rfc6238Codes();
+    }
+
+    @Bean
+    SecretSealer secretSealer(IdentityProperties properties) {
+        return new AesSecretSealer(properties.factorKeys(), properties.factorKeyVersion());
+    }
+
+    @Bean
+    AttemptKeys attemptKeys(IdentityProperties properties) {
+        return new HmacAttemptKeys(properties.attemptSecret());
+    }
+
+    @Bean
+    IdentityProvider identityProvider(IdentityProperties properties, TransportProperties transport) {
+        requireTransport(properties, transport);
+        var clients = properties.google().clients().entrySet().stream()
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        entry -> new OidcProvider.Client(
+                                entry.getValue().id(), entry.getValue().secret())));
+        return new OidcProvider(properties.google().issuer(), clients);
+    }
+
+    @Bean
+    Limits limits(IdentityProperties properties) {
+        IdentityProperties.Limit limit = properties.limits();
+        return new Limits(
+                limit.sourceFailures(),
+                properties.limits().aggregateFailures(),
+                limit.realmFailures(),
+                limit.realmRequests());
+    }
+
+    @Bean
+    Pace pace(IdentityProperties properties, PasswordHasher hasher) {
+        return new Pace(new ResponseFloor(hasher, properties.minimumResponse()));
+    }
+
+    @Bean
+    Records records(Journal journal, Clock clock) {
+        return new Records(journal, clock);
+    }
+
+    @Bean
+    PasswordChecks passwordChecks(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Subjects subjects,
+            Sessions sessions,
+            Attempts attempts,
+            AttemptKeys keys,
+            PasswordHasher hasher,
+            Limits limits,
+            Clock clock) {
+        return new PasswordChecks(transaction, epochs, subjects, sessions, attempts, keys, hasher, limits, clock);
+    }
+
+    @Bean
+    SessionService sessionService(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Directory directory,
+            Subjects subjects,
+            Sessions sessions,
+            Records records,
+            Clock clock) {
+        return new SessionService(transaction, epochs, directory, subjects, sessions, records, clock);
+    }
+
+    @Bean
+    SecondFactor secondFactor(
+            Factors factors,
+            PasskeyStore passkeys,
+            OneTimeCodes codes,
+            SecretSealer sealer,
+            Attempts attempts,
+            AttemptKeys keys,
+            Sessions sessions,
+            Notices notices,
+            Limits limits,
+            Clock clock) {
+        return new SecondFactor(factors, passkeys, codes, sealer, attempts, keys, sessions, notices, limits, clock);
+    }
+
+    @Bean
+    Openings openings(
+            Subjects subjects,
+            Sessions sessions,
+            Factors factors,
+            PasskeyStore passkeys,
+            Secrets secrets,
+            SessionService sessionService,
+            Records records,
+            Clock clock) {
+        return new Openings(subjects, sessions, factors, passkeys, secrets, sessionService, records, clock);
+    }
+
+    @Bean
+    SignIn signIn(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Directory directory,
+            Subjects subjects,
+            Sessions sessions,
+            Attempts attempts,
+            PasswordHasher hasher,
+            Secrets secrets,
+            Blocklist blocklist,
+            Notices notices,
+            PasswordChecks checks,
+            SecondFactor secondFactor,
+            Openings openings,
+            SessionService sessionService,
+            Records records,
+            Clock clock,
+            Redemptions redemptions) {
+        return new SignIn(
+                transaction,
+                epochs,
+                directory,
+                subjects,
+                sessions,
+                attempts,
+                hasher,
+                secrets,
+                blocklist,
+                notices,
+                checks,
+                secondFactor,
+                openings,
+                sessionService,
+                records,
+                clock,
+                redemptions);
+    }
+
+    @Bean
+    SignInMethods signInMethods(
+            SessionService sessionService,
+            Subjects subjects,
+            Sessions sessions,
+            Factors factors,
+            PasskeyStore passkeys,
+            Federation federation,
+            OneTimeCodes codes,
+            SecretSealer sealer,
+            Secrets secrets,
+            SecondFactor secondFactor,
+            Notices notices,
+            Records records,
+            Clock clock) {
+        return new SignInMethods(
+                sessionService,
+                subjects,
+                sessions,
+                factors,
+                passkeys,
+                federation,
+                codes,
+                sealer,
+                secrets,
+                secondFactor,
+                notices,
+                records,
+                clock);
+    }
+
+    @Bean
+    FederatedSignIn federatedSignIn(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Directory directory,
+            Subjects subjects,
+            Sessions sessions,
+            Federation federation,
+            IdentityProvider provider,
+            Attempts attempts,
+            AttemptKeys keys,
+            Secrets secrets,
+            SecondFactor secondFactor,
+            Openings openings,
+            SessionService sessionService,
+            Notices notices,
+            Records records,
+            Limits limits,
+            Clock clock,
+            IdentityProperties properties,
+            Redemptions redemptions) {
+        return new FederatedSignIn(
+                transaction,
+                epochs,
+                directory,
+                subjects,
+                sessions,
+                federation,
+                provider,
+                attempts,
+                keys,
+                secrets,
+                secondFactor,
+                openings,
+                sessionService,
+                notices,
+                records,
+                limits,
+                clock,
+                new FederatedSignIn.Settings(properties.google().redirectTemplate(), properties.termsVersion()),
+                redemptions);
+    }
+
+    @Bean
+    Containment containment(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Subjects subjects,
+            Sessions sessions,
+            Notices notices,
+            Records records,
+            Attempts attempts,
+            AttemptKeys keys,
+            Clock clock) {
+        return new Containment(transaction, epochs, subjects, sessions, notices, records, attempts, keys, clock);
+    }
+
+    @Bean
+    NoticeDispatcher noticeDispatcher(UnitOfWork transaction, Notices notices, Mailer mailer, Clock clock) {
+        return new NoticeDispatcher(transaction, notices, mailer, clock);
+    }
+
+    @Bean
+    Onboarding onboarding(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Directory directory,
+            Subjects subjects,
+            Sessions sessions,
+            Attempts attempts,
+            PasswordHasher hasher,
+            Secrets secrets,
+            Blocklist blocklist,
+            Mailer mailer,
+            Records records,
+            Notices notices,
+            AttemptKeys keys,
+            Limits limits,
+            Clock clock,
+            IdentityProperties properties,
+            Redemptions redemptions) {
+        return new Onboarding(
+                transaction,
+                epochs,
+                directory,
+                subjects,
+                sessions,
+                attempts,
+                hasher,
+                secrets,
+                blocklist,
+                mailer,
+                records,
+                notices,
+                keys,
+                limits,
+                clock,
+                properties.termsVersion(),
+                redemptions);
+    }
+
+    @Bean
+    Housekeeping housekeeping(
+            UnitOfWork transaction,
+            Attempts attempts,
+            Sessions sessions,
+            Subjects subjects,
+            PasskeyStore passkeys,
+            Invitations invitations,
+            Clock clock) {
+        return new Housekeeping(transaction, attempts, sessions, subjects, passkeys, invitations, clock);
+    }
+
+    @Bean
+    PasskeyStore passkeyStore(JdbcClient db) {
+        return new JdbcPasskeys(db);
+    }
+
+    @Bean
+    PasskeyVerifier passkeyVerifier(IdentityProperties properties) {
+        return new Webauthn4jVerifier(
+                properties.webauthn().rpId(), properties.webauthn().origins());
+    }
+
+    @Bean
+    Invitations invitations(JdbcClient db) {
+        return new JdbcInvitations(db);
+    }
+
+    @Bean
+    InviterAuthority inviterAuthority() {
+        return new UnavailableInviterAuthority();
+    }
+
+    @Bean
+    AuthorityKeys authorityKeys(@Value("${ebenyra.transport.insecure-allowed:false}") boolean insecureAllowed) {
+        return new Ed25519AuthorityKeys(insecureAllowed);
+    }
+
+    @Bean
+    Passkeys passkeys(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            SessionService sessionService,
+            SignInMethods methods,
+            Openings openings,
+            Subjects subjects,
+            Sessions sessions,
+            Factors factors,
+            PasskeyStore store,
+            PasskeyVerifier verifier,
+            Attempts attempts,
+            AttemptKeys keys,
+            Secrets secrets,
+            Records records,
+            Clock clock,
+            Redemptions redemptions,
+            SecondFactor secondFactor) {
+        return new Passkeys(
+                transaction,
+                epochs,
+                sessionService,
+                methods,
+                openings,
+                subjects,
+                sessions,
+                factors,
+                store,
+                verifier,
+                attempts,
+                keys,
+                secrets,
+                records,
+                clock,
+                redemptions,
+                secondFactor);
+    }
+
+    @Bean
+    StaffInvitations staffInvitations(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            SessionService sessionService,
+            SecondFactor secondFactor,
+            SignInMethods methods,
+            Invitations invitations,
+            InviterAuthority authority,
+            Subjects subjects,
+            Sessions sessions,
+            Factors factors,
+            PasskeyStore passkeys,
+            Federation federation,
+            OneTimeCodes codes,
+            SecretSealer sealer,
+            Secrets secrets,
+            PasswordHasher hasher,
+            Blocklist blocklist,
+            Mailer mailer,
+            Attempts attempts,
+            AttemptKeys keys,
+            Records records,
+            Clock clock,
+            Redemptions redemptions,
+            Notices notices) {
+        return new StaffInvitations(
+                transaction,
+                epochs,
+                sessionService,
+                secondFactor,
+                methods,
+                invitations,
+                authority,
+                subjects,
+                sessions,
+                factors,
+                passkeys,
+                federation,
+                codes,
+                sealer,
+                secrets,
+                hasher,
+                blocklist,
+                mailer,
+                attempts,
+                keys,
+                records,
+                clock,
+                redemptions,
+                notices);
+    }
+
+    @Bean
+    Bootstrap bootstrap(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            AuthorityKeys authorityKeys,
+            Invitations invitations,
+            Subjects subjects,
+            Sessions sessions,
+            Secrets secrets,
+            Mailer mailer,
+            Notices notices,
+            Records records,
+            Clock clock,
+            IdentityProperties properties) {
+        return new Bootstrap(
+                transaction,
+                epochs,
+                authorityKeys,
+                invitations,
+                subjects,
+                sessions,
+                secrets,
+                mailer,
+                notices,
+                records,
+                clock,
+                new Bootstrap.Settings(properties.environment(), properties.deployment()));
+    }
+
+    @Bean
+    Redemptions redemptions(Attempts attempts, AttemptKeys keys, Limits limits, Clock clock) {
+        return new Redemptions(attempts, keys, limits, clock);
+    }
+
+    @Bean
+    FactFeed factFeed(UnitOfWork transaction, EpochGate epochs, Journal journal) {
+        return new FactFeed(transaction, epochs, journal);
+    }
+
+    @Bean
+    Confirmations confirmations(
+            SessionService sessionService,
+            SecondFactor secondFactor,
+            Subjects subjects,
+            Sessions sessions,
+            Attempts attempts,
+            AttemptKeys keys,
+            Secrets secrets,
+            Mailer mailer,
+            Records records,
+            Clock clock) {
+        return new Confirmations(
+                sessionService, secondFactor, subjects, sessions, attempts, keys, secrets, mailer, records, clock);
+    }
+}

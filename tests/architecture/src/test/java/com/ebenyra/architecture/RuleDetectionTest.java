@@ -364,6 +364,12 @@ class RuleDetectionTest {
                         "openpath",
                         "SideDoor"),
                 violation(
+                        "authentication library outside S02",
+                        ArchitectureRules.authenticationLibrariesStayIn(
+                                VIOLATIONS + "authlibrary", VIOLATIONS + "authlibrary.identity.."),
+                        "authlibrary",
+                        "OwnPasswords"),
+                violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
                         "placeholder",

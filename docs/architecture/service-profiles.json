@@ -35,7 +35,9 @@
       "id": "S02",
       "name": "identity",
       "profile": "moderate-or-light-ddd-hexagonal",
-      "persistence": "jdbc"
+      "persistence": "jdbc",
+      "layout_state": "profile-native",
+      "modules": [{"path": "services/identity", "kind": "service"}]
     },
     {
       "id": "S03",

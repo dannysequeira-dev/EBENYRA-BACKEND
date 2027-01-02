@@ -233,3 +233,35 @@ staff passwords at least 12; no composition rules; 128 characters allowed; a blo
 3.1.1.2). Argon2id starts from RFC 9106's second recommendation or the OWASP minimum, chosen by measurement in C2 and
 never below 19 MiB, t=2. ID tokens are checked per OpenID Connect Core 3.1.3.7 with an algorithm allow list and explicit
 audience (RFC 8725). PKCE and exact redirect matching per RFC 9700. TOTP accepts each step once (RFC 6238 5.2).
+
+## C2 clarifications
+
+Gaps found when C2 was planned in detail. Each takes the stricter option.
+
+1. Staff sessions: fixed ceilings in S02 (15 min idle, 8 h absolute); players 30 min and 12 h. Policy only shortens.
+2. Assurance: S02 maps its levels L1, L2, L3 to the S01 policy names AAL1, AAL2, AAL3 explicitly, only to compare
+   against a policy requirement and without claiming equivalence to a standard. An unknown value denies.
+3. Sign-in methods are the closed set `local`, `google`. An unknown value denies.
+4. S02 creates player realms. A book policy record whose realm belongs to another tenant in S02 denies.
+5. A host without a brand (portal) has no single book policy: sign-in there is refused in C2.
+6. Inviter authority is a port with no deployed adapter until C3, so only bootstrap invitations complete when deployed.
+7. After a new epoch, held subjects stay closed until the imports of C3 and C4 exist.
+8. A bootstrap acceptance by an existing staff email resets all sign-in methods of that subject and may move it from
+   recovery hold to active. Nothing else does.
+9. Bootstrap replacement statements are accepted while fewer than two usable administrators exist. Usable in C2:
+   active, second factor enrolled, accepted bootstrap intent.
+10. Federated provider metadata loads on first use, so S02 starts without the provider; sign-in by it fails closed.
+11. A Google-only player has no verified recovery address until one is verified by mail.
+12. Second-factor secrets are encrypted with a versioned key supplied as a runtime secret (synthetic in sandbox);
+    custody and rotation in production stay under RB-2.
+13. Synthetic mail and provider adapters are not in production images; the HTTP adapters refuse when unconfigured.
+14. S02 records ordered security facts from C2; the S04 chain of C3 is seeded from its state.
+15. The terms version is a book policy value owned by S01 when present; otherwise S02 uses a configured version that
+    it stores with the acceptance.
+16. A provider sign-in is recent authentication only when a verified `auth_time` of the last 5 minutes proves it
+    (`max_age=300` is requested). Otherwise a change of a method asks for the enrolled second factor or, without one, a
+    mail link bound to the session. The session opened by the acceptance of the terms never counts as recent.
+17. Above the failure or request total of a realm, sources that failed or asked little are still heard and sign-in is
+    slowed; a realm is never closed to everyone. Sources are also limited by IPv4 /24 or IPv6 /48.
+18. The password asked inside a live session has a counter of that session, not the public limits.
+19. This repository names no authority keys. Keys marked synthetic count only where insecure transport is allowed.

@@ -893,6 +893,20 @@ final class ArchitectureRules {
                 .as("broker client classes of " + root + " live only in " + transport);
     }
 
+    /** ADR-029: the authentication libraries are used by the named packages of S02 and by nothing else. */
+    static ArchRule authenticationLibrariesStayIn(String root, String... owners) {
+        return noClasses()
+                .that()
+                .resideInAPackage(root + "..")
+                .and()
+                .resideOutsideOfPackages(owners)
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(
+                        "org.springframework.security..", "org.bouncycastle..", "com.nimbusds..", "com.webauthn4j..")
+                .as("authentication libraries of " + root + " are used only by " + String.join(", ", owners));
+    }
+
     /** A path that is exempt from bearer authentication is declared by the live gateway and by nobody else. */
     static ArchRule selfAuthenticatedPathsAreDeclaredOnlyBy(String root, String... owners) {
         return noClasses()

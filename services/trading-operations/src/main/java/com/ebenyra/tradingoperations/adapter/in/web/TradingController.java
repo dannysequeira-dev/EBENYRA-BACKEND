@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.adapter.in.web;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.delegatedcontext.Originator;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.tradingoperations.application.InstructionService;
 import com.ebenyra.tradingoperations.application.SuspensionService;
@@ -92,8 +93,14 @@ public class TradingController {
 
     @PostMapping("/suspensions")
     public Suspension suspend(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody SuspensionRequest request) {
-        caller.require("trading:instruct");
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = Originator.ATTRIBUTE, required = false) Originator originator,
+            @RequestBody SuspensionRequest request) {
+        if (Boolean.TRUE.equals(request.suspended())) {
+            Directions.requireProtect(caller);
+        } else {
+            caller.require("trading:instruct");
+        }
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         if (request.suspended() == null || request.expectedVersion() == null) {
             throw Problem.invalid("INVALID_REQUEST", "The state and the expected version are required");
@@ -105,12 +112,15 @@ public class TradingController {
                 request.marketId(),
                 request.suspended(),
                 request.expectedVersion(),
-                request.reason()));
+                request.reason(),
+                Directions.by(originator)));
     }
 
     @PostMapping("/instructions")
     public Instruction instruct(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody InstructionRequest request) {
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = Originator.ATTRIBUTE, required = false) Originator originator,
+            @RequestBody InstructionRequest request) {
         caller.require("trading:instruct");
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         // Putting prices on offer is granted apart from calculating them.
@@ -126,7 +136,8 @@ public class TradingController {
                 request.type(),
                 request.policyVersion(),
                 request.markets(),
-                publication(request)));
+                publication(request),
+                Directions.by(originator)));
     }
 
     /** Publishing is asked for by naming the event and the board revision; neither alone is meaningful. */

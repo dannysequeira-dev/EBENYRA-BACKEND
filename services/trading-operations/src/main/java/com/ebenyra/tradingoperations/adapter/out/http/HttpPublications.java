@@ -106,6 +106,10 @@ public final class HttpPublications implements Publications {
                     return new Outcome.Refused(code);
                 }
                 LOG.warn("No outcome for instruction {}: publication answered {} {}", instruction.id(), status, code);
+                // Named apart: a price that the fence keeps out does not wait without end.
+                if (status == 503 && "FENCE_UNCONFIRMED".equals(code)) {
+                    throw new Problem(ErrorKind.UNAVAILABLE, code, "The publication fence is not confirmed", true);
+                }
                 throw unavailable();
             });
         } catch (RestClientException | JacksonException | IllegalArgumentException failed) {

@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.adapter.in.web;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.delegatedcontext.Originator;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.tradingoperations.application.FamilyService;
 import com.ebenyra.tradingoperations.domain.FamilyConfig;
@@ -52,8 +53,16 @@ public class FamilyController {
     }
 
     @PostMapping
-    public FamilyConfig family(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody FamilyRequest request) {
-        caller.require("trading:instruct");
+    public FamilyConfig family(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = Originator.ATTRIBUTE, required = false) Originator originator,
+            @RequestBody FamilyRequest request) {
+        // Stopping a family only protects; a family that prices puts on offer in its author's name.
+        if (Boolean.FALSE.equals(request.enabled())) {
+            Directions.requireProtect(caller);
+        } else {
+            caller.require("trading:instruct");
+        }
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         if (request.expectedVersion() == null
                 || request.enabled() == null
@@ -75,6 +84,7 @@ public class FamilyController {
                 request.minLine(),
                 request.maxLine(),
                 request.modelId(),
-                request.reason()));
+                request.reason(),
+                Directions.by(originator)));
     }
 }

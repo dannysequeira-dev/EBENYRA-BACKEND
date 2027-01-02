@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.LockStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.Lock;
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -47,12 +48,13 @@ public class JdbcLockStore implements LockStore {
     }
 
     @Override
-    public void add(Scope scope, Lock lock) {
-        jdbc.sql("""
+    public void add(Scope scope, Lock lock, Attribution by) {
+        JdbcInstructionStore.Originators.bind(jdbc.sql("""
                         INSERT INTO trading_lock (tenant_id, book_id, profile_id, event_id, market_id, revision, locked,
-                            locked_until, actor, reason, recorded_at)
+                            locked_until, actor, reason, recorded_at, originator_kind, originator_ref, decision_id,
+                            grant_version)
                         VALUES (:tenant, :book, :profile, :event, :market, :revision, :locked, :until, :actor, :reason,
-                            :recorded)""")
+                            :recorded, :originatorKind, :originatorRef, :decisionId, :grantVersion)"""), by)
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("profile", lock.profileId())

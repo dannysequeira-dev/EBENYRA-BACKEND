@@ -63,11 +63,35 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_OPERATIONS_SHA256}
         permissions: ["trading:instruct", "trading:publish", "trading:read"]
         scopes: ${EBENYRA_CALLER_OPERATIONS_SCOPES}
+      # The API gateway, the edge of people. It holds nothing of its own: a person's context gives the permissions,
+      # cut to the ceiling below. Without a configured digest no token matches.
+      api-gateway:
+        token-sha256: ${EBENYRA_CALLER_EDGE_SHA256:0000000000000000000000000000000000000000000000000000000000000007}
       # The board query service, which reads the feed for the staff ticker and does nothing else.
       experience-query:
         token-sha256: ${EBENYRA_CALLER_EXPERIENCE_SHA256}
         permissions: ["trading:read"]
         scopes: ${EBENYRA_CALLER_EXPERIENCE_SCOPES}
+  delegated-context:
+    audience: trading-operations
+    # Without S02 no key is read and every context is refused.
+    jwks-url: ${EBENYRA_IDENTITY_URL:https://identity.invalid}/internal/v1/identity/jwks
+    jwks-token: ${EBENYRA_IDENTITY_TOKEN:}
+    epoch-floor: ${EBENYRA_IDENTITY_EPOCH_FLOOR:1}
+    presenters:
+      api-gateway:
+        permissions:
+          - "trading:read"
+          - "trading:instruct"
+          - "trading:publish"
+          - "trading:protect"
+          - "trading:configure"
+  # Whether the person responsible for a rule or family may still publish. Without an address the answer is unknown.
+  standing:
+    url: ${EBENYRA_IDENTITY_URL:}
+    token: ${EBENYRA_IDENTITY_TOKEN:}
+    # Until the cutover window ends, work that no person is responsible for keeps the check of its configured author.
+    authors-without-person: ${EBENYRA_AUTHORS_WITHOUT_PERSON:true}
   # The pricing owner is asked with this service's own credential.
   pricing:
     url: ${EBENYRA_PRICING_URL}

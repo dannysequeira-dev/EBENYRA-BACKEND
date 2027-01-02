@@ -15,13 +15,15 @@ final class RouteGroups {
     static final String BOARD = "board";
     static final String EXPERIENCE = "experience";
     static final String TICKER = "ticker";
-    static final Set<String> NAMES = Set.of(BOARD, EXPERIENCE, TICKER);
+    static final String TRADING = "trading";
+    static final Set<String> NAMES = Set.of(BOARD, EXPERIENCE, TICKER, TRADING);
 
     private RouteGroups() {}
 
     static String of(EdgeOperation operation) {
         return switch (operation.upstream()) {
             case EdgeOperations.BOARD -> BOARD;
+            case EdgeOperations.TRADING -> TRADING;
             case EdgeOperations.READS -> operation.audience() == EdgeOperation.Audience.STAFF ? TICKER : EXPERIENCE;
             default -> null;
         };
@@ -30,6 +32,9 @@ final class RouteGroups {
     static String of(Route route) {
         if (Routes.PUBLICATION.equals(route.upstream())) {
             return BOARD;
+        }
+        if (Routes.TRADING.equals(route.upstream())) {
+            return TRADING;
         }
         if (!Routes.EXPERIENCE.equals(route.upstream()) || route.path().contains("/realtime/")) {
             return "";

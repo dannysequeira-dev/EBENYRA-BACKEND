@@ -41,6 +41,7 @@ public record GatewayProperties(
             Peer playerAccount,
             Peer marketPublication,
             Peer experienceQuery,
+            Peer tradingOperations,
             Set<String> delegatedGroups,
             Duration identityDeadline,
             Duration ownerDeadline,

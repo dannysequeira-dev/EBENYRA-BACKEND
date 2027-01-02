@@ -6,8 +6,11 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.LineProfileStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
+import com.ebenyra.tradingoperations.application.port.ResponsibilityStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.FollowRule;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
+import com.ebenyra.tradingoperations.domain.Work;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,6 +34,7 @@ public class FollowRuleService {
     private final Clock clock;
     private final Duration longest;
     private final LineProfileStore profiles;
+    private final ResponsibilityStore responsibilities;
 
     public FollowRuleService(
             FollowStore follows,
@@ -38,7 +42,9 @@ public class FollowRuleService {
             UnitOfWork transaction,
             Clock clock,
             Duration longest,
-            LineProfileStore profiles) {
+            LineProfileStore profiles,
+            ResponsibilityStore responsibilities) {
+        this.responsibilities = responsibilities;
         this.profiles = profiles;
         this.follows = follows;
         this.definitions = definitions;
@@ -58,7 +64,36 @@ public class FollowRuleService {
             List<FollowRule.Controlled> markets,
             Long policyVersion,
             Long durationSeconds,
-            String reason) {
+            String reason,
+            Attribution originator) {
+        /** A command of a workload, which no person is behind. */
+        public Command(
+                Scope scope,
+                String actor,
+                UUID profileId,
+                UUID eventId,
+                long expectedVersion,
+                boolean active,
+                FollowRule.Source source,
+                List<FollowRule.Controlled> markets,
+                Long policyVersion,
+                Long durationSeconds,
+                String reason) {
+            this(
+                    scope,
+                    actor,
+                    profileId,
+                    eventId,
+                    expectedVersion,
+                    active,
+                    source,
+                    markets,
+                    policyVersion,
+                    durationSeconds,
+                    reason,
+                    null);
+        }
+
         public Command {
             markets = markets == null ? List.of() : List.copyOf(markets);
         }
@@ -92,7 +127,13 @@ public class FollowRuleService {
                 LineProfileService.requireActive(profiles, command.scope(), wanted.profileId());
                 requireRoom(command.scope(), wanted, latest.orElse(null));
             }
-            follows.add(command.scope(), wanted);
+            follows.add(command.scope(), wanted, command.originator());
+            responsible(
+                    command.scope(),
+                    Work.rule(wanted.profileId(), wanted.eventId(), wanted.version()),
+                    command.originator(),
+                    wanted.reason(),
+                    wanted.recordedAt());
             return wanted;
         });
     }
@@ -196,6 +237,16 @@ public class FollowRuleService {
                 || follows.followsBook(followed, source.profileId(), source.eventId(), now)
                 || follows.followed(scope, rule.profileId(), rule.eventId(), now)) {
             throw Problem.conflict("FOLLOW_CYCLE", "A followed profile may not itself follow a book");
+        }
+    }
+
+    /** The writer of a version is responsible for it until somebody takes it over. */
+    private void responsible(Scope scope, Work work, Attribution writer, String reason, Instant now) {
+        if (writer != null) {
+            responsibilities.claim(
+                    scope,
+                    work,
+                    new ResponsibilityStore.Entry(1, writer.subject(), writer.decisionId(), null, null, reason, now));
         }
     }
 }

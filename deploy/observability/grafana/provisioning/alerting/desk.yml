@@ -1,0 +1,33 @@
+# Delivery only: Prometheus decides (alerts.yml), Grafana carries what a desk must act on to its receiver.
+# The receiver is synthetic and for the sandbox; a real desk channel is a deployment decision.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: trading-desk
+    receivers:
+      - uid: trading-desk-webhook
+        type: webhook
+        settings: {url: "http://desk-receiver:8080/cgi-bin/desk", httpMethod: POST}
+policies:
+  - orgId: 1
+    receiver: trading-desk
+    group_by: [alertname]
+    group_wait: 10s
+    repeat_interval: 1h
+groups:
+  - orgId: 1
+    name: desk
+    folder: EBENYRA
+    interval: 10s
+    rules:
+      - uid: desk-alerts
+        title: Desk alert
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model: {refId: A, instant: true, expr: 'label_replace(ALERTS{desk="trading", alertstate="firing"}, "alert", "$1", "alertname", "(.*)")'}

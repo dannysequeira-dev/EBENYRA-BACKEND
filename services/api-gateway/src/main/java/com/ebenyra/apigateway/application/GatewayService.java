@@ -119,11 +119,12 @@ public final class GatewayService {
 
     /**
      * Places below the total keep what is not proven yet from shutting people out. Players never take the quarter that
-     * is kept for staff. Requests of whom S02 has not yet said anything, with or without a session, share a smaller
-     * number, and one source only a few of those.
+     * is kept for staff. Requests of whom S02 has not yet said anything, with or without a session cookie, share a
+     * smaller number, and one source only a few of those. Unproven staff take half of the kept quarter at most, so that
+     * invented cookies leave places for staff whose session S02 has accepted.
      *
      * @param source the address, or the network that it is counted as
-     * @param unproven a route that needs no session: sign-in, registration, recovery, a callback or a public read
+     * @param unproven a route that needs no session, or a session that S02 has not accepted yet
      */
     public Permit admitSource(String source, boolean staff, boolean unproven) {
         int total = limits.inFlight();
@@ -136,7 +137,7 @@ public final class GatewayService {
             // Players and staff do not share this pool: a crowd at the brands does not close the staff sign-in.
             places.add(new Place(
                     staff ? "unproven staff" : "unproven players",
-                    Math.max(1, staff ? total / 4 : total * 3 / 8),
+                    Math.max(1, staff ? total / 8 : total * 3 / 8),
                     false));
             places.add(new Place("unproven " + source, Math.max(1, limits.perCaller() / 3), false));
         }

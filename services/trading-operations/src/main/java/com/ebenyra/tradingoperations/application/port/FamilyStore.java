@@ -1,6 +1,7 @@
 package com.ebenyra.tradingoperations.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import java.util.List;
 import java.util.Optional;
@@ -19,5 +20,8 @@ public interface FamilyStore {
     List<Target> targets(int offset, int limit);
 
     /** False when the version exists already. */
-    boolean add(Scope scope, FamilyConfig config);
+    boolean add(Scope scope, FamilyConfig config, Attribution by);
+
+    /** The newest version of every family of the book. */
+    List<FamilyConfig> standing(Scope scope);
 }

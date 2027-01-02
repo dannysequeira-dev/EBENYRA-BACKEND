@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.adapter.in.web;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.delegatedcontext.Originator;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.tradingoperations.application.LineProfileService;
 import com.ebenyra.tradingoperations.domain.LineProfile;
@@ -42,8 +43,13 @@ public class LineProfileController {
     }
 
     @PostMapping
-    public LineProfile profile(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody ProfileRequest request) {
-        caller.require("trading:instruct");
+    public LineProfile profile(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = Originator.ATTRIBUTE, required = false) Originator originator,
+            @RequestBody ProfileRequest request) {
+        if (!caller.has("trading:configure")) {
+            caller.require("trading:instruct");
+        }
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         if (request.expectedVersion() == null || request.active() == null) {
             throw Problem.invalid("INVALID_REQUEST", "The expected version and the state are required");
@@ -56,6 +62,7 @@ public class LineProfileController {
                 request.name(),
                 request.active(),
                 request.expectedVersion(),
-                request.reason()));
+                request.reason(),
+                Directions.by(originator)));
     }
 }

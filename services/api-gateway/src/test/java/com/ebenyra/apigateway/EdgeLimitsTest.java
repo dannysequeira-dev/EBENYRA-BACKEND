@@ -79,6 +79,24 @@ class EdgeLimitsTest {
         gateway.admitSource("one more", false, true).close();
     }
 
+    /** Invented staff cookies from many sources are unproven, and leave places for staff that S02 has accepted. */
+    @Test
+    void aFloodOfInventedStaffCookiesLeavesPlacesForProvenStaff() {
+        var gateway = service(1000, 32, 12);
+        var held = new ArrayList<GatewayService.Permit>();
+        for (int source = 0; source < 24; source++) {
+            held.add(gateway.admitSource("player " + source, false, false));
+        }
+        for (int source = 0; source < 4; source++) {
+            held.add(gateway.admitSource("invented " + source, true, true));
+        }
+        refused(() -> gateway.admitSource("invented again", true, true), "BUSY");
+        for (int source = 0; source < 4; source++) {
+            held.add(gateway.admitSource("staff " + source, true, false));
+        }
+        held.forEach(GatewayService.Permit::close);
+    }
+
     @Test
     void oneSourceHasOnlyAFewUnprovenPlaces() {
         var gateway = service(1000, 32, 12);

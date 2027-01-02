@@ -1,6 +1,7 @@
 package com.ebenyra.tradingoperations.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.LineProfile;
 import java.util.List;
 import java.util.Optional;
@@ -17,5 +18,5 @@ public interface LineProfileStore {
     /** The newest version of each profile. */
     List<LineProfile> all(Scope scope);
 
-    void add(Scope scope, LineProfile profile);
+    void add(Scope scope, LineProfile profile, Attribution by);
 }

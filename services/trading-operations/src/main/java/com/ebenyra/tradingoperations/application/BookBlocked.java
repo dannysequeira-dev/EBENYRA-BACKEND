@@ -22,6 +22,12 @@ final class BookBlocked {
         return instruction.state() == Instruction.State.FAILED && CODE.equals(instruction.refusalCode());
     }
 
+    /** Whether it ended for want of authority, which uses up neither an attempt nor what it was made from. */
+    static boolean unauthorized(Instruction instruction) {
+        return InstructionService.AUTHORITY_WAIT.equals(instruction.refusalCode())
+                || FollowGuard.DENIED.equals(instruction.refusalCode());
+    }
+
     /** Whether it is too early to ask again, after so many refusals in a row, the newest decided at {@code last}. */
     static boolean holds(int refusals, Instant last, Instant now) {
         if (refusals < 1) {

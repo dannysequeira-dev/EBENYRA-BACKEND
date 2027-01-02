@@ -30,6 +30,8 @@ final class Authority implements AutoCloseable {
     record Stated(long version, boolean open) {}
 
     volatile Stated fence = new Stated(0, false);
+    /** What S02 answers about standing authority; null is an S02 that does not answer. */
+    volatile String standing = "AUTHORIZED";
 
     private final ECKey key;
     private final HttpServer server;
@@ -54,6 +56,8 @@ final class Authority implements AutoCloseable {
                         "epoch", 1,
                         "time", Instant.now().toEpochMilli(),
                         "keys", List.of(key.toPublicJWK().toJSONObject())));
+            } else if (path.endsWith("/standing-authority") && standing != null) {
+                answer = CatalogStack.JSON.writeValueAsString(Map.of("status", standing));
             } else if (path.endsWith("/tenancy/fences") && stated.version() > 0) {
                 answer = CatalogStack.JSON.writeValueAsString(Map.of(
                         "securityEpoch",

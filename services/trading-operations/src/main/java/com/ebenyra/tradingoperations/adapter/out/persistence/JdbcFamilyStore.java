@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FamilyStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -58,14 +59,46 @@ public class JdbcFamilyStore implements FamilyStore {
     }
 
     @Override
-    public boolean add(Scope scope, FamilyConfig config) {
+    public List<FamilyConfig> standing(Scope scope) {
         return jdbc.sql("""
+                        SELECT DISTINCT ON (profile_id, event_id, template_id, period_code, conditions) *
+                        FROM trading_family_config
+                        WHERE tenant_id = :tenant AND book_id = :book
+                        ORDER BY profile_id, event_id, template_id, period_code, conditions, version DESC
+                        LIMIT 500""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .query((row, n) -> new FamilyConfig(
+                        row.getObject("profile_id", UUID.class),
+                        row.getObject("event_id", UUID.class),
+                        row.getObject("template_id", UUID.class),
+                        row.getString("period_code"),
+                        row.getString("conditions"),
+                        row.getLong("version"),
+                        row.getBoolean("enabled"),
+                        row.getInt("lines_above"),
+                        row.getInt("lines_below"),
+                        row.getString("increment"),
+                        row.getString("min_line"),
+                        row.getString("max_line"),
+                        row.getObject("model_id", UUID.class),
+                        row.getString("actor"),
+                        row.getString("reason"),
+                        row.getTimestamp("recorded_at").toInstant()))
+                .list();
+    }
+
+    @Override
+    public boolean add(Scope scope, FamilyConfig config, Attribution by) {
+        return JdbcInstructionStore.Originators.bind(jdbc.sql("""
                         INSERT INTO trading_family_config (tenant_id, book_id, profile_id, event_id, template_id,
                             period_code, conditions, version, enabled, lines_above, lines_below, increment, min_line,
-                            max_line, model_id, actor, reason, recorded_at)
+                            max_line, model_id, actor, reason, recorded_at, originator_kind, originator_ref,
+                            decision_id, grant_version)
                         VALUES (:tenant, :book, :profile, :event, :template, :period, :conditions, :version, :enabled,
-                            :above, :below, :increment, :min, :max, :model, :actor, :reason, :recorded)
-                        ON CONFLICT DO NOTHING""")
+                            :above, :below, :increment, :min, :max, :model, :actor, :reason, :recorded, :originatorKind,
+                            :originatorRef, :decisionId, :grantVersion)
+                        ON CONFLICT DO NOTHING"""), by)
                         .param("tenant", scope.tenantId())
                         .param("book", scope.bookId())
                         .param("profile", config.profileId())

@@ -1,6 +1,7 @@
 package com.ebenyra.tradingoperations.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.FollowOrigin;
 import com.ebenyra.tradingoperations.domain.FollowRule;
 import java.time.Instant;
@@ -16,7 +17,10 @@ public interface FollowStore {
 
     Optional<FollowRule> rule(Scope scope, UUID profileId, UUID eventId);
 
-    void add(Scope scope, FollowRule rule);
+    void add(Scope scope, FollowRule rule, Attribution by);
+
+    /** The rules of the book that follow now. */
+    List<FollowRule> standing(Scope scope, Instant now);
 
     /** Whether the profile follows a book on the event. */
     boolean followsBook(Scope scope, UUID profileId, UUID eventId, Instant now);

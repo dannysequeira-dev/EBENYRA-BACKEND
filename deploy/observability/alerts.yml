@@ -195,3 +195,8 @@ groups:
         for: 1m
         labels: {severity: critical}
         annotations: {summary: "{{ $labels.service }} cannot pull the publication fences; no fenced book publishes"}
+      # Rules or families whose responsible person cannot be confirmed wait silently; a desk must act (Spec 012).
+      - alert: TradingAutomaticPricingPaused
+        expr: ebenyra_trading_authority_unknown_seconds > 10
+        labels: {severity: critical, desk: trading}
+        annotations: {summary: "{{ $labels.service }} has paused automatic pricing: the authority of a responsible person cannot be told"}

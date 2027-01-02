@@ -5,7 +5,9 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.InstructionFacts;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.Suspension;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Suspends or lifts a market of a profile, against the version that the trader saw. */
@@ -28,7 +30,20 @@ public class SuspensionService {
             UUID marketId,
             boolean suspended,
             long expectedVersion,
-            String reason) {}
+            String reason,
+            Attribution originator) {
+        /** A command of a workload, which no person is behind. */
+        public Command(
+                Scope scope,
+                String actor,
+                UUID profileId,
+                UUID marketId,
+                boolean suspended,
+                long expectedVersion,
+                String reason) {
+            this(scope, actor, profileId, marketId, suspended, expectedVersion, reason, null);
+        }
+    }
 
     public Suspension current(Scope scope, UUID profileId, UUID marketId) {
         return transaction
@@ -50,12 +65,16 @@ public class SuspensionService {
                 command.profileId(), command.marketId(), command.expectedVersion() + 1, command.suspended());
         return transaction.call(() -> {
             if (store.advance(command.scope(), next)) {
+                store.history(command.scope(), next, command.actor(), command.reason(), command.originator());
                 facts.suspensionChanged(command.scope(), next, command.actor(), command.reason());
                 return next;
             }
             // A repeat of the change that is already in force answers it again.
+            var person = command.originator();
             return store.find(command.scope(), next.profileId(), next.marketId())
                     .filter(next::equals)
+                    .filter(held -> person == null
+                            || store.changedBy(command.scope(), held).equals(Optional.of(person.subject())))
                     .orElseThrow(() -> Problem.conflict("VERSION_CONFLICT", "The suspension has another version"));
         });
     }

@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.LineProfileStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.LineProfile;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -58,11 +59,12 @@ public class JdbcLineProfileStore implements LineProfileStore {
     }
 
     @Override
-    public void add(Scope scope, LineProfile profile) {
-        jdbc.sql("""
+    public void add(Scope scope, LineProfile profile, Attribution by) {
+        JdbcInstructionStore.Originators.bind(jdbc.sql("""
                         INSERT INTO trading_line_profile (tenant_id, book_id, profile_id, version, kind, name, active,
-                            actor, reason, recorded_at)
-                        VALUES (:tenant, :book, :profile, :version, :kind, :name, :active, :actor, :reason, :recorded)""")
+                            actor, reason, recorded_at, originator_kind, originator_ref, decision_id, grant_version)
+                        VALUES (:tenant, :book, :profile, :version, :kind, :name, :active, :actor, :reason, :recorded, :originatorKind,
+                            :originatorRef, :decisionId, :grantVersion)"""), by)
                 .param("tenant", scope.tenantId())
                 .param("book", scope.bookId())
                 .param("profile", profile.profileId())

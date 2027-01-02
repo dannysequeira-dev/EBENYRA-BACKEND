@@ -8,6 +8,8 @@ import com.ebenyra.apigateway.domain.Reply;
 import com.ebenyra.apigateway.domain.RequestedScope;
 import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.common.domain.identity.Digests;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** What the gateway does for a person: places, the exchange with S02, and the call of the owner or of S02. */
@@ -78,6 +80,35 @@ public final class EdgeService {
     }
 
     /** The place of a request before S02 has said who it is. */
+    private static final int MOST_ACCEPTED = 20_000;
+
+    /** Digests of the handles that S02 has accepted, the least recently used forgotten first. */
+    private final Map<String, Boolean> accepted = new LinkedHashMap<>(16, 0.75f, true) {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            return size() > MOST_ACCEPTED;
+        }
+    };
+
+    public synchronized boolean accepted(String handle) {
+        return handle != null && accepted.get(Digests.sha256Hex(handle)) != null;
+    }
+
+    /** S02 answered for this session, or said that it is none. */
+    public synchronized void judged(String handle, boolean valid) {
+        if (handle == null) {
+            return;
+        }
+        String digest = Digests.sha256Hex(handle);
+        if (valid) {
+            accepted.put(digest, Boolean.TRUE);
+        } else {
+            accepted.remove(digest);
+        }
+    }
+
     public GatewayService.Permit admit(String source, boolean staff, boolean unproven) {
         return gateway.admitSource(source, staff, unproven);
     }

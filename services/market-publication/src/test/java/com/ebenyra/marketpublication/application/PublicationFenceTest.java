@@ -159,10 +159,16 @@ class PublicationFenceTest {
 
     @Test
     void aBookThatIsNotNamedFailsClosedAndAnExemptOneIsNotAsked() {
-        fence = fence(List.of(), 1);
+        fence = fence(List.of(new Scope(UUID.randomUUID(), UUID.randomUUID())), 1);
         fence.pull();
         refused("FENCE_UNCONFIRMED");
         fence.requireOpen(OTHER);
+    }
+
+    @Test
+    void anEnabledFenceWithoutBooksOrWithAnExemptAmongThemDoesNotStart() {
+        assertThatThrownBy(() -> fence(List.of(), 1)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> fence(List.of(BOOK, OTHER), 1)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test

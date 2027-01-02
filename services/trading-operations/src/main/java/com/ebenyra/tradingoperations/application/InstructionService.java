@@ -10,6 +10,7 @@ import com.ebenyra.tradingoperations.application.port.LineProfileStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.FollowOrigin;
 import com.ebenyra.tradingoperations.domain.HistoryQuery;
@@ -31,6 +32,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +51,10 @@ public class InstructionService {
     private static final String WORKER = "trading-operations:resume";
     private static final String EXPIRED = "EXPIRED_UNPRICED";
     private static final Duration RESUMABLE_UNPRICED = Duration.ofMinutes(5);
+    /** How long automatic work, or a price that the fence does not admit, waits before it ends (F012-02). */
+    private static final Duration LONGEST_WAIT = Duration.ofSeconds(60);
+
+    static final String AUTHORITY_WAIT = "AUTHORITY_WAIT";
 
     private final InstructionStore store;
     private final InstructionFacts facts;
@@ -93,9 +99,25 @@ public class InstructionService {
             Instruction.Type type,
             Long policyVersion,
             List<MarketChange> markets,
-            Instruction.Publication publication) {
+            Instruction.Publication publication,
+            Attribution originator) {
+        /** A command of a workload, which no person is behind. */
+        public Command(
+                Scope scope,
+                String actor,
+                String idempotencyKey,
+                String reason,
+                UUID profileId,
+                Instruction.Type type,
+                Long policyVersion,
+                List<MarketChange> markets,
+                Instruction.Publication publication) {
+            this(scope, actor, idempotencyKey, reason, profileId, type, policyVersion, markets, publication, null);
+        }
+
         Command withKey(String key) {
-            return new Command(scope, actor, key, reason, profileId, type, policyVersion, markets, publication);
+            return new Command(
+                    scope, actor, key, reason, profileId, type, policyVersion, markets, publication, originator);
         }
 
         public Command {
@@ -159,23 +181,33 @@ public class InstructionService {
                         .isPresent()
                 ? moved
                 : families.expand(command.scope(), moved);
+        if (command.originator() != null && recorded.publication() != null) {
+            // Automatic work that waits for an authority that cannot be told does not hold people up.
+            endWaiting(command.scope(), recorded);
+        }
+        if (recorded.type() == Instruction.Type.RECALCULATION) {
+            ask(command.scope(), () -> guard.asks(command.scope(), recorded));
+        }
+        if (origin != null) {
+            ask(command.scope(), () -> guard.asks(command.scope(), origin));
+        }
         Instruction current = transaction.call(() -> {
             Instruction assigned = assigned(command.scope(), recorded);
-            if (store.insert(command.scope(), assigned)) {
+            if (store.insert(command.scope(), assigned, command.originator())) {
                 LineProfileService.requireActive(profiles, command.scope(), recorded.profileId());
                 if (recorded.publication() != null) {
                     claim(command.scope(), recorded);
                 }
                 if (recorded.type() == Instruction.Type.RECALCULATION) {
                     blocked(command.scope(), recorded).ifPresent(code -> {
-                        throw Problem.conflict(code, "What the recalculation rests on does not permit it");
+                        throw notNow(code, "What the recalculation rests on does not permit it");
                     });
                 }
                 if (origin != null) {
                     // Asked while the control row of the claim is held, which a lock takes too.
                     guard.refusal(command.scope(), origin, touched(recorded), now())
                             .ifPresent(code -> {
-                                throw Problem.conflict(code, "What was followed has been overtaken");
+                                throw notNow(code, "What was followed has been overtaken");
                             });
                     guard.originated(command.scope(), recorded.id(), origin);
                 }
@@ -183,7 +215,10 @@ public class InstructionService {
             }
             Instruction known =
                     store.byKey(command.scope(), command.idempotencyKey()).orElseThrow(Problem::notFound);
-            if (!known.requestHash().equals(wanted.requestHash())) {
+            // A person is answered by their own instruction only, so that nobody meets the receipt of another.
+            var person = command.originator();
+            if (!known.requestHash().equals(wanted.requestHash())
+                    || person != null && !store.originator(known.id()).equals(Optional.of(person.subject()))) {
                 throw Problem.conflict("IDEMPOTENCY_CONFLICT", "The key was used for another instruction");
             }
             return known;
@@ -194,6 +229,69 @@ public class InstructionService {
         return current.state() == Instruction.State.PUBLICATION_PENDING
                 ? publish(command.scope(), current, command.actor())
                 : current;
+    }
+
+    private static Problem notNow(String code, String message) {
+        return FollowGuard.UNKNOWN.equals(code)
+                ? new Problem(ErrorKind.UNAVAILABLE, code, message, true)
+                : Problem.conflict(code, message);
+    }
+
+    /** Reads what is to be asked in a transaction, and asks outside it. */
+    private void ask(Scope scope, Supplier<List<FollowGuard.Ask>> asks) {
+        guard.ask(scope, transaction.readOnly(asks::get));
+    }
+
+    /**
+     * Ends an automatic instruction of the event that waits because its authority cannot be told. One that may have been
+     * sent is settled by what the publication owner says.
+     */
+    private void endWaiting(Scope scope, Instruction wanted) {
+        var publication = wanted.publication();
+        Optional<Instruction> held = transaction.call(
+                () -> Optional.ofNullable(store.control(scope, wanted.profileId(), publication.eventId())
+                                .activeInstructionId())
+                        .flatMap(id -> store.byId(scope, id)));
+        if (held.isEmpty() || !automatic(held.get())) {
+            return;
+        }
+        Instruction waiting = held.get();
+        var origin = waiting.type() == Instruction.Type.FOLLOW_SOURCE
+                ? transaction.readOnly(() -> guard.originOf(waiting.id()))
+                : Optional.<FollowOrigin>empty();
+        ask(scope, () -> origin.map(found -> guard.asks(scope, found)).orElseGet(() -> guard.asks(scope, waiting)));
+        var why = transaction.readOnly(() -> origin.isPresent()
+                ? guard.overtaken(scope, waiting.id(), touched(waiting), now())
+                : blocked(scope, waiting));
+        if (!why.equals(Optional.of(FollowGuard.UNKNOWN))) {
+            return;
+        }
+        if (waiting.state() == Instruction.State.RECEIVED) {
+            decide(scope, waiting.rejected(AUTHORITY_WAIT, now()), WORKER, true);
+        } else if (waiting.state() == Instruction.State.PUBLICATION_PENDING) {
+            if (waiting.type() == Instruction.Type.FOLLOW_SOURCE
+                    && !transaction.readOnly(() -> guard.sent(waiting.id()))) {
+                transaction.call(() -> settle(scope, waiting.failed(AUTHORITY_WAIT), WORKER));
+            } else {
+                try {
+                    conclude(scope, waiting, publications.withdraw(scope, waiting), AUTHORITY_WAIT, WORKER);
+                } catch (Problem unknown) {
+                    if (unknown.kind() != ErrorKind.UNAVAILABLE) {
+                        throw unknown;
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean automatic(Instruction instruction) {
+        return instruction.type() == Instruction.Type.FOLLOW_SOURCE
+                || instruction.type() == Instruction.Type.RECALCULATION;
+    }
+
+    private boolean waitedOut(Instruction instruction) {
+        Instant since = instruction.decidedAt() == null ? instruction.receivedAt() : instruction.decidedAt();
+        return !now().isBefore(since.plus(LONGEST_WAIT));
     }
 
     /**
@@ -351,8 +449,11 @@ public class InstructionService {
 
     private Instruction publish(Scope scope, Instruction instruction, String actor) {
         Optional<String> withdrawn = Optional.empty();
+        // Nothing old goes live after a long wait, whatever held it up: a price nobody waits for is taken back.
+        boolean old = WORKER.equals(actor) && automatic(instruction) && waitedOut(instruction);
         // Only the publication owner can say whether it was asked before, so a lock takes the request back from it.
         if (instruction.type() == Instruction.Type.RECALCULATION) {
+            ask(scope, () -> guard.asks(scope, instruction));
             Optional<String> stopped = transaction.call(() -> {
                 store.control(
                         scope,
@@ -360,24 +461,39 @@ public class InstructionService {
                         instruction.publication().eventId());
                 return blocked(scope, instruction);
             });
-            if (stopped.isPresent()) {
-                withdrawn = stopped;
+            if (old || stopped.isPresent()) {
+                if (!old && stopped.equals(Optional.of(FollowGuard.UNKNOWN)) && !waitedOut(instruction)) {
+                    return instruction;
+                }
+                withdrawn =
+                        old || stopped.equals(Optional.of(FollowGuard.UNKNOWN)) ? Optional.of(AUTHORITY_WAIT) : stopped;
             }
         }
         if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
+            var origin = transaction.readOnly(() -> guard.originOf(instruction.id()));
+            origin.ifPresent(found -> ask(scope, () -> guard.asks(scope, found)));
             var sending = transaction.call(() -> {
                 store.control(
                         scope,
                         instruction.profileId(),
                         instruction.publication().eventId());
-                return guard.beforeSending(scope, instruction.id(), touched(instruction), now());
+                return old
+                        ? new FollowGuard.Sending(guard.sent(instruction.id()), Optional.of(AUTHORITY_WAIT))
+                        : guard.beforeSending(scope, instruction.id(), touched(instruction), now());
             });
             if (sending.refusal().isPresent()) {
+                String why = sending.refusal().get();
+                if (FollowGuard.UNKNOWN.equals(why)) {
+                    if (!waitedOut(instruction)) {
+                        return instruction;
+                    }
+                    why = AUTHORITY_WAIT;
+                }
                 if (!sending.again()) {
-                    Instruction refused = instruction.failed(sending.refusal().get());
+                    Instruction refused = instruction.failed(why);
                     return transaction.call(() -> settle(scope, refused, actor));
                 }
-                withdrawn = sending.refusal();
+                withdrawn = Optional.of(why);
             }
         }
         Publications.Outcome outcome;
@@ -389,13 +505,31 @@ public class InstructionService {
             if (unknown.kind() != ErrorKind.UNAVAILABLE) {
                 throw unknown;
             }
-            return instruction;
+            // A price that the fence has not admitted for so long is not to go on offer when it does again.
+            if (withdrawn.isPresent() || !"FENCE_UNCONFIRMED".equals(unknown.code()) || !waitedOut(instruction)) {
+                return instruction;
+            }
+            withdrawn = Optional.of(AUTHORITY_WAIT);
+            try {
+                outcome = publications.withdraw(scope, instruction);
+            } catch (Problem stillUnknown) {
+                if (stillUnknown.kind() != ErrorKind.UNAVAILABLE) {
+                    throw stillUnknown;
+                }
+                return instruction;
+            }
         }
+        return conclude(scope, instruction, outcome, withdrawn.orElse(null), actor);
+    }
+
+    /** @param withdrawn why the publication was taken back, null when it was asked for */
+    private Instruction conclude(
+            Scope scope, Instruction instruction, Publications.Outcome outcome, String withdrawn, String actor) {
         // A withdrawal that was in time is recorded with its reason; one that was not leaves the publication applied.
-        if (withdrawn.isPresent()
+        if (withdrawn != null
                 && outcome instanceof Publications.Outcome.Refused refused
                 && "WITHDRAWN".equals(refused.code())) {
-            outcome = new Publications.Outcome.Refused(withdrawn.get());
+            outcome = new Publications.Outcome.Refused(withdrawn);
         }
         Instruction settled = switch (outcome) {
             case Publications.Outcome.Published published -> instruction.applied();
@@ -407,6 +541,9 @@ public class InstructionService {
     private Instruction settle(Scope scope, Instruction settled, String actor) {
         if (!store.settle(scope, settled, actor)) {
             return store.byId(scope, settled.id()).orElseThrow(Problem::notFound);
+        }
+        if (AUTHORITY_WAIT.equals(settled.refusalCode())) {
+            store.endedWaiting(scope, settled.id());
         }
         release(scope, settled);
         facts.settled(scope, settled);
@@ -494,28 +631,30 @@ public class InstructionService {
         if (instruction.publication() != null && instruction.receivedAt().isBefore(now().minus(RESUMABLE_UNPRICED))) {
             return decide(scope, instruction.rejected(EXPIRED, now()), actor);
         }
-        if (instruction.type() == Instruction.Type.RECALCULATION) {
-            Optional<String> stopped = transaction.call(() -> {
-                store.control(
-                        scope,
-                        instruction.profileId(),
-                        instruction.publication().eventId());
-                return blocked(scope, instruction);
-            });
-            if (stopped.isPresent()) {
-                return decide(scope, instruction.rejected(stopped.get(), now()), actor, true);
-            }
-        }
-        if (instruction.type() == Instruction.Type.FOLLOW_SOURCE) {
+        if (automatic(instruction)) {
             // A lock or a newer decision since the instruction was recorded keeps it from being priced at all.
+            var origin = instruction.type() == Instruction.Type.FOLLOW_SOURCE
+                    ? transaction.readOnly(() -> guard.originOf(instruction.id()))
+                    : Optional.<FollowOrigin>empty();
+            ask(
+                    scope,
+                    () -> origin.map(found -> guard.asks(scope, found))
+                            .orElseGet(() -> guard.asks(scope, instruction)));
             Optional<String> refusal = transaction.call(() -> {
                 store.control(
                         scope,
                         instruction.profileId(),
                         instruction.publication().eventId());
-                return guard.overtaken(scope, instruction.id(), touched(instruction), now());
+                return instruction.type() == Instruction.Type.FOLLOW_SOURCE
+                        ? guard.overtaken(scope, instruction.id(), touched(instruction), now())
+                        : blocked(scope, instruction);
             });
             if (refusal.isPresent()) {
+                if (refusal.equals(Optional.of(FollowGuard.UNKNOWN))) {
+                    return waitedOut(instruction)
+                            ? decide(scope, instruction.rejected(AUTHORITY_WAIT, now()), actor, true)
+                            : instruction;
+                }
                 return decide(scope, instruction.rejected(refusal.get(), now()), actor, true);
             }
         }
@@ -605,6 +744,9 @@ public class InstructionService {
                 return first;
             }
             if (decided.state() == Instruction.State.REJECTED) {
+                if (AUTHORITY_WAIT.equals(decided.refusalCode())) {
+                    store.endedWaiting(scope, decided.id());
+                }
                 release(scope, decided);
             }
             facts.decided(scope, decided);

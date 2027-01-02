@@ -4,15 +4,18 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.LockStore;
+import com.ebenyra.tradingoperations.application.port.PersonAuthority;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.FollowOrigin;
 import com.ebenyra.tradingoperations.domain.FollowRule;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.Lock;
+import com.ebenyra.tradingoperations.domain.Work;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BiPredicate;
 
 /**
  * Why a followed price may not go on offer. The authoritative question is asked in a transaction that holds the control
@@ -23,14 +26,19 @@ public class FollowGuard {
     private final LockStore locks;
     private final FollowStore follows;
     private final FamilyStore families;
-    private final BiPredicate<String, List<Scope>> authorized;
+    private final Standing standing;
 
-    public FollowGuard(
-            LockStore locks, FollowStore follows, FamilyStore families, BiPredicate<String, List<Scope>> authorized) {
+    static final String DENIED = "AUTHOR_NOT_AUTHORIZED";
+    static final String UNKNOWN = "AUTHORITY_UNKNOWN";
+
+    /** Work whose responsible person is to be asked about, and in which books. */
+    record Ask(Work work, List<Scope> in) {}
+
+    public FollowGuard(LockStore locks, FollowStore follows, FamilyStore families, Standing standing) {
         this.locks = locks;
         this.follows = follows;
         this.families = families;
-        this.authorized = authorized;
+        this.standing = standing;
     }
 
     /** Whether a lock holds any of the markets now. */
@@ -50,24 +58,80 @@ public class FollowGuard {
             return Optional.of("LOCKED");
         }
         var publication = instruction.publication();
+        boolean unknown = false;
         for (var used : publication.families()) {
-            boolean current = families.latest(
+            var current = families.latest(
                             scope,
                             instruction.profileId(),
                             publication.eventId(),
                             used.templateId(),
                             used.periodCode(),
                             used.conditions())
-                    .filter(config -> config.version() == used.version())
-                    .isPresent();
-            if (!current) {
+                    .filter(config -> config.version() == used.version());
+            if (current.isEmpty()) {
                 return Optional.of("FAMILY_CHANGED");
             }
-            if (!authorized.test(used.author(), List.of(scope))) {
-                return Optional.of("AUTHOR_NOT_AUTHORIZED");
+            // Taking the lines of a stopped family away is protective and asks no authority.
+            if (!current.get().enabled()) {
+                continue;
             }
+            var verdict = standing.verdict(scope, Work.family(current.get()), used.author(), List.of(scope));
+            if (verdict == PersonAuthority.Answer.DENIED) {
+                return Optional.of(DENIED);
+            }
+            unknown = unknown || verdict == PersonAuthority.Answer.UNKNOWN;
         }
-        return Optional.empty();
+        return unknown ? Optional.of(UNKNOWN) : Optional.empty();
+    }
+
+    /** What is to be asked before a recalculation is judged. Inside a transaction. */
+    List<Ask> asks(Scope scope, Instruction instruction) {
+        var publication = instruction.publication();
+        List<Ask> asks = new ArrayList<>();
+        for (var used : publication.families()) {
+            families.latest(
+                            scope,
+                            instruction.profileId(),
+                            publication.eventId(),
+                            used.templateId(),
+                            used.periodCode(),
+                            used.conditions())
+                    .filter(config -> config.version() == used.version() && config.enabled())
+                    .ifPresent(config -> asks.add(new Ask(Work.family(config), List.of(scope))));
+        }
+        return asks;
+    }
+
+    /** What is to be asked before a followed price is judged. Inside a transaction. */
+    List<Ask> asks(Scope scope, FollowOrigin origin) {
+        return follows.rule(scope, origin.profileId(), origin.eventId())
+                .filter(rule -> rule.version() == origin.ruleVersion())
+                .map(rule -> List.of(ask(scope, rule)))
+                .orElse(List.of());
+    }
+
+    static Ask ask(Scope scope, FollowRule rule) {
+        var source = rule.source();
+        return new Ask(
+                Work.rule(rule.profileId(), rule.eventId(), rule.version()),
+                source.kind() == FollowRule.Kind.BOOK
+                        ? List.of(scope, new Scope(scope.tenantId(), source.bookId()))
+                        : List.of(scope));
+    }
+
+    /** Asks the identity owner. Never inside a transaction. */
+    void ask(Scope scope, List<Ask> asks) {
+        asks.forEach(one -> standing.ask(scope, one.work(), one.in()));
+    }
+
+    Optional<FollowOrigin> originOf(UUID instructionId) {
+        return follows.origin(instructionId);
+    }
+
+    /** The person that a new instruction of the rule names. Inside a transaction. */
+    Attribution responsible(Scope scope, FollowRule rule) {
+        return standing.responsible(scope, Work.rule(rule.profileId(), rule.eventId(), rule.version()))
+                .orElse(null);
     }
 
     Optional<String> refusal(Scope scope, FollowOrigin origin, List<UUID> marketIds, Instant now) {
@@ -76,13 +140,11 @@ public class FollowGuard {
         if (current.isEmpty()) {
             return Optional.of("RULE_CHANGED");
         }
-        // A rule acts with its author's authority only for as long as the author has it.
-        var source = current.get().source();
-        List<Scope> scopes = source.kind() == FollowRule.Kind.BOOK
-                ? List.of(scope, new Scope(scope.tenantId(), source.bookId()))
-                : List.of(scope);
-        if (!authorized.test(current.get().actor(), scopes)) {
-            return Optional.of("AUTHOR_NOT_AUTHORIZED");
+        // A rule acts with the authority of the person responsible for it, and only for as long as they have it.
+        var asked = ask(scope, current.get());
+        var verdict = standing.verdict(scope, asked.work(), current.get().actor(), asked.in());
+        if (verdict == PersonAuthority.Answer.DENIED) {
+            return Optional.of(DENIED);
         }
         if (origin.expiresAt() != null && !origin.expiresAt().isAfter(now)) {
             return Optional.of("PROPOSAL_EXPIRED");
@@ -99,7 +161,8 @@ public class FollowGuard {
         }
         return follows.instructedByTrader(scope, origin.profileId(), marketIds)
                 .filter(at -> !at.isBefore(origin.oldestObservedAt()))
-                .map(at -> "SUPERSEDED_BY_TRADER");
+                .map(at -> "SUPERSEDED_BY_TRADER")
+                .or(() -> verdict == PersonAuthority.Answer.UNKNOWN ? Optional.of(UNKNOWN) : Optional.empty());
     }
 
     List<UUID> controlled(FollowRule rule) {
@@ -115,6 +178,10 @@ public class FollowGuard {
         return follows.origin(instructionId)
                 .map(origin -> refusal(scope, origin, marketIds, now))
                 .orElseThrow(() -> new IllegalStateException("A followed instruction has no origin"));
+    }
+
+    boolean sent(UUID instructionId) {
+        return follows.sent(instructionId);
     }
 
     /**

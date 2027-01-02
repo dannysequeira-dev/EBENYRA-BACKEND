@@ -4,6 +4,7 @@ import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.LineProfileStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.LineProfile;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -33,7 +34,21 @@ public class LineProfileService {
             String name,
             boolean active,
             long expectedVersion,
-            String reason) {}
+            String reason,
+            Attribution originator) {
+        /** A command of a workload, which no person is behind. */
+        public Command(
+                Scope scope,
+                String actor,
+                UUID profileId,
+                LineProfile.Kind kind,
+                String name,
+                boolean active,
+                long expectedVersion,
+                String reason) {
+            this(scope, actor, profileId, kind, name, active, expectedVersion, reason, null);
+        }
+    }
 
     public record Profiles(List<LineProfile> data) {
         public Profiles {
@@ -79,7 +94,7 @@ public class LineProfileService {
                     throw Problem.conflict("MAIN_PROFILE_EXISTS", "The book already has a MAIN profile");
                 }
             }
-            profiles.add(command.scope(), next);
+            profiles.add(command.scope(), next, command.originator());
             return next;
         });
     }

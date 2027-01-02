@@ -1,10 +1,12 @@
 package com.ebenyra.tradingoperations.application.port;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.HistoryQuery;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MainLine;
+import com.ebenyra.tradingoperations.domain.Priced;
 import com.ebenyra.tradingoperations.domain.Transition;
 import java.time.Instant;
 import java.util.List;
@@ -14,7 +16,16 @@ import java.util.UUID;
 public interface InstructionStore {
 
     /** False when the key is taken already. */
-    boolean insert(Scope scope, Instruction instruction);
+    boolean insert(Scope scope, Instruction instruction, Attribution by);
+
+    /** The reference of the person behind the instruction, if there is one. */
+    Optional<String> originator(UUID instructionId);
+
+    /** Records that it ended because waiting for authority or for the publication fence had its end. */
+    void endedWaiting(Scope scope, UUID instructionId);
+
+    /** Prices of recent instructions of the profile and event that ended so and were never on offer. */
+    List<Priced> abandoned(Scope scope, UUID profileId, UUID eventId);
 
     Optional<Instruction> byKey(Scope scope, String idempotencyKey);
 

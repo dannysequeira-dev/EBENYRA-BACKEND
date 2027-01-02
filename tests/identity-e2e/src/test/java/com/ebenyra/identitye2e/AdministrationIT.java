@@ -62,7 +62,13 @@ class AdministrationIT {
 
     private IdentityStack.Response decide(Staff staff, IdentityStack.Response pending) {
         assertThat(pending.text("status")).as(pending.body().toString()).isEqualTo("PENDING");
-        return send(staff, "/changes/" + pending.text("changeId") + "/decision", body("approve", true));
+        String change = pending.text("changeId");
+        // The decision states the scope of the change, as the edge binds it.
+        UUID tenant = stack.tenantOfChange(change);
+        return send(
+                staff,
+                "/changes/" + change + "/decision",
+                tenant == null ? body("approve", true) : body("approve", true, "tenantId", tenant.toString()));
     }
 
     private static void applied(IdentityStack.Response response) {
@@ -341,6 +347,19 @@ class AdministrationIT {
 
         var lift = send(tenant.one(), "/restrictions/" + restriction + "/lifting", body("tenantId", org.tenant()));
         assertThat(decide(tenant.one(), lift).code()).isEqualTo("FORBIDDEN");
+        // A decision that states another scope than the change has, or none, does not see it.
+        String decision = "/changes/" + lift.text("changeId") + "/decision";
+        assertThat(send(
+                                tenant.two(),
+                                decision,
+                                body(
+                                        "approve",
+                                        true,
+                                        "tenantId",
+                                        UUID.randomUUID().toString()))
+                        .code())
+                .isEqualTo("NOT_FOUND");
+        assertThat(send(tenant.two(), decision, body("approve", true)).code()).isEqualTo("NOT_FOUND");
         applied(decide(tenant.two(), lift));
         AuthorityFixture.expect(AuthorityFixture.change(stack, traders.get(0), org, "trading:instruct"), 200, "");
     }

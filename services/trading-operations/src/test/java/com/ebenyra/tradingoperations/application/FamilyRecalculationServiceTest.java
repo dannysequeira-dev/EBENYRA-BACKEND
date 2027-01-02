@@ -8,15 +8,13 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.ebenyra.common.application.ports.AdmissionMode;
-import com.ebenyra.common.application.ports.AdmittedContext;
-import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
+import com.ebenyra.tradingoperations.application.port.PersonAuthority;
 import com.ebenyra.tradingoperations.application.port.RecalculationReads;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
 import com.ebenyra.tradingoperations.domain.EventControl;
@@ -32,8 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -65,38 +61,11 @@ class FamilyRecalculationServiceTest {
             definitions,
             mock(SuspensionStore.class),
             new Direct(),
-            new FollowGuard(mock(LockStore.class), mock(FollowStore.class), mock(FamilyStore.class), (who, on) -> true),
+            new FollowGuard(
+                    mock(LockStore.class), mock(FollowStore.class), mock(FamilyStore.class), Standings.granting()),
             Clock.fixed(APPLIED.plusSeconds(10), ZoneOffset.UTC),
-            (author, scopes) -> authorized,
+            new Standings(() -> authorized ? PersonAuthority.Answer.AUTHORIZED : PersonAuthority.Answer.DENIED),
             10);
-
-    /** Runs the work at once. */
-    private static final class Direct implements UnitOfWork {
-        @Override
-        public <T> T required(Function<Transaction, T> work) {
-            return work.apply(() -> {});
-        }
-
-        @Override
-        public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
-            throw new IllegalStateException("No recovery fence here");
-        }
-
-        @Override
-        public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
-            throw new IllegalStateException("No recovery fence here");
-        }
-
-        @Override
-        public <T> T readOnly(Supplier<T> work) {
-            return work.get();
-        }
-
-        @Override
-        public <T> T snapshot(Supplier<T> work) {
-            return work.get();
-        }
-    }
 
     /** A typed main line and a derived one, published under policy 1 and version 1 of the model. */
     private void offered(long policyInForce, int coveringVersion, long configured) {

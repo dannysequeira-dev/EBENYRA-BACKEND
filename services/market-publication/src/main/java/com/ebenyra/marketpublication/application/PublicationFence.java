@@ -38,6 +38,12 @@ public class PublicationFence {
         public Settings {
             books = List.copyOf(books);
             exempt = Set.copyOf(exempt);
+            if (enabled && books.isEmpty()) {
+                throw new IllegalStateException("An enabled fence names its books: otherwise no book ever publishes");
+            }
+            if (enabled && books.stream().anyMatch(exempt::contains)) {
+                throw new IllegalStateException("A book is fenced or exempt, never both");
+            }
         }
     }
 

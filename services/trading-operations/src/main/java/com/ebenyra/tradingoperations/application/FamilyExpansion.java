@@ -8,10 +8,12 @@ import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.LinePrices;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
+import com.ebenyra.tradingoperations.application.port.PersonAuthority;
 import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
+import com.ebenyra.tradingoperations.domain.Work;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,6 +36,7 @@ public class FamilyExpansion {
     private final LinePrices prices;
     private final InstructionStore instructions;
     private final UnitOfWork transaction;
+    private final Standing standing;
 
     public FamilyExpansion(
             FamilyStore families,
@@ -41,7 +44,9 @@ public class FamilyExpansion {
             FamilyMarkets markets,
             LinePrices prices,
             InstructionStore instructions,
-            UnitOfWork transaction) {
+            UnitOfWork transaction,
+            Standing standing) {
+        this.standing = standing;
         this.families = families;
         this.definitions = definitions;
         this.markets = markets;
@@ -66,7 +71,10 @@ public class FamilyExpansion {
         List<MarketChange> expanded = new ArrayList<>(wanted.markets());
         Set<UUID> priced = new HashSet<>();
         wanted.markets().forEach(change -> priced.add(change.marketId()));
-        for (Main main : mains) {
+        // A family whose responsible person cannot be confirmed counts as a family without lines.
+        List<Main> lined =
+                mains.stream().filter(main -> usable(scope, main.config())).toList();
+        for (Main main : lined) {
             expanded.addAll(lines(scope, wanted, main, priced));
         }
         Set<UUID> withdrawn = new LinkedHashSet<>(publication.withdrawnMarketIds());
@@ -81,7 +89,7 @@ public class FamilyExpansion {
         var instruction = wanted.expanded(
                 expanded,
                 List.copyOf(withdrawn),
-                mains.stream()
+                lined.stream()
                         .map(main -> new Instruction.FamilyUsed(
                                 main.config().templateId(),
                                 main.config().periodCode(),
@@ -99,6 +107,17 @@ public class FamilyExpansion {
             }
         }
         return assigning(instruction, inFamilies, mains);
+    }
+
+    /** Whether lines may be priced for the family. A stopped one has none, and nobody is asked about it. */
+    private boolean usable(Scope scope, FamilyConfig config) {
+        if (!config.enabled() || config.above() + config.below() == 0) {
+            return true;
+        }
+        var work = Work.family(config);
+        standing.ask(scope, work, List.of(scope));
+        return transaction.readOnly(() -> standing.verdict(scope, work, config.actor(), List.of(scope)))
+                == PersonAuthority.Answer.AUTHORIZED;
     }
 
     /**

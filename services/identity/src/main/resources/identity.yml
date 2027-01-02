@@ -76,6 +76,11 @@ ebenyra:
           - "identity:security-chain.read"
           - "identity:player-security.read"
           - "identity:standing-authority"
+      # S13 reads the keys and asks about the person responsible for a rule or family.
+      trading-operations:
+        token-sha256: ${EBENYRA_CALLER_TRADING_OPERATIONS_SHA256:0000000000000000000000000000000000000000000000000000000000000009}
+        permissions:
+          - "identity:standing-authority"
   identity:
     # No default: the operator states it, and raises it first when restoring.
     security-epoch-floor: ${EBENYRA_SECURITY_EPOCH_FLOOR}
@@ -140,6 +145,9 @@ ebenyra:
         - "players:recovery.release"
         # Asked beside players:close for a protective closure.
         - "players:restrict.protective"
+      trading-operations:
+        - "trading:instruct"
+        - "trading:publish"
     # What the gateway may ask a context for, by owner (C5). ebenyra.identity.askers.<caller> is what a service may ask
     # standing authority about.
     presenters:
@@ -152,6 +160,12 @@ ebenyra:
           experience-query:
             - "experience:read"
             - "trading:ticker"
+          trading-operations:
+            - "trading:read"
+            - "trading:instruct"
+            - "trading:publish"
+            - "trading:protect"
+            - "trading:configure"
           tenancy-policy:
             - "tenancy:tenant.write"
             - "tenancy:org.write"

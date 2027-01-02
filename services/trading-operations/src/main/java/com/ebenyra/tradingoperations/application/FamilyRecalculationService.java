@@ -8,14 +8,17 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
+import com.ebenyra.tradingoperations.application.port.PersonAuthority;
 import com.ebenyra.tradingoperations.application.port.RecalculationReads;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import com.ebenyra.tradingoperations.domain.Instruction;
 import com.ebenyra.tradingoperations.domain.MarketChange;
 import com.ebenyra.tradingoperations.domain.MarketDefinition;
 import com.ebenyra.tradingoperations.domain.Priced;
 import com.ebenyra.tradingoperations.domain.Suspension;
+import com.ebenyra.tradingoperations.domain.Work;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,7 +31,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -56,7 +58,7 @@ public class FamilyRecalculationService {
     private final UnitOfWork transaction;
     private final FollowGuard guard;
     private final Clock clock;
-    private final BiPredicate<String, List<Scope>> authorized;
+    private final Standing standing;
     private final int perPass;
     private int next;
     private final List<Instruction.State> outcomes = new ArrayList<>();
@@ -71,7 +73,7 @@ public class FamilyRecalculationService {
             UnitOfWork transaction,
             FollowGuard guard,
             Clock clock,
-            BiPredicate<String, List<Scope>> authorized,
+            Standing standing,
             int perPass) {
         this.instructions = instructions;
         this.store = store;
@@ -82,7 +84,7 @@ public class FamilyRecalculationService {
         this.transaction = transaction;
         this.guard = guard;
         this.clock = clock;
-        this.authorized = authorized;
+        this.standing = standing;
         this.perPass = perPass;
     }
 
@@ -202,6 +204,9 @@ public class FamilyRecalculationService {
             if (state != Instruction.State.FAILED && state != Instruction.State.REJECTED) {
                 return;
             }
+            if (BookBlocked.unauthorized(asked.get())) {
+                continue;
+            }
             if (BookBlocked.ended(asked.get())) {
                 blocked++;
                 lastBlocked = asked.get().decidedAt();
@@ -287,15 +292,34 @@ public class FamilyRecalculationService {
                 current.policy(),
                 current.board().eventRevision()));
         Set<String> mainFamilies = new HashSet<>();
+        Attribution person = null;
+        boolean configured = false;
+        boolean usable = false;
         for (Member member : members) {
             if (member.config() != null) {
-                // Automatic work acts with the authority of whoever configured the family, for as long as they have it.
-                if (!authorized.test(member.config().actor(), List.of(scope))) {
-                    LOG.warn("The author of a family of event {} may no longer publish", target.eventId());
-                    return Optional.empty();
+                // Automatic work acts with the authority of whoever is responsible for the family, for as long as they
+                // have it. The attempt is named by that person's entry, so that a takeover is asked anew.
+                var config = member.config();
+                var work = Work.family(config);
+                configured = true;
+                boolean authorized = !config.enabled();
+                if (config.enabled()) {
+                    standing.ask(scope, work, List.of(scope));
+                    authorized =
+                            transaction.readOnly(() -> standing.verdict(scope, work, config.actor(), List.of(scope)))
+                                    == PersonAuthority.Answer.AUTHORIZED;
                 }
-                basis.add(member.config().version());
-                basis.add(covering(scope, member.config().modelId(), current).orElse(0));
+                var responsible = transaction
+                        .readOnly(() -> standing.responsible(scope, work))
+                        .orElse(null);
+                if (authorized) {
+                    usable = true;
+                    person = person == null ? responsible : person;
+                }
+                basis.add(config.version());
+                basis.add(authorized);
+                basis.add(responsible == null ? "" : responsible.decisionId() + "/" + responsible.subject());
+                basis.add(covering(scope, config.modelId(), current).orElse(0));
             }
             basis.add(suspensions
                     .find(scope, target.profileId(), member.marketId())
@@ -305,8 +329,15 @@ public class FamilyRecalculationService {
             if (held.derived()) {
                 continue;
             }
-            // A newer price that was never published, or one that lapsed, is for its trader to decide.
-            if (held.version() != member.published().version()
+            // A newer price that was never published, or one that lapsed, is for its trader to decide. A price that
+            // only
+            // an instruction made which ended for want of authority does not count as one.
+            boolean abandoned = held.version() != member.published().version()
+                    && transaction.readOnly(() -> store.abandoned(scope, target.profileId(), target.eventId())).stream()
+                            .anyMatch(price ->
+                                    price.marketId().equals(member.marketId()) && price.version() == held.version());
+            // What it carries over expires as it did before, so a lapsed price stays with its trader.
+            if (held.version() != member.published().version() && !abandoned
                     || !held.validUntil().isAfter(now())) {
                 LOG.debug("Event {} has a main line that was not left as published", target.eventId());
                 return Optional.empty();
@@ -350,6 +381,7 @@ public class FamilyRecalculationService {
                     null));
         }
         if (changes.isEmpty()
+                || configured && !usable
                 || guard.locked(
                         scope,
                         target.profileId(),
@@ -372,7 +404,8 @@ public class FamilyRecalculationService {
                 Instruction.Type.RECALCULATION,
                 current.policy(),
                 changes,
-                new Instruction.Publication(target.eventId(), current.board().revision(), gone, null)));
+                new Instruction.Publication(target.eventId(), current.board().revision(), gone, null),
+                person));
     }
 
     private Instant now() {

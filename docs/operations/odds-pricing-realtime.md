@@ -187,8 +187,51 @@ S01. Enable it only after S13 runs a version that handles `409 BOOK_BLOCKED`. `5
 was answered for 10 s, also just after a start; alert `PublicationFenceNotPulled`. Taking off, suspending, closing and
 withdrawing never depend on the fence.
 
+Further conditions before enabling it: a priced instruction that a fence or an outage holds is retried for at most
+60 s and is then withdrawn with `AUTHORITY_WAIT` (a person gives it again; automatic work prices anew), so that no
+older price is published when the owner returns. An enabled fence without books, or with a book that is also exempt,
+does not start.
+
 While identity is down nobody signs in. A book is then taken off with the takedown credential, on the internal network
 only: set `EBENYRA_CALLER_TAKEDOWN_SHA256`, one `tenantId/bookId` in `EBENYRA_CALLER_TAKEDOWN_SCOPES` and
 `EBENYRA_CALLER_TAKEDOWN_EXPIRES_AT`, record the named holder, and send
 `POST /internal/v1/board/takedown` with `tenantId`, `bookId` and `reason`; repeat with `after` set to `next` until it
 is empty, and check `GET /internal/v1/board/live`. Every use alerts. Remove the credential afterwards.
+
+## People on S13: cutover and rollback (Spec 012)
+
+A rule or family has a responsible person only through the route of people. Until the window ends, work without one
+keeps the check of its configured author (`EBENYRA_AUTHORS_WITHOUT_PERSON`, default `true`).
+
+1. Inventory the active rules and families by author, on the database with the read-only role:
+
+   ```sql
+   SELECT 'rule' AS kind, tenant_id, book_id, content->>'actor' AS author, count(*)
+     FROM (SELECT DISTINCT ON (tenant_id, book_id, profile_id, event_id) * FROM trading_follow_rule
+           ORDER BY tenant_id, book_id, profile_id, event_id, version DESC) r
+    WHERE active AND expires_at > now() GROUP BY 1, 2, 3, 4
+   UNION ALL
+   SELECT 'family', tenant_id, book_id, actor, count(*)
+     FROM (SELECT DISTINCT ON (tenant_id, book_id, profile_id, event_id, template_id, period_code, conditions) *
+             FROM trading_family_config
+           ORDER BY tenant_id, book_id, profile_id, event_id, template_id, period_code, conditions, version DESC) f
+    WHERE enabled GROUP BY 1, 2, 3, 4;
+   ```
+
+2. Deploy S13 with both callers: the operations credential and the gateway (`EBENYRA_CALLER_EDGE_SHA256`,
+   `EBENYRA_IDENTITY_URL`, `EBENYRA_IDENTITY_TOKEN`). Confirm with a synthetic tenant.
+3. Add `trading` to `EBENYRA_DELEGATED_GROUPS` of the gateway (with `EBENYRA_TRADING_URL` and `EBENYRA_TRADING_TOKEN`), together with
+   the client, away from matches.
+4. Traders read `GET /staff/v1/trading/standing-work` and take over what stays, at most 100 items at once.
+5. Set `EBENYRA_AUTHORS_WITHOUT_PERSON=false`. What nobody took over stops and is listed as `NEEDS_CONFIRMATION`.
+6. Remove the operations entry only when the checkpoint is accepted (not before).
+
+**Rollback** (possible until step 6, with the client, by removing `trading` from `EBENYRA_DELEGATED_GROUPS`). An earlier image would run waiting work again under its old
+author. First stop every item of `state=NEEDS_CONFIRMATION` with the stop command of the old caller (`active: false`
+on the follow rule, `enabled: false` on the family), then run
+`sh scripts/trading-rollback-check.sh tenantId/bookId ...` for every book; roll back only when it ends with 0. Rules
+written by people stop on the earlier image because it knows no such author. Columns and tables stay.
+
+**Alert `TradingAutomaticPricingPaused`.** The authority of a responsible person cannot be told for 10 s, so rules and
+families wait. Check S02. A priced instruction that waited 60 s is withdrawn; protective commands keep working. Grafana
+delivers it to the synthetic `desk-receiver` of the sandbox; a real desk channel is not configured.

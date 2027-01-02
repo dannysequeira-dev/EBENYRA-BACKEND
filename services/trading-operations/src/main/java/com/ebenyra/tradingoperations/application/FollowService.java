@@ -12,6 +12,7 @@ import com.ebenyra.tradingoperations.application.port.FollowStore;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.FamilyConfig;
 import com.ebenyra.tradingoperations.domain.FollowOrigin;
 import com.ebenyra.tradingoperations.domain.FollowRule;
@@ -131,6 +132,8 @@ public class FollowService {
 
     private void follow(Scope scope, FollowRule rule) {
         String inputs = "";
+        // Asked before each rule: a pass lasts longer than an answer holds.
+        guard.ask(scope, List.of(FollowGuard.ask(scope, rule)));
         try {
             Map<UUID, Observation> observed =
                     rule.source().kind() == FollowRule.Kind.PROVIDER ? proposed(scope, rule) : applied(scope, rule);
@@ -168,9 +171,14 @@ public class FollowService {
             // Asked again when the instruction is recorded; asking here spares the owners what cannot be used.
             var refusal = transaction.readOnly(() -> guard.refusal(scope, origin, guard.controlled(rule), now()));
             if (refusal.isPresent()) {
+                // The rule waits; nothing is recorded, so the same input is asked again.
+                if (refusal.get().equals(FollowGuard.UNKNOWN)) {
+                    return;
+                }
                 throw new Skipped(refusal.get());
             }
-            instructions.follow(command(scope, rule, key, observed), origin);
+            var person = transaction.readOnly(() -> guard.responsible(scope, rule));
+            instructions.follow(command(scope, rule, key, observed, person), origin);
         } catch (Skipped skipped) {
             skip(scope, rule, inputs, skipped.getMessage());
         } catch (Problem problem) {
@@ -199,7 +207,7 @@ public class FollowService {
             if (asked.isEmpty()) {
                 return Optional.of(key);
             }
-            if (!BookBlocked.ended(asked.get())) {
+            if (!BookBlocked.ended(asked.get()) && !BookBlocked.unauthorized(asked.get())) {
                 return Optional.empty();
             }
             key = base + "-b" + number;
@@ -213,7 +221,7 @@ public class FollowService {
     }
 
     private InstructionService.Command command(
-            Scope scope, FollowRule rule, String key, Map<UUID, Observation> observed) {
+            Scope scope, FollowRule rule, String key, Map<UUID, Observation> observed, Attribution person) {
         List<MarketChange> changes = new ArrayList<>();
         List<Instruction.Move> moves = new ArrayList<>();
         Set<UUID> withdrawn = new LinkedHashSet<>();
@@ -281,7 +289,8 @@ public class FollowService {
                         reads.boardRevision(scope, rule.eventId()),
                         List.copyOf(withdrawn),
                         null,
-                        moves));
+                        moves),
+                person);
     }
 
     private record Target(UUID marketId, int revision, String line) {}

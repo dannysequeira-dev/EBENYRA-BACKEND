@@ -202,3 +202,16 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, service: player-account}
             exp_annotations: {summary: "player-account holds a protective request without a case"}
+  - interval: 1m
+    input_series:
+      - series: 'ebenyra_trading_authority_unknown_seconds{service="trading-operations"}'
+        values: '0 5 30'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TradingAutomaticPricingPaused
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: TradingAutomaticPricingPaused
+        exp_alerts:
+          - exp_labels: {severity: critical, desk: trading, service: trading-operations}
+            exp_annotations: {summary: "trading-operations has paused automatic pricing: the authority of a responsible person cannot be told"}

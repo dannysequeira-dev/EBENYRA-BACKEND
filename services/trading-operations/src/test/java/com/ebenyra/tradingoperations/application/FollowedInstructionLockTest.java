@@ -8,9 +8,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.ebenyra.common.application.ports.AdmissionMode;
-import com.ebenyra.common.application.ports.AdmittedContext;
-import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
@@ -33,8 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 /** A lock set while a followed instruction is still on its way. */
@@ -59,38 +54,10 @@ class FollowedInstructionLockTest {
             mock(MarketDefinitions.class),
             new Direct(),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new FollowGuard(locks, follows, mock(FamilyStore.class), (author, scopes) -> true),
+            new FollowGuard(locks, follows, mock(FamilyStore.class), Standings.granting()),
             // No family is configured here, so the instruction stays as it was asked.
             mock(FamilyExpansion.class, call -> call.getArgument(1)),
             Profiles.anyIsRegistered());
-
-    /** Runs the work at once; this service admits nothing under a recovery fence. */
-    private static final class Direct implements UnitOfWork {
-        @Override
-        public <T> T required(Function<Transaction, T> work) {
-            return work.apply(() -> {});
-        }
-
-        @Override
-        public <T> T admitted(AdmissionMode mode, Function<Transaction, T> work) {
-            throw new IllegalStateException("No recovery fence here");
-        }
-
-        @Override
-        public <T> T admittedWith(AdmissionMode mode, Function<AdmittedContext, T> work) {
-            throw new IllegalStateException("No recovery fence here");
-        }
-
-        @Override
-        public <T> T readOnly(Supplier<T> work) {
-            return work.get();
-        }
-
-        @Override
-        public <T> T snapshot(Supplier<T> work) {
-            return work.get();
-        }
-    }
 
     private static Instruction followed() {
         var change = new MarketChange(

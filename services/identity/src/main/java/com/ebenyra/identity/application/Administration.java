@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -197,8 +198,12 @@ public class Administration {
                 });
     }
 
-    /** The decision of the second person; both are judged again. */
-    public Map<String, Object> decide(Call call, String handle, UUID changeId, boolean approve) {
+    /**
+     * The decision of the second person; both are judged again.
+     *
+     * @param stated the tenant that the decider states to act on, null for the platform
+     */
+    public Map<String, Object> decide(Call call, String handle, UUID stated, UUID changeId, boolean approve) {
         Governance.Change[] locked = new Governance.Change[1];
         return send(actors.command(
                 call,
@@ -214,6 +219,14 @@ public class Administration {
                 actor -> {
                     Governance.Change change = locked[0];
                     ChangeKind kind = kinds.get(change.kind());
+                    // A change of another scope than the stated one is not seen from here, nor one that reaches beyond
+                    // it.
+                    if (!Objects.equals(stated, change.tenantId())
+                            || stated != null
+                                    && !kind.tenants(change.tenantId(), change.payload()).stream()
+                                            .allMatch(tenant -> tenant == null || tenant.equals(stated))) {
+                        throw Denied.unseen("CHANGE_UNKNOWN");
+                    }
                     if (!"PENDING".equals(change.state())
                             || change.epoch() != actor.epoch()
                             || !change.expiresAt().isAfter(clock.instant())) {

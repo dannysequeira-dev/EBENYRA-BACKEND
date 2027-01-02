@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.FollowStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.FollowOrigin;
 import com.ebenyra.tradingoperations.domain.FollowRule;
 import java.sql.Timestamp;
@@ -51,14 +52,16 @@ public class JdbcFollowStore implements FollowStore {
     }
 
     @Override
-    public void add(Scope scope, FollowRule rule) {
+    public void add(Scope scope, FollowRule rule, Attribution by) {
         var source = rule.source();
         boolean book = source != null && source.kind() == FollowRule.Kind.BOOK;
-        target(scope, rule.profileId(), rule.eventId(), """
+        JdbcInstructionStore.Originators.bind(target(scope, rule.profileId(), rule.eventId(), """
                         INSERT INTO trading_follow_rule (tenant_id, book_id, profile_id, event_id, version, active,
-                            source_book_id, source_profile_id, source_event_id, expires_at, content)
+                            source_book_id, source_profile_id, source_event_id, expires_at, content, originator_kind,
+                            originator_ref, decision_id, grant_version)
                         VALUES (:tenant, :book, :profile, :event, :version, :active, :sourceBook, :sourceProfile,
-                            :sourceEvent, :expires, CAST(:content AS json))""")
+                            :sourceEvent, :expires, CAST(:content AS json), :originatorKind, :originatorRef, :decisionId,
+                            :grantVersion)"""), by)
                 .param("version", rule.version())
                 .param("active", rule.active())
                 .param("sourceBook", book ? source.bookId() : null, Types.OTHER)
@@ -103,6 +106,18 @@ public class JdbcFollowStore implements FollowStore {
     }
 
     @Override
+    public List<FollowRule> standing(Scope scope, Instant now) {
+        return jdbc.sql("SELECT content FROM " + LATEST + """
+                         WHERE tenant_id = :tenant AND book_id = :book AND active AND expires_at > :now
+                        ORDER BY profile_id, event_id LIMIT 200""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("now", Timestamp.from(now))
+                .query((row, n) -> json.readValue(row.getString("content"), FollowRule.class))
+                .list();
+    }
+
+    @Override
     public List<Following> following(Instant now, int offset, int limit) {
         return jdbc.sql("SELECT tenant_id, book_id, content FROM " + LATEST + """
                          WHERE active AND expires_at > :now
@@ -142,6 +157,7 @@ public class JdbcFollowStore implements FollowStore {
                         JOIN trading_instruction i ON i.id = f.instruction_id
                         WHERE f.tenant_id = :tenant AND f.book_id = :book AND f.profile_id = :profile
                             AND f.event_id = :event AND i.refusal_code IS DISTINCT FROM 'BOOK_BLOCKED'
+                            AND i.refusal_code IS DISTINCT FROM 'AUTHOR_NOT_AUTHORIZED' AND i.end_cause IS NULL
                         ORDER BY f.sequence DESC LIMIT 1""")
                 .query((row, n) -> json.readValue(row.getString("content"), FollowOrigin.class)
                         .inputs())

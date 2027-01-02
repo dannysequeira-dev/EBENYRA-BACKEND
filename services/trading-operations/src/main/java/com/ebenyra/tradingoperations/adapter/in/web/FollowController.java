@@ -2,9 +2,11 @@ package com.ebenyra.tradingoperations.adapter.in.web;
 
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.delegatedcontext.Originator;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.tradingoperations.application.FollowRuleService;
 import com.ebenyra.tradingoperations.application.LockService;
+import com.ebenyra.tradingoperations.application.TakeoverService;
 import com.ebenyra.tradingoperations.domain.FollowRule;
 import com.ebenyra.tradingoperations.domain.Lock;
 import java.util.ArrayList;
@@ -26,8 +28,10 @@ public class FollowController {
 
     private final LockService locks;
     private final FollowRuleService rules;
+    private final TakeoverService takeovers;
 
-    public FollowController(LockService locks, FollowRuleService rules) {
+    public FollowController(LockService locks, FollowRuleService rules, TakeoverService takeovers) {
+        this.takeovers = takeovers;
         this.locks = locks;
         this.rules = rules;
     }
@@ -77,8 +81,14 @@ public class FollowController {
 
     @PostMapping("/locks")
     public LockService.Changed lock(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody LockRequest request) {
-        caller.require("trading:instruct");
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = Originator.ATTRIBUTE, required = false) Originator originator,
+            @RequestBody LockRequest request) {
+        if (Boolean.TRUE.equals(request.locked())) {
+            Directions.requireProtect(caller);
+        } else {
+            caller.require("trading:instruct");
+        }
         Scope scope = caller.scope(request.tenantId(), request.bookId());
         if (request.locked() == null || request.expectedRevision() == null) {
             throw Problem.invalid("INVALID_REQUEST", "The state and the expected revision are required");
@@ -91,7 +101,8 @@ public class FollowController {
                 request.locked(),
                 request.durationSeconds(),
                 request.expectedRevision(),
-                request.reason()));
+                request.reason(),
+                Directions.by(originator)));
     }
 
     @GetMapping("/follow-rules")
@@ -107,10 +118,15 @@ public class FollowController {
 
     /** A rule puts prices on offer on its author's behalf, so it takes both grants, and both books when it follows one. */
     @PostMapping("/follow-rules")
-    public FollowRule follow(@RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody RuleRequest request) {
-        caller.require("trading:instruct");
-        // Stopping a rule needs no grant to publish.
-        if (!Boolean.FALSE.equals(request.active())) {
+    public FollowRule follow(
+            @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
+            @RequestAttribute(name = Originator.ATTRIBUTE, required = false) Originator originator,
+            @RequestBody RuleRequest request) {
+        // Stopping a rule only protects.
+        if (Boolean.FALSE.equals(request.active())) {
+            Directions.requireProtect(caller);
+        } else {
+            caller.require("trading:instruct");
             caller.require("trading:publish");
         }
         Scope scope = caller.scope(request.tenantId(), request.bookId());
@@ -120,8 +136,13 @@ public class FollowController {
         if (request.markets().stream().anyMatch(java.util.Objects::isNull)) {
             throw Problem.invalid("INVALID_REQUEST", "A market is missing");
         }
-        if (request.source() != null && request.source().bookId() != null) {
-            caller.scope(request.tenantId(), request.source().bookId());
+        var source = request.source();
+        if (source != null && source.bookId() != null) {
+            if (originator == null) {
+                caller.scope(request.tenantId(), source.bookId());
+            } else if (!source.bookId().equals(scope.bookId()) && !Boolean.FALSE.equals(request.active())) {
+                takeovers.requireSourceBook(new Scope(scope.tenantId(), source.bookId()), Directions.by(originator));
+            }
         }
         return rules.set(new FollowRuleService.Command(
                 scope,
@@ -134,6 +155,7 @@ public class FollowController {
                 request.markets(),
                 request.policyVersion(),
                 request.durationSeconds(),
-                request.reason()));
+                request.reason(),
+                Directions.by(originator)));
     }
 }

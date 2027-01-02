@@ -3,6 +3,7 @@ package com.ebenyra.tradingoperations.adapter.out.persistence;
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.EventControl;
 import com.ebenyra.tradingoperations.domain.HistoryQuery;
 import com.ebenyra.tradingoperations.domain.Instruction;
@@ -12,6 +13,7 @@ import com.ebenyra.tradingoperations.domain.Transition;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -36,12 +38,11 @@ public class JdbcInstructionStore implements InstructionStore {
     private static final String COLUMNS = "content, state, refusal_code, generation_id, prices, decided_at";
 
     @Override
-    public boolean insert(Scope scope, Instruction instruction) {
-        boolean inserted = statement(scope, """
-                                INSERT INTO trading_instruction (id, tenant_id, book_id, idempotency_key, state,
-                                    received_at, content)
-                                VALUES (:id, :tenant, :book, :key, 'RECEIVED', :received, CAST(:content AS json))
-                                ON CONFLICT DO NOTHING""")
+    public boolean insert(Scope scope, Instruction instruction, Attribution by) {
+        String sql = "INSERT INTO trading_instruction (id, tenant_id, book_id, idempotency_key, state, received_at,"
+                + " content, " + Originators.COLUMNS + ") VALUES (:id, :tenant, :book, :key, 'RECEIVED', :received,"
+                + " CAST(:content AS json), " + Originators.VALUES + ") ON CONFLICT DO NOTHING";
+        boolean inserted = Originators.bind(statement(scope, sql), by)
                         .param("id", instruction.id())
                         .param("key", instruction.idempotencyKey())
                         .param("received", Timestamp.from(instruction.receivedAt()))
@@ -60,6 +61,38 @@ public class JdbcInstructionStore implements InstructionStore {
             record(instruction, instruction.actor());
         }
         return inserted;
+    }
+
+    @Override
+    public Optional<String> originator(UUID instructionId) {
+        return jdbc.sql("SELECT originator_ref FROM trading_instruction WHERE id = :id AND originator_ref IS NOT NULL")
+                .param("id", instructionId)
+                .query(String.class)
+                .optional();
+    }
+
+    @Override
+    public void endedWaiting(Scope scope, UUID instructionId) {
+        statement(scope, """
+                        UPDATE trading_instruction SET end_cause = 'AUTHORITY_WAIT'
+                        WHERE tenant_id = :tenant AND book_id = :book AND id = :id""").param("id", instructionId).update();
+    }
+
+    @Override
+    public List<Priced> abandoned(Scope scope, UUID profileId, UUID eventId) {
+        return statement(scope, "SELECT " + COLUMNS + """
+                         FROM trading_instruction
+                        WHERE tenant_id = :tenant AND book_id = :book AND end_cause = 'AUTHORITY_WAIT'
+                            AND generation_id IS NOT NULL AND content ->> 'profileId' = :profile
+                            AND content -> 'publication' ->> 'eventId' = :event
+                        ORDER BY sequence DESC LIMIT 5""")
+                .param("profile", profileId.toString())
+                .param("event", eventId.toString())
+                .query((row, n) -> instruction(row))
+                .list()
+                .stream()
+                .flatMap(instruction -> instruction.prices().stream())
+                .toList();
     }
 
     @Override
@@ -294,8 +327,11 @@ public class JdbcInstructionStore implements InstructionStore {
 
     private void record(Instruction instruction, String actor) {
         jdbc.sql("""
-                        INSERT INTO trading_transition (instruction_id, state, code, actor, correlation_id)
-                        VALUES (:id, :state, :code, :actor, :correlation)""")
+                        INSERT INTO trading_transition (instruction_id, state, code, actor, correlation_id,
+                            originator_kind, originator_ref, decision_id, grant_version)
+                        SELECT id, :state, :code, :actor, :correlation, originator_kind, originator_ref, decision_id,
+                            grant_version
+                        FROM trading_instruction WHERE id = :id""")
                 .param("id", instruction.id())
                 .param("state", instruction.state().name())
                 .param("code", instruction.refusalCode(), java.sql.Types.VARCHAR)
@@ -328,5 +364,22 @@ public class JdbcInstructionStore implements InstructionStore {
 
     private static Instant decidedAt(ResultSet row) throws SQLException {
         return row.getTimestamp("decided_at").toInstant();
+    }
+
+    /** The four attribution columns of a row. */
+    static final class Originators {
+
+        static final String COLUMNS = "originator_kind, originator_ref, decision_id, grant_version";
+        static final String VALUES = ":originatorKind, :originatorRef, :decisionId, :grantVersion";
+
+        private Originators() {}
+
+        static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec statement, Attribution by) {
+            return statement
+                    .param("originatorKind", by == null ? null : by.kind(), Types.VARCHAR)
+                    .param("originatorRef", by == null ? null : by.subject(), Types.VARCHAR)
+                    .param("decisionId", by == null ? null : by.decisionId(), Types.OTHER)
+                    .param("grantVersion", by == null ? null : by.grantVersion(), Types.BIGINT);
+        }
     }
 }

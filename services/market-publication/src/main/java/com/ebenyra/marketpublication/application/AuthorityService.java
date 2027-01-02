@@ -87,12 +87,24 @@ public class AuthorityService {
 
     /** A fact of this event could not be applied, so nothing of it stays offered in any book. */
     public void distrustEvent(UUID tenantId, UUID eventId) {
-        transaction.run(() -> {
+        List<UUID> books = transaction.call(() -> {
             store.ownerStated(tenantId, eventId, 0);
-            store.books(tenantId, eventId)
-                    .forEach(book ->
-                            distrust(new DueAuthority(new Scope(tenantId, book), eventId), "OWNER_FACT_QUARANTINED"));
+            return store.books(tenantId, eventId);
         });
+        // One transaction for each book: lowering many at once would not fit the bound of a publishing transaction
+        // and would then lower none.
+        RuntimeException failure = null;
+        for (UUID book : books) {
+            try {
+                transaction.run(
+                        () -> distrust(new DueAuthority(new Scope(tenantId, book), eventId), "OWNER_FACT_QUARANTINED"));
+            } catch (RuntimeException failed) {
+                failure = failed;
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     /** Facts can no longer be read at all, so no board stays on. */

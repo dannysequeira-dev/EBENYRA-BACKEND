@@ -2,11 +2,14 @@ package com.ebenyra.tradingoperations.config;
 
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.infrastructure.delegatedcontext.DelegatedRoute;
 import com.ebenyra.infrastructure.platform.CallerPolicy;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportPolicy;
+import com.ebenyra.tradingoperations.adapter.in.scheduling.PausedPricingMeter;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpFollowReads;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpMarketDefinitions;
+import com.ebenyra.tradingoperations.adapter.out.http.HttpPersonAuthority;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPricing;
 import com.ebenyra.tradingoperations.adapter.out.http.HttpPublications;
 import com.ebenyra.tradingoperations.application.FamilyExpansion;
@@ -18,7 +21,10 @@ import com.ebenyra.tradingoperations.application.FollowService;
 import com.ebenyra.tradingoperations.application.InstructionService;
 import com.ebenyra.tradingoperations.application.LineProfileService;
 import com.ebenyra.tradingoperations.application.LockService;
+import com.ebenyra.tradingoperations.application.Responsibility;
+import com.ebenyra.tradingoperations.application.Standing;
 import com.ebenyra.tradingoperations.application.SuspensionService;
+import com.ebenyra.tradingoperations.application.TakeoverService;
 import com.ebenyra.tradingoperations.application.port.FamilyMarkets;
 import com.ebenyra.tradingoperations.application.port.FamilyStore;
 import com.ebenyra.tradingoperations.application.port.FollowReads;
@@ -29,14 +35,17 @@ import com.ebenyra.tradingoperations.application.port.LinePrices;
 import com.ebenyra.tradingoperations.application.port.LineProfileStore;
 import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
+import com.ebenyra.tradingoperations.application.port.PersonAuthority;
 import com.ebenyra.tradingoperations.application.port.Pricing;
 import com.ebenyra.tradingoperations.application.port.Publications;
 import com.ebenyra.tradingoperations.application.port.RecalculationReads;
+import com.ebenyra.tradingoperations.application.port.ResponsibilityStore;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -53,7 +62,8 @@ import tools.jackson.databind.json.JsonMapper;
     PublicationProperties.class,
     MarketProperties.class,
     FollowingProperties.class,
-    ModelProperties.class
+    ModelProperties.class,
+    StandingProperties.class
 })
 public class TradingOperationsConfiguration {
 
@@ -99,7 +109,9 @@ public class TradingOperationsConfiguration {
             FollowGuard guard,
             FamilyExpansion families,
             LineProfileStore profiles) {
-        CallerPolicy.requireExplicitScopes(callers, Set.of("trading:instruct", "trading:publish", "trading:read"));
+        CallerPolicy.requireExplicitScopes(
+                callers,
+                Set.of("trading:instruct", "trading:publish", "trading:protect", "trading:configure", "trading:read"));
         return new InstructionService(
                 store,
                 facts,
@@ -119,8 +131,59 @@ public class TradingOperationsConfiguration {
     }
 
     @Bean
-    FollowGuard followGuard(LockStore locks, FollowStore follows, FamilyStore families, ServiceAuthProperties callers) {
-        return new FollowGuard(locks, follows, families, (author, scopes) -> authorized(callers, author, scopes));
+    FollowGuard followGuard(LockStore locks, FollowStore follows, FamilyStore families, Standing standing) {
+        return new FollowGuard(locks, follows, families, standing);
+    }
+
+    @Bean
+    PersonAuthority personAuthority(
+            StandingProperties standing, RestClient.Builder builder, TransportPolicy transport) {
+        return new HttpPersonAuthority(standing.url(), standing.token(), builder, transport);
+    }
+
+    @Bean
+    Responsibility responsibility(
+            ResponsibilityStore store,
+            PersonAuthority authority,
+            UnitOfWork transaction,
+            ServiceAuthProperties callers,
+            StandingProperties standing) {
+        return new Responsibility(
+                store,
+                authority,
+                transaction,
+                Clock.systemUTC(),
+                System::nanoTime,
+                (author, scopes) -> authorized(callers, author, scopes),
+                standing.authorsWithoutPerson());
+    }
+
+    @Bean
+    PausedPricingMeter pausedPricing(Responsibility responsibility) {
+        return new PausedPricingMeter(responsibility);
+    }
+
+    @Bean
+    TakeoverService takeoverService(
+            FollowStore follows,
+            FamilyStore families,
+            ResponsibilityStore responsibilities,
+            PersonAuthority authority,
+            FollowReads reads,
+            UnitOfWork transaction) {
+        return new TakeoverService(
+                follows, families, responsibilities, authority, reads, transaction, Clock.systemUTC());
+    }
+
+    /** Every route of a person, for the filter of the delegated context. */
+    @Bean
+    static BeanFactoryPostProcessor humanRoutes() {
+        return factory -> {
+            int number = 0;
+            for (DelegatedRoute route : HumanRoutes.all()) {
+                factory.registerSingleton("humanRoute" + number++, route);
+            }
+        };
     }
 
     /** Whether the author is still a configured caller that may put prices on offer in every scope of the rule. */
@@ -153,9 +216,16 @@ public class TradingOperationsConfiguration {
             MarketDefinitions definitions,
             UnitOfWork transaction,
             FollowingProperties following,
-            LineProfileStore profiles) {
+            LineProfileStore profiles,
+            ResponsibilityStore responsibilities) {
         return new FollowRuleService(
-                follows, definitions, transaction, Clock.systemUTC(), following.longestRule(), profiles);
+                follows,
+                definitions,
+                transaction,
+                Clock.systemUTC(),
+                following.longestRule(),
+                profiles,
+                responsibilities);
     }
 
     @Bean
@@ -165,14 +235,19 @@ public class TradingOperationsConfiguration {
             FamilyMarkets markets,
             LinePrices prices,
             InstructionStore instructions,
-            UnitOfWork transaction) {
-        return new FamilyExpansion(families, definitions, markets, prices, instructions, transaction);
+            UnitOfWork transaction,
+            Standing standing) {
+        return new FamilyExpansion(families, definitions, markets, prices, instructions, transaction, standing);
     }
 
     @Bean
     FamilyService familyService(
-            FamilyStore families, MarketDefinitions definitions, UnitOfWork transaction, LineProfileStore profiles) {
-        return new FamilyService(families, definitions, transaction, Clock.systemUTC(), profiles);
+            FamilyStore families,
+            MarketDefinitions definitions,
+            UnitOfWork transaction,
+            LineProfileStore profiles,
+            ResponsibilityStore responsibilities) {
+        return new FamilyService(families, definitions, transaction, Clock.systemUTC(), profiles, responsibilities);
     }
 
     @Bean
@@ -237,7 +312,7 @@ public class TradingOperationsConfiguration {
             SuspensionStore suspensions,
             UnitOfWork transaction,
             FollowGuard guard,
-            ServiceAuthProperties callers,
+            Standing standing,
             FollowingProperties following) {
         return new FamilyRecalculationService(
                 instructions,
@@ -249,7 +324,7 @@ public class TradingOperationsConfiguration {
                 transaction,
                 guard,
                 Clock.systemUTC(),
-                (author, scopes) -> authorized(callers, author, scopes),
+                standing,
                 following.rulesPerPass());
     }
 }

@@ -584,6 +584,19 @@ final class IdentityStack {
                 body("handle", handle, "host", brand == null ? null : brand.host(), "activity", activity));
     }
 
+    /** The tenant that a pending change is of, null for the platform. */
+    UUID tenantOfChange(String changeId) {
+        try (Connection connection = connect("owner");
+                var query = connection.prepareStatement("SELECT tenant_id FROM access_change WHERE id = ?")) {
+            query.setObject(1, UUID.fromString(changeId));
+            try (var row = query.executeQuery()) {
+                return row.next() ? row.getObject(1, UUID.class) : null;
+            }
+        } catch (SQLException failed) {
+            throw new IllegalStateException(failed);
+        }
+    }
+
     static String jdbcUrl() {
         return "jdbc:postgresql://" + DB_HOST + ":5432/db_" + SERVICE;
     }

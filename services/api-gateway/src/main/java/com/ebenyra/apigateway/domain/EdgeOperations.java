@@ -29,6 +29,7 @@ public final class EdgeOperations {
     public static final String PLAYERS = "player-account";
     public static final String BOARD = "market-publication";
     public static final String READS = "experience-query";
+    public static final String TRADING = "trading-operations";
 
     private static final String S02 = "/internal/v1/identity";
     private static final String S01 = "/internal/v1/tenancy";
@@ -71,6 +72,7 @@ public final class EdgeOperations {
         players(all);
         board(all);
         reads(all);
+        trading(all);
         return List.copyOf(all);
     }
 
@@ -529,6 +531,86 @@ public final class EdgeOperations {
                 List.of("trading:ticker"),
                 List.of(),
                 null);
+    }
+
+    /**
+     * Trading. Suspending, locking and stopping need the protective permission, which whoever may price holds too; the
+     * owner asks the full one by direction. A change without a key of its own has a derived one.
+     */
+    private static void trading(List<EdgeOperation> all) {
+        String staff = "/staff/v1/trading";
+        String s13 = "/internal/v1/trading";
+        List<String> read = List.of("trading:read");
+        List<String> protect = List.of("trading:protect");
+        List<String> full = List.of("trading:instruct", "trading:publish");
+        for (String path : List.of(
+                "/suspensions",
+                "/instructions/{id}",
+                "/main-lines",
+                "/history",
+                "/locks",
+                "/follow-rules",
+                "/derivative-families",
+                "/line-profiles",
+                "/standing-work")) {
+            delegated(all, "GET", Audience.STAFF, staff + path, TRADING, s13 + path, read, List.of(), null);
+        }
+        delegated(
+                all,
+                "POST",
+                Audience.STAFF,
+                staff + "/instructions",
+                TRADING,
+                s13 + "/instructions",
+                List.of("trading:instruct"),
+                List.of("trading:publish"),
+                "s13.instruction.create");
+        for (String[] route : new String[][] {
+            {"/suspensions", "s13.suspension.set"},
+            {"/locks", "s13.lock.set"},
+            {"/follow-rules", "s13.follow-rule.set"},
+            {"/derivative-families", "s13.family.set"}
+        }) {
+            derived(all, staff + route[0], s13 + route[0], protect, full, route[1]);
+        }
+        derived(
+                all,
+                staff + "/line-profiles",
+                s13 + "/line-profiles",
+                List.of("trading:configure"),
+                List.of(),
+                "s13.line-profile.set");
+        derived(
+                all,
+                staff + "/responsibilities",
+                s13 + "/responsibilities",
+                full,
+                List.of(),
+                "s13.responsibility.take");
+    }
+
+    private static void derived(
+            List<EdgeOperation> all,
+            String path,
+            String target,
+            List<String> required,
+            List<String> optional,
+            String operation) {
+        all.add(new EdgeOperation(
+                "POST",
+                path,
+                Audience.STAFF,
+                Door.SESSION,
+                Kind.DELEGATED,
+                TRADING,
+                target,
+                Set.of(),
+                true,
+                true,
+                required,
+                optional,
+                operation,
+                Key.DERIVED));
     }
 
     private static void player(

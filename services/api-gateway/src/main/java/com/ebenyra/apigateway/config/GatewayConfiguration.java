@@ -67,6 +67,7 @@ public class GatewayConfiguration {
         peers.put("player-account", edge.playerAccount());
         peers.put("market-publication", edge.marketPublication());
         peers.put("experience-query", edge.experienceQuery());
+        peers.put("trading-operations", edge.tradingOperations());
         Map<String, URI> targets = new LinkedHashMap<>();
         Map<String, String> tokens = new LinkedHashMap<>();
         peers.forEach((name, peer) -> {

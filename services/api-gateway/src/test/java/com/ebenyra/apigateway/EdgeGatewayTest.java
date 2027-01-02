@@ -437,6 +437,35 @@ class EdgeGatewayTest {
                         "__Host-ebenyra-player-ending=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
     }
 
+    /** A new sign-in does not lose the handle whose sign-out got no answer: both are ended, each on its own answer. */
+    @Test
+    void aSignOutAfterANewSignInEndsBothHandles() {
+        String path = "/player/v1/me/sessions/sign-out";
+        String both = player("newer") + "; __Host-ebenyra-player-ending=older";
+        identityDown = true;
+
+        var unanswered = send("POST", BRAND, path, "{}", change(BRAND, "Cookie", both));
+
+        assertThat(unanswered.statusCode()).isEqualTo(503);
+        assertThat(unanswered.headers().allValues("Set-Cookie"))
+                .contains("__Host-ebenyra-player-ending=newer.older; Path=/; Secure; HttpOnly; SameSite=Strict; "
+                        + "Max-Age=43200");
+
+        identityDown = false;
+        RECEIVED.clear();
+        var answered =
+                send("POST", BRAND, path, "{}", change(BRAND, "Cookie", "__Host-ebenyra-player-ending=newer.older"));
+
+        assertThat(answered.statusCode()).isEqualTo(200);
+        assertThat(RECEIVED)
+                .extracting(Received::body)
+                .satisfiesExactly(
+                        first -> assertThat(first).contains("\"handle\":\"newer\""),
+                        second -> assertThat(second).contains("\"handle\":\"older\""));
+        assertThat(answered.headers().allValues("Set-Cookie"))
+                .contains("__Host-ebenyra-player-ending=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
+    }
+
     /** Only a handle that S02 calls no session costs the browser its cookie. */
     @Test
     void aSessionThatIsOnlyLimitedOrUnjudgedKeepsItsCookie() {
@@ -471,7 +500,8 @@ class EdgeGatewayTest {
             {appointments, "platform", "{}"},
             {appointments, "tenant/" + OTHER, "{}"},
             {appointments, tenantScope, "{" + other + "}"},
-            {roles, "platform", "{\"bookId\":\"" + BOOK + "\"}"}
+            {roles, "platform", "{\"bookId\":\"" + BOOK + "\"}"},
+            {roles, tenantScope + "/book/" + BOOK, "{" + own + "}"}
         }) {
             assertThat(send(
                                     "POST",

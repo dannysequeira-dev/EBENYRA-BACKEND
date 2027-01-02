@@ -2,6 +2,7 @@ package com.ebenyra.tradingoperations.adapter.out.persistence;
 
 import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.SuspensionStore;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.Suspension;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +30,39 @@ public class JdbcSuspensionStore implements SuspensionStore {
                 .param("market", marketId)
                 .query((row, n) ->
                         new Suspension(profileId, marketId, row.getLong("version"), row.getBoolean("suspended")))
+                .optional();
+    }
+
+    @Override
+    public void history(Scope scope, Suspension changed, String actor, String reason, Attribution by) {
+        String sql = "INSERT INTO trading_suspension_history (tenant_id, book_id, profile_id, market_id, version,"
+                + " suspended, actor, reason, " + JdbcInstructionStore.Originators.COLUMNS
+                + ") VALUES (:tenant, :book, :profile, :market,"
+                + " :version, :suspended, :actor, :reason, " + JdbcInstructionStore.Originators.VALUES + ")";
+        JdbcInstructionStore.Originators.bind(jdbc.sql(sql), by)
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("profile", changed.profileId())
+                .param("market", changed.marketId())
+                .param("version", changed.version())
+                .param("suspended", changed.suspended())
+                .param("actor", actor)
+                .param("reason", reason)
+                .update();
+    }
+
+    @Override
+    public Optional<String> changedBy(Scope scope, Suspension suspension) {
+        return jdbc.sql("""
+                        SELECT originator_ref FROM trading_suspension_history
+                        WHERE tenant_id = :tenant AND book_id = :book AND profile_id = :profile
+                            AND market_id = :market AND version = :version AND originator_ref IS NOT NULL""")
+                .param("tenant", scope.tenantId())
+                .param("book", scope.bookId())
+                .param("profile", suspension.profileId())
+                .param("market", suspension.marketId())
+                .param("version", suspension.version())
+                .query(String.class)
                 .optional();
     }
 

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Synthetic desk receiver: what arrives is written to the log of the container.
+head -c "${CONTENT_LENGTH:-0}" >/proc/1/fd/1
+echo >/proc/1/fd/1
+printf 'Content-Type: text/plain\r\n\r\nreceived\n'

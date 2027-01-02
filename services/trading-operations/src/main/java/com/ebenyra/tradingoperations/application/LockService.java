@@ -6,6 +6,7 @@ import com.ebenyra.common.domain.valueobjects.Scope;
 import com.ebenyra.tradingoperations.application.port.InstructionStore;
 import com.ebenyra.tradingoperations.application.port.LockStore;
 import com.ebenyra.tradingoperations.application.port.MarketDefinitions;
+import com.ebenyra.tradingoperations.domain.Attribution;
 import com.ebenyra.tradingoperations.domain.Lock;
 import java.time.Clock;
 import java.time.Duration;
@@ -46,7 +47,21 @@ public class LockService {
             boolean locked,
             Long durationSeconds,
             long expectedRevision,
-            String reason) {}
+            String reason,
+            Attribution originator) {
+        /** A command of a workload, which no person is behind. */
+        public Command(
+                Scope scope,
+                String actor,
+                UUID profileId,
+                UUID marketId,
+                boolean locked,
+                Long durationSeconds,
+                long expectedRevision,
+                String reason) {
+            this(scope, actor, profileId, marketId, locked, durationSeconds, expectedRevision, reason, null);
+        }
+    }
 
     /**
      * @param inFlightInstructionId an instruction of the event that was in flight when the lock was written. A followed
@@ -93,7 +108,7 @@ public class LockService {
                     command.actor(),
                     reason,
                     now);
-            locks.add(command.scope(), next);
+            locks.add(command.scope(), next, command.originator());
             return new Changed(next, inFlight);
         });
     }

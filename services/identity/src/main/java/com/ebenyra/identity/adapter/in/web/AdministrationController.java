@@ -292,7 +292,8 @@ public class AdministrationController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller,
             @PathVariable UUID changeId,
             @RequestBody Command command) {
-        return administration.decide(call(caller, command), command.handle(), changeId, needed(command.approve()));
+        return administration.decide(
+                call(caller, command), command.handle(), command.tenantId(), changeId, needed(command.approve()));
     }
 
     @PostMapping("/changes/query")

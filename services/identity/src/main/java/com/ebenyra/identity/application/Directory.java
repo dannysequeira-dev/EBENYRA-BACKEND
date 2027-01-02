@@ -1,6 +1,7 @@
 package com.ebenyra.identity.application;
 
 import com.ebenyra.identity.application.port.DirectorySource;
+import com.ebenyra.identity.application.port.DirectoryWitness;
 import com.ebenyra.identity.domain.BookAccess;
 import com.ebenyra.identity.domain.Canonical;
 import java.time.Clock;
@@ -30,6 +31,11 @@ public class Directory {
     private record Fresh(Copy copy, long sentAt) {}
 
     private final DirectorySource source;
+    private final DirectoryWitness witness;
+    /** What was read before this process started; the first read passes through it. */
+    private DirectoryWitness.Mark seen;
+
+    private boolean recalled;
     private final Clock clock;
     private final LongSupplier monotonic;
     private final Duration maxAge;
@@ -40,6 +46,12 @@ public class Directory {
     private volatile boolean differs;
 
     public Directory(DirectorySource source, Clock clock, LongSupplier monotonic, Duration maxAge) {
+        this(source, clock, monotonic, maxAge, DirectoryWitness.NONE);
+    }
+
+    public Directory(
+            DirectorySource source, Clock clock, LongSupplier monotonic, Duration maxAge, DirectoryWitness witness) {
+        this.witness = witness;
         this.source = source;
         this.clock = clock;
         this.monotonic = monotonic;
@@ -56,6 +68,10 @@ public class Directory {
             return;
         }
         try {
+            if (!recalled) {
+                seen = witness.read().orElse(null);
+                recalled = true;
+            }
             long sentAt = monotonic.getAsLong();
             Long until = null;
             boolean more = true;
@@ -70,6 +86,15 @@ public class Directory {
                 }
                 more = progress.position() < until;
             }
+            // A history of the same epoch that ends before what was seen is a restored one.
+            if (seen != null
+                    && (progress.epoch() < seen.epoch()
+                            || (progress.epoch() == seen.epoch() && progress.position() < seen.position()))) {
+                differ();
+                return;
+            }
+            seen = null;
+            witness.save(new DirectoryWitness.Mark(progress.epoch(), progress.position(), progress.digest()));
             fresh = new Fresh(progress, sentAt);
         } catch (DirectorySource.PositionExpired expired) {
             progress = new Copy(0, 0, null, Map.of());
@@ -105,6 +130,12 @@ public class Directory {
             }
             position = change.position();
             digest = expected;
+            if (seen != null
+                    && page.epoch() == seen.epoch()
+                    && position == seen.position()
+                    && !expected.equals(seen.digest())) {
+                return differ();
+            }
             records.put(change.recordId(), new Entry(change.recordType(), change.record()));
         }
         if (position == until && !digest.equals(page.watermarkDigest())) {
@@ -165,7 +196,20 @@ public class Directory {
     }
 
     /** A book as the directory states it; usable states only, no policy. */
-    record Book(UUID tenantId, UUID operatorId, UUID realmId, String usableState) {}
+    record Book(UUID tenantId, UUID operatorId, UUID realmId, String usableState, boolean confirmed) {}
+
+    /**
+     * Whether a book of the tenant ever left the draft state: such a tenant carries the administration mark.
+     *
+     * @throws com.ebenyra.common.domain.exceptions.Problem when the copy is stale
+     */
+    boolean everActivated(UUID tenantId) {
+        return current().records().values().stream()
+                .anyMatch(entry -> "BOOK".equals(entry.type())
+                        && tenantId.toString().equals(entry.fields().get("tenantId"))
+                        && entry.fields().containsKey("state")
+                        && !"DRAFT".equals(entry.fields().get("state")));
+    }
 
     /**
      * Empty when the directory does not know the book; nothing is asked of S01 for it (F012-06).
@@ -181,7 +225,8 @@ public class Directory {
                 UUID.fromString(book.get("tenantId")),
                 uuid(book.get("operatorId")),
                 uuid(book.get("realmId")),
-                book.getOrDefault("usableState", "")));
+                book.getOrDefault("usableState", ""),
+                "true".equals(book.get("confirmed"))));
     }
 
     /**

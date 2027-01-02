@@ -3,11 +3,11 @@ package com.ebenyra.identity.config;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.identity.adapter.in.web.Pace;
 import com.ebenyra.identity.adapter.out.accounts.UnavailablePlayerAccounts;
-import com.ebenyra.identity.adapter.out.authority.UnavailableInviterAuthority;
 import com.ebenyra.identity.adapter.out.blocklist.ResourceBlocklist;
 import com.ebenyra.identity.adapter.out.crypto.AesSecretSealer;
 import com.ebenyra.identity.adapter.out.crypto.Argon2PasswordHasher;
 import com.ebenyra.identity.adapter.out.crypto.Ed25519AuthorityKeys;
+import com.ebenyra.identity.adapter.out.crypto.Ed25519Signatures;
 import com.ebenyra.identity.adapter.out.crypto.Es256ContextSigner;
 import com.ebenyra.identity.adapter.out.crypto.HmacAttemptKeys;
 import com.ebenyra.identity.adapter.out.crypto.Rfc6238Codes;
@@ -17,8 +17,10 @@ import com.ebenyra.identity.adapter.out.mail.HttpMailer;
 import com.ebenyra.identity.adapter.out.passkey.Webauthn4jVerifier;
 import com.ebenyra.identity.adapter.out.persistence.JdbcAccess;
 import com.ebenyra.identity.adapter.out.persistence.JdbcAttempts;
+import com.ebenyra.identity.adapter.out.persistence.JdbcDirectoryWitness;
 import com.ebenyra.identity.adapter.out.persistence.JdbcFactors;
 import com.ebenyra.identity.adapter.out.persistence.JdbcFederation;
+import com.ebenyra.identity.adapter.out.persistence.JdbcGovernance;
 import com.ebenyra.identity.adapter.out.persistence.JdbcInvitations;
 import com.ebenyra.identity.adapter.out.persistence.JdbcJournal;
 import com.ebenyra.identity.adapter.out.persistence.JdbcNotices;
@@ -26,8 +28,11 @@ import com.ebenyra.identity.adapter.out.persistence.JdbcPasskeys;
 import com.ebenyra.identity.adapter.out.persistence.JdbcSessions;
 import com.ebenyra.identity.adapter.out.persistence.JdbcSubjects;
 import com.ebenyra.identity.adapter.out.provider.OidcProvider;
+import com.ebenyra.identity.application.Actors;
+import com.ebenyra.identity.application.Administration;
 import com.ebenyra.identity.application.Authorization;
 import com.ebenyra.identity.application.Bootstrap;
+import com.ebenyra.identity.application.Commanding;
 import com.ebenyra.identity.application.Confirmations;
 import com.ebenyra.identity.application.Containment;
 import com.ebenyra.identity.application.Directory;
@@ -36,6 +41,7 @@ import com.ebenyra.identity.application.Evaluations;
 import com.ebenyra.identity.application.FactFeed;
 import com.ebenyra.identity.application.FederatedSignIn;
 import com.ebenyra.identity.application.Housekeeping;
+import com.ebenyra.identity.application.InviterAuthority;
 import com.ebenyra.identity.application.KeyPublication;
 import com.ebenyra.identity.application.NoticeDispatcher;
 import com.ebenyra.identity.application.Onboarding;
@@ -46,10 +52,12 @@ import com.ebenyra.identity.application.Records;
 import com.ebenyra.identity.application.Redemptions;
 import com.ebenyra.identity.application.ResponseFloor;
 import com.ebenyra.identity.application.SecondFactor;
+import com.ebenyra.identity.application.SecurityFeeds;
 import com.ebenyra.identity.application.SessionService;
 import com.ebenyra.identity.application.SignIn;
 import com.ebenyra.identity.application.SignInMethods;
 import com.ebenyra.identity.application.StaffInvitations;
+import com.ebenyra.identity.application.Staffing;
 import com.ebenyra.identity.application.StandingAuthority;
 import com.ebenyra.identity.application.port.Access;
 import com.ebenyra.identity.application.port.AttemptKeys;
@@ -60,9 +68,9 @@ import com.ebenyra.identity.application.port.ContextSigner;
 import com.ebenyra.identity.application.port.DirectorySource;
 import com.ebenyra.identity.application.port.Factors;
 import com.ebenyra.identity.application.port.Federation;
+import com.ebenyra.identity.application.port.Governance;
 import com.ebenyra.identity.application.port.IdentityProvider;
 import com.ebenyra.identity.application.port.Invitations;
-import com.ebenyra.identity.application.port.InviterAuthority;
 import com.ebenyra.identity.application.port.Journal;
 import com.ebenyra.identity.application.port.Mailer;
 import com.ebenyra.identity.application.port.Notices;
@@ -74,6 +82,7 @@ import com.ebenyra.identity.application.port.PlayerAccounts;
 import com.ebenyra.identity.application.port.SecretSealer;
 import com.ebenyra.identity.application.port.Secrets;
 import com.ebenyra.identity.application.port.Sessions;
+import com.ebenyra.identity.application.port.Signatures;
 import com.ebenyra.identity.application.port.Subjects;
 import com.ebenyra.identity.domain.Limits;
 import com.ebenyra.infrastructure.platform.TransportProperties;
@@ -161,8 +170,9 @@ public class IdentityConfiguration {
     }
 
     @Bean
-    Directory directory(DirectorySource source, Clock clock, IdentityProperties properties) {
-        return new Directory(source, clock, System::nanoTime, properties.directoryMaxAge());
+    Directory directory(DirectorySource source, JdbcClient db, Clock clock, IdentityProperties properties) {
+        return new Directory(
+                source, clock, System::nanoTime, properties.directoryMaxAge(), new JdbcDirectoryWitness(db));
     }
 
     @Bean
@@ -414,8 +424,11 @@ public class IdentityConfiguration {
             Records records,
             Attempts attempts,
             AttemptKeys keys,
-            Clock clock) {
-        return new Containment(transaction, epochs, subjects, sessions, notices, records, attempts, keys, clock);
+            Clock clock,
+            Governance governance,
+            Staffing staffing) {
+        return new Containment(
+                transaction, epochs, subjects, sessions, notices, records, attempts, keys, clock, governance, staffing);
     }
 
     @Bean
@@ -491,8 +504,8 @@ public class IdentityConfiguration {
     }
 
     @Bean
-    InviterAuthority inviterAuthority() {
-        return new UnavailableInviterAuthority();
+    InviterAuthority inviterAuthority(Staffing staffing) {
+        return new InviterAuthority(staffing);
     }
 
     @Bean
@@ -544,7 +557,6 @@ public class IdentityConfiguration {
             UnitOfWork transaction,
             EpochGate epochs,
             SessionService sessionService,
-            SecondFactor secondFactor,
             SignInMethods methods,
             Invitations invitations,
             InviterAuthority authority,
@@ -555,21 +567,19 @@ public class IdentityConfiguration {
             Federation federation,
             OneTimeCodes codes,
             SecretSealer sealer,
-            Secrets secrets,
             PasswordHasher hasher,
             Blocklist blocklist,
-            Mailer mailer,
-            Attempts attempts,
-            AttemptKeys keys,
             Records records,
             Clock clock,
             Redemptions redemptions,
-            Notices notices) {
+            Notices notices,
+            Actors actors,
+            Staffing staffing,
+            Governance governance) {
         return new StaffInvitations(
                 transaction,
                 epochs,
                 sessionService,
-                secondFactor,
                 methods,
                 invitations,
                 authority,
@@ -580,16 +590,15 @@ public class IdentityConfiguration {
                 federation,
                 codes,
                 sealer,
-                secrets,
                 hasher,
                 blocklist,
-                mailer,
-                attempts,
-                keys,
                 records,
                 clock,
                 redemptions,
-                notices);
+                notices,
+                actors,
+                staffing,
+                governance);
     }
 
     @Bean
@@ -605,7 +614,8 @@ public class IdentityConfiguration {
             Notices notices,
             Records records,
             Clock clock,
-            IdentityProperties properties) {
+            IdentityProperties properties,
+            Staffing staffing) {
         return new Bootstrap(
                 transaction,
                 epochs,
@@ -618,7 +628,8 @@ public class IdentityConfiguration {
                 notices,
                 records,
                 clock,
-                new Bootstrap.Settings(properties.environment(), properties.deployment()));
+                new Bootstrap.Settings(properties.environment(), properties.deployment()),
+                staffing);
     }
 
     @Bean
@@ -714,16 +725,107 @@ public class IdentityConfiguration {
             Sessions sessions,
             Journal journal,
             Clock clock,
-            IdentityProperties properties) {
+            IdentityProperties properties,
+            Staffing staffing) {
         Map<String, Set<String>> askers = properties.askers().entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, entry -> Set.copyOf(entry.getValue())));
         return new StandingAuthority(
-                transaction, epochs, authorization, access, subjects, sessions, journal, clock, askers);
+                transaction, epochs, authorization, access, subjects, sessions, journal, clock, askers, staffing);
     }
 
     @Bean
     KeyPublication keyPublication(
             UnitOfWork transaction, EpochGate epochs, Journal journal, ContextSigner signer, Clock clock) {
         return new KeyPublication(transaction, epochs, journal, signer, clock);
+    }
+
+    @Bean
+    Governance governance(JdbcClient db, JsonMapper json) {
+        return new JdbcGovernance(db, json);
+    }
+
+    @Bean
+    Signatures signatures() {
+        return new Ed25519Signatures();
+    }
+
+    @Bean
+    Staffing staffing(
+            Access access,
+            Governance governance,
+            Subjects subjects,
+            Authorization authorization,
+            Directory directory,
+            Journal journal,
+            Clock clock) {
+        return new Staffing(access, governance, subjects, authorization, directory, journal, clock);
+    }
+
+    @Bean
+    Actors actors(
+            UnitOfWork transaction,
+            EpochGate epochs,
+            Governance governance,
+            Subjects subjects,
+            Sessions sessions,
+            Authorization authorization,
+            Records records,
+            Clock clock) {
+        return new Actors(transaction, epochs, governance, subjects, sessions, authorization, records, clock);
+    }
+
+    @Bean
+    Administration administration(
+            Actors actors,
+            Staffing staffing,
+            Records records,
+            Governance governance,
+            Subjects subjects,
+            Sessions sessions,
+            Factors factors,
+            PasskeyStore passkeys,
+            Federation federation,
+            Invitations invitations,
+            Secrets secrets,
+            Notices notices,
+            Signatures signatures,
+            Mailer mailer,
+            Clock clock,
+            IdentityProperties properties) {
+        return new Administration(
+                actors,
+                staffing,
+                records,
+                new Administration.Ports(
+                        governance,
+                        subjects,
+                        sessions,
+                        factors,
+                        passkeys,
+                        federation,
+                        invitations,
+                        secrets,
+                        notices,
+                        signatures,
+                        mailer),
+                new Bootstrap.Settings(properties.environment(), properties.deployment()),
+                clock);
+    }
+
+    @Bean
+    Commanding commanding(
+            Actors actors,
+            Staffing staffing,
+            Governance governance,
+            Subjects subjects,
+            Sessions sessions,
+            Records records,
+            Clock clock) {
+        return new Commanding(actors, staffing, governance, subjects, sessions, records, clock);
+    }
+
+    @Bean
+    SecurityFeeds securityFeeds(UnitOfWork transaction, EpochGate epochs, Journal journal, Governance governance) {
+        return new SecurityFeeds(transaction, epochs, journal, governance);
     }
 }

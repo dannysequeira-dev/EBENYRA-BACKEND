@@ -11,6 +11,8 @@ import com.ebenyra.identity.application.port.Notices;
 import com.ebenyra.identity.application.port.Secrets;
 import com.ebenyra.identity.application.port.Sessions;
 import com.ebenyra.identity.application.port.Subjects;
+import com.ebenyra.identity.domain.Grant;
+import com.ebenyra.identity.domain.GrantSpec;
 import com.ebenyra.identity.domain.Statement;
 import com.ebenyra.identity.domain.SubjectState;
 import java.time.Clock;
@@ -30,7 +32,8 @@ public class Bootstrap {
 
     private static final Duration LONGEST = Duration.ofHours(24);
     private static final Duration INVITATION_LIFE = Duration.ofHours(72);
-    private static final List<String> ADMINISTRATOR = List.of("PLATFORM_ADMINISTRATOR");
+    private static final List<String> ADMINISTRATOR =
+            List.of(new GrantSpec(Staffing.PLATFORM_ADMINISTRATOR, Grant.Scope.PLATFORM, null, null).encode());
 
     /** @param environment empty refuses every statement */
     public record Settings(String environment, String deployment) {}
@@ -47,6 +50,7 @@ public class Bootstrap {
     private final Records records;
     private final Clock clock;
     private final Settings settings;
+    private final Staffing staffing;
 
     public Bootstrap(
             UnitOfWork transaction,
@@ -60,7 +64,8 @@ public class Bootstrap {
             Notices notices,
             Records records,
             Clock clock,
-            Settings settings) {
+            Settings settings,
+            Staffing staffing) {
         this.transaction = transaction;
         this.epochs = epochs;
         this.authorityKeys = authorityKeys;
@@ -73,6 +78,7 @@ public class Bootstrap {
         this.records = records;
         this.clock = clock;
         this.settings = settings;
+        this.staffing = staffing;
     }
 
     private record Invite(String email, String token) {}
@@ -103,7 +109,8 @@ public class Bootstrap {
             for (String email : statement.emails()) {
                 String token = secrets.next();
                 invitations.create(
-                        new Invitations.Invitation(UUID.randomUUID(), null, email, ADMINISTRATOR, null, null),
+                        new Invitations.Invitation(
+                                UUID.randomUUID(), null, email, ADMINISTRATOR, null, null, null, null),
                         Digests.sha256Hex(token),
                         epoch,
                         now,
@@ -148,7 +155,7 @@ public class Bootstrap {
         if (!"REPLACEMENT".equals(statement.purpose()) || statement.emails().size() != 1) {
             return "FORM";
         }
-        List<UUID> usable = invitations.usableAdministrators();
+        List<UUID> usable = staffing.administrators(null);
         if (usable.size() >= 2) {
             return "ADMINISTRATORS_EXIST";
         }

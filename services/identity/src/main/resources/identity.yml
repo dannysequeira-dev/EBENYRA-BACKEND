@@ -59,6 +59,14 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_EDGE_SHA256:0000000000000000000000000000000000000000000000000000000000000000}
         permissions:
           - "identity:edge"
+      # S01 witnesses the security chain and asks what a change of operator would do.
+      tenancy-policy:
+        token-sha256: ${EBENYRA_CALLER_TENANCY_POLICY_SHA256:0000000000000000000000000000000000000000000000000000000000000000}
+        permissions:
+          - "identity:security-chain.read"
+          - "identity:staff-security.read"
+          - "identity:tenant-recovery.read"
+          - "identity:operator-change"
   identity:
     # No default: the operator states it, and raises it first when restoring.
     security-epoch-floor: ${EBENYRA_SECURITY_EPOCH_FLOOR}

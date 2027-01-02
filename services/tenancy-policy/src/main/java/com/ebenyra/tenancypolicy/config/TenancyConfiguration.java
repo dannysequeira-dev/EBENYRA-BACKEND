@@ -3,7 +3,10 @@ package com.ebenyra.tenancypolicy.config;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportProperties;
+import com.ebenyra.tenancypolicy.adapter.in.scheduling.IdentityWitnessJob;
 import com.ebenyra.tenancypolicy.adapter.out.hostproof.SandboxHostProof;
+import com.ebenyra.tenancypolicy.adapter.out.identity.HttpIdentitySource;
+import com.ebenyra.tenancypolicy.adapter.out.persistence.JdbcIdentityWitness;
 import com.ebenyra.tenancypolicy.application.BookService;
 import com.ebenyra.tenancypolicy.application.ChangeLedger;
 import com.ebenyra.tenancypolicy.application.ChangeService;
@@ -13,11 +16,13 @@ import com.ebenyra.tenancypolicy.application.DirectoryWriter;
 import com.ebenyra.tenancypolicy.application.DomainService;
 import com.ebenyra.tenancypolicy.application.EpochService;
 import com.ebenyra.tenancypolicy.application.Facts;
+import com.ebenyra.tenancypolicy.application.IdentityWitnessService;
 import com.ebenyra.tenancypolicy.application.OrganizationService;
 import com.ebenyra.tenancypolicy.application.PolicyReader;
 import com.ebenyra.tenancypolicy.application.PolicyService;
 import com.ebenyra.tenancypolicy.application.port.AdministratorDirectory;
 import com.ebenyra.tenancypolicy.application.port.HostProof;
+import com.ebenyra.tenancypolicy.application.port.IdentityWitness;
 import com.ebenyra.tenancypolicy.application.port.Journal;
 import com.ebenyra.tenancypolicy.application.port.Organization;
 import com.ebenyra.tenancypolicy.application.port.Policies;
@@ -25,9 +30,12 @@ import com.ebenyra.tenancypolicy.application.port.Records;
 import com.ebenyra.tenancypolicy.application.port.RequesterAuthority;
 import com.ebenyra.tenancypolicy.application.port.TransactionContext;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /** The composition root of S01. */
@@ -202,7 +210,26 @@ public class TenancyConfiguration {
     }
 
     @Bean
-    DirectoryService directoryService(Commands commands, Journal journal, Records records, TransactionContext context) {
-        return new DirectoryService(commands, journal, records, context);
+    DirectoryService directoryService(
+            Commands commands, Journal journal, Records records, TransactionContext context, IdentityWitness witness) {
+        return new DirectoryService(commands, journal, records, context, witness);
+    }
+
+    @Bean
+    IdentityWitness identityWitness(JdbcClient db) {
+        return new JdbcIdentityWitness(db);
+    }
+
+    /** Without the address of S02 nothing is polled, and nothing is witnessed. */
+    @Bean
+    @ConditionalOnExpression("!'${ebenyra.tenancy.identity-url:}'.isBlank()")
+    IdentityWitnessJob identityWitnessJob(
+            UnitOfWork transaction,
+            IdentityWitness witness,
+            TransactionContext context,
+            @Value("${ebenyra.tenancy.identity-url}") String url,
+            @Value("${ebenyra.tenancy.identity-token}") String token) {
+        return new IdentityWitnessJob(
+                new IdentityWitnessService(transaction, new HttpIdentitySource(url, token), witness, context));
     }
 }

@@ -3,6 +3,7 @@ package com.ebenyra.tenancypolicy.application;
 import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.valueobjects.Scope;
+import com.ebenyra.tenancypolicy.application.port.IdentityWitness;
 import com.ebenyra.tenancypolicy.application.port.Journal;
 import com.ebenyra.tenancypolicy.application.port.Records;
 import com.ebenyra.tenancypolicy.application.port.TransactionContext;
@@ -49,8 +50,11 @@ public class DirectoryService {
     private final Journal journal;
     private final Records records;
     private final TransactionContext context;
+    private final IdentityWitness witness;
 
-    public DirectoryService(Commands commands, Journal journal, Records records, TransactionContext context) {
+    public DirectoryService(
+            Commands commands, Journal journal, Records records, TransactionContext context, IdentityWitness witness) {
+        this.witness = witness;
         this.commands = commands;
         this.journal = journal;
         this.records = records;
@@ -63,6 +67,7 @@ public class DirectoryService {
             throw Problem.invalid("INVALID_REQUEST", "The position is not valid");
         }
         return commands.read(null, () -> {
+            IdentityWitnessService.requireNoAlarm(witness);
             Journal.Head head = journal.head();
             requireEpoch(epoch, head);
             long watermark = until == null ? head.position() : Math.min(until, head.position());
@@ -83,6 +88,7 @@ public class DirectoryService {
     public Link chain(Principal actor, long epoch, long number) {
         actor.require("tenancy:directory.read");
         return commands.read(null, () -> {
+            IdentityWitnessService.requireNoAlarm(witness);
             requireEpoch(epoch, journal.head());
             String digest = number < 0 ? null : digestAt(epoch, number);
             if (digest == null) {
@@ -94,12 +100,13 @@ public class DirectoryService {
 
     public Change book(Principal actor, UUID bookId) {
         actor.require("tenancy:directory.read");
-        return commands.read(
-                null,
-                () -> journal.latest(journal.head().epoch(), DirectoryWriter.BOOK, bookId)
-                        .map(entry -> new Change(
-                                entry.position(), entry.recordType(), entry.recordId(), entry.record(), entry.digest()))
-                        .orElseThrow(Problem::notFound));
+        return commands.read(null, () -> {
+            IdentityWitnessService.requireNoAlarm(witness);
+            return journal.latest(journal.head().epoch(), DirectoryWriter.BOOK, bookId)
+                    .map(entry -> new Change(
+                            entry.position(), entry.recordType(), entry.recordId(), entry.record(), entry.digest()))
+                    .orElseThrow(Problem::notFound);
+        });
     }
 
     /** Only books that the caller names and covers; an unknown one is left out, which S14 treats as unconfirmed. */

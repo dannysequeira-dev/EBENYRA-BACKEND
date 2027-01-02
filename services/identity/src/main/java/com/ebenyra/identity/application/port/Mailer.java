@@ -15,6 +15,8 @@ public interface Mailer {
         ACCOUNT_RESTRICTED,
         /** An invitation of staff. */
         INVITED,
+        /** To the administrators of a tenant: authority of staff was restricted or a recovery touched it. */
+        ADMINISTRATION_ALERT,
         /** A link that shows that the person of a session reads the address. */
         CONFIRM
     }

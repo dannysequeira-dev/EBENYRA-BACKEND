@@ -29,9 +29,6 @@ public class StandingAuthority {
 
     private static final int MAX_ITEMS = 200;
 
-    /** The state that the directory copy gives to such a tenant. */
-    private static final String UNCONFIRMED = "UNCONFIRMED";
-
     public enum Status {
         AUTHORIZED,
         DENIED,
@@ -48,7 +45,8 @@ public class StandingAuthority {
         }
     }
 
-    public record Answer(UUID decisionId, Status status, String reason) {}
+    /** @param administrators the usable administrators of the tenant, for an answered question of TENANT scope */
+    public record Answer(UUID decisionId, Status status, String reason, Integer administrators) {}
 
     /** @param sessionId the {@code sid} of a context: a session reference for staff outside platform scope */
     public record Item(UUID sessionId, String scopeKind, UUID tenantId, UUID bookId, List<String> permissions) {
@@ -74,6 +72,7 @@ public class StandingAuthority {
     private final Journal journal;
     private final Clock clock;
     private final Map<String, Set<String>> askers;
+    private final Staffing staffing;
 
     public StandingAuthority(
             UnitOfWork transaction,
@@ -84,7 +83,8 @@ public class StandingAuthority {
             Sessions sessions,
             Journal journal,
             Clock clock,
-            Map<String, Set<String>> askers) {
+            Map<String, Set<String>> askers,
+            Staffing staffing) {
         this.transaction = transaction;
         this.epochs = epochs;
         this.authorization = authorization;
@@ -94,6 +94,7 @@ public class StandingAuthority {
         this.journal = journal;
         this.clock = clock;
         this.askers = Map.copyOf(askers);
+        this.staffing = staffing;
     }
 
     public Answer ask(Call call, Question question) {
@@ -109,7 +110,7 @@ public class StandingAuthority {
                 throw unavailable;
             }
             // Closed mode or a stale directory: no decision can be made.
-            return new Answer(decisionId, Status.UNKNOWN, unavailable.code());
+            return new Answer(decisionId, Status.UNKNOWN, unavailable.code(), null);
         }
         Judged decided = judged;
         transaction.run(() -> access.record(new Access.Decision(
@@ -138,7 +139,12 @@ public class StandingAuthority {
                 null,
                 null,
                 call.correlation())));
-        return new Answer(decisionId, decided.status(), decided.reason());
+        Integer administrators = null;
+        if ("TENANT".equals(question.scopeKind()) && decided.status() != Status.UNKNOWN) {
+            administrators = transaction.snapshot(
+                    () -> staffing.administrators(question.tenantId()).size());
+        }
+        return new Answer(decisionId, decided.status(), decided.reason(), administrators);
     }
 
     private Judged judge(Question question, Instant now) {
@@ -175,8 +181,8 @@ public class StandingAuthority {
         if (scope.isEmpty()) {
             return new Judged(Status.DENIED, "SCOPE_UNKNOWN", subjectId, epoch);
         }
-        // A tenant that the present epoch did not confirm cannot be judged: no answer, not "no".
-        if (UNCONFIRMED.equals(scope.get().usableState())) {
+        // A tenant or book that the present epoch did not confirm cannot be judged: no answer, not "no".
+        if (!scope.get().confirmed()) {
             return new Judged(Status.UNKNOWN, "UNCONFIRMED_SCOPE", subjectId, epoch);
         }
         Holdings holdings = authorization.holdings(subjectId, now, epoch);
@@ -250,7 +256,7 @@ public class StandingAuthority {
                 return Validity.INVALID;
             }
             Optional<Authorization.Resolved> scope = authorization.resolve(kind, item.tenantId(), item.bookId());
-            if (scope.isPresent() && UNCONFIRMED.equals(scope.get().usableState())) {
+            if (scope.isPresent() && !scope.get().confirmed()) {
                 return Validity.UNKNOWN;
             }
             Map<String, Permission> catalog = access.catalog(item.permissions());

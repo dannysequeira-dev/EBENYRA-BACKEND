@@ -3,6 +3,7 @@ package com.ebenyra.identity.application.port;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** The security epoch, the ordered facts and the audit, all in the transaction of the change. */
@@ -75,4 +76,12 @@ public interface Journal {
 
     /** The position of the last fact; 0 before the first. */
     long factHead();
+
+    /** Chains the facts that are not chained yet, under the lock of the fact head. */
+    void seal();
+
+    /** The last number of the security chain; 0 before the first. */
+    long chainHead();
+
+    Optional<String> chainDigest(long number);
 }

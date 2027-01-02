@@ -11,7 +11,6 @@ import com.ebenyra.identity.application.SignIn;
 import com.ebenyra.identity.application.StaffInvitations;
 import com.ebenyra.infrastructure.platform.Caller;
 import com.ebenyra.infrastructure.platform.CorrelationFilter;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.MDC;
@@ -36,12 +35,6 @@ public class StaffController {
             String deviceToken,
             String previousHandle,
             String source) {}
-
-    public record InvitationRequest(String handle, String email, UUID tenantId, List<String> grants, String source) {
-        public InvitationRequest {
-            grants = grants == null ? List.of() : List.copyOf(grants);
-        }
-    }
 
     public record Acceptance(String handle, String token, String password, String code, String source) {}
 
@@ -114,17 +107,6 @@ public class StaffController {
             @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody PasskeyRequest request) {
         return passkeys.stepUp(
                 call(caller, request.source()), request.handle(), request.challenge(), request.credential());
-    }
-
-    @PostMapping("/invitations")
-    public StaffInvitations.Invited invite(
-            @RequestAttribute(Caller.ATTRIBUTE) Caller caller, @RequestBody InvitationRequest request) {
-        return invitations.invite(
-                call(caller, request.source()),
-                request.handle(),
-                request.email(),
-                request.tenantId(),
-                request.grants());
     }
 
     @PostMapping("/invitations/preparation")

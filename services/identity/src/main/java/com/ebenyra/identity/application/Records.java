@@ -61,6 +61,31 @@ public class Records {
                 clock.instant()));
     }
 
+    /** A change of authority by a member of staff: an entry of the security chain. */
+    void authority(
+            Call call,
+            long epoch,
+            UUID actorId,
+            String type,
+            String aggregateType,
+            UUID aggregateId,
+            long version,
+            UUID tenantId,
+            Map<String, String> data) {
+        journal.fact(new Journal.Fact(
+                type,
+                aggregateType,
+                aggregateId,
+                version,
+                tenantId,
+                "SUBJECT",
+                actorId.toString(),
+                call.presenter(),
+                data,
+                epoch,
+                clock.instant()));
+    }
+
     /** A change that the subject made itself. */
     void fact(Call call, long epoch, String type, UUID subjectId, long version, Map<String, String> data) {
         factBy("SUBJECT", subjectId.toString(), call, epoch, type, subjectId, version, data);

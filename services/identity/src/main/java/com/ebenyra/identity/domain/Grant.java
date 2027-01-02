@@ -16,6 +16,7 @@ public record Grant(
         UUID bookId,
         UUID operatorId,
         Set<String> usable,
+        Set<String> delegable,
         boolean independent,
         Instant expiresAt,
         boolean confirmed,
@@ -31,6 +32,7 @@ public record Grant(
 
     public Grant {
         usable = Set.copyOf(usable);
+        delegable = Set.copyOf(delegable);
     }
 
     /** A grant ends at its time without a job. */

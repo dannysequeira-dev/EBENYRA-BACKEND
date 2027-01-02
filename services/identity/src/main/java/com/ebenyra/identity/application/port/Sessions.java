@@ -50,6 +50,9 @@ public interface Sessions {
     /** True when this call ended it. */
     boolean end(UUID id, String reason, Instant now);
 
+    /** As {@link #end}, only if the session was not used or renewed since it was read. */
+    boolean endIfIdleSince(UUID id, Instant lastActivityAt, String reason, Instant now);
+
     int endAll(UUID subjectId, UUID except, String reason, Instant now);
 
     /** Every live session of the deployment. */

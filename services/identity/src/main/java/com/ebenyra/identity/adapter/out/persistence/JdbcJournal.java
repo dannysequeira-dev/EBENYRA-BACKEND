@@ -5,7 +5,9 @@ import static com.ebenyra.identity.adapter.out.persistence.Sql.time;
 import com.ebenyra.common.domain.identity.DerivedId;
 import com.ebenyra.common.domain.identity.Digests;
 import com.ebenyra.identity.application.port.Journal;
+import com.ebenyra.identity.domain.Canonical;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -101,6 +103,51 @@ public final class JdbcJournal implements Journal {
                         fact.epoch(),
                         time(fact.at()))
                 .update();
+        chain();
+    }
+
+    @Override
+    public void seal() {
+        db.sql("UPDATE identity_head SET fact_position = fact_position WHERE id = 1")
+                .update();
+        chain();
+    }
+
+    /** ADR-032 point 5: a fact has the number of its position; its digest covers the digest before it. */
+    private void chain() {
+        long head = chainHead();
+        String digest = head == 0
+                ? Digests.sha256Hex("ebenyra-security/1")
+                : chainDigest(head).orElseThrow();
+        for (Stored fact : factsAfter(head, 10_000)) {
+            digest = Canonical.chain(
+                    digest,
+                    fact.epoch(),
+                    fact.position(),
+                    fact.type(),
+                    fact.aggregateId().toString(),
+                    Map.of(
+                            "eventId", fact.eventId().toString(),
+                            "payloadHash", Digests.sha256Hex(fact.payload())));
+            db.sql("INSERT INTO security_chain (position, epoch, digest) VALUES (?, ?, ?)")
+                    .params(fact.position(), fact.epoch(), digest)
+                    .update();
+        }
+    }
+
+    @Override
+    public long chainHead() {
+        return db.sql("SELECT coalesce(max(position), 0) FROM security_chain")
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
+    public Optional<String> chainDigest(long number) {
+        return db.sql("SELECT digest FROM security_chain WHERE position = ?")
+                .param(number)
+                .query(String.class)
+                .optional();
     }
 
     @Override

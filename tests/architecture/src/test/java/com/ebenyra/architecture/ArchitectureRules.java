@@ -1,6 +1,7 @@
 package com.ebenyra.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
@@ -8,6 +9,7 @@ import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
@@ -928,6 +930,46 @@ final class ArchitectureRules {
                 .dependOnClassesThat()
                 .resideInAPackage("com.ebenyra.infrastructure.delegatedcontext..")
                 .as(service + " takes no delegated context");
+    }
+
+    /**
+     * ADR-030: a handler that is given a context compares its one scope itself, before anything else reads tenant data.
+     * The verifier proves who asks; only this comparison proves for which tenant or book.
+     */
+    static ArchRule contextHandlersCompareTheScope(String root) {
+        ArchCondition<JavaMethod> compare = new ArchCondition<>("call requirePlatform, requireTenant or requireBook") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                boolean compares = method.getMethodCallsFromSelf().stream()
+                        .anyMatch(call -> call.getTargetOwner()
+                                        .getPackageName()
+                                        .equals("com.ebenyra.infrastructure.delegatedcontext")
+                                && call.getName().matches("require(Platform|Tenant|Book)"));
+                if (!compares) {
+                    events.add(SimpleConditionEvent.violated(
+                            method, method.getFullName() + " takes a context and compares no scope"));
+                }
+            }
+        };
+        return methods()
+                .that()
+                .areDeclaredInClassesThat()
+                .resideInAPackage(root + "..")
+                .and()
+                .areDeclaredInClassesThat()
+                .areAnnotatedWith("org.springframework.web.bind.annotation.RestController")
+                .and(new DescribedPredicate<JavaMethod>("take a delegated context") {
+                    @Override
+                    public boolean test(JavaMethod method) {
+                        return method.getRawParameterTypes().stream()
+                                .anyMatch(type -> type.getName()
+                                        .equals("com.ebenyra.infrastructure.delegatedcontext.DelegatedContext"));
+                    }
+                })
+                .should(compare)
+                // No owner takes the filter yet; the rule is the gate for the first one.
+                .allowEmptyShould(true)
+                .as("handlers of " + root + " compare the scope of their context");
     }
 
     /** A path that is exempt from bearer authentication is declared by the live gateway and by nobody else. */

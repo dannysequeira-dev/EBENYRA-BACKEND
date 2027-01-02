@@ -60,6 +60,9 @@ ebenyra:
     # Fails closed: without server.ssl.* the service refuses to start. Only a sandbox may set this.
     insecure-allowed: ${EBENYRA_TRANSPORT_INSECURE_ALLOWED:false}
   tenancy:
+    # Empty: S02 is not witnessed (ADR-032).
+    identity-url: ${EBENYRA_IDENTITY_URL:}
+    identity-token: ${EBENYRA_IDENTITY_TOKEN:}
     # No default: the operator states it, and raises it first when restoring.
     security-epoch-floor: ${EBENYRA_SECURITY_EPOCH_FLOOR}
     rollout-workloads:

@@ -179,9 +179,12 @@ public class SessionService {
 
     /** A recent authentication, and with a second factor one that used it. */
     void requireRecent(Live live, Assurance needed) {
-        Instant since = clock.instant().minus(live.audience().recent());
-        if (!live.session().authenticatedAt().isAfter(since)
-                || live.session().assurance().ordinal() < needed.ordinal()) {
+        requireRecent(live.session(), live.audience(), needed);
+    }
+
+    void requireRecent(Sessions.Session session, Audience audience, Assurance needed) {
+        Instant since = clock.instant().minus(audience.recent());
+        if (!session.authenticatedAt().isAfter(since) || session.assurance().ordinal() < needed.ordinal()) {
             throw Refusals.stepUp();
         }
     }

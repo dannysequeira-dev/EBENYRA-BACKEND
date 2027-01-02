@@ -7,7 +7,6 @@ import com.ebenyra.identity.adapter.out.crypto.Ed25519AuthorityKeys;
 import com.ebenyra.identity.adapter.out.crypto.Es256ContextSigner;
 import com.ebenyra.identity.application.port.AuthorityKeys;
 import com.ebenyra.identity.application.port.ContextSigner;
-import com.ebenyra.identity.application.port.InviterAuthority;
 import com.ebenyra.tenancypolicy.domain.Canonical;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.Curve;
@@ -120,12 +119,12 @@ final class IdentityStack {
     static final String READER = "synthetic-facts-token";
     static final String RP_ID = "staff.synthetic.test";
     static final String ORIGIN = "https://" + RP_ID;
-    static volatile boolean inviterMayInvite = true;
     static volatile boolean mailHangs;
     static volatile Runnable beforeSigning = () -> {};
 
     static final String GATEWAY = "synthetic-gateway-token";
     static final String TRADING = "synthetic-trading-token";
+    static final String WITNESS = "synthetic-witness-token";
 
     /** Keys that exist for one test run. */
     static final JWKSet SIGNING_KEYS = new JWKSet(List.of(signingKey("k1"), signingKey("k2")));
@@ -156,13 +155,6 @@ final class IdentityStack {
         @Primary
         Clock movableClock() {
             return CLOCK;
-        }
-
-        /** Stands for the grants of C3. */
-        @Bean
-        @Primary
-        InviterAuthority testInviterAuthority() {
-            return (inviter, tenant, grants) -> inviterMayInvite;
         }
 
         /** The real signer, with a place where a test can pause between the reads and the signature. */
@@ -367,7 +359,10 @@ final class IdentityStack {
                         + "experience:read,identity:self,account:self.read,trading:read",
                 "--ebenyra.identity.askers[trading-operations]="
                         + "trading:read,trading:instruct,trading:publish,events:write",
-                "--ebenyra.identity.signing.read-sample=1"));
+                "--ebenyra.identity.signing.read-sample=1",
+                "--ebenyra.auth.callers.tenancy-policy.token-sha256=" + TenancyStack.sha(WITNESS),
+                "--ebenyra.auth.callers.tenancy-policy.permissions=identity:security-chain.read,"
+                        + "identity:staff-security.read,identity:tenant-recovery.read,identity:operator-change"));
         // A repeated argument would be joined into a list, so an extra one replaces the usual one.
         for (String argument : extra) {
             String name = argument.substring(0, argument.indexOf('=') + 1);
@@ -421,6 +416,7 @@ final class IdentityStack {
         record.put("tenantId", brand.tenant().toString());
         record.put("realmId", brand.realm().toString());
         record.put("usableState", "ACTIVE");
+        record.put("confirmed", "true");
         record.put("policy.value.auth.sign-in-methods", "local");
         record.put("policy.value.auth.player-mfa-required", "false");
         record.put("policy.value.auth.minimum-assurance", "AAL1");

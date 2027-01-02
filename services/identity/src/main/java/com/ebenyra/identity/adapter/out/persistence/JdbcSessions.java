@@ -121,6 +121,15 @@ public final class JdbcSessions implements Sessions {
     }
 
     @Override
+    public boolean endIfIdleSince(UUID id, Instant lastActivityAt, String reason, Instant now) {
+        return db.sql("UPDATE session SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL "
+                                + "AND last_activity_at = ?")
+                        .params(time(now), reason, id, time(lastActivityAt))
+                        .update()
+                == 1;
+    }
+
+    @Override
     public int endAll(UUID subjectId, UUID except, String reason, Instant now) {
         return db.sql("UPDATE session SET ended_at = ?, end_reason = ? WHERE subject_id = ? AND ended_at IS NULL "
                         + "AND id IS DISTINCT FROM ?::uuid")

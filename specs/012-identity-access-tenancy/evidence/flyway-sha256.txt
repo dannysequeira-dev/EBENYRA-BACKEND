@@ -1,3 +1,5 @@
 9049d4aae866dfb0711d99037a7370e031d7bcdfc1e1ec5551ab6533afda5a59  services/tenancy-policy/src/main/resources/db/tenancy_policy/V1__tenancy.sql
 7364f8087498342ccb03594cfd457e84ef7a94914e01e7a94051e91121544e62  services/identity/src/main/resources/db/identity/V1__identity.sql
 5c58195f72ac619beb866824ec9a53534c9485e77494d7f0f1d8ee2270c08581  services/identity/src/main/resources/db/identity/V2__authorization.sql
+188988862f6376123bdc8db86b3641cd0f8becfddddd5268bd0b18b28e232594 *services/identity/src/main/resources/db/identity/V3__administration.sql
+49529ed1d000e193d563eb9381418fe6bb38f7e980e923f88f773e650017d5e5 *services/tenancy-policy/src/main/resources/db/tenancy_policy/V2__identity_witness.sql

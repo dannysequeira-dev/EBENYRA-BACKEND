@@ -24,8 +24,8 @@ import java.util.UUID;
  */
 public class Authorization {
 
-    /** @param book null for the platform and a tenant */
-    record Resolved(Target target, String usableState, UUID realmId) {}
+    /** @param confirmed false for a tenant or book that nobody confirmed in the present security epoch */
+    record Resolved(Target target, String usableState, UUID realmId, boolean confirmed) {}
 
     /**
      * @param end why the session counts no more, or null when it is live
@@ -90,11 +90,12 @@ public class Authorization {
     /** Empty for a scope that the directory does not know, or a book of another tenant. */
     Optional<Resolved> resolve(ScopeKind kind, UUID tenantId, UUID bookId) {
         return switch (kind) {
-            case PLATFORM -> Optional.of(new Resolved(Target.platform(), null, null));
+            case PLATFORM -> Optional.of(new Resolved(Target.platform(), null, null, true));
             case TENANT ->
                 directory
                         .tenantState(tenantId)
-                        .map(state -> new Resolved(new Target(kind, tenantId, null, null), state, null));
+                        .map(state -> new Resolved(
+                                new Target(kind, tenantId, null, null), state, null, !"UNCONFIRMED".equals(state)));
             case BOOK ->
                 directory
                         .book(bookId)
@@ -102,7 +103,8 @@ public class Authorization {
                         .map(book -> new Resolved(
                                 new Target(kind, tenantId, bookId, book.operatorId()),
                                 book.usableState(),
-                                book.realmId()));
+                                book.realmId(),
+                                book.confirmed()));
         };
     }
 

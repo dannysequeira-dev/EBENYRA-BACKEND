@@ -21,7 +21,7 @@ public final class JdbcInvitations implements Invitations {
     @Override
     public void create(Invitation invitation, String tokenDigest, long epoch, Instant now, Instant until) {
         db.sql("INSERT INTO invitation (id, token_digest, tenant_id, email, grants, inviter_id, bootstrap, created_at, "
-                        + "expires_at, epoch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                        + "expires_at, epoch, approver_id, reset_subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 .params(
                         invitation.id(),
                         tokenDigest,
@@ -32,15 +32,28 @@ public final class JdbcInvitations implements Invitations {
                         invitation.bootstrap(),
                         time(now),
                         time(until),
-                        epoch)
+                        epoch,
+                        invitation.approver(),
+                        invitation.resetSubject())
                 .update();
+    }
+
+    private static final String WAITING = "SELECT id, tenant_id, email, grants, inviter_id, approver_id, "
+            + "reset_subject, secret, key_version FROM invitation WHERE token_digest = ? AND epoch = ? "
+            + "AND expires_at > ? AND accepted_at IS NULL AND voided_at IS NULL";
+
+    @Override
+    public Optional<Invitation> peek(String tokenDigest, long epoch, Instant now) {
+        return read(WAITING, tokenDigest, epoch, now);
     }
 
     @Override
     public Optional<Invitation> waiting(String tokenDigest, long epoch, Instant now) {
-        return db.sql("SELECT id, tenant_id, email, grants, inviter_id, secret, key_version FROM invitation "
-                        + "WHERE token_digest = ? AND epoch = ? AND expires_at > ? AND accepted_at IS NULL "
-                        + "AND voided_at IS NULL FOR UPDATE")
+        return read(WAITING + " FOR UPDATE", tokenDigest, epoch, now);
+    }
+
+    private Optional<Invitation> read(String sql, String tokenDigest, long epoch, Instant now) {
+        return db.sql(sql)
                 .params(tokenDigest, epoch, time(now))
                 .query((row, index) -> {
                     byte[] secret = row.getBytes("secret");
@@ -50,6 +63,8 @@ public final class JdbcInvitations implements Invitations {
                             row.getString("email"),
                             List.of(row.getString("grants").split(",")),
                             row.getObject("inviter_id", UUID.class),
+                            row.getObject("approver_id", UUID.class),
+                            row.getObject("reset_subject", UUID.class),
                             secret == null ? null : new SecretSealer.Sealed(secret, row.getInt("key_version")));
                 })
                 .optional();
@@ -91,16 +106,6 @@ public final class JdbcInvitations implements Invitations {
                 .param(time(since))
                 .query(Integer.class)
                 .single();
-    }
-
-    @Override
-    public List<UUID> usableAdministrators() {
-        return db.sql("SELECT DISTINCT s.id FROM invitation i JOIN subject s ON s.id = i.subject_id "
-                        + "WHERE i.bootstrap AND s.state = 'ACTIVE' AND (EXISTS (SELECT 1 FROM totp_factor f "
-                        + "WHERE f.subject_id = s.id AND f.secret IS NOT NULL) "
-                        + "OR EXISTS (SELECT 1 FROM passkey p WHERE p.subject_id = s.id))")
-                .query(UUID.class)
-                .list();
     }
 
     @Override

@@ -17,7 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Staff, roles and grants written by the owner of the database, since the commands that give them come with slice (b),
+ * Staff, roles and grants written by the owner of the database, so that a test starts from the authority that it needs,
  * and the organization as the stand-in directory states it.
  */
 final class AuthorityFixture {
@@ -56,10 +56,18 @@ final class AuthorityFixture {
                 "BOOK",
                 book,
                 Map.of(
-                        "tenantId", tenant.toString(),
-                        "operatorId", operator.toString(),
-                        "realmId", UUID.randomUUID().toString(),
-                        "usableState", usableState));
+                        "tenantId",
+                        tenant.toString(),
+                        "operatorId",
+                        operator.toString(),
+                        "realmId",
+                        UUID.randomUUID().toString(),
+                        "usableState",
+                        usableState,
+                        "state",
+                        usableState,
+                        "confirmed",
+                        "true"));
     }
 
     /** An active member of staff with a second factor and a session of level L2. */
@@ -95,12 +103,14 @@ final class AuthorityFixture {
             IdentityStack.asOwner("INSERT INTO tenant_access VALUES (" + owner + ", 1) ON CONFLICT DO NOTHING");
         }
         IdentityStack.asOwner(
-                "INSERT INTO access_role VALUES ('" + role + "', " + owner + ", 'synthetic', " + auditor + ")",
-                "INSERT INTO role_version VALUES ('" + role + "', 1, now(), NULL)");
+                "INSERT INTO access_role (id, tenant_id, name, independent) VALUES ('" + role + "', " + owner
+                        + ", 'synthetic', " + auditor + ")",
+                "INSERT INTO role_version (role_id, version, created_at) VALUES ('" + role + "', 1, now())");
         for (String permission : permissions) {
             IdentityStack.asOwner(
                     "INSERT INTO role_permission VALUES ('" + role + "', 1, '" + permission + "', true, false)");
         }
+        IdentityStack.asOwner("UPDATE role_version SET published_at = now() WHERE role_id = '" + role + "'");
         IdentityStack.asOwner("INSERT INTO access_grant (id, subject_id, tenant_id, role_id, role_version, "
                 + "scope_kind, book_id, operator_id, created_at, confirmed, attested_epoch) VALUES ('" + grant + "', '"
                 + staff.subject() + "', " + owner + ", '" + role + "', 1, '" + scope + "', "
@@ -109,14 +119,35 @@ final class AuthorityFixture {
         return grant;
     }
 
+    /** A grant of a template of the design, by its code. */
+    static UUID template(Staff staff, UUID tenant, String code, String scope, UUID scopeId) {
+        UUID grant = UUID.randomUUID();
+        String owner = tenant == null ? "NULL" : "'" + tenant + "'";
+        if (tenant != null) {
+            IdentityStack.asOwner("INSERT INTO tenant_access VALUES (" + owner + ", 1) ON CONFLICT DO NOTHING");
+        }
+        IdentityStack.asOwner("INSERT INTO access_grant (id, subject_id, tenant_id, role_id, role_version, "
+                + "scope_kind, book_id, operator_id, created_at, confirmed, attested_epoch) VALUES ('" + grant + "', '"
+                + staff.subject() + "', " + owner + ", '" + role(code) + "', 1, '" + scope + "', "
+                + ("BOOK".equals(scope) ? "'" + scopeId + "'" : "NULL") + ", "
+                + ("OPERATOR_BOOKS".equals(scope) ? "'" + scopeId + "'" : "NULL") + ", now(), true, " + EPOCH + ")");
+        return grant;
+    }
+
+    static UUID role(String code) {
+        return UUID.fromString("00000000-0000-4000-8000-00000000" + code);
+    }
+
     static void revoke(UUID grant) {
         IdentityStack.asOwner("UPDATE access_grant SET revoked_at = now() WHERE id = '" + grant + "'");
     }
 
     static UUID restrict(Staff staff, UUID tenant, String kind, UUID book) {
         UUID restriction = UUID.randomUUID();
-        IdentityStack.asOwner("INSERT INTO restriction VALUES ('" + restriction + "', '" + staff.subject() + "', '"
-                + tenant + "', '" + kind + "', " + (book == null ? "NULL" : "'" + book + "'") + ", now(), NULL)");
+        IdentityStack.asOwner(
+                "INSERT INTO restriction (id, subject_id, tenant_id, kind, book_id, created_at, lifted_at) VALUES ('"
+                        + restriction + "', '" + staff.subject() + "', '" + tenant + "', '" + kind + "', "
+                        + (book == null ? "NULL" : "'" + book + "'") + ", now(), NULL)");
         return restriction;
     }
 

@@ -90,11 +90,34 @@ class InvitationIT {
                 "/factors/totp/confirmation",
                 body("handle", session, "code", Factor.code(decode(enrolment.text("secret")))));
         assertThat(confirmed.status()).as(confirmed.body().toString()).isEqualTo(200);
-        return confirmed.text("handle");
+        String handle = confirmed.text("handle");
+        inviterGrant = AuthorityFixture.template(staffOf(handle), org().tenant(), "a012", "BOOK", org().book());
+        return handle;
+    }
+
+    private static AuthorityFixture.Org org;
+    private java.util.UUID inviterGrant;
+
+    private static synchronized AuthorityFixture.Org org() {
+        if (org == null) {
+            org = AuthorityFixture.org();
+        }
+        return org;
+    }
+
+    private static AuthorityFixture.Staff staffOf(String handle) {
+        return new AuthorityFixture.Staff(
+                UUID.fromString(IdentityStack.value(
+                        "SELECT subject_id FROM session WHERE handle_digest = ?", TenancyStack.sha(handle))),
+                null,
+                handle);
     }
 
     private IdentityStack.Response invite(String handle, String address) {
-        return stack.post("/invitations", body("handle", handle, "email", address, "grants", List.of("SUPPORT_AGENT")));
+        var support = body("role", AuthorityFixture.role("a01e"), "scope", "BOOK", "scopeId", org().book());
+        return stack.post(
+                "/invitations",
+                body("handle", handle, "email", address, "tenantId", org().tenant(), "grants", List.of(support)));
     }
 
     @Test
@@ -321,13 +344,10 @@ class InvitationIT {
         String later = email();
         assertThat(invite(inviter, later).status()).isEqualTo(200);
         Prepared late = prepare(later, 0);
-        IdentityStack.inviterMayInvite = false;
-        try {
-            assertThat(accept(late, late.code()).code()).isEqualTo("TOKEN_INVALID");
-            assertThat(invite(inviter, email()).code()).isEqualTo("NOT_ALLOWED");
-        } finally {
-            IdentityStack.inviterMayInvite = true;
-        }
+        AuthorityFixture.revoke(inviterGrant);
+        assertThat(accept(late, late.code()).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(invite(inviter, email()).code()).isEqualTo("FORBIDDEN");
+        inviterGrant = AuthorityFixture.template(staffOf(inviter), org().tenant(), "a012", "BOOK", org().book());
         // Voided for good.
         assertThat(accept(late, late.code()).code()).isEqualTo("TOKEN_INVALID");
         assertThat(subjectOf(later)).isNull();

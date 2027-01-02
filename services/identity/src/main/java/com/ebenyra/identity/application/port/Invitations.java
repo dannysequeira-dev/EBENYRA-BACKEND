@@ -11,10 +11,19 @@ public interface Invitations {
     /**
      * @param tenantId null for the platform
      * @param inviter null for an invitation of the bootstrap
+     * @param approver the second person of an invitation that needs two, or null
+     * @param resetSubject the subject whose methods this enrolment replaces after a reset, or null
      * @param secret the pending factor secret; null until prepared
      */
     record Invitation(
-            UUID id, UUID tenantId, String email, List<String> grants, UUID inviter, SecretSealer.Sealed secret) {
+            UUID id,
+            UUID tenantId,
+            String email,
+            List<String> grants,
+            UUID inviter,
+            UUID approver,
+            UUID resetSubject,
+            SecretSealer.Sealed secret) {
         public Invitation {
             grants = List.copyOf(grants);
         }
@@ -25,6 +34,9 @@ public interface Invitations {
     }
 
     void create(Invitation invitation, String tokenDigest, long epoch, Instant now, Instant until);
+
+    /** As {@link #waiting}, without holding it: to learn which rows to lock first. */
+    Optional<Invitation> peek(String tokenDigest, long epoch, Instant now);
 
     /** The invitation that still waits, locked until the transaction ends. */
     Optional<Invitation> waiting(String tokenDigest, long epoch, Instant now);
@@ -39,9 +51,6 @@ public interface Invitations {
     boolean useStatement(UUID statementId, String purpose, long epoch, Instant now);
 
     int statementsUsedSince(Instant since);
-
-    /** Active subjects with a second factor who came by the bootstrap. */
-    List<UUID> usableAdministrators();
 
     /** Removes invitations that expired without acceptance. */
     void purge(Instant now);

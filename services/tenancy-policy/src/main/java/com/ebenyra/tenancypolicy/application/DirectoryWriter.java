@@ -169,6 +169,8 @@ public class DirectoryWriter {
                     view.state(),
                     "usableState",
                     usable,
+                    "confirmed",
+                    confirmed,
                     "version",
                     view.version(),
                     "operatorId",

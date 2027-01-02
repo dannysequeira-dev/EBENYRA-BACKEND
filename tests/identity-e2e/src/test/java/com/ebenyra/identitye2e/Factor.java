@@ -91,7 +91,7 @@ record Factor(IdentityStack.Brand brand, String email, byte[] secret, String han
         }
     }
 
-    private static byte[] decode(String text) {
+    static byte[] decode(String text) {
         byte[] bytes = new byte[text.length() * 5 / 8];
         int buffer = 0;
         int bits = 0;

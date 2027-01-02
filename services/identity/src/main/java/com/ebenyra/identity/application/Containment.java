@@ -4,6 +4,7 @@ import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.identity.application.port.AttemptKeys;
 import com.ebenyra.identity.application.port.Attempts;
+import com.ebenyra.identity.application.port.Governance;
 import com.ebenyra.identity.application.port.Mailer;
 import com.ebenyra.identity.application.port.Notices;
 import com.ebenyra.identity.application.port.Sessions;
@@ -13,6 +14,8 @@ import com.ebenyra.identity.domain.Throttle;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -32,6 +35,8 @@ public class Containment {
     private final Notices notices;
     private final Records records;
     private final Clock clock;
+    private final Governance governance;
+    private final Staffing staffing;
 
     public Containment(
             UnitOfWork transaction,
@@ -42,7 +47,9 @@ public class Containment {
             Records records,
             Attempts attempts,
             AttemptKeys keys,
-            Clock clock) {
+            Clock clock,
+            Governance governance,
+            Staffing staffing) {
         this.transaction = transaction;
         this.attempts = attempts;
         this.keys = keys;
@@ -52,6 +59,8 @@ public class Containment {
         this.notices = notices;
         this.records = records;
         this.clock = clock;
+        this.governance = governance;
+        this.staffing = staffing;
     }
 
     /** Containments beyond the limit of one hour, for the alert. */
@@ -85,11 +94,28 @@ public class Containment {
         }
         transaction.run(() -> {
             long epoch = epochs.admit();
+            // Tenant heads before the subject.
+            List<UUID> tenants = lock ? List.of() : governance.tenantsOf(subjectId);
+            if (!lock) {
+                governance.lockTenant(null);
+                tenants.forEach(governance::lockTenant);
+            }
             Subjects.Subject subject = subjects.lock(subjectId).orElseThrow(Problem::notFound);
             boolean allowed =
                     subject.state() == SubjectState.ACTIVE || (!lock && subject.state() == SubjectState.LOCKED);
             if (!allowed) {
                 throw Problem.conflict("STATE_CONFLICT", "The subject cannot take this action in its state");
+            }
+            // One workload is one person: it never leaves a tenant or the platform with fewer than two administrators.
+            if (!lock) {
+                List<UUID> judged = new ArrayList<>(tenants);
+                judged.add(null);
+                for (UUID tenant : judged) {
+                    List<UUID> administrators = staffing.administrators(tenant);
+                    if (administrators.contains(subjectId) && administrators.size() <= 2) {
+                        throw Problem.conflict("LAST_ADMINISTRATOR", "An administrator would not remain");
+                    }
+                }
             }
             Instant now = clock.instant();
             sessions.endAll(subjectId, null, "CONTAINED", now);

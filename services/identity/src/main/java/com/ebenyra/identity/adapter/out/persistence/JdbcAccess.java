@@ -48,10 +48,13 @@ public final class JdbcAccess implements Access {
     public List<Grant> grants(UUID subjectId) {
         return db.sql("SELECT g.scope_kind, g.tenant_id, g.book_id, g.operator_id, g.expires_at, g.confirmed, "
                         + "g.attested_epoch, r.independent, (SELECT string_agg(p.permission, ',') FROM role_permission p "
-                        + "WHERE p.role_id = g.role_id AND p.version = g.role_version AND p.usable) AS usable "
+                        + "WHERE p.role_id = g.role_id AND p.version = g.role_version AND p.usable) AS usable, "
+                        + "(SELECT string_agg(p.permission, ',') FROM role_permission p "
+                        + "WHERE p.role_id = g.role_id AND p.version = g.role_version AND p.delegable) AS delegable "
                         + "FROM access_grant g JOIN access_role r ON r.id = g.role_id "
                         + "JOIN role_version v ON v.role_id = g.role_id AND v.version = g.role_version "
-                        + "WHERE g.subject_id = ? AND g.revoked_at IS NULL AND v.withdrawn_at IS NULL")
+                        + "WHERE g.subject_id = ? AND g.revoked_at IS NULL AND v.withdrawn_at IS NULL "
+                        + "AND (r.system OR r.tenant_id IS NOT DISTINCT FROM g.tenant_id)")
                 .param(subjectId)
                 .query((row, index) -> new Grant(
                         Grant.Scope.valueOf(row.getString("scope_kind")),
@@ -59,6 +62,7 @@ public final class JdbcAccess implements Access {
                         row.getObject("book_id", UUID.class),
                         row.getObject("operator_id", UUID.class),
                         words(row.getString("usable")),
+                        words(row.getString("delegable")),
                         row.getBoolean("independent"),
                         instant(row, "expires_at"),
                         row.getBoolean("confirmed"),

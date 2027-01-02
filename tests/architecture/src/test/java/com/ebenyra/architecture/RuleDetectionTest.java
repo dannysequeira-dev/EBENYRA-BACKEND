@@ -381,6 +381,11 @@ class RuleDetectionTest {
                         "financialcontext",
                         "ContextTrustingTransfer"),
                 violation(
+                        "handler that compares no scope",
+                        ArchitectureRules.contextHandlersCompareTheScope(VIOLATIONS + "uncheckedscope"),
+                        "uncheckedscope",
+                        "UncheckedHandler"),
+                violation(
                         "placeholder type",
                         ArchitectureRules.noPlaceholderTypes(VIOLATIONS + "placeholder"),
                         "placeholder",

@@ -40,6 +40,9 @@ public class Evaluations {
 
     private static final Duration ACTIVITY_GRAIN = Duration.ofMinutes(1);
     private static final Duration CRITICAL_RECENT = Duration.ofMinutes(5);
+    /** What still works where nobody confirmed the tenant or book since the epoch changed: taking away only. */
+    private static final Set<String> PROTECTIVE = Set.of("board:withdraw", "trading:protect", "tenancy:book.suspend");
+
     private static final Pattern OPERATION = Pattern.compile("[a-z0-9]+([.-][a-z0-9]+){1,7}");
     private static final Pattern HASH = Pattern.compile("[0-9a-f]{64}");
     private static final Set<String> ACCOUNT_BOUND =
@@ -295,6 +298,9 @@ public class Evaluations {
         if (scope.usableState() != null && !permission.states().contains(scope.usableState())) {
             return forbidden("STATE");
         }
+        if (!scope.confirmed() && !PROTECTIVE.contains(permission.name())) {
+            return forbidden("UNCONFIRMED_SCOPE");
+        }
         Holdings.Holding holding = holdings.of(permission, scope.target());
         if (holding != Holdings.Holding.HELD) {
             return forbidden(holding.name());
@@ -326,7 +332,9 @@ public class Evaluations {
     private Issued refuse(Call call, Request request, ScopeKind kind, Finding finding, Instant now) {
         transaction.run(() -> {
             if (finding.endSession()) {
-                sessions.end(finding.session().id(), finding.endReason(), now);
+                // Conditional: a renewal between the snapshot and here keeps the session.
+                sessions.endIfIdleSince(
+                        finding.session().id(), finding.session().lastActivityAt(), finding.endReason(), now);
             }
             access.record(decision(
                     UUID.randomUUID(),

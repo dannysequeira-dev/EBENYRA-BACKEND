@@ -96,6 +96,7 @@ class ProductionArchitectureTest {
                 ArchitectureRules.packagesAreFreeOfCycles("com.ebenyra"),
                 ArchitectureRules.brokerClientsStayInTransport("com.ebenyra", "com.ebenyra.infrastructure.messaging"),
                 ArchitectureRules.noPlaceholderTypes("com.ebenyra"),
+                ArchitectureRules.contextHandlersCompareTheScope("com.ebenyra"),
                 ArchitectureRules.authenticationLibrariesStayIn(
                         "com.ebenyra", "com.ebenyra.identity.adapter.out..", "com.ebenyra.identity.config.."),
                 ArchitectureRules.joseLibraryStaysIn(

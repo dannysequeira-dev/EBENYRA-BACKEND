@@ -3,27 +3,24 @@ package com.ebenyra.identity.application;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.common.domain.identity.Digests;
-import com.ebenyra.identity.application.port.AttemptKeys;
-import com.ebenyra.identity.application.port.Attempts;
 import com.ebenyra.identity.application.port.Blocklist;
 import com.ebenyra.identity.application.port.Factors;
 import com.ebenyra.identity.application.port.Federation;
+import com.ebenyra.identity.application.port.Governance;
 import com.ebenyra.identity.application.port.Invitations;
-import com.ebenyra.identity.application.port.InviterAuthority;
 import com.ebenyra.identity.application.port.Mailer;
 import com.ebenyra.identity.application.port.Notices;
 import com.ebenyra.identity.application.port.OneTimeCodes;
 import com.ebenyra.identity.application.port.PasskeyStore;
 import com.ebenyra.identity.application.port.PasswordHasher;
 import com.ebenyra.identity.application.port.SecretSealer;
-import com.ebenyra.identity.application.port.Secrets;
 import com.ebenyra.identity.application.port.Sessions;
 import com.ebenyra.identity.application.port.Subjects;
 import com.ebenyra.identity.domain.Audience;
+import com.ebenyra.identity.domain.GrantSpec;
 import com.ebenyra.identity.domain.LoginName;
 import com.ebenyra.identity.domain.PasswordRules;
 import com.ebenyra.identity.domain.SubjectState;
-import com.ebenyra.identity.domain.Throttle;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,19 +32,17 @@ import java.util.OptionalLong;
 import java.util.UUID;
 
 /**
- * Invitations of staff (D012-14, A-STF-11). An invitation works once, for its address, and gives nothing before a second
- * factor. The authority of the inviter is asked at the invitation and again at the acceptance. The grants stay pending in
- * the invitation until C3 gives them.
+ * The acceptance of invitations of staff (D012-14, A-STF-11). An invitation works once, for its address, and gives
+ * nothing before a second factor. Inviter and approver are judged again at the acceptance, which gives the grants. The
+ * invitation itself is a change of {@link Administration}.
  */
 public class StaffInvitations {
 
     private static final Duration LIFE = Duration.ofHours(72);
-    private static final int PER_INVITER = 30;
 
     private final UnitOfWork transaction;
     private final EpochGate epochs;
     private final SessionService sessionService;
-    private final SecondFactor secondFactor;
     private final SignInMethods methods;
     private final Invitations invitations;
     private final InviterAuthority authority;
@@ -58,22 +53,20 @@ public class StaffInvitations {
     private final Federation federation;
     private final OneTimeCodes codes;
     private final SecretSealer sealer;
-    private final Secrets secrets;
     private final PasswordHasher hasher;
     private final Blocklist blocklist;
-    private final Mailer mailer;
-    private final Attempts attempts;
-    private final AttemptKeys keys;
     private final Records records;
     private final Clock clock;
     private final Redemptions redemptions;
     private final Notices notices;
+    private final Actors actors;
+    private final Staffing staffing;
+    private final Governance governance;
 
     public StaffInvitations(
             UnitOfWork transaction,
             EpochGate epochs,
             SessionService sessionService,
-            SecondFactor secondFactor,
             SignInMethods methods,
             Invitations invitations,
             InviterAuthority authority,
@@ -84,20 +77,18 @@ public class StaffInvitations {
             Federation federation,
             OneTimeCodes codes,
             SecretSealer sealer,
-            Secrets secrets,
             PasswordHasher hasher,
             Blocklist blocklist,
-            Mailer mailer,
-            Attempts attempts,
-            AttemptKeys keys,
             Records records,
             Clock clock,
             Redemptions redemptions,
-            Notices notices) {
+            Notices notices,
+            Actors actors,
+            Staffing staffing,
+            Governance governance) {
         this.transaction = transaction;
         this.epochs = epochs;
         this.sessionService = sessionService;
-        this.secondFactor = secondFactor;
         this.methods = methods;
         this.invitations = invitations;
         this.authority = authority;
@@ -108,19 +99,16 @@ public class StaffInvitations {
         this.federation = federation;
         this.codes = codes;
         this.sealer = sealer;
-        this.secrets = secrets;
         this.hasher = hasher;
         this.blocklist = blocklist;
-        this.mailer = mailer;
-        this.attempts = attempts;
-        this.keys = keys;
         this.records = records;
         this.clock = clock;
         this.redemptions = redemptions;
         this.notices = notices;
+        this.actors = actors;
+        this.staffing = staffing;
+        this.governance = governance;
     }
-
-    public record Invited(UUID invitationId) {}
 
     public record Prepared(String email, String secret, String uri) {}
 
@@ -137,48 +125,6 @@ public class StaffInvitations {
             }
             return value;
         }
-    }
-
-    public Invited invite(Call call, String handle, String email, UUID tenantId, List<String> grants) {
-        mailer.requireAvailable();
-        String name = LoginName.of(email).value();
-        if (grants == null
-                || grants.isEmpty()
-                || grants.size() > 10
-                || !grants.stream().allMatch(grant -> grant != null && grant.matches("[A-Z_]{3,64}"))) {
-            throw Problem.invalid("GRANTS_INVALID", "The grants are not valid");
-        }
-        String token = secrets.next();
-        UUID id = UUID.randomUUID();
-        Outcome<Invited> outcome = sessionService.act(handle, null, SessionService.Use.NORMAL, live -> {
-            UUID inviter = live.subject().id();
-            Instant now = clock.instant();
-            sessionService.requireRecent(live, secondFactor.level(inviter));
-            String counter = keys.of("invite|" + inviter);
-            attempts.lock(counter);
-            if (attempts.requestsOfName("INVITATION", counter, now.minus(Throttle.WINDOW)) >= PER_INVITER) {
-                attempts.countRefusal("INVITATIONS", now);
-                return new Outcome<>(null, Refusals.tryLater());
-            }
-            attempts.reserve(
-                    new Attempts.Reservation(UUID.randomUUID(), "INVITATION", counter, counter, counter, null, now));
-            if (!secondFactor.enrolled(inviter) || !authority.mayInvite(inviter, tenantId, grants)) {
-                records.refused(
-                        call, live.epoch(), live.subject().realmId(), inviter, "invitation.create", "NO_AUTHORITY");
-                return new Outcome<>(null, Refusals.notAllowed());
-            }
-            invitations.create(
-                    new Invitations.Invitation(id, tenantId, name, grants, inviter, null),
-                    Digests.sha256Hex(token),
-                    live.epoch(),
-                    now,
-                    now.plus(LIFE));
-            records.done(call, live.epoch(), live.subject().realmId(), inviter, "invitation.create", "DONE");
-            return new Outcome<>(new Invited(id), null);
-        });
-        Invited invited = outcome.get();
-        mailer.send(new Mailer.Message(name, Mailer.Kind.INVITED, null, token));
-        return invited;
     }
 
     /** A new factor secret for the invited person, shown before anything exists. */
@@ -228,7 +174,7 @@ public class StaffInvitations {
             throw PasswordRules.refused();
         }
         String hash = hasher.hash(normalized, Audience.STAFF, null);
-        Outcome<Accepted> outcome = transaction.call(() -> apply(call, token, hash, code));
+        Outcome<Accepted> outcome = refusable(() -> transaction.call(() -> apply(call, token, hash, code)));
         return outcome.get();
     }
 
@@ -238,26 +184,35 @@ public class StaffInvitations {
             return new Outcome<>(null, Refusals.tryLater());
         }
         Instant now = clock.instant();
+        // The tenant head before the invitation and the subject, as every command of authority takes them.
+        Optional<Invitations.Invitation> seen = invitations.peek(Digests.sha256Hex(token), epoch, now);
+        seen.ifPresent(invitation -> governance.lockTenant(invitation.tenantId()));
         Optional<Invitations.Invitation> found = waiting(token, epoch);
         if (found.isEmpty()) {
             return new Outcome<>(null, Refusals.token());
         }
         Invitations.Invitation invitation = found.get();
+        boolean reset = invitation.resetSubject() != null;
         Subjects.Realm realm = subjects.staffRealm();
         if (!invitation.bootstrap()
-                && !authority.mayInvite(invitation.inviter(), invitation.tenantId(), invitation.grants())) {
+                && !reset
+                && !authority.mayInvite(
+                        invitation.inviter(), invitation.approver(), invitation.tenantId(), invitation.grants())) {
             invitations.voided(invitation.id(), now);
             records.anonymous(call, epoch, realm.id(), null, "invitation.accept", false, "NO_AUTHORITY");
             return new Outcome<>(null, Refusals.token());
         }
-        Optional<Subjects.Subject> existing =
-                subjects.verified(realm.id(), invitation.email()).flatMap(subject -> subjects.lock(subject.id()));
-        if (existing.isPresent() && !invitation.bootstrap()) {
+        Optional<Subjects.Subject> existing = (reset
+                        ? Optional.of(invitation.resetSubject())
+                        : subjects.verified(realm.id(), invitation.email()).map(Subjects.Subject::id))
+                .flatMap(subjects::lock);
+        if (existing.isPresent() && !invitation.bootstrap() && !reset) {
             return new Outcome<>(null, Problem.conflict("SIGN_IN_TO_ACCEPT", "Sign in to accept this invitation"));
         }
         if (existing.isPresent()
                 && existing.get().state() != SubjectState.ACTIVE
-                && existing.get().state() != SubjectState.RECOVERY_HOLD) {
+                && existing.get().state() != SubjectState.RECOVERY_HOLD
+                && !(reset && existing.get().state() == SubjectState.LOCKED)) {
             records.anonymous(call, epoch, realm.id(), existing.get().id(), "invitation.accept", false, "STATE");
             return new Outcome<>(null, Refusals.token());
         }
@@ -286,6 +241,9 @@ public class StaffInvitations {
         List<String> recovery = methods.newRecoveryCodes(id);
         long version = subjects.change(id, SubjectState.ACTIVE);
         invitations.accepted(invitation.id(), id, now);
+        if (!reset) {
+            give(invitation, id, epoch, now);
+        }
         records.fact(
                 call,
                 epoch,
@@ -309,31 +267,92 @@ public class StaffInvitations {
 
     /** A person who is staff already signs in and accepts; no second subject is made. */
     public void acceptSignedIn(Call call, String handle, String token) {
-        Optional<Problem> refusal = sessionService.act(handle, null, SessionService.Use.NORMAL, live -> {
-            Subjects.Subject subject = live.subject();
-            Instant now = clock.instant();
-            sessionService.requireRecent(live, secondFactor.level(subject.id()));
-            Optional<Invitations.Invitation> found = waiting(token, live.epoch())
-                    .filter(invitation ->
-                            !invitation.bootstrap() && invitation.email().equals(subject.email()));
-            if (found.isEmpty()) {
-                return Optional.of(Refusals.token());
-            }
-            Invitations.Invitation invitation = found.get();
-            if (!secondFactor.enrolled(subject.id())
-                    || !authority.mayInvite(invitation.inviter(), invitation.tenantId(), invitation.grants())) {
-                invitations.voided(invitation.id(), now);
-                records.refused(
-                        call, live.epoch(), subject.realmId(), subject.id(), "invitation.accept", "NO_AUTHORITY");
-                return Optional.of(Refusals.token());
-            }
-            invitations.accepted(invitation.id(), subject.id(), now);
-            records.done(call, live.epoch(), subject.realmId(), subject.id(), "invitation.accept", "EXISTING");
-            return Optional.empty();
-        });
+        String digest = Digests.sha256Hex(String.valueOf(token));
+        Optional<Problem> refusal = refusable(() -> actors.command(
+                call,
+                handle,
+                "invitation.accept",
+                actor -> new Actors.Touch(
+                        invitations
+                                .peek(digest, epochs.admit(), clock.instant())
+                                .map(invitation -> java.util.Collections.singletonList(invitation.tenantId()))
+                                .orElse(List.of()),
+                        List.of()),
+                actor -> {
+                    Instant now = clock.instant();
+                    sessionService.requireRecent(actor.session(), Audience.STAFF, actor.enrolled());
+                    Optional<Invitations.Invitation> found = waiting(token, actor.epoch())
+                            .filter(invitation -> !invitation.bootstrap()
+                                    && invitation.resetSubject() == null
+                                    && invitation.email().equals(actor.subject().email()));
+                    if (found.isEmpty()) {
+                        return Optional.of(Refusals.token());
+                    }
+                    Invitations.Invitation invitation = found.get();
+                    if (!authority.mayInvite(
+                            invitation.inviter(), invitation.approver(), invitation.tenantId(), invitation.grants())) {
+                        invitations.voided(invitation.id(), now);
+                        records.refused(
+                                call,
+                                actor.epoch(),
+                                actor.subject().realmId(),
+                                actor.id(),
+                                "invitation.accept",
+                                "NO_AUTHORITY");
+                        return Optional.of(Refusals.token());
+                    }
+                    invitations.accepted(invitation.id(), actor.id(), now);
+                    give(invitation, actor.id(), actor.epoch(), now);
+                    records.done(
+                            call,
+                            actor.epoch(),
+                            actor.subject().realmId(),
+                            actor.id(),
+                            "invitation.accept",
+                            "EXISTING");
+                    return Optional.<Problem>empty();
+                }));
         refusal.ifPresent(problem -> {
             throw problem;
         });
+    }
+
+    /**
+     * Gives the pending grants, under the lock of the tenant. The rules of administrators are judged here too: a second
+     * one is completed only with a registered recovery key, and a marked tenant takes no administrative grant from an
+     * invitation while it has fewer than two.
+     */
+    private void give(Invitations.Invitation invitation, UUID subjectId, long epoch, Instant now) {
+        UUID tenant = invitation.tenantId();
+        int before = staffing.administrators(tenant).size();
+        boolean marked = tenant != null && staffing.marked(tenant);
+        boolean administrative = false;
+        for (String text : invitation.grants()) {
+            GrantSpec spec = GrantSpec.decode(text);
+            Governance.Role role = staffing.grantable(tenant, spec);
+            administrative |= Staffing.administrative(role, spec.scope());
+            governance.giveGrant(
+                    subjectId, tenant, spec, role.version(), epoch, invitation.inviter(), invitation.approver(), now);
+        }
+        staffing.requireCompatible(subjectId, tenant);
+        if (marked && administrative && before < 2) {
+            throw Denied.forbidden("TENANT_STATEMENT_REQUIRED");
+        }
+        if (tenant != null && staffing.administrators(tenant).size() >= 2) {
+            if (before < 2 && governance.recoveryKey(tenant).isEmpty()) {
+                throw Denied.conflict("RECOVERY_KEY_REQUIRED");
+            }
+            governance.mark(tenant, now);
+        }
+        governance.raiseVersion(tenant);
+    }
+
+    private static <T> T refusable(java.util.function.Supplier<T> work) {
+        try {
+            return work.get();
+        } catch (Denied denied) {
+            throw denied.problem();
+        }
     }
 
     private Optional<Invitations.Invitation> waiting(String token, long epoch) {

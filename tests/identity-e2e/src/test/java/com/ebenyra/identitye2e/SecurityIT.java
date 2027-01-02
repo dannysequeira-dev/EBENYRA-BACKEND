@@ -144,6 +144,14 @@ class SecurityIT {
         refused(stack.get(OUTSIDER, "/directory/books/" + org.book), 403, "FORBIDDEN");
         refused(stack.get(OUTSIDER, "/directory/chain?epoch=1&number=0"), 403, "FORBIDDEN");
         refused(stack.get(OUTSIDER, "/fences?book=" + org.tenant + "/" + org.book), 403, "FORBIDDEN");
+        // Of no tenant: a caller of tenants has no part in the alarm of the identity witness.
+        refused(
+                stack.post(
+                        OUTSIDER,
+                        "/identity-witness/clearing",
+                        Map.of("statement", "x", "firstSignature", "x", "secondSignature", "x")),
+                403,
+                "FORBIDDEN");
         assertThat(TenancyStack.state()).isEqualTo(state);
         assertEveryRouteIsCovered(commands(org, brand, domain).keySet());
     }
@@ -157,6 +165,7 @@ class SecurityIT {
             "GET /directory/chain",
             "GET /fences",
             "POST /changes/{}/decision",
+            "POST /identity-witness/clearing",
             "POST /tenants");
 
     /**
@@ -177,7 +186,7 @@ class SecurityIT {
                                         + pattern.substring(TenancyStack.API.length())
                                                 .replaceAll("\\{[^}]*}", "{}"))))
                 .collect(Collectors.toSet());
-        assertThat(routes).hasSize(28);
+        assertThat(routes).hasSize(29);
         Set<String> uncovered = routes.stream()
                 .filter(route -> !READS.contains(route))
                 .filter(route -> called.stream()

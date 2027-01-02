@@ -33,8 +33,10 @@ public final class JdbcGovernance implements Governance {
             + "AND p.version = v.version AND p.usable) AS usable, "
             + "(SELECT string_agg(p.permission, ',') FROM role_permission p WHERE p.role_id = r.id "
             + "AND p.version = v.version AND p.delegable) AS delegable "
-            + "FROM access_role r JOIN role_version v ON v.role_id = r.id "
-            + "AND v.version = (SELECT max(m.version) FROM role_version m WHERE m.role_id = r.id) ";
+            + "FROM access_role r JOIN role_version v ON v.role_id = r.id ";
+
+    private static final String LATEST =
+            "AND v.version = (SELECT max(m.version) FROM role_version m WHERE m.role_id = r.id) ";
 
     private static final String GRANT = "SELECT g.id, g.subject_id, g.tenant_id, g.role_id, g.scope_kind, g.book_id, "
             + "g.operator_id, g.expires_at, g.confirmed, g.attested_epoch, r.independent, "
@@ -117,15 +119,24 @@ public final class JdbcGovernance implements Governance {
 
     @Override
     public Optional<Role> role(UUID roleId) {
-        return db.sql(ROLE + "WHERE r.id = ?")
+        return db.sql(ROLE + LATEST + "WHERE r.id = ?")
                 .param(roleId)
                 .query(JdbcGovernance::role)
                 .optional();
     }
 
     @Override
+    public Optional<Role> roleOfGrant(UUID grantId) {
+        return db.sql(ROLE + "JOIN access_grant g ON g.role_id = v.role_id AND g.role_version = v.version "
+                        + "WHERE g.id = ?")
+                .param(grantId)
+                .query(JdbcGovernance::role)
+                .optional();
+    }
+
+    @Override
     public List<Role> roles(UUID tenantId) {
-        return db.sql(ROLE + "WHERE r.system OR r.tenant_id = ? ORDER BY r.name, r.id")
+        return db.sql(ROLE + LATEST + "WHERE r.system OR r.tenant_id = ? ORDER BY r.name, r.id")
                 .param(head(tenantId))
                 .query(JdbcGovernance::role)
                 .list();

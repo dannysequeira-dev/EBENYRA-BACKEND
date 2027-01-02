@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -62,6 +63,47 @@ class DatabaseIT {
                 .as(sql)
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining(because);
+    }
+
+    /** The tables of the identity witness (V2, V3) against the runtime role. */
+    @Test
+    void theRuntimeRoleCannotEraseWhatWitnessesS02() throws SQLException {
+        String denied = "permission denied";
+        for (String table : List.of(
+                "identity_witness",
+                "staff_security_copy",
+                "tenant_recovery_key_copy",
+                "tenant_mark_copy",
+                "identity_witness_clearing")) {
+            denied("DELETE FROM " + table, denied);
+            denied("TRUNCATE " + table, denied);
+        }
+        denied("UPDATE staff_security_copy SET type = 'x'", denied);
+        denied("UPDATE tenant_mark_copy SET marked_at = now()", denied);
+        denied("UPDATE identity_witness_clearing SET number = 0", denied);
+
+        String raise = "UPDATE identity_witness SET flagged_at = now(), epoch = 7, number = 3 WHERE id = 1";
+        String lower = "UPDATE identity_witness SET flagged_at = NULL WHERE id = 1";
+        try (Connection connection = TenancyStack.connect("app")) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(raise);
+                var before = connection.setSavepoint();
+                assertThatThrownBy(() -> statement.execute(lower)).hasMessageContaining("alarm");
+                connection.rollback(before);
+                statement.execute("INSERT INTO identity_witness_clearing (statement_id, epoch, number, digest) "
+                        + "SELECT gen_random_uuid(), epoch, number, digest FROM identity_witness");
+                statement.execute(lower);
+            } finally {
+                connection.rollback();
+            }
+        }
+        // A tenant context sees no copy of another tenant.
+        asRuntime(
+                "platform",
+                "INSERT INTO tenant_mark_copy (tenant_id, marked_at) VALUES ('" + UUID.randomUUID() + "', now())");
+        assertThat(visible(UUID.randomUUID().toString(), "SELECT count(*) FROM tenant_mark_copy"))
+                .isZero();
     }
 
     @Test

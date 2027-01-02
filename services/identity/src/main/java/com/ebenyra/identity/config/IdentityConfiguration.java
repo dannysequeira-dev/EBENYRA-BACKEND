@@ -426,9 +426,21 @@ public class IdentityConfiguration {
             AttemptKeys keys,
             Clock clock,
             Governance governance,
-            Staffing staffing) {
+            Staffing staffing,
+            Invitations invitations) {
         return new Containment(
-                transaction, epochs, subjects, sessions, notices, records, attempts, keys, clock, governance, staffing);
+                transaction,
+                epochs,
+                subjects,
+                sessions,
+                notices,
+                records,
+                attempts,
+                keys,
+                clock,
+                governance,
+                staffing,
+                invitations);
     }
 
     @Bean
@@ -791,7 +803,8 @@ public class IdentityConfiguration {
             Signatures signatures,
             Mailer mailer,
             Clock clock,
-            IdentityProperties properties) {
+            IdentityProperties properties,
+            Access access) {
         return new Administration(
                 actors,
                 staffing,
@@ -807,7 +820,8 @@ public class IdentityConfiguration {
                         secrets,
                         notices,
                         signatures,
-                        mailer),
+                        mailer,
+                        access),
                 new Bootstrap.Settings(properties.environment(), properties.deployment()),
                 clock);
     }
@@ -820,8 +834,9 @@ public class IdentityConfiguration {
             Subjects subjects,
             Sessions sessions,
             Records records,
-            Clock clock) {
-        return new Commanding(actors, staffing, governance, subjects, sessions, records, clock);
+            Clock clock,
+            Access access) {
+        return new Commanding(actors, staffing, governance, subjects, sessions, records, clock, access);
     }
 
     @Bean

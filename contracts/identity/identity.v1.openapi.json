@@ -5093,7 +5093,6 @@
                 "required": [
                   "handle",
                   "source",
-                  "subjectId",
                   "grant"
                 ],
                 "properties": {
@@ -5137,6 +5136,9 @@
                     }
                   },
                   "tenantId": {
+                    "type": "string"
+                  },
+                  "actorRef": {
                     "type": "string"
                   }
                 }
@@ -5458,7 +5460,6 @@
                   "handle",
                   "source",
                   "tenantId",
-                  "subjectId",
                   "kind"
                 ],
                 "properties": {
@@ -5478,6 +5479,9 @@
                     "type": "string"
                   },
                   "bookId": {
+                    "type": "string"
+                  },
+                  "actorRef": {
                     "type": "string"
                   }
                 }

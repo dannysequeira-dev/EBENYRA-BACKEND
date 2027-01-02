@@ -115,7 +115,13 @@ class GrantKinds {
         return grant.bookId() == null ? Delegation.Reach.of(grant) : staffing.reach(grant.tenantId(), grant.bookId());
     }
 
-    /** What the requester needs for an act over a scope. */
+    /** For taking away: a directory that cannot be read does not stop it. */
+    private Delegation.Reach storedReachOf(Grant grant) {
+        return grant.bookId() == null
+                ? Delegation.Reach.of(grant)
+                : staffing.storedReach(grant.tenantId(), grant.bookId());
+    }
+
     private void requireRight(ChangeKind.Request request, String permission, Delegation.Reach reach) {
         if (!staffing.may(request.requester(), permission, reach)) {
             throw Denied.forbidden("NO_AUTHORITY");
@@ -217,8 +223,16 @@ class GrantKinds {
             return Permission.Risk.SENSITIVE;
         }
 
+        /** Nobody invites their own address, nor approves an invitation to it. */
+        private void requireNotOwn(Request request, UUID person) {
+            if (subjects.find(person).orElseThrow().email().equals(request.text("email"))) {
+                throw Denied.forbidden("OWN_AUTHORITY");
+            }
+        }
+
         @Override
         public boolean judge(Request request) {
+            requireNotOwn(request, request.requester());
             boolean two = false;
             for (GrantSpec spec : specs(request.data())) {
                 staffing.requireGiver(request.requester(), request.tenantId(), spec, "identity:staff.invite");
@@ -229,6 +243,7 @@ class GrantKinds {
 
         @Override
         public void judgeSecond(Request request, UUID approver) {
+            requireNotOwn(request, approver);
             for (GrantSpec spec : specs(request.data())) {
                 approvers.require(request, approver, staffing.reach(request.tenantId(), spec), null, null, true);
             }
@@ -301,14 +316,14 @@ class GrantKinds {
         public boolean judge(Request request) {
             Governance.Held held = held(request);
             notSelf(request, held.subjectId());
-            requireRight(request, "identity:grant.revoke", reachOf(held.grant()));
+            requireRight(request, "identity:grant.revoke", storedReachOf(held.grant()));
             return false;
         }
 
         @Override
         public void judgeSecond(Request request, UUID approver) {
             Governance.Held held = held(request);
-            approvers.require(request, approver, reachOf(held.grant()), null, held.subjectId(), true);
+            approvers.require(request, approver, storedReachOf(held.grant()), null, held.subjectId(), true);
         }
 
         @Override
@@ -349,10 +364,17 @@ class GrantKinds {
             return Permission.Risk.SENSITIVE;
         }
 
-        private void notTheResetter(Request request, UUID person, UUID subjectId) {
-            if (request.tenantId() == null
-                    && (governance.peopleOfApplied("FACTOR_RESET", subjectId).contains(person)
-                            || governance.peopleOfApplied("UNLOCK", subjectId).contains(person))) {
+        /** Nobody who replaced the methods of a person, or brought them back, confirms anything of that person. */
+        private Set<UUID> resetters(UUID subjectId) {
+            Set<UUID> people = new HashSet<>();
+            for (String kind : List.of("FACTOR_RESET", "UNLOCK", "ENABLE")) {
+                people.addAll(governance.peopleOfApplied(kind, subjectId));
+            }
+            return people;
+        }
+
+        private void notTheResetter(UUID person, UUID subjectId) {
+            if (resetters(subjectId).contains(person)) {
                 throw Denied.forbidden("DID_THE_RESET");
             }
         }
@@ -370,24 +392,32 @@ class GrantKinds {
             if (held.grant().confirmed() && held.grant().attestedEpoch() >= request.epoch()) {
                 throw Denied.conflict("GRANT_CONFIRMED");
             }
-            notTheResetter(request, request.requester(), held.subjectId());
+            notTheResetter(request.requester(), held.subjectId());
             requireRight(request, permission(request, held), reachOf(held.grant()));
-            Governance.Role role = governance.role(held.roleId()).orElseThrow();
+            Governance.Role role = governance.roleOfGrant(held.id()).orElseThrow();
             return staffing.critical(role, held.grant().scope());
         }
 
         @Override
         public void judgeSecond(Request request, UUID approver) {
             Governance.Held held = held(request);
-            notTheResetter(request, approver, held.subjectId());
-            approvers.require(request, approver, reachOf(held.grant()), held.subjectId(), null, true);
+            notTheResetter(approver, held.subjectId());
+            approvers.require(
+                    request,
+                    approver,
+                    reachOf(held.grant()),
+                    held.subjectId(),
+                    null,
+                    true,
+                    resetters(held.subjectId()));
         }
 
         @Override
         public boolean revivesAdministration(Request request, UUID tenantId) {
             Governance.Held held = held(request);
             return Staffing.administrative(
-                    governance.role(held.roleId()).orElseThrow(), held.grant().scope());
+                    governance.roleOfGrant(held.id()).orElseThrow(),
+                    held.grant().scope());
         }
 
         @Override
@@ -438,7 +468,7 @@ class GrantKinds {
             if (request.tenantId() == null || ofBook != (request.id("book") != null)) {
                 throw Denied.invalid("SCOPE_INVALID");
             }
-            return staffing.reach(request.tenantId(), request.id("book"));
+            return staffing.storedReach(request.tenantId(), request.id("book"));
         }
 
         private String permission(Request request) {
@@ -498,7 +528,7 @@ class GrantKinds {
             governance.grantsOfSubject(subject).stream()
                     .filter(held -> request.tenantId().equals(held.tenantId()))
                     .forEach(held -> {
-                        Target target = reachOf(held.grant()).target();
+                        Target target = storedReachOf(held.grant()).target();
                         held.grant().usable().stream()
                                 .filter(permission -> now.restrictions().stream()
                                         .noneMatch(restriction -> restriction.takes(permission, target)))

@@ -52,6 +52,7 @@ public class AdministrationController {
             String source,
             UUID tenantId,
             UUID subjectId,
+            UUID actorRef,
             UUID bookId,
             UUID operatorId,
             String email,
@@ -116,6 +117,15 @@ public class AdministrationController {
         return data;
     }
 
+    /** A tenant names a person by the reference that it was given, the platform by the subject (F012-08). */
+    private static String personName(Command command) {
+        return command.actorRef() == null ? "subject" : "actor";
+    }
+
+    private static UUID person(Command command) {
+        return needed(command.actorRef() == null ? command.subjectId() : command.actorRef());
+    }
+
     private static <T> T needed(T value) {
         if (value == null) {
             throw Problem.invalid("COMMAND_INVALID", "A field of the command is missing");
@@ -153,8 +163,10 @@ public class AdministrationController {
                 "GRANT",
                 command.tenantId(),
                 data(
-                        "subject", needed(command.subjectId()),
-                        "grant", needed(command.grant()).spec().encode()));
+                        personName(command),
+                        person(command),
+                        "grant",
+                        needed(command.grant()).spec().encode()));
     }
 
     @PostMapping("/grants/{grantId}/revocation")
@@ -181,7 +193,7 @@ public class AdministrationController {
                 command,
                 "RESTRICT",
                 needed(command.tenantId()),
-                data("subject", needed(command.subjectId()), "kind", command.kind(), "book", command.bookId()));
+                data(personName(command), person(command), "kind", command.kind(), "book", command.bookId()));
     }
 
     @PostMapping("/restrictions/{restrictionId}/lifting")

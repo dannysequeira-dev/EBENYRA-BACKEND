@@ -1,5 +1,6 @@
 package com.ebenyra.identity.application;
 
+import com.ebenyra.identity.application.port.Access;
 import com.ebenyra.identity.application.port.Factors;
 import com.ebenyra.identity.application.port.Federation;
 import com.ebenyra.identity.application.port.Governance;
@@ -21,6 +22,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -44,7 +46,8 @@ public class Administration {
             Secrets secrets,
             Notices notices,
             Signatures signatures,
-            Mailer mailer) {}
+            Mailer mailer,
+            Access access) {}
 
     private static final Duration PENDING_LIFE = Duration.ofHours(24);
 
@@ -56,6 +59,7 @@ public class Administration {
     private final Staffing staffing;
     private final Governance governance;
     private final Mailer mailer;
+    private final Access access;
     private final Clock clock;
     private final Map<String, ChangeKind> kinds;
 
@@ -66,6 +70,7 @@ public class Administration {
                 staffing,
                 ports.governance(),
                 ports.mailer(),
+                ports.access(),
                 clock,
                 kinds(staffing, records, ports, settings, clock));
     }
@@ -75,12 +80,14 @@ public class Administration {
             Staffing staffing,
             Governance governance,
             Mailer mailer,
+            Access access,
             Clock clock,
             List<ChangeKind> kinds) {
         this.actors = actors;
         this.staffing = staffing;
         this.governance = governance;
         this.mailer = mailer;
+        this.access = access;
         this.clock = clock;
         this.kinds = kinds.stream().collect(Collectors.toMap(ChangeKind::name, Function.identity()));
     }
@@ -137,11 +144,25 @@ public class Administration {
         ChangeKind kind = kinds.get(kindName);
         Map<String, String> data = new HashMap<>(raw);
         data.values().removeIf(value -> value == null);
+        resolveActor(tenantId, data);
         try {
             return send(run(call, handle, kind, tenantId, data, false));
         } catch (NeedsSecond needed) {
             return send(run(call, handle, kind, tenantId, data, true));
         }
+    }
+
+    /** A tenant names a person by its reference; the change holds the subject. */
+    private void resolveActor(UUID tenantId, Map<String, String> data) {
+        String reference = data.remove("actor");
+        if (reference == null) {
+            return;
+        }
+        UUID subject = actors.snapshot(() -> tenantId == null
+                        ? Optional.<UUID>empty()
+                        : access.subjectOfActor(tenantId, UUID.fromString(reference)))
+                .orElseThrow(() -> Denied.unseen("SUBJECT_UNKNOWN").problem());
+        data.put("subject", subject.toString());
     }
 
     private ChangeKind.Result run(
@@ -220,21 +241,27 @@ public class Administration {
         Map<UUID, Integer> before = new LinkedHashMap<>();
         Map<UUID, Boolean> marked = new HashMap<>();
         Map<UUID, Boolean> revives = new HashMap<>();
+        Map<UUID, Boolean> stated = new HashMap<>();
         for (UUID tenant : kind.tenants(request.tenantId(), request.data())) {
             before.put(tenant, staffing.administrators(tenant).size());
-            marked.put(tenant, tenant != null && staffing.marked(tenant));
-            revives.put(tenant, kind.revivesAdministration(request, tenant));
+            boolean revival = kind.revivesAdministration(request, tenant);
+            revives.put(tenant, revival);
+            // The mark reads the directory: only a change that revives administration waits for it.
+            boolean mark = revival && tenant != null && staffing.marked(tenant);
+            marked.put(tenant, mark);
+            // Asked of the state as it was: applying may end what the change names.
+            stated.put(tenant, mark && kind.stated(request, tenant));
         }
         ChangeKind.Result result = kind.apply(request);
-        before.forEach(
-                (tenant, had) -> judgeRemaining(kind, request, tenant, had, marked.get(tenant), revives.get(tenant)));
+        before.forEach((tenant, had) -> judgeRemaining(
+                kind, request, tenant, had, marked.get(tenant) && !stated.get(tenant), revives.get(tenant)));
         return result;
     }
 
     private void judgeRemaining(
             ChangeKind kind, ChangeKind.Request request, UUID tenant, int before, boolean marked, boolean revives) {
         int after = staffing.administrators(tenant).size();
-        if (marked && revives && !kind.stated(request, tenant)) {
+        if (marked && revives) {
             // The platform as second person never applies, and fewer than two administrators need a statement.
             boolean own = request.tenantId() == null
                     || request.approver() == null

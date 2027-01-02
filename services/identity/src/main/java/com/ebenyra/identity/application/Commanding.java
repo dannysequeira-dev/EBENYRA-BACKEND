@@ -1,6 +1,7 @@
 package com.ebenyra.identity.application;
 
 import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.identity.application.port.Access;
 import com.ebenyra.identity.application.port.Governance;
 import com.ebenyra.identity.application.port.Sessions;
 import com.ebenyra.identity.application.port.Subjects;
@@ -31,6 +32,7 @@ public class Commanding {
     private final Sessions sessions;
     private final Records records;
     private final Clock clock;
+    private final Access access;
 
     public Commanding(
             Actors actors,
@@ -39,7 +41,8 @@ public class Commanding {
             Subjects subjects,
             Sessions sessions,
             Records records,
-            Clock clock) {
+            Clock clock,
+            Access access) {
         this.actors = actors;
         this.staffing = staffing;
         this.governance = governance;
@@ -47,6 +50,7 @@ public class Commanding {
         this.sessions = sessions;
         this.records = records;
         this.clock = clock;
+        this.access = access;
     }
 
     /** A person may read what they may act on. */
@@ -101,7 +105,12 @@ public class Commanding {
                 }
                 Map<String, Object> entry = new LinkedHashMap<>();
                 entry.put("grantId", held.id());
-                entry.put("subjectId", held.subjectId());
+                // A tenant knows a person by its own reference only (F012-08).
+                if (tenantId == null) {
+                    entry.put("subjectId", held.subjectId());
+                } else {
+                    entry.put("actorRef", access.actorRef(tenantId, held.subjectId()));
+                }
                 entry.put(
                         "name",
                         subjects.find(held.subjectId())
@@ -137,11 +146,30 @@ public class Commanding {
                             .map(change -> Map.of(
                                     "changeId", change.id(),
                                     "kind", change.kind(),
-                                    "requester", change.requester(),
-                                    "data", change.payload(),
+                                    "requester", reference(tenantId, change.requester()),
+                                    "data", listed(tenantId, change.payload()),
                                     "expiresAt", change.expiresAt().toString()))
                             .toList());
         });
+    }
+
+    private UUID reference(UUID tenantId, UUID subjectId) {
+        return tenantId == null ? subjectId : access.actorRef(tenantId, subjectId);
+    }
+
+    /** The data of a pending change as its readers may see it: no signed text, and no global identifier in a tenant. */
+    private Map<String, String> listed(UUID tenantId, Map<String, String> data) {
+        Map<String, String> listed = new LinkedHashMap<>(data);
+        listed.remove("statement");
+        listed.remove("signature");
+        for (String name : List.of("subject", "first", "second")) {
+            if (tenantId != null && listed.containsKey(name)) {
+                listed.put(
+                        name,
+                        reference(tenantId, UUID.fromString(listed.get(name))).toString());
+            }
+        }
+        return listed;
     }
 
     /**

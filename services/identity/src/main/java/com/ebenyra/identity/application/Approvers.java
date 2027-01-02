@@ -3,6 +3,7 @@ package com.ebenyra.identity.application;
 import com.ebenyra.identity.application.port.Governance;
 import com.ebenyra.identity.domain.Delegation;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -33,7 +34,19 @@ class Approvers {
             UUID gains,
             UUID loses,
             boolean platformToo) {
-        if (approver.equals(request.requester()) || approver.equals(gains)) {
+        require(request, approver, reach, gains, loses, platformToo, Set.of());
+    }
+
+    /** @param excluded persons who count for nothing here, not even as another approver of the tenant */
+    void require(
+            ChangeKind.Request request,
+            UUID approver,
+            Delegation.Reach reach,
+            UUID gains,
+            UUID loses,
+            boolean platformToo,
+            Set<UUID> excluded) {
+        if (approver.equals(request.requester()) || approver.equals(gains) || excluded.contains(approver)) {
             throw Denied.forbidden("SELF_APPROVAL");
         }
         if (staffing.may(approver, APPROVE, reach)) {
@@ -44,6 +57,7 @@ class Approvers {
                 && staffing.may(approver, APPROVE, Delegation.Reach.platform())
                 && governance.holders(request.tenantId()).stream()
                         .noneMatch(other -> !other.equals(request.requester())
+                                && !excluded.contains(other)
                                 && !Objects.equals(other, gains)
                                 && !Objects.equals(other, loses)
                                 && staffing.may(other, APPROVE, reach));

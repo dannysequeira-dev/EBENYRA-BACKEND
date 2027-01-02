@@ -16,6 +16,10 @@ public final class HttpIdentitySource implements IdentitySource {
     private final RestClient client;
 
     public HttpIdentitySource(String url, String token) {
+        if (url == null || url.isBlank()) {
+            this.client = null;
+            return;
+        }
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
@@ -29,7 +33,8 @@ public final class HttpIdentitySource implements IdentitySource {
     @Override
     public Chain chain(long number) {
         requireNoTransaction();
-        return client.get()
+        return configured()
+                .get()
                 .uri(BASE + "/security-chain?number=" + number)
                 .retrieve()
                 .body(Chain.class);
@@ -40,7 +45,8 @@ public final class HttpIdentitySource implements IdentitySource {
         requireNoTransaction();
         String query = "?after=" + after + (epoch == null ? "" : "&epoch=" + epoch);
         try {
-            return client.get()
+            return configured()
+                    .get()
                     .uri(BASE + "/staff-security-facts" + query)
                     .retrieve()
                     .body(Facts.class);
@@ -52,7 +58,14 @@ public final class HttpIdentitySource implements IdentitySource {
     @Override
     public Recovery tenantRecovery() {
         requireNoTransaction();
-        return client.get().uri(BASE + "/tenant-recovery").retrieve().body(Recovery.class);
+        return configured().get().uri(BASE + "/tenant-recovery").retrieve().body(Recovery.class);
+    }
+
+    private RestClient configured() {
+        if (client == null) {
+            throw new IllegalStateException("No identity service is configured");
+        }
+        return client;
     }
 
     private static void requireNoTransaction() {

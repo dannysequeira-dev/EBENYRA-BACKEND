@@ -322,25 +322,18 @@ class AdministrationIT {
         assertThat(decide(platformOne, unlock).code()).isEqualTo("FORBIDDEN");
         var decided = decide(platformTwo, unlock);
         applied(decided);
-        String code = decided.text("enrolmentCode");
-        assertThat(code).isNotEmpty();
+        // M1: neither person of the reset sees the code; it goes to the address of the subject.
+        assertThat(decided.body().toString()).doesNotContain("enrolmentCode", "token");
+        String code = invitationCode(trader, 1);
         assertThat(count("SELECT count(*) FROM access_grant WHERE id = ? AND NOT confirmed", grant))
                 .isOne();
 
-        var prepared = stack.post("/invitations/preparation", body("token", code));
-        assertThat(prepared.status()).as(prepared.body().toString()).isEqualTo(200);
-        var accepted = stack.post(
-                "/invitations/acceptance",
-                body(
-                        "token",
-                        code,
-                        "password",
-                        IdentityStack.PASSWORD,
-                        "code",
-                        Factor.code(Factor.decode(prepared.text("secret")))));
+        var accepted = enrol(code);
         assertThat(accepted.status()).as(accepted.body().toString()).isEqualTo(200);
         assertThat(IdentityStack.value("SELECT state FROM subject WHERE id = ?", trader.subject()))
                 .isEqualTo("ACTIVE");
+        assertThat(count("SELECT count(*) FROM access_grant WHERE id = ? AND NOT confirmed", grant))
+                .isOne();
 
         var confirm = send(tenant.one(), "/grants/" + grant + "/confirmation", body("tenantId", org.tenant()));
         applied(decide(tenant.two(), confirm));
@@ -566,6 +559,479 @@ class AdministrationIT {
         assertThat(IdentityStack.call(stack.service, IdentityStack.EDGE, "GET", "/security-chain", null)
                         .status())
                 .isEqualTo(403);
+    }
+
+    private static String email(Staff staff) {
+        return IdentityStack.value("SELECT email FROM login_name WHERE subject_id = ?", staff.subject());
+    }
+
+    /** The token of the n-th invitation mailed to the address, waited for. */
+    private static String mailed(String address, int nth) {
+        for (int i = 0; i < 100; i++) {
+            var found = IdentityStack.MAILBOX.stream()
+                    .filter(mail -> mail.recipient().equals(address) && "INVITED".equals(mail.kind()))
+                    .toList();
+            if (found.size() >= nth) {
+                return found.get(nth - 1).token();
+            }
+            IdentityStack.pause(100);
+        }
+        throw new IllegalStateException("No invitation was mailed");
+    }
+
+    private static String invitationCode(Staff staff, int nth) {
+        return mailed(email(staff), nth);
+    }
+
+    private IdentityStack.Response enrol(String token) {
+        var prepared = stack.post("/invitations/preparation", body("token", token));
+        if (prepared.status() != 200) {
+            return prepared;
+        }
+        return stack.post(
+                "/invitations/acceptance",
+                body(
+                        "token",
+                        token,
+                        "password",
+                        IdentityStack.PASSWORD,
+                        "code",
+                        Factor.code(Factor.decode(prepared.text("secret")))));
+    }
+
+    private IdentityStack.Response onStaff(Staff actor, Staff subject, String action) {
+        return send(actor, "/staff-subjects/" + subject.subject() + "/" + action, body());
+    }
+
+    private static boolean confirmed(UUID grant) {
+        return count("SELECT count(*) FROM access_grant WHERE id = ? AND confirmed", grant) == 1;
+    }
+
+    private static String state(Staff staff) {
+        return IdentityStack.value("SELECT state FROM subject WHERE id = ?", staff.subject());
+    }
+
+    /** H1: nobody gets authority by their own invitation or approval. */
+    @Test
+    void nobodyInvitesOrApprovesTheirOwnAddress() {
+        Tenant tenant = tenant();
+        Org org = tenant.org();
+        var spec = spec("a014", "ALL_BOOKS", null);
+        assertThat(send(
+                                tenant.one(),
+                                "/invitations",
+                                body("tenantId", org.tenant(), "email", email(tenant.one()), "grants", List.of(spec)))
+                        .code())
+                .isEqualTo("FORBIDDEN");
+        var pending = send(
+                tenant.one(),
+                "/invitations",
+                body("tenantId", org.tenant(), "email", email(tenant.two()), "grants", List.of(spec)));
+        assertThat(decide(tenant.two(), pending).code()).isEqualTo("FORBIDDEN");
+        assertThatThrownBy(() -> IdentityStack.as(
+                        "app",
+                        "INSERT INTO invitation (id, token_digest, tenant_id, email, grants, inviter_id, bootstrap, "
+                                + "created_at, expires_at, epoch, accepted_at, subject_id) VALUES ('"
+                                + UUID.randomUUID() + "', '" + "d".repeat(64) + "', NULL, 'x@synthetic.test', '-', '"
+                                + tenant.one().subject() + "', false, now(), now(), 1, now(), '"
+                                + tenant.one().subject() + "')"))
+                .hasMessageContaining("invitation_not_own");
+    }
+
+    /** T311a: the approver is judged again at the acceptance. */
+    @Test
+    void anApproverThatLostAuthorityVoidsTheInvitation() {
+        Tenant tenant = tenant();
+        Org org = tenant.org();
+        String address = "invited-" + UUID.randomUUID() + "@synthetic.test";
+        var pending = send(
+                tenant.one(),
+                "/invitations",
+                body("tenantId", org.tenant(), "email", address, "grants", List.of(spec("a014", "ALL_BOOKS", null))));
+        applied(decide(tenant.two(), pending));
+        String token = mailed(address, 1);
+
+        AuthorityFixture.revoke(tenant.grantTwo());
+
+        assertThat(enrol(token).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(count("SELECT count(*) FROM login_name WHERE email = ?", address))
+                .isZero();
+    }
+
+    /** H2: a code of an earlier reset works no longer after any later act on the subject. */
+    @Test
+    void anOlderEnrolmentCodeIsVoid() {
+        Staff platformOne = platform();
+        Staff platformTwo = platform();
+        Staff person = AuthorityFixture.staff();
+        applied(onStaff(platformOne, person, "lock"));
+        applied(decide(platformTwo, onStaff(platformOne, person, "unlock")));
+        String first = invitationCode(person, 1);
+        applied(decide(platformTwo, onStaff(platformOne, person, "unlock")));
+        String second = invitationCode(person, 2);
+
+        assertThat(enrol(first).code()).isEqualTo("TOKEN_INVALID");
+        applied(onStaff(platformOne, person, "disable"));
+        assertThat(enrol(second).code()).isEqualTo("TOKEN_INVALID");
+        applied(decide(platformTwo, onStaff(platformOne, person, "enable")));
+        assertThat(enrol(second).code()).isEqualTo("TOKEN_INVALID");
+        assertThat(state(person)).isEqualTo("ACTIVE");
+    }
+
+    /** M2: an enabled person holds nothing until the tenant confirms it. */
+    @Test
+    void enablingLeavesEveryGrantToItsTenant() {
+        Tenant tenant = tenant();
+        Staff platformOne = platform();
+        Staff platformTwo = platform();
+        Staff trader = AuthorityFixture.staff();
+        UUID grant = AuthorityFixture.template(trader, tenant.org().tenant(), "a014", "ALL_BOOKS", null);
+        applied(onStaff(platformOne, trader, "disable"));
+
+        applied(decide(platformTwo, onStaff(platformOne, trader, "enable")));
+
+        assertThat(confirmed(grant)).isFalse();
+    }
+
+    /** M1: neither person of a reset confirms anything of the subject, also as an administrator of the tenant. */
+    @Test
+    void thePeopleOfAResetConfirmNothing() {
+        Tenant tenant = tenant();
+        Org org = tenant.org();
+        platformGrants.add(AuthorityFixture.template(tenant.one(), null, PLATFORM_ADMINISTRATOR, "PLATFORM", null));
+        Staff platformTwo = platform();
+        Staff trader = AuthorityFixture.staff();
+        UUID grant = AuthorityFixture.template(trader, org.tenant(), "a014", "ALL_BOOKS", null);
+        applied(decide(platformTwo, onStaff(tenant.one(), trader, "factor-reset")));
+        applied(onStaff(platformTwo, trader, "disable"));
+        applied(decide(platform(), onStaff(platformTwo, trader, "enable")));
+        String path = "/grants/" + grant + "/confirmation";
+
+        assertThat(send(tenant.one(), path, body("tenantId", org.tenant())).code())
+                .isEqualTo("FORBIDDEN");
+        var pending = send(tenant.two(), path, body("tenantId", org.tenant()));
+        assertThat(decide(tenant.one(), pending).code()).isEqualTo("FORBIDDEN");
+    }
+
+    private UUID role(Tenant tenant, UUID existing, String... usable) {
+        var written = send(
+                tenant.one(),
+                "/roles",
+                body(
+                        "tenantId", tenant.org().tenant(),
+                        "roleId", existing,
+                        "name", "synthetic",
+                        "usable", List.of(usable),
+                        "delegable", List.of()));
+        var decided = decide(tenant.two(), written);
+        applied(decided);
+        return UUID.fromString(decided.text("roleId"));
+    }
+
+    /** M3: a confirmation is judged by the version that the grant holds. */
+    @Test
+    void aConfirmationJudgesTheHeldVersion() {
+        Tenant tenant = tenant();
+        Org org = tenant.org();
+        UUID role = role(tenant, null, "identity:restriction.lift");
+        Staff holder = AuthorityFixture.staff();
+        var given = grant(tenant.one(), org, holder, body("role", role, "scope", "BOOK", "scopeId", org.book()));
+        applied(decide(tenant.two(), given));
+        role(tenant, role, "board:withdraw");
+        UUID grant = UUID.fromString(
+                IdentityStack.value("SELECT id FROM access_grant WHERE subject_id = ?", holder.subject()));
+        IdentityStack.asOwner("UPDATE access_grant SET confirmed = false WHERE id = '" + grant + "'");
+
+        var confirm = send(tenant.one(), "/grants/" + grant + "/confirmation", body("tenantId", org.tenant()));
+
+        assertThat(confirm.text("status")).as(confirm.body().toString()).isEqualTo("PENDING");
+    }
+
+    /** M4. */
+    @Test
+    void aRestrictionOnAnAdministratorOfAMarkedTenantIsLifted() {
+        Tenant tenant = tenant();
+        Org org = tenant.org();
+        Staff three = AuthorityFixture.staff();
+        AuthorityFixture.template(three, org.tenant(), "a010", "TENANT", null);
+        var restricted = send(
+                tenant.one(),
+                "/restrictions",
+                body("tenantId", org.tenant(), "subjectId", three.subject(), "kind", "TENANT"));
+        applied(restricted);
+
+        var lift = send(
+                tenant.one(),
+                "/restrictions/" + restricted.text("restrictionId") + "/lifting",
+                body("tenantId", org.tenant()));
+        applied(decide(tenant.two(), lift));
+
+        assertThat(count(
+                        "SELECT count(*) FROM restriction WHERE subject_id = ? AND lifted_at IS NULL", three.subject()))
+                .isZero();
+    }
+
+    /** M5: taking away does not wait for the directory. */
+    @Test
+    void containmentWorksWhileTheDirectoryCannotBeRead() {
+        Tenant tenant = tenant();
+        Org org = tenant.org();
+        Staff platform = platform();
+        Staff lead = AuthorityFixture.staff();
+        AuthorityFixture.template(lead, org.tenant(), "a013", "ALL_BOOKS", null);
+        Staff trader = AuthorityFixture.staff();
+        UUID grant = AuthorityFixture.template(trader, org.tenant(), "a014", "BOOK", org.book());
+        IdentityStack.DIRECTORY.down = true;
+        try {
+            IdentityStack.pause(6_000);
+            applied(send(
+                    lead,
+                    "/restrictions",
+                    body(
+                            "tenantId", org.tenant(),
+                            "subjectId", trader.subject(),
+                            "kind", "BOOK",
+                            "bookId", org.book())));
+            applied(send(tenant.one(), "/grants/" + grant + "/revocation", body("tenantId", org.tenant())));
+            applied(onStaff(platform, trader, "lock"));
+        } finally {
+            IdentityStack.DIRECTORY.down = false;
+            IdentityStack.awaitDirectory();
+        }
+    }
+
+    /** A-STF-17: what one tenant sees and does of a person who also works for another. */
+    @Test
+    void aTenantSeesAndTouchesNothingOfAnotherTenant() {
+        Tenant a = tenant();
+        Tenant b = tenant();
+        Staff platformOne = platform();
+        Staff platformTwo = platform();
+        Staff person = AuthorityFixture.staff();
+        UUID inA = AuthorityFixture.template(person, a.org().tenant(), "a014", "ALL_BOOKS", null);
+        UUID inB = AuthorityFixture.template(person, b.org().tenant(), "a014", "ALL_BOOKS", null);
+
+        for (String action : new String[] {"lock", "disable", "unlock", "enable", "factor-reset"}) {
+            assertThat(onStaff(a.one(), person, action).status()).as(action).isIn(403, 409);
+        }
+        assertThat(send(
+                                a.one(),
+                                "/grants/" + inB + "/revocation",
+                                body("tenantId", a.org().tenant()))
+                        .status())
+                .isEqualTo(404);
+        assertThat(send(a.one(), "/grants/query", body("tenantId", b.org().tenant()))
+                        .status())
+                .isIn(403, 404);
+
+        var listed = send(a.one(), "/grants/query", body("tenantId", a.org().tenant()));
+        assertThat(listed.status()).as(listed.body().toString()).isEqualTo(200);
+        assertThat(listed.body().toString())
+                .contains(inA.toString(), "actorRef")
+                .doesNotContain(
+                        inB.toString(),
+                        b.org().tenant().toString(),
+                        "subjectId",
+                        person.subject().toString());
+        var invited = send(
+                a.one(),
+                "/invitations",
+                body(
+                        "tenantId", a.org().tenant(),
+                        "email", email(person),
+                        "grants", List.of(spec("a014", "BOOK", a.org().book()))));
+        applied(invited);
+        assertThat(invited.body().toString()).doesNotContain(person.subject().toString());
+
+        // A reference of the tenant names the person in a command of that tenant, and nowhere else.
+        String reference = IdentityStack.value(
+                "SELECT actor_ref FROM actor_ref WHERE tenant_id = ? AND subject_id = ?",
+                a.org().tenant(),
+                person.subject());
+        assertThat(send(
+                                b.one(),
+                                "/restrictions",
+                                body("tenantId", b.org().tenant(), "actorRef", reference, "kind", "TENANT"))
+                        .status())
+                .isEqualTo(404);
+        applied(send(
+                a.one(), "/restrictions", body("tenantId", a.org().tenant(), "actorRef", reference, "kind", "TENANT")));
+
+        applied(decide(platformTwo, onStaff(platformOne, person, "factor-reset")));
+        assertThat(confirmed(inA)).isFalse();
+        assertThat(confirmed(inB)).isFalse();
+        assertThat(enrol(invitationCode(person, 2)).status()).isEqualTo(200);
+        var confirm = send(
+                a.one(),
+                "/grants/" + inA + "/confirmation",
+                body("tenantId", a.org().tenant()));
+        applied(decide(a.two(), confirm));
+        assertThat(confirmed(inA)).isTrue();
+        assertThat(confirmed(inB)).isFalse();
+    }
+
+    /** A role of the tenant that makes a Tenant Administrator, held by a third person. */
+    private static UUID administratorRole(Org org, Staff holder) {
+        UUID role = UUID.randomUUID();
+        IdentityStack.asOwner(
+                "INSERT INTO access_role (id, tenant_id, name) VALUES ('" + role + "', '" + org.tenant()
+                        + "', 'synthetic')",
+                "INSERT INTO role_version (role_id, version, created_at) VALUES ('" + role + "', 1, now())",
+                "INSERT INTO role_permission VALUES ('" + role + "', 1, 'identity:grant.write', true, false)",
+                "INSERT INTO role_permission VALUES ('" + role + "', 1, 'identity:change.approve', true, false)",
+                "UPDATE role_version SET published_at = now() WHERE role_id = '" + role + "'",
+                "INSERT INTO access_grant (id, subject_id, tenant_id, role_id, role_version, scope_kind, created_at, "
+                        + "confirmed, attested_epoch) VALUES ('" + UUID.randomUUID() + "', '" + holder.subject()
+                        + "', '" + org.tenant() + "', '" + role + "', 1, 'TENANT', now(), true, 1)");
+        return role;
+    }
+
+    private IdentityStack.Response disableByWorkload(Staff target) {
+        return IdentityStack.call(
+                stack.service,
+                IdentityStack.SECURITY,
+                "POST",
+                "/subjects/containment",
+                body("subjectId", target.subject(), "action", "DISABLE"));
+    }
+
+    /** A-STF-08: role withdrawal, factor reset and disabling by a workload. */
+    @Test
+    void theOtherRemovalPathsLeaveTwoAdministratorsToo() throws Exception {
+        // Workload containment is limited by the hour: this test starts and leaves a window of its own.
+        IdentityStack.CLOCK.advance(Duration.ofMinutes(61));
+        for (int round = 0; round < 2; round++) {
+            Tenant tenant = tenant();
+            Org org = tenant.org();
+            Staff three = AuthorityFixture.staff();
+            UUID role = administratorRole(org, three);
+            assertThat(administratorsOf(tenant, three)).isEqualTo(3);
+
+            var answers = together(
+                    2,
+                    i -> i == 0
+                            ? send(tenant.one(), "/roles/" + role + "/withdrawal", body("tenantId", org.tenant()))
+                            : disableByWorkload(tenant.two()));
+
+            assertThat(administratorsOf(tenant, three)).as(answers.toString()).isGreaterThanOrEqualTo(2);
+        }
+
+        // A factor reset is never refused; after it neither removal of the other administrator happens.
+        Tenant tenant = tenant();
+        Staff platformOne = platform();
+        applied(decide(platform(), onStaff(platformOne, tenant.two(), "factor-reset")));
+        assertThat(administrators(tenant.org())).isOne();
+        assertThat(disableByWorkload(tenant.one()).status()).isEqualTo(409);
+        assertThat(onStaff(platformOne, tenant.one(), "disable").status()).isIn(200, 409);
+        assertThat(administrators(tenant.org())).isOne();
+        IdentityStack.CLOCK.advance(Duration.ofMinutes(61));
+    }
+
+    private static long administratorsOf(Tenant tenant, Staff three) {
+        return count(
+                "SELECT count(DISTINCT g.subject_id) FROM access_grant g JOIN subject s ON s.id = g.subject_id "
+                        + "JOIN role_version v ON v.role_id = g.role_id AND v.version = g.role_version "
+                        + "WHERE g.tenant_id = ? AND g.revoked_at IS NULL AND v.withdrawn_at IS NULL "
+                        + "AND s.state = 'ACTIVE' AND g.subject_id IN (?, ?, ?)",
+                tenant.org().tenant(),
+                tenant.one().subject(),
+                tenant.two().subject(),
+                three.subject());
+    }
+
+    @Test
+    void theQueriesAnswerWhoHoldsWhatWaits() {
+        Tenant tenant = tenant();
+        Org org = tenant.org();
+        Staff trader = AuthorityFixture.staff();
+        AuthorityFixture.template(trader, org.tenant(), "a014", "BOOK", org.book());
+        grant(tenant.one(), org, trader, spec("a014", "ALL_BOOKS", null));
+
+        var roles = send(tenant.one(), "/roles/query", body("tenantId", org.tenant()));
+        var book = send(tenant.one(), "/grants/query", body("tenantId", org.tenant(), "bookId", org.book()));
+        var changes = send(tenant.one(), "/changes/query", body("tenantId", org.tenant()));
+
+        assertThat(roles.body().toString()).contains("Trader", "Tenant Administrator");
+        assertThat(book.body().toString())
+                .contains("trading:instruct", "actorRef")
+                .doesNotContain(trader.subject().toString());
+        assertThat(changes.body().toString())
+                .contains("GRANT", "ALL_BOOKS")
+                .doesNotContain(
+                        trader.subject().toString(), tenant.one().subject().toString());
+        assertThat(send(trader, "/roles/query", body("tenantId", org.tenant())).status())
+                .isEqualTo(404);
+    }
+
+    @Test
+    void bulkRevocationEndsSessionsAndNothingElse() {
+        Tenant tenant = tenant();
+        Org org = tenant.org();
+        Staff platform = platform();
+        Staff trader = AuthorityFixture.staff();
+        AuthorityFixture.template(trader, org.tenant(), "a014", "BOOK", org.book());
+        Staff listed = AuthorityFixture.staff();
+        String path = "/staff-sessions/revocations";
+        var ofTenant = body("tenantId", org.tenant(), "incident", "INC-1", "reason", "synthetic");
+
+        assertThat(send(tenant.one(), path, ofTenant).status()).isEqualTo(403);
+        assertThat(send(platform, path, body("incident", "INC-1", "reason", "synthetic"))
+                        .status())
+                .isEqualTo(400);
+        var ended = send(
+                platform,
+                path,
+                body("subjects", List.of(listed.subject()), "incident", "INC-1", "reason", "synthetic"));
+        assertThat(ended.body().path("ended").asInt()).isOne();
+        assertThat(send(platform, path, ofTenant).body().path("ended").asInt()).isEqualTo(3);
+
+        assertThat(state(trader)).isEqualTo("ACTIVE");
+        assertThat(AuthorityFixture.change(stack, trader, org, "trading:instruct")
+                        .status())
+                .isIn(401, 403);
+    }
+
+    @Test
+    void anOperatorChangeThatWouldJoinAPairIsNotPermitted() {
+        Org org = AuthorityFixture.org();
+        Staff person = AuthorityFixture.staff();
+        UUID other = UUID.randomUUID();
+        AuthorityFixture.template(person, org.tenant(), "a017", "BOOK", org.book());
+        var question = body("tenantId", org.tenant(), "bookId", org.book(), "operatorId", other);
+        var before =
+                IdentityStack.call(stack.service, IdentityStack.WITNESS, "POST", "/operator-change-effects", question);
+        assertThat(before.body().path("conflicts").asInt()).isZero();
+
+        UUID role = UUID.randomUUID();
+        IdentityStack.asOwner(
+                "INSERT INTO access_role (id, tenant_id, name) VALUES ('" + role + "', '" + org.tenant()
+                        + "', 'synthetic')",
+                "INSERT INTO role_version (role_id, version, created_at) VALUES ('" + role + "', 1, now())",
+                "INSERT INTO role_permission VALUES ('" + role + "', 1, 'models:write', true, false)",
+                "UPDATE role_version SET published_at = now() WHERE role_id = '" + role + "'",
+                "INSERT INTO access_grant (id, subject_id, tenant_id, role_id, role_version, scope_kind, operator_id, "
+                        + "created_at, confirmed, attested_epoch) VALUES ('" + UUID.randomUUID() + "', '"
+                        + person.subject() + "', '" + org.tenant() + "', '" + role + "', 1, 'OPERATOR_BOOKS', '"
+                        + other + "', now(), true, 1)");
+        var after =
+                IdentityStack.call(stack.service, IdentityStack.WITNESS, "POST", "/operator-change-effects", question);
+
+        assertThat(after.body().path("permitted").asBoolean()).isFalse();
+        assertThat(after.body().path("conflicts").asInt()).isOne();
+    }
+
+    /** L1: a session that was used since it was read does not end for idleness. */
+    @Test
+    void aSessionRenewedMeanwhileDoesNotEndForIdleness() {
+        Staff person = AuthorityFixture.staff();
+        var sessions = stack.service.getBean(com.ebenyra.identity.application.port.Sessions.class);
+        var read = sessions.find(TenancyStack.sha(person.handle())).orElseThrow();
+        var now = IdentityStack.CLOCK.instant();
+
+        assertThat(sessions.endIfIdleSince(read.id(), read.lastActivityAt().minusSeconds(1), "IDLE", now))
+                .isFalse();
+        assertThat(sessions.endIfIdleSince(read.id(), read.lastActivityAt(), "IDLE", now))
+                .isTrue();
     }
 
     private IdentityStack.Response get(String path) {

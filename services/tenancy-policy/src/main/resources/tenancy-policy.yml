@@ -62,6 +62,9 @@ ebenyra:
   tenancy:
     # Empty: S02 is not witnessed (ADR-032).
     identity-url: ${EBENYRA_IDENTITY_URL:}
+    # Named by a statement that clears an alarm of the witness. Empty: nothing is cleared.
+    environment: ${EBENYRA_ENVIRONMENT:}
+    deployment: ${EBENYRA_DEPLOYMENT:}
     identity-token: ${EBENYRA_IDENTITY_TOKEN:}
     # No default: the operator states it, and raises it first when restoring.
     security-epoch-floor: ${EBENYRA_SECURITY_EPOCH_FLOOR}
@@ -89,6 +92,11 @@ ebenyra:
         token-sha256: ${EBENYRA_CALLER_IDENTITY_SHA256:0000000000000000000000000000000000000000000000000000000000000000}
         permissions:
           - "tenancy:directory.read"
+      # Hands over a statement of the authority keys. The signatures decide; without a digest no token matches.
+      recovery-operator:
+        token-sha256: ${EBENYRA_CALLER_RECOVERY_OPERATOR_SHA256:0000000000000000000000000000000000000000000000000000000000000001}
+        permissions:
+          - "tenancy:witness.clear"
       # Temporary (C1) and removed in C3. It prepares an organization, approves nothing, and expires: the default is
       # in the past, so it works only when a future instant is stated.
       sandbox-organizer:

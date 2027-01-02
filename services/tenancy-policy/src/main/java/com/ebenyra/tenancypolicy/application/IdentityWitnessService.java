@@ -3,35 +3,57 @@ package com.ebenyra.tenancypolicy.application;
 import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.common.domain.exceptions.ErrorKind;
 import com.ebenyra.common.domain.exceptions.Problem;
+import com.ebenyra.tenancypolicy.application.port.AuthorityKeys;
 import com.ebenyra.tenancypolicy.application.port.IdentitySource;
 import com.ebenyra.tenancypolicy.application.port.IdentityWitness;
 import com.ebenyra.tenancypolicy.application.port.TransactionContext;
+import com.ebenyra.tenancypolicy.domain.ClearingStatement;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * S01 witnesses the security chain of S02 (ADR-032). A history that differs, or that no longer has a number that was
  * seen, twice in a row, raises a persisted flag, and S01 stops answering directory questions, without which S02 denies
- * every operation on a book. An S02 that does not answer raises nothing.
+ * every operation on a book. An S02 that does not answer raises nothing. The alarm ends by a declared recovery, which is
+ * a higher epoch of S02 at or above the floor of S01, or by a statement of both authority keys that proves it false.
  */
 public class IdentityWitnessService {
 
     private static final Logger LOG = LoggerFactory.getLogger(IdentityWitnessService.class);
     private static final int STRIKES = 2;
     private static final int PAGES = 20;
+    private static final Duration STATEMENT_LIFE = Duration.ofHours(24);
 
     private final UnitOfWork transaction;
     private final IdentitySource source;
     private final IdentityWitness witness;
 
     private final TransactionContext context;
+    private final Declaration declaration;
+    private final AuthorityKeys keys;
+    private final Clock clock;
+
+    /** What this deployment states of itself; without an environment and a deployment nothing is cleared. */
+    public record Declaration(long epochFloor, String environment, String deployment) {}
 
     public IdentityWitnessService(
-            UnitOfWork transaction, IdentitySource source, IdentityWitness witness, TransactionContext context) {
-        this.context = context;
+            UnitOfWork transaction,
+            IdentitySource source,
+            IdentityWitness witness,
+            TransactionContext context,
+            Declaration declaration,
+            AuthorityKeys keys,
+            Clock clock) {
         this.transaction = transaction;
         this.source = source;
         this.witness = witness;
+        this.context = context;
+        this.declaration = declaration;
+        this.keys = keys;
+        this.clock = clock;
     }
 
     /** Refuses while the alarm is raised. */
@@ -54,9 +76,59 @@ public class IdentityWitnessService {
         }
     }
 
+    /**
+     * Clears an alarm that is proven false: the statement names what was witnessed, and S02 reads at that number the
+     * digest that was stored.
+     */
+    public void lift(String statement, String first, String second) {
+        IdentityWitness.State seen = transaction.readOnly(witness::state);
+        ClearingStatement named = ClearingStatement.parse(statement)
+                .filter(found -> stands(found, seen) && keys.signed(statement, first, second))
+                .orElseThrow(IdentityWitnessService::refused);
+        IdentitySource.Chain chain = source.chain(seen.number());
+        if (chain.epoch() < seen.epoch() || !seen.digest().equals(chain.digestAt())) {
+            throw refused();
+        }
+        transaction.run(() -> {
+            IdentityWitness.State now = witness.lock();
+            if (!stands(named, now) || !witness.dismiss(named.id())) {
+                throw refused();
+            }
+        });
+        LOG.warn("The alarm of the identity witness was cleared by a statement of the authority keys");
+    }
+
+    private boolean stands(ClearingStatement named, IdentityWitness.State state) {
+        Instant now = clock.instant();
+        return state.flagged()
+                && !declaration.environment().isBlank()
+                && !declaration.deployment().isBlank()
+                && ClearingStatement.PURPOSE.equals(named.purpose())
+                && declaration.environment().equals(named.environment())
+                && declaration.deployment().equals(named.deployment())
+                && "identity".equals(named.peer())
+                && named.epoch() == state.epoch()
+                && named.number() == state.number()
+                && named.digest().equals(state.digest())
+                && named.expires().isAfter(now)
+                && !named.expires().isAfter(now.plus(STATEMENT_LIFE));
+    }
+
+    private static Problem refused() {
+        return Problem.conflict("STATEMENT_REFUSED", "The statement does not clear the alarm");
+    }
+
     private boolean judge(long asked, IdentitySource.Chain chain) {
         IdentityWitness.State state = witness.lock();
-        if (state.flagged() || state.number() != asked) {
+        if (state.number() != asked) {
+            return false;
+        }
+        if (state.number() > 0 && chain.epoch() > state.epoch() && chain.epoch() >= declaration.epochFloor()) {
+            witness.anchor(chain.epoch(), chain.number(), chain.number() > 0 ? chain.digest() : "");
+            LOG.warn("The identity service declared a recovery: its new history is witnessed from here");
+            return true;
+        }
+        if (state.flagged()) {
             return false;
         }
         boolean agrees = state.number() == 0

@@ -4,6 +4,7 @@ import com.ebenyra.common.application.ports.UnitOfWork;
 import com.ebenyra.infrastructure.platform.ServiceAuthProperties;
 import com.ebenyra.infrastructure.platform.TransportProperties;
 import com.ebenyra.tenancypolicy.adapter.in.scheduling.IdentityWitnessJob;
+import com.ebenyra.tenancypolicy.adapter.out.crypto.Ed25519AuthorityKeys;
 import com.ebenyra.tenancypolicy.adapter.out.hostproof.SandboxHostProof;
 import com.ebenyra.tenancypolicy.adapter.out.identity.HttpIdentitySource;
 import com.ebenyra.tenancypolicy.adapter.out.persistence.JdbcIdentityWitness;
@@ -21,6 +22,7 @@ import com.ebenyra.tenancypolicy.application.OrganizationService;
 import com.ebenyra.tenancypolicy.application.PolicyReader;
 import com.ebenyra.tenancypolicy.application.PolicyService;
 import com.ebenyra.tenancypolicy.application.port.AdministratorDirectory;
+import com.ebenyra.tenancypolicy.application.port.AuthorityKeys;
 import com.ebenyra.tenancypolicy.application.port.HostProof;
 import com.ebenyra.tenancypolicy.application.port.IdentityWitness;
 import com.ebenyra.tenancypolicy.application.port.Journal;
@@ -29,6 +31,7 @@ import com.ebenyra.tenancypolicy.application.port.Policies;
 import com.ebenyra.tenancypolicy.application.port.Records;
 import com.ebenyra.tenancypolicy.application.port.RequesterAuthority;
 import com.ebenyra.tenancypolicy.application.port.TransactionContext;
+import java.time.Clock;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -220,16 +223,36 @@ public class TenancyConfiguration {
         return new JdbcIdentityWitness(db);
     }
 
-    /** Without the address of S02 nothing is polled, and nothing is witnessed. */
     @Bean
-    @ConditionalOnExpression("!'${ebenyra.tenancy.identity-url:}'.isBlank()")
-    IdentityWitnessJob identityWitnessJob(
+    AuthorityKeys authorityKeys(@Value("${ebenyra.transport.insecure-allowed:false}") boolean insecureAllowed) {
+        return new Ed25519AuthorityKeys(insecureAllowed);
+    }
+
+    @Bean
+    IdentityWitnessService identityWitnessService(
             UnitOfWork transaction,
             IdentityWitness witness,
             TransactionContext context,
-            @Value("${ebenyra.tenancy.identity-url}") String url,
-            @Value("${ebenyra.tenancy.identity-token}") String token) {
-        return new IdentityWitnessJob(
-                new IdentityWitnessService(transaction, new HttpIdentitySource(url, token), witness, context));
+            AuthorityKeys keys,
+            TenancyProperties properties,
+            @Value("${ebenyra.tenancy.identity-url:}") String url,
+            @Value("${ebenyra.tenancy.identity-token:}") String token,
+            @Value("${ebenyra.tenancy.environment:}") String environment,
+            @Value("${ebenyra.tenancy.deployment:}") String deployment) {
+        return new IdentityWitnessService(
+                transaction,
+                new HttpIdentitySource(url, token),
+                witness,
+                context,
+                new IdentityWitnessService.Declaration(properties.securityEpochFloor(), environment, deployment),
+                keys,
+                Clock.systemUTC());
+    }
+
+    /** Without the address of S02 nothing is polled, and nothing is witnessed. */
+    @Bean
+    @ConditionalOnExpression("!'${ebenyra.tenancy.identity-url:}'.isBlank()")
+    IdentityWitnessJob identityWitnessJob(IdentityWitnessService witness) {
+        return new IdentityWitnessJob(witness);
     }
 }

@@ -45,6 +45,9 @@ public interface Invitations {
 
     void accepted(UUID id, UUID subjectId, Instant now);
 
+    /** Voids every enrolment after a reset of this subject that still waits. */
+    void voidResets(UUID subjectId, Instant now);
+
     void voided(UUID id, Instant now);
 
     /** Records the use of a statement; false when it was used, or the epoch was bootstrapped. */

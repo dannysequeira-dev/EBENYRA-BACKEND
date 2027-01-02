@@ -74,6 +74,9 @@ public interface Governance {
 
     Optional<Role> role(UUID roleId);
 
+    /** The role at the version that this grant holds. */
+    Optional<Role> roleOfGrant(UUID grantId);
+
     /** The templates and the roles of the tenant. */
     List<Role> roles(UUID tenantId);
 

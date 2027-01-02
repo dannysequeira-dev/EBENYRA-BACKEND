@@ -4,6 +4,7 @@ import com.ebenyra.tenancypolicy.application.port.IdentitySource;
 import com.ebenyra.tenancypolicy.application.port.IdentityWitness;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 public final class JdbcIdentityWitness implements IdentityWitness {
@@ -53,6 +54,29 @@ public final class JdbcIdentityWitness implements IdentityWitness {
                         + "WHERE id = 1")
                 .params(strikes, flag)
                 .update();
+    }
+
+    @Override
+    public void anchor(long epoch, long number, String digest) {
+        db.sql("UPDATE identity_witness SET epoch = ?, number = ?, digest = ?, strikes = 0, flagged_at = NULL "
+                        + "WHERE id = 1")
+                .params(epoch, number, digest)
+                .update();
+    }
+
+    @Override
+    public boolean dismiss(UUID statementId) {
+        boolean first = db.sql("INSERT INTO identity_witness_clearing (statement_id, epoch, number, digest) "
+                                + "SELECT ?, epoch, number, digest FROM identity_witness WHERE id = 1 "
+                                + "ON CONFLICT DO NOTHING")
+                        .param(statementId)
+                        .update()
+                == 1;
+        if (first) {
+            db.sql("UPDATE identity_witness SET strikes = 0, flagged_at = NULL WHERE id = 1")
+                    .update();
+        }
+        return first;
     }
 
     @Override

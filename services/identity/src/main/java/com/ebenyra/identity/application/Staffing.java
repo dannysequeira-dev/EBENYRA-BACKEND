@@ -1,5 +1,6 @@
 package com.ebenyra.identity.application;
 
+import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.identity.application.port.Access;
 import com.ebenyra.identity.application.port.Governance;
 import com.ebenyra.identity.application.port.Journal;
@@ -122,6 +123,18 @@ public class Staffing {
                 .filter(found -> found.tenantId().equals(tenantId))
                 .orElseThrow(() -> Denied.unseen("SCOPE_UNKNOWN"));
         return new Delegation.Reach(Grant.Scope.BOOK, tenantId, bookId, book.operatorId());
+    }
+
+    /**
+     * As {@link #reach(UUID, UUID)}, for taking away. Where the directory cannot be read, the stored identifiers count:
+     * grants of the tenant or of all its books still contain the book, grants of an operator do not.
+     */
+    Delegation.Reach storedReach(UUID tenantId, UUID bookId) {
+        try {
+            return reach(tenantId, bookId);
+        } catch (Problem unavailable) {
+            return new Delegation.Reach(Grant.Scope.BOOK, tenantId, bookId, null);
+        }
     }
 
     /** The role as it may be granted in this scope of this tenant. */

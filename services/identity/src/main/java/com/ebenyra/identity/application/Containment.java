@@ -5,6 +5,7 @@ import com.ebenyra.common.domain.exceptions.Problem;
 import com.ebenyra.identity.application.port.AttemptKeys;
 import com.ebenyra.identity.application.port.Attempts;
 import com.ebenyra.identity.application.port.Governance;
+import com.ebenyra.identity.application.port.Invitations;
 import com.ebenyra.identity.application.port.Mailer;
 import com.ebenyra.identity.application.port.Notices;
 import com.ebenyra.identity.application.port.Sessions;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** The protective actions that C2 can offer: lock and disable. Neither can be undone here; unlock and enable need two
@@ -37,6 +39,7 @@ public class Containment {
     private final Clock clock;
     private final Governance governance;
     private final Staffing staffing;
+    private final Invitations invitations;
 
     public Containment(
             UnitOfWork transaction,
@@ -49,7 +52,8 @@ public class Containment {
             AttemptKeys keys,
             Clock clock,
             Governance governance,
-            Staffing staffing) {
+            Staffing staffing,
+            Invitations invitations) {
         this.transaction = transaction;
         this.attempts = attempts;
         this.keys = keys;
@@ -61,12 +65,19 @@ public class Containment {
         this.clock = clock;
         this.governance = governance;
         this.staffing = staffing;
+        this.invitations = invitations;
     }
 
     /** Containments beyond the limit of one hour, for the alert. */
     public long refusedRecently() {
         return transaction.readOnly(
                 () -> attempts.refusals(LIMIT_REASON, clock.instant().minus(HOUR)));
+    }
+
+    private List<UUID> headsOf(UUID subjectId) {
+        List<UUID> heads = new ArrayList<>(governance.tenantsOf(subjectId));
+        heads.add(null);
+        return heads;
     }
 
     /** @param action LOCK or DISABLE */
@@ -94,12 +105,9 @@ public class Containment {
         }
         transaction.run(() -> {
             long epoch = epochs.admit();
-            // Tenant heads before the subject.
-            List<UUID> tenants = lock ? List.of() : governance.tenantsOf(subjectId);
-            if (!lock) {
-                governance.lockTenant(null);
-                tenants.forEach(governance::lockTenant);
-            }
+            // Tenant heads before the subject, in the order that every command takes them.
+            Set<UUID> judged = lock ? Set.of() : Actors.ordered(headsOf(subjectId));
+            judged.forEach(governance::lockTenant);
             Subjects.Subject subject = subjects.lock(subjectId).orElseThrow(Problem::notFound);
             boolean allowed =
                     subject.state() == SubjectState.ACTIVE || (!lock && subject.state() == SubjectState.LOCKED);
@@ -108,8 +116,6 @@ public class Containment {
             }
             // One workload is one person: it never leaves a tenant or the platform with fewer than two administrators.
             if (!lock) {
-                List<UUID> judged = new ArrayList<>(tenants);
-                judged.add(null);
                 for (UUID tenant : judged) {
                     List<UUID> administrators = staffing.administrators(tenant);
                     if (administrators.contains(subjectId) && administrators.size() <= 2) {
@@ -118,6 +124,7 @@ public class Containment {
                 }
             }
             Instant now = clock.instant();
+            invitations.voidResets(subjectId, now);
             sessions.endAll(subjectId, null, "CONTAINED", now);
             sessions.forgetDevices(subjectId);
             subjects.voidTokens(subjectId);

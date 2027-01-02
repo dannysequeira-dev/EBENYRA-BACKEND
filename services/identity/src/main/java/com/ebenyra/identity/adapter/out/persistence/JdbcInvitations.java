@@ -21,7 +21,8 @@ public final class JdbcInvitations implements Invitations {
     @Override
     public void create(Invitation invitation, String tokenDigest, long epoch, Instant now, Instant until) {
         db.sql("INSERT INTO invitation (id, token_digest, tenant_id, email, grants, inviter_id, bootstrap, created_at, "
-                        + "expires_at, epoch, approver_id, reset_subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                        + "expires_at, epoch, approver_id, reset_subject, reset_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                        + "(SELECT credential_version FROM subject WHERE id = ?))")
                 .params(
                         invitation.id(),
                         tokenDigest,
@@ -34,13 +35,17 @@ public final class JdbcInvitations implements Invitations {
                         time(until),
                         epoch,
                         invitation.approver(),
+                        invitation.resetSubject(),
                         invitation.resetSubject())
                 .update();
     }
 
     private static final String WAITING = "SELECT id, tenant_id, email, grants, inviter_id, approver_id, "
             + "reset_subject, secret, key_version FROM invitation WHERE token_digest = ? AND epoch = ? "
-            + "AND expires_at > ? AND accepted_at IS NULL AND voided_at IS NULL";
+            + "AND expires_at > ? AND accepted_at IS NULL AND voided_at IS NULL "
+            // A reset is accepted only for the subject as the reset left it.
+            + "AND (reset_subject IS NULL OR EXISTS (SELECT 1 FROM subject s WHERE s.id = reset_subject "
+            + "AND s.state = 'LOCKED' AND s.credential_version = reset_version))";
 
     @Override
     public Optional<Invitation> peek(String tokenDigest, long epoch, Instant now) {
@@ -81,6 +86,14 @@ public final class JdbcInvitations implements Invitations {
     public void accepted(UUID id, UUID subjectId, Instant now) {
         db.sql("UPDATE invitation SET accepted_at = ?, subject_id = ?, secret = NULL, key_version = NULL WHERE id = ?")
                 .params(time(now), subjectId, id)
+                .update();
+    }
+
+    @Override
+    public void voidResets(UUID subjectId, Instant now) {
+        db.sql("UPDATE invitation SET voided_at = ?, secret = NULL, key_version = NULL "
+                        + "WHERE reset_subject = ? AND accepted_at IS NULL AND voided_at IS NULL")
+                .params(time(now), subjectId)
                 .update();
     }
 

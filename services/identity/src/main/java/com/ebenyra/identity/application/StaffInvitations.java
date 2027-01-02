@@ -24,6 +24,7 @@ import com.ebenyra.identity.domain.SubjectState;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -186,7 +187,15 @@ public class StaffInvitations {
         Instant now = clock.instant();
         // The tenant head before the invitation and the subject, as every command of authority takes them.
         Optional<Invitations.Invitation> seen = invitations.peek(Digests.sha256Hex(token), epoch, now);
-        seen.ifPresent(invitation -> governance.lockTenant(invitation.tenantId()));
+        // An enrolment after a reset touches the grants of every tenant of the subject.
+        seen.ifPresent(invitation -> {
+            List<UUID> heads = new ArrayList<>();
+            heads.add(invitation.tenantId());
+            if (invitation.resetSubject() != null) {
+                heads.addAll(governance.tenantsOf(invitation.resetSubject()));
+            }
+            Actors.ordered(heads).forEach(governance::lockTenant);
+        });
         Optional<Invitations.Invitation> found = waiting(token, epoch);
         if (found.isEmpty()) {
             return new Outcome<>(null, Refusals.token());
@@ -212,7 +221,7 @@ public class StaffInvitations {
         if (existing.isPresent()
                 && existing.get().state() != SubjectState.ACTIVE
                 && existing.get().state() != SubjectState.RECOVERY_HOLD
-                && !(reset && existing.get().state() == SubjectState.LOCKED)) {
+                && !reset) {
             records.anonymous(call, epoch, realm.id(), existing.get().id(), "invitation.accept", false, "STATE");
             return new Outcome<>(null, Refusals.token());
         }
@@ -223,6 +232,11 @@ public class StaffInvitations {
             return new Outcome<>(null, Refusals.code());
         }
         UUID id = existing.map(Subjects.Subject::id).orElseGet(UUID::randomUUID);
+        if (own(invitation, id)) {
+            invitations.voided(invitation.id(), now);
+            records.anonymous(call, epoch, realm.id(), id, "invitation.accept", false, "OWN_AUTHORITY");
+            return new Outcome<>(null, Refusals.token());
+        }
         int ended = 0;
         if (existing.isEmpty()) {
             subjects.createPending(id, realm.id(), invitation.email(), now, now.plus(LIFE));
@@ -241,7 +255,12 @@ public class StaffInvitations {
         List<String> recovery = methods.newRecoveryCodes(id);
         long version = subjects.change(id, SubjectState.ACTIVE);
         invitations.accepted(invitation.id(), id, now);
-        if (!reset) {
+        invitations.voidResets(id, now);
+        if (reset) {
+            // Whatever was confirmed meanwhile waits again.
+            governance.unconfirm(id);
+            governance.tenantsOf(id).forEach(governance::raiseVersion);
+        } else {
             give(invitation, id, epoch, now);
         }
         records.fact(
@@ -289,8 +308,12 @@ public class StaffInvitations {
                         return Optional.of(Refusals.token());
                     }
                     Invitations.Invitation invitation = found.get();
-                    if (!authority.mayInvite(
-                            invitation.inviter(), invitation.approver(), invitation.tenantId(), invitation.grants())) {
+                    if (own(invitation, actor.id())
+                            || !authority.mayInvite(
+                                    invitation.inviter(),
+                                    invitation.approver(),
+                                    invitation.tenantId(),
+                                    invitation.grants())) {
                         invitations.voided(invitation.id(), now);
                         records.refused(
                                 call,
@@ -315,6 +338,11 @@ public class StaffInvitations {
         refusal.ifPresent(problem -> {
             throw problem;
         });
+    }
+
+    /** Whether the person asked for or approved the invitation that they accept. */
+    private static boolean own(Invitations.Invitation invitation, UUID subjectId) {
+        return subjectId.equals(invitation.inviter()) || subjectId.equals(invitation.approver());
     }
 
     /**

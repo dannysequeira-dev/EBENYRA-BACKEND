@@ -128,7 +128,7 @@ public class Actors {
         return work.apply(new Actor(actor, subject, session, epoch, enrolled));
     }
 
-    private static Set<UUID> ordered(Collection<UUID> tenants) {
+    static Set<UUID> ordered(Collection<UUID> tenants) {
         List<UUID> sorted = new ArrayList<>(new HashSet<>(tenants));
         sorted.sort(Comparator.nullsFirst(Comparator.<UUID>naturalOrder()));
         return new LinkedHashSet<>(sorted);

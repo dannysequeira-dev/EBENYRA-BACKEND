@@ -201,13 +201,15 @@ class StaffKinds {
                 governance.raiseVersion(tenant);
             }
             governance.raiseVersion(null);
+            // A code of an earlier reset works no longer, whatever is done to the subject.
+            invitations.voidResets(id, now);
             sessions.endAll(id, null, "CONTAINED", now);
             sessions.forgetDevices(id);
             subjects.voidTokens(id);
             return switch (name) {
                 case "LOCK" -> contained(request, id, SubjectState.LOCKED, "SubjectLocked");
                 case "DISABLE" -> contained(request, id, SubjectState.DISABLED, "SubjectDisabled");
-                case "ENABLE" -> changed(request, id, SubjectState.ACTIVE, "SubjectEnabled");
+                case "ENABLE" -> enabled(request, id);
                 default -> replaced(request, target);
             };
         }
@@ -220,6 +222,12 @@ class StaffKinds {
             return Result.done("subjectId", id, "state", state.name());
         }
 
+        /** The grants come back as after a replacement of methods: each waits for its tenant. */
+        private Result enabled(Request request, UUID id) {
+            governance.unconfirm(id);
+            return changed(request, id, SubjectState.ACTIVE, "SubjectEnabled");
+        }
+
         private Result contained(Request request, UUID id, SubjectState state, String type) {
             governance.contained(request.requester(), id, name, clock.instant());
             if (!governance.grantsOfSubject(id).isEmpty()) {
@@ -230,7 +238,7 @@ class StaffKinds {
 
         /**
          * Every method is replaced and every grant waits for its tenant. The subject stays locked until the enrolment,
-         * whose single-use code is answered here, to be handed over outside the mailbox.
+         * whose single-use code is mailed to the verified address of the subject: neither person of the reset sees it.
          */
         private Result replaced(Request request, Subjects.Subject target) {
             UUID id = target.id();
@@ -268,7 +276,9 @@ class StaffKinds {
                     now,
                     now.plus(ENROLMENT_LIFE));
             notices.queue(id, Mailer.Kind.METHOD_CHANGED, null, 0, now);
-            return Result.done("subjectId", id, "enrolmentCode", token);
+            return new Result(
+                    new java.util.LinkedHashMap<>(Map.of("subjectId", id, "state", SubjectState.LOCKED.name())),
+                    List.of(new Mailer.Message(target.email(), Mailer.Kind.INVITED, null, token)));
         }
     }
 }

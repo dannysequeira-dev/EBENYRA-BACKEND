@@ -61,7 +61,7 @@ ebenyra:
           - "identity:edge"
       # S01 witnesses the security chain and asks what a change of operator would do.
       tenancy-policy:
-        token-sha256: ${EBENYRA_CALLER_TENANCY_POLICY_SHA256:0000000000000000000000000000000000000000000000000000000000000000}
+        token-sha256: ${EBENYRA_CALLER_TENANCY_POLICY_SHA256:0000000000000000000000000000000000000000000000000000000000000001}
         permissions:
           - "identity:security-chain.read"
           - "identity:staff-security.read"

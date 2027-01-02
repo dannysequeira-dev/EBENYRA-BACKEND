@@ -52,7 +52,7 @@ class FlywayHistoryTest {
     private static final Path ADDED_012 =
             REPOSITORY.resolve("specs/012-identity-access-tenancy/evidence/flyway-sha256.txt");
 
-    private static final int ADDED_012_MIGRATIONS = 5;
+    private static final int ADDED_012_MIGRATIONS = 7;
 
     private static final Pattern KEY = Pattern.compile("(?:^|/)src/main/resources/(db/[^/]+/[^/]+\\.sql)$");
 
